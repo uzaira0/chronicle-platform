@@ -25,7 +25,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG DEBIANUTILS_VERSION=5.23.2
 ARG DEBIANUTILS_SHA256=79e524b7526dba2ec5c409d0ee52ebec135815cf5b2907375d444122e0594b69
 RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/sbin/apt-install-aged.sh \
-    sh /usr/local/sbin/apt-install-aged.sh debian 20261112T000000Z \
+    sh /usr/local/sbin/apt-install-aged.sh debian 20261113T000000Z \
       --add xz-utils \
       --pin xz-utils=5.4.1-1+deb12u2 \
     && mkdir -p /tmp/debianutils /out \
