@@ -5,6 +5,43 @@
 # of the entries share a date); with the release scans' JSON reports (publish-images.sh, local-ci.sh
 # image-gate) it also fails on an entry that suppressed nothing in any shipped image.
 vulnerabilities:
+  - id: CVE-2026-129483
+    purls:
+      - "pkg:rpm/redhat/cyrus-sasl-lib@2.1.27-22.el9?arch=x86_64&distro=redhat-9.9"
+    expired_at: 2026-12-11
+    owner: uzaira0
+    rechecked: 2026-11-27
+    statement: >-
+      Red Hat tracks the SRP server mechanism in bug 2574071. In both shipped
+      database images the SASL plugin directory contains only libanonymous and
+      libsasldb. The SRP plugin is absent and the deployment supplies no
+      alternate SASL plugin path. Recheck on a base or plugin change.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3?arch=amd64&distro=debian-13.7"
+    expired_at: 2026-12-12
+    owner: uzaira0
+    rechecked: 2026-11-27
+    statement: >-
+      The Fluent Bit 5.2.0 monitoring configuration receives TCP Forward and
+      local log files and sends JSON over plain HTTP to VictoriaLogs. Its
+      health endpoint serves plain HTTP. No configured input or output opens
+      a QUIC connection. The executable imports ordinary TLS methods. The
+      image's libcurl does import the QUIC client method, but the configured
+      HTTP output uses Fluent Bit's TCP HTTP client. Recheck for a transport
+      change or a Debian fix.
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3?arch=amd64&distro=debian-13.7"
+    expired_at: 2026-12-13
+    owner: uzaira0
+    rechecked: 2026-11-27
+    statement: >-
+      This finding affects an OpenSSL QUIC server. Fluent Bit's configured
+      listeners are TCP Forward and plain HTTP health and metrics. The HTTP
+      output connects to VictoriaLogs over TCP. The executable has no
+      imported QUIC listener method. Recheck when the monitoring image or
+      listener configuration changes or Debian publishes a fix.
   - id: CVE-2026-89407
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
