@@ -5,6 +5,56 @@ matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chron
 One bundle per calendar day: a same-day suffix such as `-2` is a semver prerelease and
 would sort below the day's release, so `./chronicle update` would refuse it.
 
+## [2026.11.28]
+
+Server, dashboard and self-host bundle, updated in place from 2026.11.16, 2026.11.12 or 2026.11.2
+with `./chronicle update`. There is no operator step and no new Android build.
+
+### Fixed
+
+- Self-host: `./chronicle check`, `doctor`, `up` and the 15-minute reconcile failed with
+  `[Errno 13] Permission denied` and "database storage does not meet encryption readiness" on a
+  server where the account that runs Chronicle cannot enter Docker's data directory (on RHEL,
+  `/var/lib/docker` is root-only) and Python is 3.13 or older. It began once the database volume
+  existed, so setup and the first `up` had passed, and it ended the check before the recorded
+  storage waiver was read. The running stack and its backups were not affected. The check now
+  counts a directory it cannot enter as "encryption not confirmed" and goes on to the waiver.
+  `./chronicle update` on an affected server installs this release: the installed updater does
+  not run that check before it hands over to the new one.
+- Self-host: the same permission error no longer ends `./chronicle check` inside the backup
+  checks. An unreadable backup directory, keyring copy or rollback dump is reported as that
+  check's own failure, and the backup disk estimate says that it could not be measured.
+
+### Security
+
+- Self-host: the database and backup images carry Red Hat's fixed krb5-libs 1.21.1-10.el9_9.2,
+  the fix for the 14 MIT Kerberos advisories that 2026.11.16 carried with waivers, and Red Hat's
+  fixed expat 2.5.0-9.el9_9.8 (CVE-2026-115506).
+- Self-host: the log shipper (Fluent Bit) image is the vendor's 5.2.0 as rebuilt on 17 November
+  2026. It carries Debian's current security builds of libpq5, zlib1g, libbrotli1 and
+  libcurl4t64, which 2026.11.16 installed over 5.1.3 itself or, for libpq5, carried with waivers.
+- Self-host: the backend, web edge (Caddy), frontend and Grafana images carry Alpine's zlib 1.4-r0
+  and OpenSSL 3.5.9-r1.
+- Still open, each with its reason, recheck date and expiry in `.trivyignore.yaml`:
+  - zstd in the Fluent Bit image (CVE-2026-124851, entry ends 5 December). The vendor image does
+    not have Debian's fixed libzstd1 yet, and no Fluent Bit release has a fixed copy of the
+    decompressor that is built into the program. A zstd-compressed log message reaches that copy
+    only through the log port, which is published on the server's loopback address and exists
+    only with monitoring switched on.
+  - Two OpenSSL QUIC flaws in the same image (CVE-2026-107494, CVE-2026-124709), which opens no
+    QUIC connection.
+  - cyrus-sasl in the database and backup images (CVE-2026-129483): the flaw is in the SRP
+    plugin, which neither image contains.
+  - MIT Kerberos, libcurl and libsystemd in the Fluent Bit image (Debian has no fixed build) and
+    expat CVE-2026-76641 in the database and backup images (Red Hat has no fixed build).
+
+### Changed
+
+- The backend image installs `gettext-envsubst` alone, not all of gettext: eight packages fewer.
+- The operator CLI's tests run under the oldest supported Python that is installed (3.9 to 3.13)
+  and include a directory the test account cannot enter. Newer Pythons hide that permission
+  error, which is how the storage-check fault passed every earlier test.
+
 ## [2026.11.16]
 
 Server, dashboard and self-host bundle, updated in place from 2026.11.12 or from 2026.11.2 with
