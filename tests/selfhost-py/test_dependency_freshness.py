@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -41,28 +42,37 @@ class DependencyFreshnessTests(unittest.TestCase):
                     self.assertNotEqual(0, result.returncode)
 
     def test_a_newer_postgres_major_is_reported_major_behind(self):
+        # 2026-11-28: listing postgres-percona under freshness.accepted_behind turned this test red while the
+        # reporter was right. Whether a lag is accepted is the manifest's choice, so the test answers that one
+        # query itself and checks both answers.
         pin = yaml.safe_load((ROOT / 'toolchain-manifest.yaml').read_text())['postgres']['image'].rsplit(':', 1)[1]
         newer = str(int(pin.split('.', 1)[0]) + 1) + '.0.1-1'
+        yq = shutil.which('yq')
+        self.assertTrue(yq, 'yq is not on PATH')
         with tempfile.TemporaryDirectory() as folder:
             commands = Path(folder)
-            # Docker Hub's name filter is a substring match; answer each query with the tags it would return.
-            scripts = {
-                'gh': '#!/bin/sh\nprintf v1.0.0\\n\n',
-                'curl': '#!/bin/sh\ncase "$*" in *percona/percona-distribution-postgresql*name=' + newer.split('.')[0]
-                        + '.*) printf \'{"results":[{"name":"' + newer + '"}]}\';; '
-                        + '*percona/percona-distribution-postgresql*) printf \'{"results":[{"name":"' + pin + '"}]}\';; '
-                        + '*) printf "<version>1.0.0</version>";; esac\n',
-            }
-            for name, script in scripts.items():
-                path = commands / name
-                path.write_text(script)
-                path.chmod(0o755)
-            result = subprocess.run(['bash', str(ROOT / 'scripts/deps-freshness.sh'), '--json'],
-                env=dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH']),
-                capture_output=True, text=True, timeout=30)
-            rows, _ = json.JSONDecoder().raw_decode(result.stdout)
-            postgres = next(row for row in rows if row['name'] == 'postgres-percona')
-            self.assertEqual((newer, 'MAJOR-BEHIND'), (postgres['latest'], postgres['status']))
+            for accepted, status in (('', 'MAJOR-BEHIND'), ('postgres-percona', 'major-behind (accepted)')):
+                # Docker Hub's name filter is a substring match; answer each query with the tags it would return.
+                scripts = {
+                    'gh': '#!/bin/sh\nprintf v1.0.0\\n\n',
+                    'curl': '#!/bin/sh\ncase "$*" in *percona/percona-distribution-postgresql*name=' + newer.split('.')[0]
+                            + '.*) printf \'{"results":[{"name":"' + newer + '"}]}\';; '
+                            + '*percona/percona-distribution-postgresql*) printf \'{"results":[{"name":"' + pin + '"}]}\';; '
+                            + '*) printf "<version>1.0.0</version>";; esac\n',
+                    'yq': '#!/bin/sh\ncase "$*" in *freshness.accepted_behind*) printf "%s\\n" "' + accepted + '"; exit 0;; esac\n'
+                          + 'exec "' + yq + '" "$@"\n',
+                }
+                for name, script in scripts.items():
+                    path = commands / name
+                    path.write_text(script)
+                    path.chmod(0o755)
+                with self.subTest(accepted=accepted):
+                    result = subprocess.run(['bash', str(ROOT / 'scripts/deps-freshness.sh'), '--json'],
+                        env=dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH']),
+                        capture_output=True, text=True, timeout=30)
+                    rows, _ = json.JSONDecoder().raw_decode(result.stdout)
+                    postgres = next(row for row in rows if row['name'] == 'postgres-percona')
+                    self.assertEqual((newer, status), (postgres['latest'], postgres['status']))
 
     def test_the_database_image_may_trail_a_newer_build_only_for_the_limit(self):
         # 2026-11-13: 18.6.1-4 against 18.7.1-1 was "minor-behind" and nothing else; the image scan has no

@@ -79,6 +79,10 @@ flyway:
 freshness:
   accepted_behind:
     - flyway             # 12/13 changed licensing terms; review before moving
+    # PostgreSQL 19 (Percona 19.0.1-2, postgres 19.0-alpine; seen 2026-11-28). A new major changes the data
+    # directory format: it moves in a release of its own, with the dump-and-restore upgrade and its drill.
+    - postgres-percona
+    - postgres-keycloak
   # A direct chronicle-web dependency whose newest registry release is older than this is treated
   # as unmaintained and fails deps-freshness (scripts/web_dependency_age.py), unless it is listed in
   # web_stale_accepted as {name, reason, expires: YYYY-MM-DD}. Expired or stale entries also fail.
