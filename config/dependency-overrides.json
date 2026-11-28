@@ -377,5 +377,25 @@
       "CVE-2026-118380",
       "CVE-2026-119079"
     ]
+  },
+  "selfhost/Dockerfile.backup::expat": {
+    "pin": "expat-2.5.0-9.el9_9.8",
+    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed expat RPM (base: 2.5.0-9.el9_9.4; RHSA-2026:100679 of 2026-11-20 fixes CVE-2026-115506 with 2.5.0-9.el9_9.8); the exact NEVRA selects the UBI build. UBI 9 appstream served it with file time 2026-11-19 14:59 UTC; pinned on 2026-11-26, past its 7 days.",
+    "remove_when": "Remove when the pinned Percona base rpm query reports expat-2.5.0-9.el9_9.8 or newer without an upgrade.",
+    "reviewed_on": "2026-11-26",
+    "review_after": "2026-12-26",
+    "recorded_advisories": [
+      "CVE-2026-115506"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::expat": {
+    "pin": "expat-2.5.0-9.el9_9.8",
+    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed expat RPM (base: 2.5.0-9.el9_9.4; RHSA-2026:100679 of 2026-11-20 fixes CVE-2026-115506 with 2.5.0-9.el9_9.8); the exact NEVRA selects the UBI build. UBI 9 appstream served it with file time 2026-11-19 14:59 UTC; pinned on 2026-11-26, past its 7 days.",
+    "remove_when": "Remove when the pinned Percona base rpm query reports expat-2.5.0-9.el9_9.8 or newer without an upgrade.",
+    "reviewed_on": "2026-11-26",
+    "review_after": "2026-12-26",
+    "recorded_advisories": [
+      "CVE-2026-115506"
+    ]
   }
 }

@@ -217,7 +217,7 @@ bind-mounted into the `RUN` that uses them:
 |---|---|---|---|
 | `apk-install-aged.sh BRANCH [--add N...] [--pin N=V...] [--upgrade N=V...]` | backend, frontend, caddy, grafana runtime stages | `--pin`: each added package and each dependency the base lacks; `--upgrade`: newer versions of base packages | the APK index build time `t:` (`dl-cdn.alpinelinux.org/alpine/<branch>/{main,community}/x86_64/APKINDEX.tar.gz`) |
 | `apt-install-aged.sh DISTRO SNAPSHOT [--https] [--download] [--add N...] [--pin N=V...] [--upgrade N=V...]` | backend builder (Ubuntu), backup builder (Debian); the dependency sandbox images `scripts/sandbox/Dockerfile.{deps,gate}` (Debian) and `Dockerfile.jdk` (Ubuntu) | the full resolved closure, exact versions | Debian: `first_seen` of the amd64 (or all) binary from `snapshot.debian.org/mr/binary/<pkg>/<ver>/binfiles?fileinfo=1`; Ubuntu: `date_published` from Launchpad `getPublishedBinaries` (amd64) |
-| `dnf-upgrade-aged.sh RELEASE --upgrade N=V-R...` | backup and postgres (Percona/UBI 9), when the base lacks a fixed RHEL build; one pin at present, krb5-libs (see below) | each fixed RHEL build, exact | UBI 9 `repodata/*-primary.xml.gz` `<time file= build=>`: the later of the two |
+| `dnf-upgrade-aged.sh RELEASE --upgrade N=V-R...` | backup and postgres (Percona/UBI 9), when the base lacks a fixed RHEL build; two pins at present, krb5-libs and expat (see below) | each fixed RHEL build, exact | UBI 9 `repodata/*-primary.xml.gz` `<time file= build=>`: the later of the two |
 
 `scripts/check-dependency-age.py` reads these pins from every Dockerfile (module `scripts/os_packages.py`)
 as `apk:v3.24/<name>`, `deb:debian/<name>` / `deb:ubuntu/<name>` and `rpm:el9/<name>` entries and
@@ -284,7 +284,8 @@ backend builder's against the arm64 index of the same snapshot and requires the 
   build the base lacks comes back as a `dnf-upgrade-aged.sh el9 --upgrade NAME=VERSION-RELEASE` call with
   its override record, once UBI serves that build and it has aged. The first one since is krb5-libs
   1.21.1-10.el9_9.2, in both Dockerfiles since 2026-11-20: UBI did not serve it on 2026-11-16, and its
-  file time there is 2026-11-12 15:08 UTC.
+  file time there is 2026-11-12 15:08 UTC. The second is expat 2.5.0-9.el9_9.8 (RHSA-2026:100679, the fix
+  for CVE-2026-115506), in both since 2026-11-26; its file time there is 2026-11-19 14:59 UTC.
 - **Debian and Ubuntu keep every version in their snapshots, but snapshot.debian.org is not always
   up.** It answered HTTP 503/504 to every request between 07:18 and 07:31 UTC on 2026-11-06, while
   `snapshot.ubuntu.com` answered at once. So builds do not depend on a snapshot alone: the apt

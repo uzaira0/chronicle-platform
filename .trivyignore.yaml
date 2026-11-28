@@ -191,22 +191,27 @@ vulnerabilities:
       18.7.1-1 is the newest image.
   - id: CVE-2026-76641
     purls:
-      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.4?arch=x86_64&distro=redhat-9.9"
+      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"
     expired_at: 2026-12-11
     owner: uzaira0
-    rechecked: 2026-11-16
+    rechecked: 2026-11-26
     statement: >-
-      Postgres and backup images (pinned Percona 18.7.1-1 base, which ships expat 2.5.0-9.el9_9.4, the only
-      build UBI 9 serves; Trivy reports this advisory on it, status affected; Red Hat lists no fix). The flaw
-      is an out-of-bounds read in parsers created with XML_ExternalEntityParserCreate.
+      Postgres and backup images: expat 2.5.0-9.el9_9.8, upgraded on 2026-11-26 from the pinned Percona
+      18.7.1-1 base's 2.5.0-9.el9_9.4 for CVE-2026-115506 (RHSA-2026:100679); Red Hat lists RHEL 9 expat as
+      affected by this advisory, with no fix. The flaw is an out-of-bounds read in parsers created with
+      XML_ExternalEntityParserCreate.
       expat cannot be removed: dbus-broker (required by systemd) and python3-libs need it. In these images
       libexpat is linked only by xmlwf, dbus-broker-launch and the Python 3.9 pyexpat module; none of those
-      programs is an entrypoint. selfcheck.py and the dump verifier run without loading pyexpat. restore.sh
-      imports chronicle_ops.verify for one constant, which loads plistlib and so pyexpat, but creates no parser
-      there (the import probe is described under CVE-2026-115506). PostgreSQL's XML functions use libxml2. No
+      programs is an entrypoint. Python, by import probe reading /proc/self/maps: chronicle_ops.common, .dump,
+      .receipts, .release, .startup and /selfcheck.py load no pyexpat (2026-11-16; .images on 2026-11-12, same
+      Python 3.9.25 modules); restore.sh imports chronicle_ops.verify for one constant, which loads plistlib
+      and so maps libexpat, but the module's only parser call (plistlib.loads, verify.py:327) is in the macOS
+      branch of verify_backup_storage and reads diskutil's output. PostgreSQL's XML functions use libxml2. No
       untrusted XML reaches libexpat. Drop when RHEL ships a fixed expat.
       Rechecked 2026-11-16 on the images built from the 18.7.1-1 base (ELF listing of both; libcomps, a
       fourth user in the 18.6.1-4 images, is not in this base).
+      Rechecked 2026-11-26: Red Hat's security data lists RHEL 9 expat as affected, no fixed build; the
+      upgrade to 2.5.0-9.el9_9.8 does not change which files link libexpat (the base's ELF files).
 # Newest-vendor-image findings reviewed 2026-10-06; exact package/binary scopes.
   - id: CVE-2026-14456
     purls:
@@ -727,28 +732,6 @@ vulnerabilities:
       the pin can move from 2026-11-30 14:24 UTC (v0.61.0) or 2026-12-02 20:47 UTC (v0.61.1), which ends this entry.
       Their binary carries google.golang.org/grpc v1.83.1: the entry for CVE-2026-84445 names v1.81.1 and has to be
       rechecked for it with the move.
-  - id: CVE-2026-115506
-    purls:
-      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.4?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-02
-    owner: uzaira0
-    rechecked: 2026-11-16
-    statement: >-
-      Postgres and backup images (pinned Percona 18.7.1-1 base): expat 2.5.0-9.el9_9.4, the build UBI 9
-      carries since 2026-10-21 and the base ships; Red Hat lists no fixed build and Trivy reports it as
-      affected. The flaw is CPU exhaustion when libexpat parses a document with a large DTD and nested entity
-      expansions.
-      Checked 2026-11-16 on both linux/amd64 images built from that base by listing every ELF file's
-      DT_NEEDED entries: libexpat.so.1 is needed only by /usr/bin/xmlwf, /usr/bin/dbus-broker-launch and
-      Python 3.9's pyexpat module, and it cannot be removed (rpm -q --whatrequires 'libexpat.so.1()(64bit)' in
-      the base, less what the Dockerfiles remove: dbus-broker, expat, python3-libs). No entrypoint or script
-      under selfhost/ runs xmlwf or dbus-broker, and the postgres binary does not load libexpat. Python, by
-      import probe reading /proc/self/maps: chronicle_ops.common, .dump, .receipts, .release, .startup and
-      /selfcheck.py load no pyexpat (2026-11-16; .images on 2026-11-12, same Python 3.9.25 modules);
-      restore.sh imports chronicle_ops.verify for one constant, which loads plistlib and so maps libexpat, but
-      the module's only parser call (plistlib.loads, verify.py:327) is in the macOS branch of
-      verify_backup_storage and reads diskutil's output. No document from outside reaches libexpat. Drop when
-      RHEL ships a fixed expat.
   - id: CVE-2026-112315
     purls:
       - "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u1?arch=amd64&distro=debian-13.7"
