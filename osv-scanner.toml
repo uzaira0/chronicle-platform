@@ -9,8 +9,8 @@ name = "io.netty:netty-codec"
 version = "4.1.93.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-11-27
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-22
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-27: AGP remains at 9.0.1. The waived version remains in its verification catalog and is absent from the app runtime lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-codec"
@@ -25,8 +25,8 @@ name = "io.netty:netty-codec-http"
 version = "4.1.93.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-11-27
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-22
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-27: AGP remains at 9.0.1. The waived version remains in its verification catalog and is absent from the app runtime lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-codec-http"
@@ -41,8 +41,8 @@ name = "io.netty:netty-codec-http2"
 version = "4.1.93.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-11-27
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-22
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-27: AGP remains at 9.0.1. The waived version remains in its verification catalog and is absent from the app runtime lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-codec-http2"
@@ -105,16 +105,16 @@ name = "com.google.protobuf:protobuf-java"
 version = "3.24.4"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-11-27
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-24
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-27: AGP remains at 9.0.1. The waived version remains in its verification catalog and is absent from the app runtime lockfile."
 
 [[PackageOverrides]]
 name = "com.google.protobuf:protobuf-kotlin"
 version = "3.24.4"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-11-27
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-24
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-27: AGP remains at 9.0.1. The waived version remains in its verification catalog and is absent from the app runtime lockfile."
 
 [[PackageOverrides]]
 name = "org.apache.httpcomponents:httpclient"
