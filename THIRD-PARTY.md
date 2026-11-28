@@ -37,9 +37,7 @@ project from the pinned Percona Distribution for PostgreSQL image (https://githu
 with unused packages removed.
 
 `ghcr.io/uzaira0/chronicle-selfhost-fluentbit` (monitoring overlay) is the pinned Fluent Bit image
-(Apache-2.0, https://github.com/fluent/fluent-bit) with Debian's security builds of libbrotli1 (MIT),
-libcurl4t64 (curl license, MIT-style), libpq5 (PostgreSQL License) and zlib1g (zlib license) in place of
-the shipped ones.
+(Apache-2.0, https://github.com/fluent/fluent-bit) with a non-root default user.
 
 | Image | Used by | Upstream |
 |---|---|---|

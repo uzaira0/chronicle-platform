@@ -33,10 +33,12 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'selfhost'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import itertools
 
 import os_packages
 from chronicle_ops.images import SOURCE_IMAGES
+from fixture_images import DEBIAN_13_SLIM
 
 spec = importlib.util.spec_from_file_location('check_dependency_age', ROOT / 'scripts/check-dependency-age.py')
 gate = importlib.util.module_from_spec(spec)
@@ -83,10 +85,11 @@ class ReleaseDockerfileTests(unittest.TestCase):
                     self.assertTrue(all('=' in w for w in sections['pin'] + sections['upgrade']))
                     self.assertTrue(call.stage_from and '@sha256:' in call.stage_from, call.stage_from)
         # backend (builder apt, runtime apk), frontend, caddy, grafana, backup (builder apt, runtime dnf),
-        # fluentbit, postgres (dnf). The backup and postgres runtime stages had no dnf-upgrade-aged.sh call from
+        # postgres (dnf). The backup and postgres runtime stages had no dnf-upgrade-aged.sh call from
         # 2026-11-16, when the 18.7.1-1 base shipped every build the calls pinned, to 2026-11-20, when Red Hat's
-        # fixed krb5-libs had aged: 9 calls again, not 7.
-        self.assertEqual(9, calls)
+        # fixed krb5-libs had aged. The fluentbit image's Debian stage (one apt call) went on 2026-11-26 with
+        # Fluent Bit 5.2.0, which carries the builds it unpacked: 8 calls.
+        self.assertEqual(8, calls)
 
     def test_each_helper_exists_and_is_posix_sh(self):
         for helper in os_packages.HELPERS:
@@ -528,8 +531,7 @@ class DnfHelperTests(unittest.TestCase):
         self.assertNotIn('not found', result.stderr)
 
     def test_a_base_without_the_package_manager_fails_and_is_not_indeterminate(self):
-        debian = re.search(r'^FROM (debian:13-slim@sha256:[0-9a-f]{64}) AS', (ROOT / 'selfhost/Dockerfile.fluentbit').read_text(),
-                           re.MULTILINE).group(1)
+        debian = DEBIAN_13_SLIM
         result = self.run_helper('el9', '--upgrade', 'expat=2.5.0-6.el9_8.7', image=debian)
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn('microdnf is not in the base image', result.stderr)
@@ -647,11 +649,10 @@ class ApkHelperTests(unittest.TestCase):
 @unittest.skipUnless(docker_ready(), 'needs a running Docker daemon')
 class AptHelperTests(unittest.TestCase):
     """apt-install-aged.sh --https: the snapshot over HTTPS, through HTTPS_PROXY (the sandbox's proxy
-    admits only CONNECT to port 443), in the fluentbit stage's pinned Debian base, with no network."""
+    admits only CONNECT to port 443), in a pinned bare Debian 13 base, with no network."""
 
     def test_https_points_every_snapshot_source_at_https_and_apt_at_the_proxy(self):
-        base = re.search(r'^FROM (debian:13-slim@sha256:[0-9a-f]{64}) AS', (ROOT / 'selfhost/Dockerfile.fluentbit').read_text(),
-                         re.MULTILINE).group(1)
+        base = DEBIAN_13_SLIM
         helper = ROOT / 'selfhost/os-packages/apt-install-aged.sh'
         probe = ('sh /h.sh debian 20261023T000000Z --https --resolve curl >/dev/null 2>&1; '
                  'cat /etc/apt/sources.list.d/snapshot-* /etc/apt/apt.conf.d/90apt-install-aged-proxy')
@@ -668,8 +669,7 @@ class AptHelperTests(unittest.TestCase):
         # apt verifies TLS with OpenSSL's default store, and debian:13-slim has none (no /usr/lib/ssl): on
         # 2026-11-14 scripts/os-package-pins.py could not resolve this stage ("certificate verify failed" on
         # every snapshot source) although its CA bundle was mounted, until apt was told to read that file.
-        base = re.search(r'^FROM (debian:13-slim@sha256:[0-9a-f]{64}) AS', (ROOT / 'selfhost/Dockerfile.fluentbit').read_text(),
-                         re.MULTILINE).group(1)
+        base = DEBIAN_13_SLIM
         helper = ROOT / 'selfhost/os-packages/apt-install-aged.sh'
         probe = ('sh /h.sh debian 20261023T000000Z --https --resolve curl >/dev/null 2>&1; '
                  'cat /etc/apt/apt.conf.d/90apt-install-aged-ca')

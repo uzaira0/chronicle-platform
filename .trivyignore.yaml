@@ -107,7 +107,7 @@ vulnerabilities:
     owner: uzaira0
     rechecked: 2026-11-20
     statement: >-
-      libcurl in the pinned fluent-bit 5.1.3 image (libcurl4t64 8.14.1-2+deb13u7); Debian has no fix yet. SFTP/SCP host
+      libcurl in the pinned fluent-bit image (5.2.0 from 2026-11-26, 5.1.3 before; libcurl4t64 8.14.1-2+deb13u7 in both); Debian has no fix yet. SFTP/SCP host
       verification; Chronicle's fluent-bit uses forward/tail inputs and its own http output to
       victorialogs, never curl URLs. Drop when the fluent-bit image carries a fixed libcurl.
       Rechecked 2026-11-06: fluent-bit 5.1.5 is the newest release and adds libcurl findings, so 5.1.3 stays; Debian lists no fix.
@@ -154,7 +154,7 @@ vulnerabilities:
     owner: uzaira0
     rechecked: 2026-11-20
     statement: >-
-      Same libcurl (8.14.1-2+deb13u7) in fluent-bit 5.1.3, no Debian fix; connection reuse logic. Not used by any
+      Same libcurl (8.14.1-2+deb13u7) in fluent-bit 5.2.0 (from 2026-11-26) as in 5.1.3, no Debian fix; connection reuse logic. Not used by any
       configured fluent-bit input or output.
       Rechecked 2026-11-06: fluent-bit 5.1.5 is the newest release and adds libcurl findings, so 5.1.3 stays; Debian lists no fix.
       Rechecked 2026-11-20: Debian still has no fixed build for trixie (security tracker: 8.14.1-2+deb13u7
@@ -167,7 +167,7 @@ vulnerabilities:
     owner: uzaira0
     rechecked: 2026-11-20
     statement: >-
-      libsystemd0 in fluent-bit 5.1.3, no Debian fix; local privilege escalation through
+      libsystemd0 in fluent-bit 5.2.0 (from 2026-11-26) as in 5.1.3, no Debian fix; local privilege escalation through
       systemd-homed, which does not run in the container (fluent-bit is PID 1, no systemd).
       Rechecked 2026-11-06: fluent-bit 5.1.5 is the newest release and adds libcurl findings, so 5.1.3 stays; Debian lists no fix.
       Rechecked 2026-11-20: Debian still has no fixed build for trixie (security tracker: 257.13-1~deb13u1
@@ -595,7 +595,8 @@ vulnerabilities:
     statement: >-
       MIT krb5 in four images: krb5-libs 1.21.1 in the postgres and backup images (1.21.1-10.el9_8.1 in the
       pinned Percona 18.7.1-1 base), Debian 13.7's four krb5 library packages in the fluentbit image
-      (fluent/fluent-bit 5.1.3) and krb5-libs 1.22.1 in ghcr.io/google/cadvisor v0.60.6 (monitoring overlay).
+      (fluent/fluent-bit 5.2.0 from 2026-11-26, 5.1.3 before) and krb5-libs 1.22.1 in
+      ghcr.io/google/cadvisor v0.60.6 (monitoring overlay).
       No distribution listed a fixed build on 2026-11-12. Red Hat's is 1.21.1-10.el9_9.2 now (Trivy database
       of 2026-11-15), and the UBI 9 repositories, the only ones the base is configured for, served
       1.21.1-10.el9_8.1 on 2026-11-16 (baseos primary.xml), so there was nothing to install. The advisory is a read overrun in the ASN.1 decoder when a KDC reads an unauthenticated request; no
@@ -761,7 +762,8 @@ vulnerabilities:
     statement: >-
       MIT krb5 in four images: krb5-libs 1.21.1 in the postgres and backup images (1.21.1-10.el9_8.1 in the
       pinned Percona 18.7.1-1 base), Debian 13.7's four krb5 library packages in the fluentbit image
-      (fluent/fluent-bit 5.1.3) and krb5-libs 1.22.1 in ghcr.io/google/cadvisor v0.60.6 (monitoring overlay).
+      (fluent/fluent-bit 5.2.0 from 2026-11-26, 5.1.3 before) and krb5-libs 1.22.1 in
+      ghcr.io/google/cadvisor v0.60.6 (monitoring overlay).
       No distribution listed a fixed build on 2026-11-12; Red Hat's is 1.21.1-10.el9_9.2 now, which UBI 9 did
       not serve on 2026-11-16 (see CVE-2026-107364). The flaw is a memory leak when kadmind fails to decode an RPCSEC_GSS message
       (lib/rpc/authgss_prot.c, built into libgssrpc). Checked 2026-11-12 on the linux/amd64 images by listing
@@ -1031,7 +1033,8 @@ vulnerabilities:
 #     the one binary package of that source in the fluent-bit image (38 entries). Four went on 2026-11-14, when
 #     Debian marked postgresql-17 as not affected by them. The other 34 went on 2026-11-20: Debian's fixed build
 #     (DSA-6625-1, libpq5 17.12-0+deb13u1, first seen 2026-11-13 09:59 UTC) had passed its 7 days as a new
-#     pinned name and selfhost/Dockerfile.fluentbit replaces the vendor image's libpq5 with it.
+#     pinned name and selfhost/Dockerfile.fluentbit replaced the vendor image's libpq5 with it, until
+#     Fluent Bit 5.2.0 (pinned 2026-11-26) shipped that build itself.
 # The database itself was another matter: the postgres and backup images ran Percona's PostgreSQL 18.6, which
 # these advisories do affect, and Trivy reported none of them there (it listed percona-postgresql18-server
 # 18.6-1.el9 among the packages and has no advisory for Percona's builds). That was fixed on 2026-11-16 by moving

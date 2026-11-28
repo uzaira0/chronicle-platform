@@ -33,6 +33,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixture_images import DEBIAN_13_SLIM
+
 CANARY = 'ghp_canaryCanaryCanaryCanaryCanary0000'
 spec = importlib.util.spec_from_file_location('dependency_gate_runner', ROOT / 'scripts/dependency-gate-runner.py')
 runner = importlib.util.module_from_spec(spec)
@@ -86,8 +89,7 @@ class SandboxTests(unittest.TestCase):
         """scripts/os-package-pins.py resolves apt pins inside each Dockerfile's own base image: root
         (apt-get update), only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID (apt drops to _apt to
         download; CapEff 0xcb), and not the shared package cache the other sandbox images write."""
-        base = re.search(r'^FROM (debian:13-slim@sha256:[0-9a-f]{64}) AS', (ROOT / 'selfhost/Dockerfile.fluentbit').read_text(),
-                         re.MULTILINE).group(1)
+        base = DEBIAN_13_SLIM
         probe = 'id -u; grep CapEff /proc/self/status; test -e /cache && echo CACHE-MOUNTED; env'
         result = self.run_sandbox('sh', '-c', probe, extra=('--base-image', base))
         self.assertEqual(0, result.returncode, result.stderr)
