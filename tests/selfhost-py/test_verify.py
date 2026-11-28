@@ -310,7 +310,7 @@ class VerifyCredentialsTests(unittest.TestCase):
                  patch("chronicle_ops.verify.verify_backup_storage", return_value=0), patch("chronicle_ops.verify.time.sleep"), \
                  patch("chronicle_ops.verify.verify_database_storage", return_value=0), patch("chronicle_ops.verify.verify_core_network"), \
                  patch.object(Path, "is_dir", return_value=True), patch.object(Path, "is_file", return_value=True), \
-                 patch.object(Path, "iterdir", return_value=[]), patch("chronicle_ops.verify.os.access", return_value=True), patch.object(Path, "stat", lambda path, *a, **kw: original_stat(path, *a, **kw) if path == canary.path else SimpleNamespace(st_mode=0o700, st_size=1)), \
+                 patch.object(Path, "iterdir", return_value=[]), patch("chronicle_ops.verify.os.access", return_value=True), patch.object(Path, "stat", lambda path, *a, **kw: original_stat(path, *a, **kw) if path == canary.path else SimpleNamespace(st_mode=0o40700, st_size=1)), \
                  patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(verify([]), expected, output.getvalue())
                 self.assertGreater(state.uploads, capacity)
@@ -475,7 +475,13 @@ class VerifyMessagesTests(unittest.TestCase):
             return 0, code + (' 128' if '%{http_code} %{size_download}' in args else '')
         replies = [query if isinstance(query, BaseException) else SimpleNamespace(returncode=query[0], stdout=query[1])
                    for query in queries]
-        with patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': '/backups'}, clear=True), \
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        if keyring:
+            path = Path(folder.name) / 'keyring' / 'chronicle-keyring.per'
+            path.parent.mkdir()
+            path.write_bytes(bytes(keyring_size))
+        with patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': folder.name}, clear=True), \
              patch('chronicle_ops.verify.read_env', return_value=settings), patch('chronicle_ops.verify.curl', curl), \
              patch('chronicle_ops.verify.compose', side_effect=replies), \
              patch('chronicle_ops.verify.verify_database_privileges', return_value=privileges), \
@@ -484,8 +490,6 @@ class VerifyMessagesTests(unittest.TestCase):
              patch('chronicle_ops.verify.verify_backup_storage', return_value=backup_storage_status), \
              patch('chronicle_ops.verify.verify_database_storage', return_value=database_storage_status), \
              patch('chronicle_ops.verify.verify_core_network'), \
-             patch.object(Path, 'is_dir', return_value=False), patch.object(Path, 'is_file', return_value=keyring), \
-             patch.object(Path, 'stat', return_value=SimpleNamespace(st_size=keyring_size)), \
              patch('sys.stdout', new_callable=io.StringIO) as output:
             status = verify([])
         return status, output.getvalue()

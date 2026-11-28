@@ -150,6 +150,13 @@ source "$1"
             self.assertEqual(0, rollback(old, '/backups/pre-upgrade.sql.gz', 'a' * 64, True))
             self.assertIn('cannot date rollback dump /backups/pre-upgrade.sql.gz', errors.getvalue())
 
+    def test_rollback_reports_a_dump_whose_metadata_became_unreadable(self):
+        from chronicle_ops.restore import announce_discarded_data
+        with patch('chronicle_ops.restore.resolve_host_path') as resolved, patch('chronicle_ops.restore.warn') as warn:
+            resolved.return_value.stat.side_effect = PermissionError("directory access changed")
+            announce_discarded_data('/backups', '/backups/rollback.sql.gz')
+        self.assertIn("cannot date rollback dump", warn.call_args.args[0])
+
     def test_failed_first_rollback_journal_write_leaves_no_marker_and_retry_starts(self):
         import errno
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:

@@ -1049,13 +1049,21 @@ job_migration_lint() {
 job_selfhost_python() {
   require_cmd python3 "install Python 3"
   require_cmd uvx "install uv"
+  local python minor
+  for minor in 9 10 11 12 13; do
+    if python="$(command -v "python3.$minor")"; then break; fi
+  done
+  [[ -n "$python" ]] || { echo "selfhost-python requires a local Python 3.9–3.13" >&2; return 1; }
   local coverage_dir="$ROOT_DIR/build/coverage"
+  local CHRONICLE_TEST_TOOL_PYTHON
+  CHRONICLE_TEST_TOOL_PYTHON="$(command -v python3)"
+  export CHRONICLE_TEST_TOOL_PYTHON
   mkdir -p "$coverage_dir"
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SELFHOST_PYTHON_PACKAGE:-$ROOT_DIR/selfhost}:$ROOT_DIR/tests/selfhost-py" \
-    uvx --python "$(command -v python3)" --with-requirements "$ROOT_DIR/requirements-dev.txt" --from coverage==7.6.1 \
+    uvx --python "$python" --with-requirements "$ROOT_DIR/requirements-dev.txt" --from coverage==7.6.1 \
       coverage run --data-file="$coverage_dir/selfhost.coverage" --source="$ROOT_DIR/selfhost" \
       "$ROOT_DIR/tests/selfhost-py/run_suite.py" discover -s "$ROOT_DIR/tests/selfhost-py" -v || return $?
-  uvx --python "$(command -v python3)" --from coverage==7.6.1 \
+  uvx --python "$python" --from coverage==7.6.1 \
     coverage xml --data-file="$coverage_dir/selfhost.coverage" -o "$coverage_dir/coverage.xml"
 }
 

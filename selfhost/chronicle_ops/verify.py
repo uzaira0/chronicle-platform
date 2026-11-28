@@ -223,16 +223,23 @@ def backup_footprint(settings, backups, dump_size=None):
         return (row, "warn", "Backup retention has not been chosen",
                 "Run ./chronicle setup and answer the backup retention questions")
     dumps = {}
-    for directory in ("last", "daily", "weekly", "monthly"):
-        for path in (Path(backups) / directory).glob(value(settings, "POSTGRES_DB", "chronicle") + "-*.sql.gz"):
-            if not path.is_symlink():
-                info = path.stat()
-                dumps[info.st_dev, info.st_ino] = (info.st_mtime, info.st_size)
-    if dump_size is None:
-        if not dumps:
-            return (row, "ok", "No backup yet; the disk estimate appears after the first backup", "none")
-        dump_size = max(dumps.values())[1]
-    disk = os.statvfs(backups)
+    try:
+        for directory in ("last", "daily", "weekly", "monthly"):
+            try:
+                entries = list((Path(backups) / directory).iterdir())
+            except FileNotFoundError:
+                continue
+            for path in entries:
+                if path.match(value(settings, "POSTGRES_DB", "chronicle") + "-*.sql.gz") and not path.is_symlink():
+                    info = path.stat()
+                    dumps[info.st_dev, info.st_ino] = (info.st_mtime, info.st_size)
+        if dump_size is None:
+            if not dumps:
+                return (row, "ok", "No backup yet; the disk estimate appears after the first backup", "none")
+            dump_size = max(dumps.values())[1]
+        disk = os.statvfs(backups)
+    except OSError as error:
+        return (row, "warn", f"Could not measure backup storage: {error}", "Check access to the backup directory")
     free, floor_gib = disk.f_bavail * disk.f_frsize, int(free_disk_floor(settings))
     usable = free - floor_gib * 1024 ** 3
     kept = f"the backup filesystem has {free} bytes free and keeps MIN_FREE_DISK_GIB={floor_gib} GiB in reserve"
@@ -314,11 +321,17 @@ def reviewed_storage_waiver(waiver):
 
 
 def verify_backup_storage(backups, waiver="", subject="backup"):
-    path = Path(backups).resolve()
-    while not path.exists() and path != path.parent:
-        path = path.parent
     encrypted = False
     try:
+        path = Path(backups).resolve()
+        while True:
+            try:
+                path.stat()
+                break
+            except FileNotFoundError:
+                if path == path.parent:
+                    raise
+                path = path.parent
         if sys.platform == "darwin":
             device = run(["df", "-P", str(path)], capture=True)
             if device.returncode == 0:
@@ -344,7 +357,7 @@ def verify_backup_storage(backups, waiver="", subject="backup"):
                         elif not covered:
                             encrypted = False
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        pass
+        encrypted = False
     if encrypted:
         print(f"  {GRN}ok{RST}   {subject} backing device is encrypted")
         return 0
@@ -726,20 +739,31 @@ def verify_mobile_rate_limit(settings, pub, report):
                "the host is less busy", warning=True)
 
 
+def mode_if_present(path):
+    try:
+        return path.stat().st_mode
+    except FileNotFoundError:
+        return 0
+
+
 def verify_configured_backups(settings, report) -> None:
     backups = Path(os.environ["CHRONICLE_OPS_BACKUPS"])
-    if "overlays/backups.yml" in value(settings, "COMPOSE_FILE"):
-        report(verify_backup_storage(backups, value(settings, STORAGE_ENCRYPTION_WAIVER)) == 0,
-               "Backup storage encryption check")
-    if "overlays/backups.yml" in value(settings, "COMPOSE_FILE") and backups.is_dir():
-        print(f"\n{BLD}Database dumps{RST}")
-        mode_bits = stat.S_IMODE(backups.stat().st_mode)
-        report(mode_bits == 0o700, f"{backups} is 0700 — dumps are not readable by other local accounts" if mode_bits == 0o700 else f"{backups} is {mode_bits:o} — every local account can read the full database (want 0700)")
-        unwritable = sum(not os.access(directory, os.W_OK) for directory in [backups, *backups.iterdir()] if directory.is_dir())
-        report(unwritable == 0, "dumps belong to this account — they can be pruned and copied without sudo" if not unwritable else f"{unwritable} director(y/ies) under {backups} are not writable by this account — backups cannot be pruned without sudo")
-    if "overlays/backups.yml" in value(settings, "COMPOSE_FILE"):
-        report(verify_backup(backups, value(settings, "POSTGRES_DB", "chronicle"), value(settings, "BACKUP_SCHEDULE")) == 0,
-               "Backup restore verification")
+    if "overlays/backups.yml" not in value(settings, "COMPOSE_FILE"):
+        return
+    report(verify_backup_storage(backups, value(settings, STORAGE_ENCRYPTION_WAIVER)) == 0,
+           "Backup storage encryption check")
+    try:
+        mode = mode_if_present(backups)
+        if stat.S_ISDIR(mode):
+            print(f"\n{BLD}Database dumps{RST}")
+            mode_bits = stat.S_IMODE(mode)
+            report(mode_bits == 0o700, f"{backups} is 0700 — dumps are not readable by other local accounts" if mode_bits == 0o700 else f"{backups} is {mode_bits:o} — every local account can read the full database (want 0700)")
+            unwritable = sum(not os.access(directory, os.W_OK) for directory in [backups, *backups.iterdir()] if stat.S_ISDIR(mode_if_present(directory)))
+            report(unwritable == 0, "dumps belong to this account — they can be pruned and copied without sudo" if not unwritable else f"{unwritable} director(y/ies) under {backups} are not writable by this account — backups cannot be pruned without sudo")
+    except OSError as error:
+        report(False, f"Could not inspect backup directory permissions: {error}")
+    report(verify_backup(backups, value(settings, "POSTGRES_DB", "chronicle"), value(settings, "BACKUP_SCHEDULE")) == 0,
+           "Backup restore verification")
 
 
 def verify_encryption(settings, report):
@@ -767,8 +791,12 @@ def verify_encryption(settings, report):
             report(plain == 0 and enc > 0, f"all {enc} tables are encrypted (tde_heap)" if plain == 0 and enc > 0 else
                    f"{plain} table(s) still on plain heap" if plain else "No encrypted public tables were found. Check database initialization.")
         keyring = backups / "keyring" / "chronicle-keyring.per"
-        report(keyring.is_file() and keyring.stat().st_size > 0,
-               f"keyring copied into {backups}/keyring" if keyring.is_file() and keyring.stat().st_size > 0 else "The backup keyring copy is missing or empty. Check keyring backup creation before relying on these backups.")
+        try:
+            has_keyring = keyring.is_file() and keyring.stat().st_size > 0
+        except OSError:
+            has_keyring = False
+        report(has_keyring,
+               f"keyring copied into {backups}/keyring" if has_keyring else "The backup keyring copy is missing or empty. Check keyring backup creation before relying on these backups.")
 
 
 

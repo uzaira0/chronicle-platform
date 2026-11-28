@@ -707,7 +707,7 @@ def announce_discarded_data(backups, dump):
     """A rollback after commit replaces live data with an older dump: say how old, before anything changes."""
     try:
         written = resolve_host_path(backups, dump).stat().st_mtime
-    except RestoreError as error:
+    except (OSError, RestoreError) as error:
         warn("cannot date rollback dump {} ({}); the restore step checks it again".format(dump, error))
         return
     age = max(0, int(time.time() - written))

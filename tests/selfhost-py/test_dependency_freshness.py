@@ -75,7 +75,7 @@ class DependencyFreshnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             commands = Path(folder)
             for days, fails in ((limit - 2, False), (limit + 5, True)):
-                pushed = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+                pushed = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
                 answer = json.dumps({'results': [{'name': newer, 'tag_last_pushed': pushed}, {'name': pin}]})
                 scripts = {
                     'gh': '#!/bin/sh\nprintf v1.0.0\\n\n',

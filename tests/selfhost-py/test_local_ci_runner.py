@@ -333,7 +333,7 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                 shutil.copy2(ROOT / name, root / name)
             fixture = root / 'bin'
             fixture.mkdir()
-            calls = self.fake_toolchain(fixture, ('python3', 'docker', 'flock'))
+            calls = self.fake_toolchain(fixture, ('python3', 'python3.9', 'python3.11', 'docker', 'flock'))
             (fixture / 'uvx').write_text('#!/bin/bash\nprintf \'uvx %s\\n\' "$*" >>"$FIXTURE_CALLS"\n'
                                          '[[ "$*" != *"coverage run"* ]] || exit 5\n')
             (fixture / 'uvx').chmod(0o755)
@@ -345,7 +345,9 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                                           DOCKER_HOST='unix:///fixture-engine.sock', CHRONICLE_LOCAL_CI_KEEP_GOING=keep_going),
                                  capture=True, stderr=subprocess.PIPE, timeout=30)
                     self.assertEqual(1 if keep_going == '1' else 5, result.returncode, result.stdout + result.stderr)
-                    self.assertIn('coverage run', calls.read_text().splitlines()[-1])
+                    coverage = calls.read_text().splitlines()[-1]
+                    self.assertIn('coverage run', coverage)
+                    self.assertIn(f'--python {fixture / "python3.9"} ', coverage)
 
     def test_gitleaks_refuses_a_repository_that_is_not_its_own_checkout(self):
         # An uninitialized submodule is an empty directory: git walks up to the root repository,

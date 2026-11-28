@@ -3,6 +3,8 @@ each unless config/image-policy.toml records why (container-infra checklist I1 a
 
 The fixtures are FROM scratch images, so the test needs a Docker daemon but no registry pull.
 """
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +15,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / 'scripts' / 'check-image-policy.py'
+# Repository tooling uses the host Python's TOML reader even when testing the Python 3.9 operator.
+TOOL_PYTHON = os.environ.get('CHRONICLE_TEST_TOOL_PYTHON', sys.executable)
 
 
 def docker_available():
@@ -24,9 +28,11 @@ def docker_available():
 class PolicyFileTests(unittest.TestCase):
     def test_every_shipped_image_has_a_policy_entry(self):
         sys.path.insert(0, str(ROOT / 'selfhost'))
-        import tomllib
         from chronicle_ops.images import SOURCE_IMAGES, bundle_images
-        policy = tomllib.loads((ROOT / 'config/image-policy.toml').read_text())['image']
+        with (ROOT / 'config/image-policy.toml').open('rb') as policy_file:
+            policy = json.loads(subprocess.check_output(
+                [TOOL_PYTHON, '-c', 'import json, sys, tomllib; print(json.dumps(tomllib.load(sys.stdin.buffer)))'],
+                stdin=policy_file))['image']
         vendor = {image.split('@')[0].rsplit(':', 1)[0] for image in
                   bundle_images(ROOT / 'selfhost') - {source.placeholder for source in SOURCE_IMAGES}}
         expected = {source.component for source in SOURCE_IMAGES} | vendor
@@ -54,7 +60,7 @@ class ImagePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='image-policy-') as folder:
             path = Path(folder) / 'policy.toml'
             path.write_text(policy)
-            return subprocess.run([sys.executable, str(CHECK), '--policy', str(path), *pairs],
+            return subprocess.run([TOOL_PYTHON, str(CHECK), '--policy', str(path), *pairs],
                                   capture_output=True, text=True, timeout=300)
 
     GOOD = ['USER 10001:10001', 'HEALTHCHECK CMD ["/bin/service"]']

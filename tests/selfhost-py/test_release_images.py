@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -83,7 +84,8 @@ class ReleaseImageTests(unittest.TestCase):
             output = subprocess.check_output(['docker', *arguments], stderr=subprocess.STDOUT, text=True, timeout=600)
         except subprocess.CalledProcessError as error:
             # CalledProcessError's message omits the output, which is the only place Docker says why.
-            error.add_note(f"docker {' '.join(arguments)} output:\n{(error.output or '')[-4000:]}")
+            if error.output:
+                print(f"docker {' '.join(arguments)} output:\n{error.output[-4000:]}", file=sys.stderr)
             raise
         if arguments[0] == 'build':
             cls.addClassCleanup(cls.docker, 'image', 'rm', arguments[arguments.index('-t') + 1])

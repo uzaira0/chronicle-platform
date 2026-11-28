@@ -44,7 +44,6 @@ class PgTdeFixture(unittest.TestCase):
         cls.folder = tempfile.TemporaryDirectory(prefix="restore-schemas-")
         cls.addClassCleanup(cls.folder.cleanup)
         cls.work = Path(cls.folder.name)
-        (cls.work / "commands").mkdir()
         cls.container = "chronicle-restore-schema-test-" + uuid.uuid4().hex
         cls.start_database()
         cls.addClassCleanup(cls.docker, "rm", "-fv", cls.container)
@@ -100,13 +99,16 @@ class PgTdeFixture(unittest.TestCase):
     def container_path(self, path):
         return self.container_work + "/" + path.relative_to(self.work).as_posix()
 
-    def restore(self, path, backups=None):
+    def restore(self, path, backups=None, command_dir=None):
         restore_file = self.container_path(path)
         digest = self.docker("exec", "--user", "0", self.container, "sha256sum", restore_file).decode().split()[0]
+        search_path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        if command_dir is not None:
+            search_path = self.container_path(command_dir) + ":" + search_path
         result = subprocess.run([
             "docker", "exec", "--user", "0", "-e", "POSTGRES_HOST=127.0.0.1", "-e", "CHRONICLE_RESTORE_ORCHESTRATED=true",
             "-e", "POSTGRES_USER=" + self.database_user,
-            "-e", f"PATH={self.container_work}/commands:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "-e", "PATH=" + search_path,
             "-e", "BACKUPS_DIR=" + (self.container_path(backups) if backups else self.container_work), "-e", "RESTORE_FILE=" + restore_file,
             "-e", "CHRONICLE_RESTORE_TRUSTED_SHA256=" + digest,
             *self.environment, self.container, "bash", "/selfhost/restore.sh"], capture_output=True, text=True, timeout=120)
@@ -143,7 +145,9 @@ class RestoreSchemaTests(PgTdeFixture):
         path = self.dump("pre-mutation.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         for command in ("gzip", "pg_dump", "psql"):
             with self.subTest(command=command):
-                adapter = self.work / "commands" / command
+                command_dir = self.work / ("fail-" + command)
+                command_dir.mkdir()
+                adapter = command_dir / command
                 adapter.write_text("#!/bin/bash\nexit 1\n")
                 adapter.chmod(0o755)
                 calls = []
@@ -153,7 +157,7 @@ class RestoreSchemaTests(PgTdeFixture):
                     if "ps" in args:
                         output = "postgres\nbackend\nweb" if len(calls) == 2 else "postgres"
                     if "run" in args:
-                        result = self.restore(path)
+                        result = self.restore(path, command_dir=command_dir)
                         return SimpleNamespace(returncode=result.returncode, stdout=result.stdout)
                     return SimpleNamespace(returncode=0, stdout=output)
                 state = self.work / ("state-" + command); state.mkdir()
@@ -355,9 +359,10 @@ class RestoreSchemaTests(PgTdeFixture):
                      b"ALTER ROLE chronicle_app SUPERUSER;",
                      b"COPY public.audit (event) FROM '/etc/passwd';",
                      b"CREATE ROLE imported_live_role;")
-        for specimen in specimens:
+        for index, specimen in enumerate(specimens):
             with self.subTest(specimen=specimen):
-                hostile = self.work / "hostile.sql.gz"
+                # Keep each bind-mounted input immutable while the container hashes and reads it.
+                hostile = self.work / f"hostile-{index}.sql.gz"
                 hostile.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(COMPLETE, specimen + b"\n" + COMPLETE)))
                 result = self.restore(hostile)
                 self.assertEqual(EXIT_REJECTED_BEFORE_MUTATION, result.returncode, result.stderr)
@@ -440,17 +445,18 @@ with gzip.open(sys.argv[1], 'rb') as stream:
     def test_producer_failure_cannot_commit_and_rollback_consumes_checkpoint(self):
         path = self.dump("producer.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         self.sql(INSERT_LIVE_AUDIT_SQL)
-        producer = self.work / "commands/gzip"
+        command_dir = self.work / "fail-decompression"
+        command_dir.mkdir()
+        producer = command_dir / "gzip"
         producer.write_text('#!/bin/bash\n/usr/bin/gzip "$@"\n[[ "${1:-}" != -dc ]]\n')
         producer.chmod(0o755)
         self.addCleanup(producer.unlink, missing_ok=True)
         self.environment = ["-e", "CHRONICLE_RESTORE_ROLLBACK=true"]
-        result = self.restore(path)
+        result = self.restore(path, command_dir=command_dir)
         self.assertEqual(EXIT_RESTORE_TRANSACTION_ROLLED_BACK, result.returncode, result.stderr)
         self.assertEqual("2", self.sql(AUDIT_COUNT_SQL))
         self.assertEqual("1", self.sql("SELECT count(*) FROM chronicle_restore_continuity.checkpoint;"))
         self.assert_live_key_preserved()
-        producer.unlink()
         result = self.restore(path)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", self.sql("SELECT to_regnamespace('chronicle_restore_continuity');"))
