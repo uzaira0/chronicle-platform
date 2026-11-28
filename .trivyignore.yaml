@@ -42,6 +42,23 @@ vulnerabilities:
       output connects to VictoriaLogs over TCP. The executable has no
       imported QUIC listener method. Recheck when the monitoring image or
       listener configuration changes or Debian publishes a fix.
+  - id: CVE-2026-124851
+    purls:
+      - "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1?arch=amd64&distro=debian-13.7"
+    expired_at: 2026-12-05
+    owner: uzaira0
+    rechecked: 2026-11-28
+    statement: >-
+      Debian's libzstd1 1.5.7+dfsg-1 in the pinned fluent-bit 5.2.0 image; Debian fixed it in
+      1.5.7+dfsg-1+deb13u1 (DSA-6657-1, in the archive since 2026-11-24 21:57 UTC). The image has no
+      Debian stage to upgrade it in. Only libcurl loads this package, and Chronicle's fluent-bit uses
+      forward/tail inputs and its own http output to victorialogs, never curl URLs. The fluent-bit
+      executable also carries its own zstd 1.5.7 decompressor, which this scan does not report and no
+      Fluent Bit release has patched (5.2.1 has the same file); a zstd-compressed message to the forward
+      input reaches it. The forward port is published on the host's loopback address only, is otherwise
+      on the internal monitoring networks, and exists only with the monitoring overlay. Carried so the
+      storage-check fix can ship. Ends when the image is built with the fixed package and a patched
+      decompressor.
   - id: CVE-2026-89407
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
