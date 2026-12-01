@@ -5,6 +5,118 @@ matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chron
 One bundle per calendar day: a same-day suffix such as `-2` is a semver prerelease and
 would sort below the day's release, so `./chronicle update` would refuse it.
 
+## [2026.12.1]
+
+Server, dashboard and self-host bundle, updated in place from 2026.11.28, 2026.11.16, 2026.11.12
+or 2026.11.2 with `./chronicle update`. The new server applies six database migrations when it
+starts. There is no operator step, except on a server that takes releases from its own mirror
+(see Security), and no new Android build: the oldest supported Android version is unchanged.
+
+### Fixed
+
+- Dashboard: in the "QR enrollment" dialog, an ID that is not registered yet now offers "Register
+  participant and issue link", which registers the participant and then shows the link. Before,
+  the dialog asked for a link for an unknown participant and ended in an error. An ID that breaks
+  the participant ID rule is refused in the dialog. An ID someone else registered meanwhile keeps
+  the link already sent, and the participants page says the ID is already registered; before, the
+  server answered that duplicate with "Internal Server Error".
+- Invitation page (the link a participant opens on the device): an iPhone or iPad gets "Open
+  Chronicle for iPhone or iPad" and a note that the app must already be installed from the link
+  the study team provides; before, only the Android app was offered. The browser tab keeps the
+  invitation, so a reload or a return after installing the app no longer ends in "This study
+  invitation is incomplete or invalid". On Android the page says to come back after installing
+  and tap "Open Chronicle for Android".
+- Dashboard sign-in: browsers can offer to save the dashboard password.
+- Self-host: after an update the deployment reads `.env` in the new release directory; the `.env`
+  in the directory you installed is kept only for a rollback. `./chronicle` now warns when that
+  older file was changed after the active one, and `./chronicle update` prints the `.env` it reads
+  from then on. CONFIGURATION.md and UPGRADE-ROLLBACK.md say the same.
+- Self-host backups across a host clock correction of more than five minutes:
+  - The backup sidecar compares the clock with kernel uptime every minute. After a step it lets
+    an active dump finish, restarts, takes a restore-checked dump and rearms its schedule.
+  - Existing backups are kept for a full retention period counted from the correction, and new
+    daily, weekly and monthly files get a distinct suffix instead of replacing a repeated day.
+    Two dumps in the same second get distinct names under `last/`. The first run after this
+    update counts retention for existing backups from that run.
+  - A database's scheduled copies, and the pre-update and pre-restore safety dumps, are pruned
+    only while its last restore-checked dump is intact.
+  - The startup wait of the backup sidecar and the waits of `./chronicle rotate-secret` use
+    kernel uptime, so a clock step does not shorten or lengthen them.
+- Self-host monitoring: a probe, backup or command-failure time in the future (after the clock was
+  set back) now raises the `probe-stale`, `backup-stale`, `public-probe-down` or `operation-failed`
+  alert instead of hiding it. `backup-stale` uses the time the newest backup passed its restore
+  check, not the file time. `operation-failed` is kept per command, and a later success of that
+  command clears it. Syslog alert reminders resume after the clock is set back.
+- Self-host certificates: `./chronicle up` also checks each certificate's start date. Generated
+  internal certificates that are not yet valid are replaced. When the dashboard's own CA cannot
+  sign (wrong host clock, CA dates or key), the existing dashboard certificate is kept with a
+  warning to check the host clock.
+- Self-host: rollback settings archives, rotation receipts and safety dumps get unique names, so
+  two in the same second or after a clock rewind no longer collide. A rollback dump dated after
+  the host clock is reported as "age unknown".
+- Server: uploads waiting on the server are stored in the order they arrived, even when its
+  clock moves back.
+- Server: Android app-usage events that Android version 92 uploaded without a time zone take
+  the participant's nearest recorded time zone, else the study time zone. Stored events are
+  filled when the server starts.
+- Server: iOS Screen Time keeps every revision of a reading and exports the newest one.
+- Server: a study end date does not pause or archive a study while the server's clocks disagree;
+  the database clock still enforces it. A collection stop or restart whose time is disputed is
+  held until a study administrator reviews the recorded times; the device keeps its queued data
+  and can retry after that.
+- Server: missing uploads are checked every hour (before: twice a day). An old capture received
+  recently counts as an upload; a receipt dated in the future does not.
+- Server and dashboard: enrollment links get their 29-day expiry from the server's clock, not from
+  the researcher's computer. Participant forms take the current day from the server's clock, in
+  the study's time zone or, for a study without one, the participant's own: diaries show which
+  date "today" and "yesterday" mean, ask which occurrence of a repeated time
+  is meant and refuse a skipped one at a daylight-saving change; a questionnaire asks which day
+  its answers are for when the date changed while it was open.
+- Dashboard: Android uploads held on the device show the reason ("Original sharing permission
+  unavailable", "Capture time uncertain", "Server refused upload"). Activity counts read
+  "reported local days", and a participant shows the latest recorded activity and Screen Time
+  readout. The missing-uploads page says whether researcher SMS alerts are off or what they still
+  need.
+
+### Security
+
+- Self-host releases carry a second signature: SLH-DSA-SHAKE-256s (FIPS 205, category 5), file
+  `chronicle-selfhost-<version>.tar.gz.sha256.slh-dsa`, next to the Ed25519 `.sha256.sig`.
+  2026.11.2 to 2026.11.28 authenticate this update with their installed Ed25519 key, and the update
+  installs the SLH-DSA public key. From then on `./chronicle update` refuses a release unless
+  both signatures verify. The check runs offline with SLH-DSA 0.2.5 (LGPL-3.0-or-later), a
+  digest-pinned Python wheel in the bundle, so it does not depend on the host's OpenSSL.
+- A server that sets `CHRONICLE_RELEASES_URL` to its own mirror must serve, for each release it
+  updates to after this one, the `.sha256.slh-dsa` file and list it in `releases.json`;
+  UPGRADE-ROLLBACK.md shows the four files.
+- A first installation needs both public keys from the study's Chronicle contact. The Quick
+  start checks both signatures (`ssh-keygen`, and OpenSSL 3.5 or later) before extracting.
+- New `./chronicle update VERSION --recover-slh-key ABSOLUTE_PEM TRUSTED_SHA256` accepts a
+  replacement SLH-DSA key whose SHA-256 you confirmed through a separate channel. It still
+  requires the installed Ed25519 key and refuses while another update is pending.
+- Server: Android sensor uploads are refused above 50,000 rows at the point they enter the
+  server.
+- Guides: the participant-facing proxy must offer the TLS 1.3 hybrid group `X25519MLKEM768`, with
+  an `openssl s_client` check (README). Off-site backup copies are encrypted with AES-256 and a
+  passphrase kept on an offline medium instead of a GPG recipient (BACKUP-RESTORE.md).
+
+### Changed
+
+- Self-host: the default `BACKUP_SCHEDULE` is `TZ=UTC @daily`, a dump at 00:00 UTC every day,
+  24 hours apart through daylight-saving changes. A bare `@daily`, which existing `.env` files
+  keep, now runs as `TZ=UTC @daily`. A schedule with its own zone keeps that zone's local time; to
+  avoid a skipped run at its clock change, set `BACKUP_SCHEDULE='TZ=UTC @daily'` and run
+  `./chronicle up`.
+- Self-host monitoring: new warning alert "Chronicle host clock synchronization is unconfirmed"
+  (15 minutes) from the probe metric `chronicle_host_clock_synchronized`, with a runbook entry.
+  The monitoring runbook explains an upload that appears under the wrong day.
+- Database: migrations V2 to V7 add columns, indexes and an audit link for disputed collection
+  times, drop one uniqueness rule, and replace the Screen Time capture rule and the view built on
+  it; no stored row is deleted. As in every update,
+  participant uploads get 503 with Retry-After until the new release is verified, and a failed
+  start restores the pre-update safety dump and restarts the previous release. A later rollback
+  restores that dump; data written after the update is then discarded.
+
 ## [2026.11.28]
 
 Server, dashboard and self-host bundle, updated in place from 2026.11.16, 2026.11.12 or 2026.11.2
