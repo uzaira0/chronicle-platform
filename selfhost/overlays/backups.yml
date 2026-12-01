@@ -88,7 +88,7 @@ services:
       RELEASE_VERSION: ${RELEASE_VERSION:-development}
       # Read by the image's env.sh before every dump; secrets-init writes it.
       POSTGRES_PASSWORD_FILE: /run/secrets/chronicle/postgres-password
-      SCHEDULE: ${BACKUP_SCHEDULE:-@daily}
+      SCHEDULE: ${BACKUP_SCHEDULE:-TZ=UTC @daily}
       # Chosen by the operator in ./chronicle setup; "all" never prunes that tier.
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:?run ./chronicle setup to choose backup retention}
       BACKUP_KEEP_WEEKS: ${BACKUP_KEEP_WEEKS:?run ./chronicle setup to choose backup retention}

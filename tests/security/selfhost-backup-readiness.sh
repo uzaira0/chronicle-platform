@@ -56,7 +56,7 @@ EOF
 cat >"${COMMAND_DIR}/image-init" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'started\n' >"${BACKUP_TEST_INIT_MARKER:?}"
+printf '%s\n' "${SCHEDULE:-}" >"${BACKUP_TEST_INIT_MARKER:?}"
 EOF
 /bin/chmod 0755 "${COMMAND_DIR}/pg_isready" "${COMMAND_DIR}/curl" "${COMMAND_DIR}/image-init"
 
@@ -85,9 +85,12 @@ run_entrypoint() {
 success_state="${RUN_DIR}/success-state"
 success_marker="${RUN_DIR}/success.init"
 success_output="${RUN_DIR}/success.log"
-run_entrypoint "$success_state" 6 2 2 "$success_marker" "$success_output" \
+TZ=America/Santiago SCHEDULE=@daily run_entrypoint "$success_state" 6 2 2 "$success_marker" "$success_output" \
   || fail "entrypoint did not recover when dependencies became ready"
-[[ -f "$success_marker" ]] || fail "image init was not launched after readiness"
+[[ "$(cat "$success_marker")" == 'TZ=UTC @daily' ]] || fail "installed @daily did not reach the scheduler as UTC"
+custom='TZ=America/Santiago 0 3 * * *'
+SCHEDULE="$custom" run_entrypoint "${RUN_DIR}/custom-state" 3 1 1 "${RUN_DIR}/custom.init" "${RUN_DIR}/custom.log"
+[[ "$(cat "${RUN_DIR}/custom.init")" == "$custom" ]] || fail "explicit backup schedule changed"
 [[ "$(cat "${success_state}/pg.count")" -ge 3 ]] || fail "database readiness was not retried"
 [[ "$(cat "${success_state}/curl.count")" -ge 2 ]] || fail "backend readiness was not retried"
 grep -Fq 'Backup dependencies are ready' "$success_output" \

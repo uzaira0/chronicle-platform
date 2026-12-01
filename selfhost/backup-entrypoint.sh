@@ -18,6 +18,11 @@ fail() {
 
 [[ "$#" -gt 0 ]] || fail "backup entrypoint requires the image startup command"
 
+# Older installations keep the original bare @daily in their .env across updates.
+if [[ "${SCHEDULE:-}" == "@daily" ]]; then
+  export SCHEDULE="TZ=UTC @daily"
+fi
+
 startup_timeout="${BACKUP_STARTUP_TIMEOUT_SECONDS:-3600}"
 poll_interval="${BACKUP_STARTUP_INTERVAL_SECONDS:-2}"
 backend_url="${BACKUP_BACKEND_URL:-https://backend:8443/chronicle/v3/study}"

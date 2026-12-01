@@ -3,6 +3,7 @@
 // Hour | Dom | Month | Dow | Descriptor) and walks robfig's own Next() to measure the real gaps.
 //
 // stdin: one JSON object per line {"schedule": "...", "start": "YYYY-MM-DD", "days": N}
+// Set local_dates to include each run's calendar date in the container time zone.
 // stdout: one JSON object per line {"error": "..."} or {"gap": seconds, "runs": count}; "gap" is null
 // with fewer than two runs, and "error" is "never runs" when robfig finds no next activation.
 package main
@@ -17,15 +18,17 @@ import (
 )
 
 type request struct {
-	Schedule string `json:"schedule"`
-	Start    string `json:"start"`
-	Days     int    `json:"days"`
+	Schedule   string `json:"schedule"`
+	Start      string `json:"start"`
+	Days       int    `json:"days"`
+	LocalDates bool   `json:"local_dates"`
 }
 
 type answer struct {
-	Error string `json:"error,omitempty"`
-	Gap   *int64 `json:"gap"`
-	Runs  int    `json:"runs"`
+	Error      string   `json:"error,omitempty"`
+	Gap        *int64   `json:"gap"`
+	Runs       int      `json:"runs"`
+	LocalDates []string `json:"local_dates,omitempty"`
 }
 
 func measure(parser cron.Parser, req request) (result answer) {
@@ -53,6 +56,7 @@ func measure(parser cron.Parser, req request) (result answer) {
 	var gap *int64
 	var previous time.Time
 	runs := 0
+	var dates []string
 	for {
 		next := schedule.Next(moment)
 		if next.IsZero() {
@@ -71,9 +75,12 @@ func measure(parser cron.Parser, req request) (result answer) {
 				gap = &seconds
 			}
 		}
+		if req.LocalDates {
+			dates = append(dates, next.In(time.Local).Format("2006-01-02"))
+		}
 		previous, moment, runs = next, next, runs+1
 	}
-	return answer{Gap: gap, Runs: runs}
+	return answer{Gap: gap, Runs: runs, LocalDates: dates}
 }
 
 func main() {

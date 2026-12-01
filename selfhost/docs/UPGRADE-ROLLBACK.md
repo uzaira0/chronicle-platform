@@ -44,6 +44,12 @@ release's copy are kept in `<state>/local-edits/<installed version>/`, and the u
 each one. Reapply what you still need; deployment settings belong in `.env`, which the update
 always keeps.
 
+Existing installations with `BACKUP_SCHEDULE=@daily` automatically take their daily
+backup at midnight UTC after updating, including on days when local midnight is skipped.
+An explicitly zoned schedule keeps its local time. If you use Santiago local midnight,
+set `BACKUP_SCHEDULE='TZ=UTC @daily'` in `.env` and run `./chronicle up` to avoid
+the September gap. This setting also works on 2026.11.28.
+
 The update also migrates `.env` itself and names each change: a renamed key moves to its new
 name (`POSTGRES_LOCK_TIMEOUT` → `POSTGRES_LOCK_TIMEOUT_MS`, and the statement and
 idle-in-transaction timeouts likewise); an empty `JWT_SECRET`, `METRICS_PASSWORD`,

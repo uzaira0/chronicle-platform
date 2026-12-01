@@ -103,7 +103,10 @@ history or overwriting a repeated day, week or month. Backups and latest links c
 pruning resumes for each tier once its retention has demonstrably elapsed. Check host UTC
 if the log reports a discontinuity. On the first run after an upgrade, existing history starts a full retention period if its clock record is missing. A fresh installation starts with its ordinary calendar filenames.
 
-`BACKUP_SCHEDULE` (default `@daily`) sets when the sidecar takes a dump. It accepts what the
+The default `BACKUP_SCHEDULE='TZ=UTC @daily'` takes a dump at 00:00 UTC every day.
+The previous default, `@daily`, also runs at 00:00 UTC even if the backup container uses
+another time zone. The interval stays at 24 hours through daylight-saving changes.
+To choose a different time, set `BACKUP_SCHEDULE` in `.env`. It accepts what the
 sidecar's scheduler (go-cron, robfig/cron v3) accepts: a cron line of five fields (`0 3 * * 1-5`)
 or six with leading seconds, with `*`, lists, ranges, steps and month or weekday names, optionally
 prefixed by `TZ=<zone>`; `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`,
@@ -113,10 +116,13 @@ day-of-month and the weekday field are restricted, the dump runs on days matchin
 as `0 3 30 2 *`), since the sidecar would otherwise sit idle. A backup is overdue once it is older
 than the schedule's longest gap between runs plus 12 hours (36 hours for `@daily`, 3.5 days for
 `0 3 * * 1-5`, 7.5 days for `@weekly`). `./chronicle verify`, `doctor` and the `backup-stale`
-alert all use that window. Without a `TZ=` prefix the sidecar runs on UTC. With one, the window
+alert all use that window. Other unprefixed schedules use the container’s time zone (UTC in
+the shipped configuration). With an explicit zone, the window
 follows that zone's daylight-saving changes: a run at a wall time the change skips does not happen
 (`TZ=America/Santiago @daily` waits 47 hours across the September change, so it is overdue after
-59 hours), and a run in a repeated hour happens twice.
+59 hours), and a run in a repeated hour happens twice. To avoid that gap on an installed
+server, set `BACKUP_SCHEDULE='TZ=UTC @daily'` and run `./chronicle up` to apply it.
+Run `./chronicle backup` for an immediate recovery point.
 
 Setup, `./chronicle check` and `./chronicle doctor` warn when the backup filesystem cannot hold
 the chosen retention (the newest dump size times the number of dumps kept) and still keep

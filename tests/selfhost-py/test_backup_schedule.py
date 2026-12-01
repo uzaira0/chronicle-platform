@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from chronicle_ops import cron, dump
+from chronicle_ops import cron, dump, envfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HOUR, DAY = 60 * 60, 24 * 60 * 60
@@ -186,9 +186,10 @@ class GoCronOracleTests(unittest.TestCase):
         finally:
             subprocess.run(['docker', 'rm', '-fv', name], capture_output=True, timeout=30)
 
-    def oracle(self, requests):
+    def oracle(self, requests, zone=None):
         """Runs in the sidecar's runtime base, so a schedule with no TZ= prefix reads its Local clock."""
-        result = self.docker_run('-i', '--network', 'none', '-v', f'{self.work}:/work:ro',
+        environment = ('-e', f'TZ={zone}') if zone else ()
+        result = self.docker_run('-i', '--network', 'none', *environment, '-v', f'{self.work}:/work:ro',
                                  '--entrypoint', '/work/oracle', self.runtime,
                                 input=''.join(json.dumps(request) + '\n' for request in requests),
                                 text=True)
@@ -200,6 +201,28 @@ class GoCronOracleTests(unittest.TestCase):
         self.assertIn('cron.NewParser(\n\t\t\t\tcron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | '
                       'cron.Dow | cron.Descriptor,', self.gocron_source)
         self.assertIn('c.AddFunc(schedule,', self.gocron_source)
+
+    def test_daily_default_runs_every_24_hours_through_both_santiago_clock_changes(self):
+        default = envfile.value(envfile.read_env(ROOT / 'selfhost/.env.example'), 'BACKUP_SCHEDULE')
+        self.assertEqual(default, dump.DEFAULT_BACKUP_SCHEDULE)
+        self.assertIn('SCHEDULE: ${BACKUP_SCHEDULE:-' + default + '}',
+                      (ROOT / 'selfhost/overlays/backups.yml').read_text())
+        starts = ('2027-04-01', '2027-09-03')
+        requests = [dict(schedule=default, start=start, days=6, local_dates=True) for start in starts]
+        # Midnight UTC is the preceding evening in Santiago and the three other zones below.
+        expected = []
+        for start in starts:
+            first = datetime.date.fromisoformat(start) - datetime.timedelta(days=1)
+            dates = [(first + datetime.timedelta(days=i)).isoformat() for i in range(6)]
+            expected.append(dict(gap=DAY, runs=6, local_dates=dates))
+        for zone in ('America/Santiago', 'Pacific/Easter', 'America/Punta_Arenas', 'America/Coyhaique'):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.oracle(requests, zone), expected)
+        santiago = 'TZ=America/Santiago @daily'
+        custom = [dict(schedule=santiago, start=start, days=6) for start in starts]
+        self.assertEqual(self.oracle(custom), [dict(gap=25 * HOUR, runs=6), dict(gap=47 * HOUR, runs=5)])
+        self.assertEqual(dump.backup_max_age_seconds(santiago), 47 * HOUR + MARGIN)
+        self.assertEqual(dump.backup_max_age_seconds(default), DAY + MARGIN)
 
     def test_measured_gaps_match_go_cron_across_santiago_daylight_saving(self):
         # Four years from 2026: Santiago skips 00:00-01:00 each September and repeats 23:00-24:00 each April,

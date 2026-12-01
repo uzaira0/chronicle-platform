@@ -43,7 +43,7 @@ RESTORE_MUTATION_MARKER = ".chronicle-restore-mutation-started"
 EXIT_REJECTED_BEFORE_MUTATION = 46
 EXIT_RESTORE_TRANSACTION_ROLLED_BACK = 47
 # overlays/backups.yml hands go-cron this when BACKUP_SCHEDULE is empty.
-DEFAULT_BACKUP_SCHEDULE = "@daily"
+DEFAULT_BACKUP_SCHEDULE = "TZ=UTC @daily"
 # Grace after a missed run: today's 36 h window for the default daily schedule, less its 24 h.
 BACKUP_OVERDUE_MARGIN_SECONDS = 12 * 60 * 60
 BACKUP_SCRATCH_FACTOR = 2
