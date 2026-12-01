@@ -19,7 +19,7 @@ from .reconcile import RECOVERY_FILE, RESTORE_LOCK, ROTATION_MARKER, UPGRADE_LOC
 
 from .dump import RESTORE_MUTATION_MARKER, DumpError, EXIT_RESTORE_TRANSACTION_ROLLED_BACK, validate_dump
 from .common import BLD, FORCED_RECREATION, GRN, RED, RST, Interrupted, acquire_operation_lock, release_operation_lock, application_services, compose, compose_project, failure_cause, require, same_path, warn, OPERATION_LOCK_CREATE_ERROR
-from .receipts import OPERATOR_RECEIPTS_DIR, durable_replace, finish_operation, json_text, publish_journal, write_text, write_json
+from .receipts import OPERATOR_RECEIPTS_DIR, durable_move, finish_operation, json_text, publish_journal, write_text, write_json
 from .envfile import read_env, value
 from .reconcile import STOP_MARKER
 from .services import environment_monitoring, environment_roles, start_split
@@ -522,7 +522,7 @@ def archive_rollback_settings(current, state, destination=None):
     archived_env = Path(destination) if destination else rollback_settings_path(state)
     require(not os.path.lexists(archived_env),
             "candidate .env.rollback already exists; archive it privately before retrying rollback")
-    durable_replace(current / ".env", archived_env)
+    durable_move(current / ".env", archived_env)
     return archived_env
 
 
@@ -533,6 +533,9 @@ POOL_LISTENER_SETTINGS = frozenset({'HTTP_BIND', 'POOL_ALLOWED_IPS', 'CADDY_TRUS
 
 ROLLBACK_PHASES = ('rollback-restore', 'rollback-restored', 'rollback-down',
                    'rollback-settings', 'rollback-owner', 'rollback-started', 'rollback-verified')
+# Journal `operation` of the operator's own rollback. An update's journal has none: resuming it
+# rolls back and then updates again, while resuming this one only finishes the rollback.
+ROLLBACK_OPERATION = 'rollback'
 
 
 class Rollback:
@@ -576,13 +579,27 @@ class Rollback:
             return
         self.restore_dump()
 
+    def dump_restore(self):
+        manifest = self.previous.parent / 'release-manifest.json'
+        return Restore(self.state, str(self.state / 'backups'), self.record['dump'],
+                       self.record['sha256'], os.environ.get('RESTORE_START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS),
+                       True, self.assume_yes, recovery_owner=str(self.current), rollback=True,
+                       target_version=json.loads(manifest.read_text())['release_version'] if manifest.is_file() else None)
+
+    def approve(self):
+        """A new rollback checks its dump and asks the operator before its journal exists and before
+        ingress closes, so a refusal or a dump that fails the checks leaves the deployment as it was."""
+        try:
+            operation = self.dump_restore()
+            operation.validate_input()
+            operation.confirm()
+        except RestoreError as error:
+            raise ValueError(f'{error}; the rollback did not start and nothing changed') from None
+        self.assume_yes = True  # confirmed once: the restore step does not ask again
+
     def restore_dump(self):
         """Restore the rollback dump with the release in the working directory (Compose reads it)."""
-        operation = Restore(self.state, str(self.state / 'backups'), self.record['dump'],
-                            self.record['sha256'], os.environ.get('RESTORE_START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS),
-                            True, self.assume_yes, recovery_owner=str(self.current), rollback=True,
-                            target_version=(json.loads((self.previous.parent / 'release-manifest.json').read_text())['release_version']
-                                            if (self.previous.parent / 'release-manifest.json').is_file() else None))
+        operation = self.dump_restore()
         if operation.lock.exists():
             outcome = operation.outcome(operation.inspect_recovery())
             operation.held = True
@@ -632,11 +649,15 @@ class Rollback:
         self.settings.update({key: raw for key, raw in self.current_settings.items()
                               if key in POOL_LISTENER_SETTINGS
                               or key.endswith(('_PASSWORD', '_SECRET', '_SECRET_PREVIOUS', '_BIND', '_ALLOWED_IPS'))
-                              or key in {'DASHBOARD_PASSWORD_HASH', 'JWT_SECRET_PREVIOUS_EXPIRES_AT'}
+                              # The alert route is a credential too (its URL usually carries a token).
+                              or key in {'DASHBOARD_PASSWORD_HASH', 'JWT_SECRET_PREVIOUS_EXPIRES_AT',
+                                         'CHRONICLE_ALERT_WEBHOOK_URL', 'CHRONICLE_ALERT_EGRESS'}
                               or key.startswith('BACKUP_KEEP_') or key == 'PRE_OP_BACKUP_KEEP_DAYS'
                               or key.startswith(('MOBILE_SIGNING_', 'CHRONICLE_REVIEWER_'))})
         merge_env(self.settings, (self.previous / '.env.example').read_text(), self.previous / '.env',
                   self.state, running_selection(self.settings, self.previous), preserve_images=True)
+
+    def archive_settings(self):
         if (self.current / '.env').exists():
             archive = self.record.get('settings_archive')
             if archive is None or os.path.lexists(archive):
@@ -647,12 +668,15 @@ class Rollback:
 
     def transfer_owner(self):
         """Ownership is mandatory (read back); the crontab only warns, so the previous release
-        still starts and serves on a host whose crontab cannot be written (UPD-N1)."""
+        still starts and serves on a host whose crontab cannot be written (UPD-N1). The candidate's
+        settings are archived only after that readback: the release the front door runs always
+        has its .env, so its `./chronicle update` can find and resume this journal."""
         from .reconcile import install_after_transfer
         from .release import current_owner, set_current_owner
         set_current_owner(self.previous, self.state)
         require(current_owner(self.state) == self.previous.resolve(),
                 f'could not record {self.previous} as the owning release')
+        self.archive_settings()
         install_after_transfer(self.previous / 'chronicle', self.state, self.project, update_only=True)
 
     def start_previous(self):
@@ -760,17 +784,19 @@ def rollback(source, dump, digest, assume_yes=False):
         else:
             require_current_owner(current, state, compose_project(settings))
             announce_discarded_data(state / 'backups', dump)
-            record = dict(previous=str(old), owner=str(current), phase=ROLLBACK_PHASES[0])
+            record = dict(previous=str(old), owner=str(current), phase=ROLLBACK_PHASES[0], operation=ROLLBACK_OPERATION)
             if database_moved(old, current, compose_project(settings)):
                 record['restore_into'] = 'previous'
         if record['phase'] not in ROLLBACK_PHASES:
             record['phase'] = ROLLBACK_PHASES[0]
         record.update(dump=dump, sha256=digest)
+        operation = Rollback(old, current, state, record, assume_yes)
         if resuming:
             write_json(marker / RECOVERY_FILE, record)
         else:
+            operation.approve()
             publish_journal(marker, {RECOVERY_FILE: json_text(record)})
         os.environ.setdefault(ENABLED_ENV, value(settings, ENABLED_ENV, 'true'))
-        return Rollback(old, current, state, record, assume_yes).execute()
+        return operation.execute()
     finally:
         release_operation_lock(descriptor)

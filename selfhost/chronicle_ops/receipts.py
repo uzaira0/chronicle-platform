@@ -26,6 +26,33 @@ def durable_replace(temporary, destination):
     sync_directory(Path(destination).parent)
 
 
+def durable_move(source, destination):
+    """Move a file into another directory, which may be on another filesystem (a hand-set
+    CHRONICLE_STATE_DIR on its own disk), where a rename fails with EXDEV. Then the copy is
+    written owner-only, flushed and read back in the destination before the source is removed."""
+    source, destination = Path(source), Path(destination)
+    try:
+        durable_replace(source, destination)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    content = source.read_bytes()
+    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix="." + destination.name + "-", delete=False) as handle:
+        temporary = Path(handle.name)  # mkstemp: mode 0600
+        try:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+            durable_replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if destination.read_bytes() != content:
+        raise OSError(errno.EIO, "the moved copy differs from its source; the source was kept", str(destination))
+    source.unlink()
+    sync_directory(source.parent)
+
+
 def sync_directory(path):
     directory = os.open(path, os.O_RDONLY)
     try:

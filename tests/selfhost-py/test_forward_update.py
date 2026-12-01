@@ -235,6 +235,7 @@ class PostCommitMajorRollbackTests(unittest.TestCase):
                  patch('chronicle_ops.release.compose_release', side_effect=config), \
                  patch('chronicle_ops.release.require_current_owner'), \
                  patch('chronicle_ops.restore.announce_discarded_data'), \
+                 patch('chronicle_ops.restore.Rollback.approve'), \
                  patch('chronicle_ops.restore.Restore', FakeRestore), \
                  patch('chronicle_ops.restore.compose', side_effect=lambda *args, **_: events.append(('compose', *args))), \
                  patch('chronicle_ops.reconcile.install'), \
@@ -760,12 +761,12 @@ class CandidateCleanupTests(unittest.TestCase):
         from chronicle_ops.release import UPDATE_DIRECTORY_PREFIX
         from chronicle_ops.receipts import write_json
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):
-            root = Path(directory)
+            root = Path(directory) / 'operator releases'
             previous, state = root / 'previous', root / 'state'
             candidate = root / (UPDATE_DIRECTORY_PREFIX + 'fixture') / 'bundle/selfhost'
             for path in (previous, state, candidate):
                 path.mkdir(parents=True)
-            (previous / '.env').write_text('CHRONICLE_STATE_DIR=' + str(state) + '\n')
+            (previous / '.env').write_text(f"CHRONICLE_STATE_DIR='{state}'\n")
             (previous / '.env').chmod(0o600)
             write_json(state / HANDOFF_FILE, dict(previous=str(previous), owner=str(candidate)))
             origin = Path.cwd()
@@ -778,6 +779,12 @@ class CandidateCleanupTests(unittest.TestCase):
                      patch('sys.stderr', new_callable=io.StringIO) as errors:
                     self.assertEqual(0, run_cli(['update', '--apply-from', str(previous)]))
                 self.assertIn('release cleanup incomplete: Device or resource busy; retry ./chronicle cleanup', errors.getvalue())
+                # The printed retry is a command the operator can paste: it names the releases directory.
+                import shlex
+                retry = shlex.split(errors.getvalue().split('; retry ', 1)[1].splitlines()[0])
+                self.assertEqual('./chronicle', retry[0])
+                options = argument_parser().parse_args(retry[1:])
+                self.assertEqual(('cleanup', root, True), (options.command, Path(options.releases_dir), options.apply))
                 self.assertTrue(candidate.is_dir())
                 self.assertFalse((state / HANDOFF_FILE).exists())
             finally:

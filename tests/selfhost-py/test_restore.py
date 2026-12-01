@@ -758,7 +758,6 @@ class RollbackRestoreTests(unittest.TestCase):
             private = state / OPERATOR_RECEIPTS_DIR
             for directory in (previous, current, marker, private):
                 directory.mkdir()
-            (previous / '.env.example').touch()
             candidate = current / '.env'
             candidate.write_bytes(b'SYNTHETIC=current\n')
             candidate.chmod(0o600)
@@ -766,14 +765,11 @@ class RollbackRestoreTests(unittest.TestCase):
             collision.write_bytes(b'SYNTHETIC=keep\n')
             rollback = Rollback.__new__(Rollback)
             rollback.state, rollback.current, rollback.previous, rollback.marker = state, current, previous, marker
-            rollback.settings, rollback.current_settings = {}, {}
             rollback.record = dict(phase='rollback-settings', settings_archive=str(collision))
-            with patch('chronicle_ops.env_migration.merge_env'), \
-                 patch('chronicle_ops.env_migration.running_selection', return_value=[]), \
-                 patch('chronicle_ops.restore.time.time_ns', return_value=123):
-                rollback.transfer_settings()
+            with patch('chronicle_ops.restore.time.time_ns', return_value=123):
+                rollback.archive_settings()
                 archive = Path(rollback.record['settings_archive'])
-                rollback.transfer_settings()
+                rollback.archive_settings()
             self.assertEqual(archive, Path(json.loads((marker / RECOVERY_FILE).read_text())['settings_archive']))
             self.assertEqual(b'SYNTHETIC=keep\n', collision.read_bytes())
             self.assertEqual(b'SYNTHETIC=current\n', archive.read_bytes())

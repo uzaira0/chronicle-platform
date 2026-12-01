@@ -87,6 +87,7 @@ source "$1"
                         raise subprocess.CalledProcessError(1, args)
                     return subprocess.CompletedProcess(args, 0)
                 stack.enter_context(patch('chronicle_ops.restore.compose'))
+                stack.enter_context(patch('chronicle_ops.restore.Rollback.approve'))
                 stack.enter_context(patch('chronicle_ops.restore.Restore.execute', return_value=0))
                 stack.enter_context(patch('chronicle_ops.common.run', side_effect=run))
                 stack.enter_context(patch('chronicle_ops.upgrade.run', side_effect=run))  # verify_release

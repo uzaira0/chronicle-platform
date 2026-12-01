@@ -11,6 +11,7 @@ from .common import acquire_operation_lock, compose_project, release_operation_l
 from .receipts import sync_directory, write_text, write_json
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -578,6 +579,7 @@ def apply_candidate(previous):
     from .upgrade import recover_update, upgrade
     from .reconcile import UPGRADE_LOCK, RECOVERY_FILE
     from .release import FRONT_DOOR_FILE, cleanup_releases, current_owner, is_staging_directory, releases_root
+    from .restore import ROLLBACK_OPERATION
     from .common import require
     previous, candidate = Path(previous).resolve(), Path.cwd().resolve()
     settings = read_env(previous / '.env')
@@ -596,6 +598,8 @@ def apply_candidate(previous):
             status = 0  # the interrupted update had committed and is finished
         elif data.get('failed'):
             status = 1  # the update failed and its rollback is now finished: report the failure
+        elif data.get('operation') == ROLLBACK_OPERATION:
+            return 0  # the operator's own rollback, now finished: there is no update to retry
         else:
             # The update was interrupted before its commit and is rolled back: one rerun of
             # ./chronicle update carries on to the update instead of asking for another.
@@ -619,10 +623,11 @@ def apply_candidate(previous):
                 print(f'Keep running ./chronicle from {front}; it now runs {candidate}.')
                 if not same_path(str(front), candidate):
                     print(f'Settings are now read from {candidate}/.env. {front}/.env is no longer read.')
+            releases = releases_root(candidate)
             try:
-                cleanup_releases(releases_root(candidate), state, apply=True, rollback_target=previous.parent)
+                cleanup_releases(releases, state, apply=True, rollback_target=previous.parent)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-                warn(f'release cleanup incomplete: {error}; retry ./chronicle cleanup')
+                warn(f'release cleanup incomplete: {error}; retry ./chronicle cleanup --releases-dir {shlex.quote(str(releases))} --apply')
             if discard and wrapper.exists():
                 shutil.rmtree(wrapper)
         return status

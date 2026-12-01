@@ -511,11 +511,14 @@ def resume_recovery(state, marker, recovery, previous, candidate, settings, name
         print(f'Committed release recovered: {active}')
         return active
     else:
-        from .restore import ROLLBACK_PHASES, rollback
+        from .restore import ROLLBACK_OPERATION, ROLLBACK_PHASES, rollback
         require(recovery['phase'] in (RECOVERY_PHASE, *ROLLBACK_PHASES), 'unrecognized update recovery phase')
         os.chdir(candidate)
+        # An update's own rollback needs no operator answer; the operator's rollback asks again
+        # before it replays the dump, as the operator's own `./chronicle rollback` without --yes does.
         require(rollback(previous, recovery.get('dump') or '/backups/' + Path(recovery['backup']).name,
-                         recovery['sha256'], True) == 0, 'automatic rollback failed; retain recovery state')
+                         recovery['sha256'], recovery.get('operation') != ROLLBACK_OPERATION) == 0,
+                'automatic rollback failed; retain recovery state')
     os.chdir(previous)
     os.environ['CHRONICLE_OPS_VERSION'] = value(settings, 'RELEASE_VERSION', 'unknown')
     print(f'Previous release recovered with its data: {previous}')

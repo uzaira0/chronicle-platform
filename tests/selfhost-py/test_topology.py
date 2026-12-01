@@ -992,6 +992,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 (path / '.env').write_text(text); (path / '.env').chmod(0o600); (path / '.env.example').write_text(text)
             (old / 'chronicle_ops').mkdir(); (old / 'chronicle_ops/__main__.py').touch()
             with patch.object(Path, 'cwd', return_value=current), \
+                 patch('chronicle_ops.restore.Rollback.approve'), \
                  patch('chronicle_ops.restore.Restore.execute', return_value=0), \
                  patch('chronicle_ops.restore.compose'), patch('chronicle_ops.common.run', return_value=SimpleNamespace(returncode=0)), \
                  patch('chronicle_ops.upgrade.run', return_value=SimpleNamespace(returncode=0, stdout='')), \
@@ -1032,6 +1033,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 self.assertFalse((state / reconcile.STOP_MARKER).exists())
             with patch.object(Path, 'cwd', return_value=active), \
                  patch('chronicle_ops.release.compose_projects', return_value=[]), \
+                 patch('chronicle_ops.restore.Rollback.approve'), \
                  patch('chronicle_ops.restore.Restore.execute', return_value=1), \
                  patch('chronicle_ops.restore.database_moved', return_value=False), \
                  self.assertRaisesRegex(ValueError, 'automatic rollback restore failed'):

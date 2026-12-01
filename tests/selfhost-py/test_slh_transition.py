@@ -78,6 +78,7 @@ class SigningTransitionTests(unittest.TestCase):
                     patch('chronicle_ops.reconcile.install'), \
                     patch.object(release, 'compose_release', stack.compose), patch.object(restore, 'compose'), \
                     patch.object(restore.Restore, 'execute', return_value=0) as restore_database, \
+                    patch.object(restore.Rollback, 'approve'), \
                     contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(0, update.apply_candidate(previous), out.getvalue() + err.getvalue())
                 self.assertEqual(candidate, release.current_owner(state))
