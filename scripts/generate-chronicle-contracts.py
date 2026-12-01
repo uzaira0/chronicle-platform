@@ -742,7 +742,8 @@ def api_constraint_outputs() -> dict[Path, str]:
     lines = generated_header("//", OPENAPI_PATH) + ["", "package com.openlattice.chronicle.generated", "",
         "public object ProducerVersionConstraints {",
         f"    public const val MAX_LENGTH: Int = {rule['maxLength']}",
-        f"    public const val PATTERN: String = {json.dumps(rule['pattern'])}", "}", ""]
+        "    public const val PATTERN: String =",
+        f"        {json.dumps(rule['pattern'])}", "}", ""]
     diagnostic = generated_header("//", OPENAPI_PATH) + ["", "package com.openlattice.chronicle.generated", "",
         "public object UploadDiagnosticConstraints {",
         f"    public const val MAX_ISSUE_CODE_LENGTH: Int = {schemas['AndroidUploadDiagnosticEvent']['properties']['issueCode']['maxLength']}",

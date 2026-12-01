@@ -37,9 +37,9 @@ class ContractGeneratorTest(unittest.TestCase):
         target = ROOT / 'chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ProducerVersionConstraints.kt'
         self.assertIn(target, output)
         self.assertIn('public const val MAX_LENGTH: Int = 64', output[target])
-        declaration = next(line for line in output[target].splitlines() if 'const val PATTERN:' in line)
+        literal = re.search(r'const val PATTERN: String\s*=\s*(.+)', output[target]).group(1)
         pattern = yaml.safe_load(contracts.OPENAPI_PATH.read_text())['components']['schemas']['BatterySample']['properties']['producerVersion']['pattern']
-        self.assertEqual(pattern, json.loads(declaration.split(' = ', 1)[1]))
+        self.assertEqual(pattern, json.loads(literal))
 
     def test_producer_version_uses_exact_unicode_white_space_members(self):
         pattern = yaml.safe_load(contracts.OPENAPI_PATH.read_text())['components']['schemas']['BatterySample']['properties']['producerVersion']['pattern']
