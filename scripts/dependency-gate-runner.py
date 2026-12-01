@@ -661,14 +661,23 @@ def fresh_dir(path: Path) -> Path:
     return path
 
 
+def sandbox_reports_dir(path: Path) -> Path:
+    """The directory sandbox steps write their reports into through a read-write mount. deps-sandbox.sh runs as
+    uid 1000 whatever the operator's uid is, so where the operator has another uid only this directory is opened
+    to it: 0o777, set after mkdir so the umask cannot narrow it. Its parents and the checkout keep their modes.
+    Not emptied first: the operator could not delete the subdirectories uid 1000 left in it on an earlier run."""
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o777)
+    return path
+
+
 def gate_steps(root: Path, tree: Path, paths: list[str], logs: Path, work: Path, base: str) -> list[Step]:
     """The gates for a complete candidate. Each sandboxed step gets a fresh copy of the candidate (run_steps),
     so nothing one step's dependency code writes reaches another step."""
     env = host_env(work, base)
     snap = work / 'sandbox'
     box = functools.partial(sandbox, root, snap, scripts=gate_scripts(root, tree, paths, work))
-    reports = logs / 'reports'
-    reports.mkdir(parents=True, exist_ok=True)
+    reports = sandbox_reports_dir(logs / 'reports')
     nvd = nvd_data(work)
     # The candidate's requirements-dev.txt (scripts/ and tests/ need it), installed from hashes into a fresh
     # directory that Dockerfile.gate puts first on PATH: written by the python step, read-only after it.

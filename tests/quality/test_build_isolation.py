@@ -49,6 +49,9 @@ DOCKER = bool(shutil.which('docker')) and subprocess.run(['docker', 'info'], cap
 class SandboxTests(unittest.TestCase):
     def run_sandbox(self, *command, extra=()):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as source:
+            # The mode of the checkout or snapshot deps-sandbox.sh is given (mkdtemp makes 0700): its uid 1000
+            # reads the source even where the operator has another uid.
+            Path(source).chmod(0o755)
             (Path(source) / 'marker').write_text('source tree\n')
             env = dict(os.environ, GHCR_TOKEN=CANARY, GH_TOKEN=CANARY, GITHUB_TOKEN=CANARY,
                        SSH_AUTH_SOCK='/private/var/run/canary-agent.sock')
@@ -265,8 +268,7 @@ security_jobs=(probe)
             (library / 'robust_fetch.py').write_text('')
             work = base / 'work'
             logs = work / 'logs'
-            reports = logs / 'reports'
-            reports.mkdir(parents=True)
+            reports = runner.sandbox_reports_dir(logs / 'reports')  # as gate_steps makes it
             saved = dict(os.environ)
             try:
                 os.environ.update(GHCR_TOKEN=CANARY, GH_TOKEN=CANARY, GITHUB_TOKEN=CANARY, HOME=str(home),
