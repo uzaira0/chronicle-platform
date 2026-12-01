@@ -5,6 +5,40 @@ matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chron
 One bundle per calendar day: a same-day suffix such as `-2` is a semver prerelease and
 would sort below the day's release, so `./chronicle update` would refuse it.
 
+## [2026.12.2]
+
+Server, dashboard and self-host bundle, updated in place from 2026.12.1 or any release 2026.12.1
+updates from, with `./chronicle update`. No database migrations, no operator step and no new
+Android build.
+
+### Fixed
+
+- Survey and diary pages: "Check again" on the expired-session banner now renews the page's own
+  session. Before, it could report the session as active while every submit then failed. A session
+  reopened in another tab is taken over only when it is for the same form.
+- Diary: submitting a day that was already submitted says so in the participant's language and
+  keeps the answers. Before, the page showed the server's English sentence.
+- Dashboard sign-in: a server without a dashboard password no longer shows a password form that
+  cannot succeed. It offers institution sign-in, or says that no sign-in method is configured.
+- Dashboard: dates follow the language chosen on screen, not the browser's language. Settings
+  audit rows, module names and diary data types are shown translated instead of as internal ids.
+  The settings audit refreshes after a settings change, and a study archived or paused by another
+  researcher shows within a minute.
+- Questionnaire editor: controls are locked while a save runs, so a second click no longer saves
+  twice; Cancel asks before discarding changes.
+- Self-host: a manual rollback checks the backup and asks for confirmation before it changes
+  anything; a refused rollback leaves the deployment as it was. An update after a finished
+  rollback no longer starts the rolled-back upgrade again. The alert webhook settings carry over
+  on rollback, and the settings archive survives a move across file systems.
+- Self-host: new `./chronicle compose ...` runs Docker Compose with the deployment's settings. The
+  Compose commands in the README and runbooks failed when typed by hand, because the host user id
+  was not set; they now use it. Operator advice from `doctor` and `restore` is corrected.
+
+### Security
+
+- Web build tools: minimatch 11.0.9 (GHSA-cf2h-pxjq-68xw) and ws 8.23.0 (GHSA-37g9-w4hg-h9qr).
+  Both are development dependencies and are not part of the served dashboard.
+
 ## [2026.12.1]
 
 Server, dashboard and self-host bundle, updated in place from 2026.11.28, 2026.11.16, 2026.11.12
