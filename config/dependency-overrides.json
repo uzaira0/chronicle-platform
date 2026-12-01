@@ -221,15 +221,16 @@
     "recorded_advisories": []
   },
   "chronicle-web/package.json::minimatch": {
-    "pin": "11.0.3",
+    "pin": "11.0.9",
     "reason": "GHSA-g3hv-75wg-m249 / CVE-2026-118764 affects all earlier minimatch releases. Current ESLint, TypeScript-ESLint, Stryker and Redocly select 10.x/5.x unforced. Redocly 1.34.22 needs the named-export Bun patch; latest openapi-typescript 7.13.0 cannot use Redocly 2 because it imports ref-utils.js.",
     "remove_when": "Remove when unforced, unlocked resolution of every current consumer selects minimatch 11.0.1 or newer and resolver, generator, typed lint and configured Stryker checks pass. Remove the Redocly patch when its maintained compatible parent uses the named minimatch export or replaces that dependency; keep the resolver regression.",
-    "reviewed_on": "2026-11-30",
+    "reviewed_on": "2026-12-01",
     "review_after": "2026-12-30",
-    "review_note": "11.0.1 -> 11.0.3 reviewed 2026-11-08: published 2026-10-28T20:00Z by isaacs (11 days, past the 7-day wait); GitHub v11.0.1...v11.0.3 is 6 verified commits: src/index.ts adds a 256-entry LRU of Minimatch objects in minimatch() and defers Matcher creation for merged brace rows, @isaacs/nonrecursive-glob-match ^1.0.1 -> ^1.0.3 (lock already 1.0.3); both registry tarballs match their sha512 integrity, same file list, dist diff equals the source diff, no install scripts or new network/process calls; OSV has no advisory and no MAL- entry for 11.0.3, nonrecursive-glob-match or brace-expansion 5.0.12; GHSA-g3hv-75wg-m249 covers < 11.0.1 only.",
+    "review_note": "11.0.3 -> 11.0.9 reviewed 2026-12-01 for GHSA-cf2h-pxjq-68xw (high, quadratic compile time for long wildcard patterns, >=11.0.0 <=11.0.6; fixed in 11.0.7): published 2026-11-16T21:52Z (15 days, past the 7-day wait) by GitHub Actions trusted publishing from isaacs/minimatch; GitHub v11.0.3...v11.0.9 is 27 commits, every version tag commit verified: src/index.ts glob split bounds, numeric brace ranges without expansion, pattern cache keyed by set options with item weight, extglob limit errors; src/escape.ts and src/unescape.ts escape braces, leading ! and #; package.json drops Node 18 and needs @isaacs/nonrecursive-glob-match ^1.1.0 (1.1.0, 2026-11-05, 26 days); no install scripts in either; OSV has no advisory and no MAL- entry for minimatch 11.0.9 or nonrecursive-glob-match 1.1.0.",
     "recorded_advisories": [
-      "GHSA-g3hv-75wg-m249",
-      "CVE-2026-118764"
+      "CVE-2026-118764",
+      "GHSA-cf2h-pxjq-68xw",
+      "GHSA-g3hv-75wg-m249"
     ]
   },
   "chronicle-web/package.json::patch:@redocly/openapi-core@1.34.22": {
