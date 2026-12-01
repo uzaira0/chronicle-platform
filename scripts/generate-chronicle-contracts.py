@@ -194,7 +194,8 @@ def web_policy_outputs(schema: dict) -> dict[Path, str]:
         "public object ParticipantProcessingContracts {",
         f"    public const val PARTICIPANT_PROCESSING_BLOCKED_CODE: String = {json.dumps(values['PARTICIPANT_PROCESSING_BLOCKED_CODE']['value'])}",
         f"    public const val PARTICIPANT_ID_PATTERN: String = {json.dumps(values['PARTICIPANT_ID_PATTERN']['value'])}",
-        f"    public const val PARTICIPANT_ALREADY_REGISTERED_CODE: String = {json.dumps(values['PARTICIPANT_ALREADY_REGISTERED_CODE']['value'])}", "}", ""]
+        f"    public const val PARTICIPANT_ALREADY_REGISTERED_CODE: String = {json.dumps(values['PARTICIPANT_ALREADY_REGISTERED_CODE']['value'])}",
+        f"    public const val PARTICIPANT_SUBMISSION_CONFLICT_CODE: String = {json.dumps(values['PARTICIPANT_SUBMISSION_CONFLICT_CODE']['value'])}", "}", ""]
     return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/SynchronousExportBounds.kt": "\n".join(lines),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/BrowserDownloadContracts.kt": "\n".join(browser),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/BrowserErrorContracts.kt": "\n".join(errors),
@@ -493,6 +494,7 @@ def render_typescript(schema: dict) -> str:
     lines.append(f"export const PARTICIPANT_PROCESSING_BLOCKED_CODE = {ts_string(schema['constants']['PARTICIPANT_PROCESSING_BLOCKED_CODE']['value'])} as const;")
     lines.append(f"export const PARTICIPANT_ID_PATTERN = {ts_string(schema['constants']['PARTICIPANT_ID_PATTERN']['value'])} as const;")
     lines.append(f"export const PARTICIPANT_ALREADY_REGISTERED_CODE = {ts_string(schema['constants']['PARTICIPANT_ALREADY_REGISTERED_CODE']['value'])} as const;")
+    lines.append(f"export const PARTICIPANT_SUBMISSION_CONFLICT_CODE = {ts_string(schema['constants']['PARTICIPANT_SUBMISSION_CONFLICT_CODE']['value'])} as const;")
     for name in header_fields(schema):
         lines.append(f"export const {name} = {ts_string(schema['constants'][name]['value'])} as const;")
     categories = {code: annotation(body, "category") for code, body in enum_value_bodies(schema, "AndroidUploadIssueCode")}

@@ -128,6 +128,11 @@ constants:
   PARTICIPANT_ALREADY_REGISTERED_CODE:
     value: PARTICIPANT_ALREADY_REGISTERED
     description: ApiError code of the 409 that answers a registration of a participant ID the study already has. The dashboard treats the participant as registered and shows the enrollment link already sent; every other 409 keeps its own reason.
+  PARTICIPANT_SUBMISSION_CONFLICT_CODE:
+    value: PARTICIPANT_SUBMISSION_CONFLICT
+    description: ApiError code of the 409 that answers a participant form submission whose day or resource already
+      holds a different submission, or one still being saved. The participant page says the day was already
+      submitted and keeps the answers on screen.
   UPLOAD_BODY_TIMEOUT_SECONDS:
     value: 300
     description: Fixed whole-body proxy deadline. Android adapts its byte target on slow links.
