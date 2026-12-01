@@ -335,7 +335,7 @@ if [[ "${ENABLE_ENCRYPTION:-true}" == true ]]; then
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.amname <> 'tde_heap'")
   if [[ "$plain" != "0" ]]; then
-    echo "  --   ${plain} table(s) are on plain heap; \`docker compose up -d\` encrypts them"
+    echo "  --   ${plain} table(s) are on plain heap; \`./chronicle up\` encrypts them"
   fi
 fi
 

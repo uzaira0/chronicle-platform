@@ -136,7 +136,7 @@ Both go through egress-proxy, to the hosts its allowlist names.
   than this one (`chronicle_ops/egress.py`), and sends the alert through the proxy. `CHRONICLE_ALERT_EGRESS` records that decision in
   `.env` (`open` or `closed`); it is derived, not a setting: setup and `./chronicle update`
   write it, and every `./chronicle` run rewrites a value that no longer matches the webhook URL
-  and says so. A plain `docker compose` therefore gives Grafana the same networks. Grafana's
+  and says so. `./chronicle compose` therefore gives Grafana the same networks. Grafana's
   plugin preinstall and news feed are off either way.
 - **Study webhooks are off.** The backend has no route out, so registering a webhook is
   refused with that reason (409) and no delivery is attempted (`chronicle.yaml`,

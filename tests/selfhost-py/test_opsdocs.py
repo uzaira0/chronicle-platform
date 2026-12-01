@@ -281,7 +281,7 @@ fi
                     self.assertEqual(1, len(archived))
                     self.assertEqual('mounted ' + name, archived[0].read_text())
                     self.assertEqual(0o700, archived[0].parent.stat().st_mode & 0o777)
-                self.assertEqual(['compose stop web', 'up'], record.read_text().splitlines())
+                self.assertEqual(['compose -p chronicle-selfhost stop web', 'up'], record.read_text().splitlines())
 
     def test_tls_renewal_recipe_resolves_supported_state_assignments(self):
         self.run_setup()
@@ -474,7 +474,7 @@ inventory = json.loads(state.read_text())
 args = sys.argv[1:]
 with open(os.environ['DOCKER_RECORD'], 'a') as record:
     record.write(' '.join(args) + '\n')
-    if args[:2] == ['compose', 'down'] and '--volumes' in args:
+    if args[:1] == ['compose'] and 'down' in args and '--volumes' in args:
         crontab = Path(os.environ['CRONTAB_STORE'])
         scheduled = [line for line in (crontab.read_text().splitlines() if crontab.exists() else [])
                      if line.endswith('# chronicle-reconcile:' + os.environ['FIXTURE_ACTIVE_PROJECT'])]

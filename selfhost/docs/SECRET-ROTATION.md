@@ -93,7 +93,7 @@ through the launcher; updates can leave it outside this release:
   state_dir="$(bash -c 'source ./chronicle; need_env; printf "%s" "$STATE_ROOT"')" || exit 1
   TLS_DIR="$state_dir/tls"
   ca_archive="$(mktemp -d "$TLS_DIR/retired-dashboard-ca.XXXXXX")" || exit 1
-  docker compose stop web || exit 1
+  ./chronicle compose stop web || exit 1
   mv -- "$TLS_DIR/internal-ca.crt" "$TLS_DIR/internal-ca.key" \
     "$TLS_DIR/internal-cert.pem" "$TLS_DIR/internal-key.pem" "$ca_archive/" || exit 1
   ./chronicle up || exit 1
@@ -165,8 +165,8 @@ A hard interruption can prevent the EXIT trap from running. If
 3. Inspect only non-secret status first:
 
    ```bash
-   docker compose ps --all
-   docker compose logs --tail=100 backend web postgres grafana
+   ./chronicle compose ps --all
+   ./chronicle compose logs --tail=100 backend web postgres grafana
    ```
 
 4. Choose one direction:

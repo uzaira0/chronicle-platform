@@ -70,7 +70,7 @@ doctor_check_runtime() {
   if dc config --quiet >/dev/null 2>&1; then
     doctor_add compose ok "Compose configuration renders" "none"
   else
-    doctor_add compose fail "Compose configuration does not render" "Run docker compose config and correct the reported .env or YAML error"
+    doctor_add compose fail "Compose configuration does not render" "Run ./chronicle compose config and correct the reported .env or YAML error"
   fi
 
   # Reconcile starts with --no-recreate, so an unapplied .env or Compose edit is reported here (PR-O13).
@@ -78,7 +78,7 @@ doctor_check_runtime() {
   if drift="$(ops_python config-drift 2>/dev/null)" && [[ -n "$drift" ]]; then
     doctor_add_rows "$drift"
   else
-    doctor_add config-drift warn "Could not compare running services with the configuration" "Run docker compose config and correct the reported error"
+    doctor_add config-drift warn "Could not compare running services with the configuration" "Run ./chronicle compose config and correct the reported error"
   fi
 
   local public_check
@@ -288,7 +288,7 @@ doctor_check_monitoring() {
           # No container, so no logs to read: `up` warns with Compose's own error (services.py report).
           doctor_add "monitor-${monitor_service}" warn "${monitor_service} is ${monitor_state}" "Run ./chronicle up and correct the Docker Compose error its warning names"
         else
-          doctor_add "monitor-${monitor_service}" warn "${monitor_service} is ${monitor_state}" "Run ./chronicle logs ${monitor_service}, correct the first error, then docker compose up -d ${monitor_service}"
+          doctor_add "monitor-${monitor_service}" warn "${monitor_service} is ${monitor_state}" "Run ./chronicle logs ${monitor_service}, correct the first error, then ./chronicle compose up -d ${monitor_service}"
         fi
       done <<<"$health"
     else
@@ -327,7 +327,7 @@ PY_MONITORING
       doctor_add alert-route ok "Firing alerts go to the host system log every 15 minutes (journalctl -t chronicle, priority crit); no webhook is set" "none"
     else
       doctor_add alert-route warn "Alerts reach no one: no CHRONICLE_ALERT_WEBHOOK_URL, and ${schedule_gap}, so nothing writes them to the system log" \
-        "Install and enable cron, then run ./chronicle up; or add CHRONICLE_ALERT_WEBHOOK_URL=<your alert receiver's https URL> to .env and run ./chronicle up (docs/MONITORING-RUNBOOK.md, Where alerts go)"
+        "Set CHRONICLE_RECONCILE_ENABLED=true in .env, install and enable cron, then run ./chronicle up; or add CHRONICLE_ALERT_WEBHOOK_URL=<your alert receiver's https URL> to .env and run ./chronicle up (docs/MONITORING-RUNBOOK.md, Where alerts go)"
     fi
   else
     doctor_add monitoring warn "Monitoring overlay is disabled" "Run ./chronicle setup to enable it, or add overlays/monitoring.yml as documented"

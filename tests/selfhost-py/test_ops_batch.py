@@ -146,6 +146,9 @@ esac
         self.assertEqual('warn', checks['alert-route']['status'])
         self.assertIn('CHRONICLE_ALERT_WEBHOOK_URL', checks['alert-route']['recoveryCommand'])
         self.assertIn('.env', checks['alert-route']['recoveryCommand'])
+        # Reconciliation is off here, so installing cron alone would never write the system log.
+        self.assertIn('scheduled reconciliation is off', checks['alert-route']['likelyCause'])
+        self.assertIn('Set CHRONICLE_RECONCILE_ENABLED=true in .env', checks['alert-route']['recoveryCommand'])
         self.assertEqual('ok', json.loads(result.stdout)['overall'])
 
     def test_doctor_reports_a_configured_alert_destination_as_ok(self):

@@ -25,9 +25,9 @@ service's user and capabilities are listed under [Service privileges](#service-p
 | TDE unhealthy | `./chronicle check`; `./chronicle logs db-init postgres` | Principal key unavailable, default table access method changed, or an application table is not encrypted. | Do not recreate the keyring. Follow the bundled TDE recovery guidance, run `./chronicle up`, and confirm the alert clears. |
 | Host clock synchronization unconfirmed | Run `timedatectl status` or `chronyc tracking` on the Docker host. | The kernel reports it is unsynchronized (probe value `0`), or the probe cannot read the kernel status (value `-1`). | Restore the host time service and confirm its synchronization. Compare UTC against a trusted separate clock before relying on receipt times or testing participant uploads. |
 | Public probe down | `curl -fsS "$CHRONICLE_PUBLIC_BASE_URL/health"` from a separate machine (use `https://$DOMAIN` when the override is blank) | DNS, certificate, load-balancer, firewall, or listener binding. | Repair the external path, then run `./chronicle verify`. |
-| Logs or metrics down | `./chronicle monitoring status`; `./chronicle logs victoriametrics victorialogs fluent-bit operational-probe` | Full observability disk, invalid retention, unavailable plugin, or failed scrape credentials. | Correct the first error and run `docker compose up -d monitoring-config victoriametrics victorialogs fluent-bit grafana`. |
+| Logs or metrics down | `./chronicle monitoring status`; `./chronicle logs victoriametrics victorialogs fluent-bit operational-probe` | Full observability disk, invalid retention, unavailable plugin, or failed scrape credentials. | Correct the first error and run `./chronicle compose up -d monitoring-config victoriametrics victorialogs fluent-bit grafana`. |
 | Configuration invalid | `./chronicle check` | An edited `.env`, missing overlay, wildcard bind, weak credential, or missing certificate. | Correct every `FAIL` line and run `./chronicle up`. |
-| Backup stale or invalid | `./chronicle logs db-backup`; `STATE_DIR="$(bash -c 'source ./chronicle; need_env; printf "%s" "$STATE_ROOT"')" && gzip -t "$STATE_DIR"/backups/last/*.sql.gz` from the active release's `selfhost/` directory (backups live in the state directory that `CHRONICLE_STATE_DIR` names, which an update keeps; a new release's own backups directory is empty) | Scheduler failure, unavailable database/backend, full disk, or corrupt file. | Correct the cause and run `docker compose restart db-backup`; verify a new dump. |
+| Backup stale or invalid | `./chronicle logs db-backup`; `STATE_DIR="$(bash -c 'source ./chronicle; need_env; printf "%s" "$STATE_ROOT"')" && gzip -t "$STATE_DIR"/backups/last/*.sql.gz` from the active release's `selfhost/` directory (backups live in the state directory that `CHRONICLE_STATE_DIR` names, which an update keeps; a new release's own backups directory is empty) | Scheduler failure, unavailable database/backend, full disk, or corrupt file. | Correct the cause and run `./chronicle compose restart db-backup`; verify a new dump. |
 | Disk or inode pressure | `df -h`; `df -i`; inspect the Database and Storage dashboard | Database growth, retained backups, container logs, or observability storage. | Add disk first or remove only documented disposable artifacts; never delete database volumes. |
 | Backend/upload/enrollment/export/deletion/database errors | Correlate the Application dashboard time with Operational Logs | Bad requests, incompatible clients, failed background work, database pressure, or a backend defect. | Follow the correlated error ID, correct the cause, and verify the error rate returns to zero. |
 | Repeated restart or OOM | `docker inspect <container>`; compare memory panels to configured limits | Resource limit too small or runaway workload. | Raise the documented service limit only after identifying the pressured service. |
@@ -62,8 +62,8 @@ resolve `TLS_DIR` again before using it in later commands:
   DOMAIN=chronicle.example.org
   install -m 0644 /path/to/new-cert.pem "$TLS_DIR/cert.pem"
   install -m 0600 /path/to/new-key.pem "$TLS_DIR/key.pem"
-  docker compose run --rm --no-deps cert-init
-  docker compose restart web
+  ./chronicle compose run --rm --no-deps cert-init
+  ./chronicle compose restart web
   ./chronicle verify
   openssl s_client -connect "${DOMAIN}:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
     openssl x509 -noout -subject -enddate
@@ -141,7 +141,7 @@ delivery. The system-log path above keeps working alongside it.
    hold only the alert name, labels, summary, and runbook link, never participant data.
 2. In `.env`, add `CHRONICLE_ALERT_WEBHOOK_URL=https://...`. Many webhook URLs contain a
    token, so treat the value as a secret and never paste it into chat or a command line.
-3. Apply it with `docker compose up -d grafana`. For a new release, run `./chronicle update`; it carries `.env` forward. Use the guarded `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}"`
+3. Apply it with `./chronicle compose up -d grafana`. For a new release, run `./chronicle update`; it carries `.env` forward. Use the guarded `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}"`
    for compatible recovery data. Do not edit the generated `contactpoints.yml`.
 4. Send a test: in Grafana, sign in as the admin user, open Alerting > Contact points,
    select `chronicle-dashboard-only`, and choose Test. Confirm the message arrives.
@@ -170,7 +170,7 @@ Record the destination owner, probe URL and last delivery test in the operations
 4. The tested ceiling is one backend, one PostgreSQL, and one instance of each selected
    sidecar on one host. Use the dashboards as the cutover signal because data volume and
    collection modules dominate capacity. Multiple backend replicas, HA PostgreSQL, or
-   multi-node storage require a separate deployment rather than `docker compose up --scale`.
+   multi-node storage require a separate deployment rather than Compose's `--scale` option.
 
 ## Service privileges
 

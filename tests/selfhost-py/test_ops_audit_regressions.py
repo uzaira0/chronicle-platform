@@ -85,7 +85,7 @@ source ./chronicle
 source ./network-policy.sh
 read() { printf '%s\\n' "$*" >>"$PROMPT_LOG"; builtin read "$@"; }
 tls_mode=behind-proxy http_bind=127.0.0.1 internal_bind=127.0.0.1
-domain=chronicle.study-host.org keep_subnet='' keep_public_base_url=''
+domain=chronicle.study-host.org keep_subnet='' keep_public_base_url='' setup_state_root="$PWD"
 setup_network_policy
 ''')
         for answers, next_prompt, message in (

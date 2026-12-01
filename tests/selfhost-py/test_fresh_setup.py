@@ -40,6 +40,56 @@ case "$*" in
 esac
 ''' % extra)
 
+    def setup_output(self, mode, public_host='chronicle.study-host.org', monitoring=False, rerun=False):
+        driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
+        if not rerun:
+            (self.host / '.env').unlink(missing_ok=True)
+        answers = driver['setup_answers'](mode=driver['SetupMode'][mode], public_host=public_host,
+                                          password='synthetic-dashboard-password', monitoring=monitoring,
+                                          overwrite=rerun, reuse_hash=rerun)
+        result = run(['bash', str(self.host / 'chronicle'), 'setup'], input=answers,
+                     env=self.environment, capture=True, stderr=subprocess.PIPE, timeout=20)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        return result.stdout
+
+    def stub(self, name, body):
+        (self.host.parent / 'bin' / name).write_text('#!/bin/sh\n' + body)
+        (self.host.parent / 'bin' / name).chmod(0o755)
+
+    def test_trial_setup_prints_the_dashboard_port_it_chose(self):
+        self.install_ip_stub()
+        self.stub('ss', "printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\\n"
+                        "LISTEN 0 128 127.0.0.1:8081 0.0.0.0:*\\n'\n")
+        output = self.setup_output('LOCAL_HTTPS', public_host='192.168.50.10')
+        self.assertIn('The dashboard will be at https://127.0.0.1:8082 on this machine only.', output)
+        self.assertNotIn('127.0.0.1:8081', output)
+
+    def test_setup_says_where_alerts_go_from_the_saved_reconciliation_choice(self):
+        self.stub('logger', 'exit 0\n')
+        for cron, says, never in ((False, 'firing alerts reach no one', 'host system log'),
+                                  (True, 'writes firing alerts to the host system log', 'reach no one')):
+            with self.subTest(cron=cron):
+                self.stub('systemctl', f'exit {0 if cron else 1}\n')  # is-enabled/is-active cron
+                output = self.setup_output('BEHIND_PROXY', monitoring=True)
+                self.assertIn(says, output)
+                self.assertNotIn(never, output)
+                runbook = output.split('  See ', 1)[1].split(',', 1)[0]
+                # Printed for an operator in the selfhost directory, where the bundle ships docs/.
+                self.assertTrue((ROOT / 'selfhost' / runbook).is_file(), runbook)
+
+    def test_setup_names_the_tls_directory_inside_the_state_directory(self):
+        from chronicle_ops.envfile import read_env, set_env_values, value
+        self.environment.update(HTTP_BIND='0.0.0.0', CADDY_TRUSTED_PROXIES='10.20.0.0/24')
+        self.run_setup()
+        settings = self.host / '.env'
+        self.assertEqual('true', value(read_env(settings), 'POOL_LISTENER_TLS'))
+        state = self.host.parent / 'relocated state'
+        state.mkdir()
+        settings.write_text(set_env_values(settings.read_text(), {'CHRONICLE_STATE_DIR': str(state)}, require_existing=True))
+        self.assertIn(f'the LB must trust {state}/tls/internal-ca.crt.', self.run_setup(rerun=True).stdout)
+        output = self.setup_output('OWN_TLS', rerun=True)
+        self.assertIn(f'Put cert.pem and key.pem in {state}/tls before starting.', output)
+
     def test_trial_setup_rejects_ipv6_before_publishing_settings(self):
         driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
         self.install_ip_stub(r'3: lan inet6 fd12:3456::5/64 scope global lan\n')

@@ -398,7 +398,7 @@ def config_drift_row():
         drifted = config_drift()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return ("config-drift", "warn", f"Could not compare running services with the configuration: {error}",
-                "Run docker compose config and correct the reported error")
+                "Run ./chronicle compose config and correct the reported error")
     if not drifted:
         return ("config-drift", "ok", "Running services match the current .env and Compose files", "none")
     return ("config-drift", "warn",

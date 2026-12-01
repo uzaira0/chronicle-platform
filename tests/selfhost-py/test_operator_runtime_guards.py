@@ -276,8 +276,11 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
         export = runbook[runbook.index('# Database audit trail'):runbook.index('# Operator receipts:')]
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
-            script = 'set -eu\ncase_dir="$CASE_DIR"\ndocker() { printf "%s\\n" "${@: -1}"; };\n' + export
-            result = subprocess.run(['bash', '-c', script], env=dict(os.environ, CASE_DIR=str(state)),
+            # `./chronicle compose ARGS` hands ARGS to Docker Compose; this one prints the in-container command.
+            (state / 'chronicle').write_text('#!/usr/bin/env bash\n[[ "$1" == compose ]] || exit 64\nprintf "%s\\n" "${@: -1}"\n')
+            (state / 'chronicle').chmod(0o755)
+            script = 'set -eu\ncase_dir="$CASE_DIR"\n' + export
+            result = subprocess.run(['bash', '-c', script], env=dict(os.environ, CASE_DIR=str(state)), cwd=state,
                                     capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('FROM public.audit)', (state / 'audit.csv').read_text())

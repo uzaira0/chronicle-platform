@@ -134,7 +134,7 @@ class IncidentRecipeTests(unittest.TestCase):
 
     def test_the_audit_export_authenticates_with_what_the_postgres_container_holds(self):
         block = self.collect_block()
-        start = block.index('docker compose exec -T postgres')
+        start = block.index('./chronicle compose exec -T postgres')
         command = block[start:block.index('\n#', start)]
         postgres = render(MODES[0], 'overlays/backups.yml')['services']['postgres']['environment']
         with tempfile.TemporaryDirectory() as folder:
@@ -159,11 +159,13 @@ class IncidentRecipeTests(unittest.TestCase):
                 '#!/bin/sh\n'
                 f'[ "$PGPASSWORD" = "{SYNTHETIC["POSTGRES_PASSWORD"]}" ] || {{ echo "psql: password authentication failed" >&2; exit 2; }}\n'
                 'echo "id,event"\n')
-            for tool in ('docker', 'psql'):
-                (bin_dir / tool).chmod(0o755)
+            # `./chronicle compose ARGS` hands ARGS to Docker Compose; DocumentedComposeTests runs the real launcher.
+            (folder / 'chronicle').write_text('#!/bin/sh\n[ "$1" = compose ] || exit 64\nshift\nexec docker compose "$@"\n')
+            for tool in (bin_dir / 'docker', bin_dir / 'psql', folder / 'chronicle'):
+                tool.chmod(0o755)
             case = folder / 'case'
             case.mkdir()
-            result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command],
+            result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command], cwd=folder,
                                     env=dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', case_dir=str(case)),
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(0, result.returncode, result.stderr)

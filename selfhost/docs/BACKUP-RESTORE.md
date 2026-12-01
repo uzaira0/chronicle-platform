@@ -248,7 +248,7 @@ one-shot restore service. If stopping or verification fails before that invocati
 database is unchanged; the command restarts exactly the application services that were
 running beforehand and releases the restore lock. A failed compensating restart is reported
 separately so the operator can repair Compose and run `./chronicle up`.
-Direct `docker compose run restore` execution is rejected because it cannot prove that
+Running the `restore` service directly with Compose is rejected because it cannot prove that
 application writers are stopped.
 
 Before the restore service drops anything, it writes the current database to

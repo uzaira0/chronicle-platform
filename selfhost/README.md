@@ -53,7 +53,8 @@ and private researcher access during setup.
   failed container) needs Linux with `cron`/`cronie`, `logger`, and an enabled, active
   `cron`/`crond` service. Without them nothing is refused: a new install starts with
   `CHRONICLE_RECONCILE_ENABLED=false`, and setup, update and doctor warn on a deployment that
-  has it enabled. Install and enable cron, and the next `./chronicle up` or `./chronicle update` installs the schedule.
+  has it enabled. To turn it on later, set `CHRONICLE_RECONCILE_ENABLED=true` in `.env`, install
+  and enable cron, then run `./chronicle up`; it installs the schedule.
 
 ### Supported hosts
 
@@ -247,7 +248,7 @@ pointed at the existing data directory. Then run `./chronicle check` and `./chro
 )
 ```
 
-`.env` is the only file you edit. It carries `COMPOSE_FILE`, so plain `docker compose`
+`.env` is the only file you edit. It carries `COMPOSE_FILE`, so `./chronicle compose`
 picks up the right overlays with no `-f` arguments; the deployment modes are described in
 `.env.example` next to that line, and the default is the recommended one (your load
 balancer terminates TLS, the dashboard is reachable only on a private interface, backups
@@ -275,8 +276,8 @@ It exits non-zero if the deployment does not match `.env`.
 Run `./chronicle check` before the first start on a new host. It repeats the configuration
 checks and adds three that need the host itself:
 whether the bind address is one this host has, whether the port is already taken,
-and whether another Compose project of the same name would be adopted. On the plain
-`docker compose up -d` path, Docker's own bind error is the fallback for the first two.
+and whether another Compose project of the same name would be adopted. On the
+`./chronicle compose up -d` path, Docker's own bind error is the fallback for the first two.
 
 Then browse to the dashboard on the internal listener: `https://<INTERNAL_BIND>:8081/chronicle`
 (e.g. `https://127.0.0.1:8081/chronicle`, reachable over an SSH tunnel). The dashboard API is
@@ -284,15 +285,17 @@ absent from the public listener by design, so the SPA loads on `https://<your-do
 call it makes returns 404; that domain is the participant/mobile origin only. Point a Chronicle
 app build (see [Mobile apps](#mobile-apps)) at the domain to enroll a device.
 
-Other `./chronicle` subcommands: `up` (check, then `docker compose up -d`), `restore` (stop every writer,
+Other `./chronicle` subcommands: `up` (check, then start every service), `restore` (stop every writer,
 restore a verified dump, and restart only after health passes), `rotate-secret` (one guarded
 credential change or interrupted-operation recovery), `deletion-status`, `status`, `logs`,
 `doctor` (actionable checks, or machine-readable `--json`), `monitoring` (status and private
-Viewer accounts), `down`. Use `./chronicle up` for normal operation. Direct Compose is an
-automation-level interface only after `.env`, submodules, and images are prepared; it skips
-host-address, port-collision, and deployment-ownership checks, and without exported
-`CHRONICLE_HOST_UID`/`CHRONICLE_HOST_GID` it runs the backup and restore containers as root,
-leaving root-owned dumps. Use the guarded restore
+Viewer accounts), `compose`, `down`. Use `./chronicle up` for normal operation. For any other
+Compose command, use `./chronicle compose ARGS...`: it runs Docker Compose with ARGS, this
+deployment's project name and `CHRONICLE_HOST_UID`/`CHRONICLE_HOST_GID`, the account the
+backup, restore and monitoring services run as. Docker Compose run directly stops with a
+missing-variable error for them. `./chronicle compose` is an automation-level interface only after
+`.env`, submodules, and images are prepared; it skips host-address, port-collision, and
+deployment-ownership checks. Use the guarded restore
 for recovery into the same or a newer post-reset release; use `./chronicle update` for new releases.
 
 ## Required configuration
@@ -457,7 +460,7 @@ Two traffic paths share the server:
 ## Modular overlays
 
 `COMPOSE_FILE` in `.env` is the list of compose files, colon-separated. Docker Compose
-reads it from `.env` itself, which is why plain `docker compose up -d` needs no `-f`
+reads it from `.env` itself, which is why `./chronicle compose up -d` needs no `-f`
 arguments. Exactly one of the three supported `mode-*.yml` files must be in it; the rest
 are optional within the declared combinations:
 
@@ -507,7 +510,7 @@ never appear in command arguments or receipts:
 
 Firing and historical alert states are visible in Grafana. By default no notification leaves
 the host, and none needs configuring to be recorded: every 15 minutes the scheduled
-reconciliation writes each firing alert to the host's system log (`journalctl -t chronicle`,
+reconciliation (when `CHRONICLE_RECONCILE_ENABLED=true`) writes each firing alert to the host's system log (`journalctl -t chronicle`,
 priority `crit`, repeated daily while it fires, plus a `resolved` line), and `./chronicle doctor`
 (`alerts-firing`) and `./chronicle status` list them. Set `CHRONICLE_ALERT_WEBHOOK_URL` to also
 deliver alerts to a person (runbook sections "Where alerts go" and "Attach a notification
@@ -837,9 +840,9 @@ the Console credential invalidates the old value immediately, so update Play Con
 same maintenance window. To disable access, set `CHRONICLE_REVIEWER_ACCESS_ENABLED=false`
 and recreate the backend; the route then answers `404`.
 
-`./chronicle verify` exercises this authenticated endpoint when reviewer access is enabled.
-That check mints a fresh invitation and replaces the prior outstanding reviewer code. Run
-it before giving the reviewer a link, or issue a fresh link afterward.
+`./chronicle verify` checks this endpoint only from outside: it sends one request without the
+credential and passes when the endpoint refuses it (`401`, `403` or `404`). It never presents
+the credential, so it mints no invitation and leaves the outstanding reviewer code valid.
 
 ## Day-2 operations
 
@@ -880,11 +883,11 @@ it before giving the reviewer a link, or issue a fresh link afterward.
   [docs/DEPLOYMENT-COMPATIBILITY.md](docs/DEPLOYMENT-COMPATIBILITY.md).
 - Participant/study deletion and complete uninstall:
   [docs/UNINSTALL-DATA-DELETION.md](docs/UNINSTALL-DATA-DELETION.md).
-- Logs: `docker compose logs -f backend` (or any service).
+- Logs: `./chronicle logs backend` (or any service).
 - Audit trail: structured application events, including authorization denials, are stored
   in the append-only `audit` table together with request audit events. Request events are
   also written, as one JSON object per line for SIEM ingestion, to `audit.log` on the `audit_logs`
-  volume (`docker compose exec backend cat /var/log/chronicle/audit.log`). That volume is
+  volume (`./chronicle compose exec backend cat /var/log/chronicle/audit.log`). That volume is
   separate from the container log stream, which is capped and rotated. The backend
   refuses to start if the volume is missing or unwritable, so the trail cannot be lost
   silently. Back the volume up alongside `./backups`. Incident evidence must include both

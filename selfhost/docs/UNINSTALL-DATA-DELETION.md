@@ -300,7 +300,7 @@ it has a name or you made it with `docker volume create` and no name (Docker lab
 anonymous as well). Two cases leave anonymous volumes behind:
 
 - Compose recreated a container by itself, after a setting of that service changed or after
-  `docker compose up` typed by hand. Compose gives the old container's anonymous volumes to the
+  a `./chronicle compose up`. Compose gives the old container's anonymous volumes to the
   new one by name, and from then on they cannot be told from a volume of yours. `./chronicle down`
   leaves them and prints `note: N volumes without a name were left`. Update, rollback, restore,
   secret rotation and the backup restart recreate containers with new anonymous volumes, so they
@@ -366,7 +366,7 @@ longer in `COMPOSE_FILE`, which is why the label inventory is required.
 With the exact active `.env` and `COMPOSE_FILE` still present:
 
 ```bash
-docker compose down --volumes --remove-orphans
+./chronicle compose down --volumes --remove-orphans
 ```
 
 Then repeat the label inventory. For each remaining name, inspect it before removal:
@@ -395,7 +395,7 @@ you know no other application on the host made it and it is not a volume of your
 
 ### 3. Remove bind-mounted state and release files
 
-`docker compose down --volumes` does **not** remove bind-mounted files. The resolved state
+`./chronicle compose down --volumes` does **not** remove bind-mounted files. The resolved state
 directory can contain:
 
 - plain SQL backups and the copied TDE keyring under `backups/`;

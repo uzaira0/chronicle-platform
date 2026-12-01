@@ -35,6 +35,7 @@
 #   ./chronicle doctor [--json] actionable single-host diagnosis
 #   ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer
 #   ./chronicle logs      follow logs
+#   ./chronicle compose ARGS...  any other Docker Compose command for this deployment
 #   ./chronicle down      stop
 #   ./chronicle reconcile stop|uninstall  pause or remove this deployment's schedule
 #
@@ -194,8 +195,9 @@ CHRONICLE_HOST_GID="$(id -g)"
 export CHRONICLE_HOST_UID CHRONICLE_HOST_GID
 
 # No -f arguments: COMPOSE_FILE in .env is what selects the overlays, and Compose reads it
-# from that file by itself. This is the whole reason `docker compose up -d` works without
-# this script -- there is nothing here for it to be missing.
+# from that file by itself. What Compose cannot read from .env is the host account above, which
+# the backup, restore and monitoring services require; `./chronicle compose` is how an operator
+# runs any other Compose command with it.
 dc() {
   local anonymous
   # Plain python3, not ops_python: that exports operator settings into this shell.
@@ -761,8 +763,8 @@ setup_mode_and_domain() {
       die "$domain is a public address; the trial mode is only for a private LAN address (use choice 1 or 2 for a public host)"
     fi
     # Everything else is forced: a trial mode whose CA nobody trusts has no public variant,
-    # and the dashboard has no reason to leave this machine.
-    printf '\nThe dashboard will be at https://127.0.0.1:%s on this machine only.\n' "${INTERNAL_PORT:-8081}"
+    # and the dashboard has no reason to leave this machine (setup_guidance prints its URL
+    # once setup_ports has chosen the port).
   else
     read -rp "Public hostname for participants [${DOMAIN:-chronicle.example.org}]: " domain
     domain="${domain:-${DOMAIN:-chronicle.example.org}}"
@@ -843,7 +845,7 @@ setup_network_policy() {
       [[ "$pool_port" =~ ^[0-9]+$ ]] && ((pool_port > 0 && pool_port <= 65535)) || die "invalid LB destination port"
       keep_http_port="$pool_port"
       [[ "$pool_tls" != true ]] ||
-        printf 'The pool listener serves TLS (POOL_LISTENER_TLS=true): the LB must trust ./tls/internal-ca.crt.\n'
+        printf 'The pool listener serves TLS (POOL_LISTENER_TLS=true): the LB must trust %s/tls/internal-ca.crt.\n' "$setup_state_root"
     fi
     lb_body="${LB_MAX_BODY_BYTES:-$LB_MIN_BODY_BYTES}" lb_idle="${LB_IDLE_TIMEOUT_SECONDS:-$LB_MIN_IDLE_SECONDS}" lb_headers="${LB_MAX_HEADER_BYTES:-$LB_MIN_HEADER_BYTES}"
     read -rp "LB maximum request bytes [$lb_body]: " a; lb_body="${a:-$lb_body}"
@@ -1188,11 +1190,15 @@ setup_guidance() {
     printf '  After startup: ./chronicle monitoring add-viewer NAME\n\n'
     if [[ -n "$keep_alert_webhook" ]]; then
       printf '  Alert destination saved. Send a Grafana contact-point test and confirm receipt before relying on delivery.\n'
-    else
+    elif ops_python -c 'import sys; from chronicle_ops.reconcile import saved_enabled; sys.exit(not saved_enabled("."))'; then
       printf '  No alert webhook: scheduled reconciliation writes firing alerts to the host system log (journalctl -t chronicle).\n'
       printf '  Set CHRONICLE_ALERT_WEBHOOK_URL to also send them to a person.\n'
+    else
+      # Setup saved reconciliation off (no cron on this host): nothing writes alerts to the system log.
+      printf '  No alert webhook and scheduled reconciliation is off, so firing alerts reach no one. Set\n'
+      printf '  CHRONICLE_ALERT_WEBHOOK_URL, or set CHRONICLE_RECONCILE_ENABLED=true in .env, install and enable cron, then run ./chronicle up.\n'
     fi
-    printf '  See selfhost/docs/MONITORING-RUNBOOK.md, “Where alerts go.”\n\n'
+    printf '  See docs/MONITORING-RUNBOOK.md, “Where alerts go.”\n\n'
   fi
 
   effective_public_base_url="${keep_public_base_url:-https://${domain}}"
@@ -1201,8 +1207,9 @@ setup_guidance() {
   printf '  Issue a one-time enrollment link from the dashboard. The public app exchanges it\n'
   printf '  for a per-device API key; no deployment-wide secret is copied into the app.\n'
 
-  [[ "$tls_mode" == own-tls ]] && printf '%sPut cert.pem and key.pem in ./tls before starting.%s\n\n' "$YEL" "$RST"
+  [[ "$tls_mode" == own-tls ]] && printf '%sPut cert.pem and key.pem in %s/tls before starting.%s\n\n' "$YEL" "$STATE_ROOT" "$RST"
   if [[ "$tls_mode" == local-https ]]; then
+    printf 'The dashboard will be at %s on this machine only.\n\n' "$management_url"
     printf '%sThis is a trial setup.%s The certificate will be signed by a CA that exists\n' "$YEL" "$RST"
     printf 'only inside this stack, so each test phone has to install it first. After\n'
     printf 'starting, scan the QR code printed by ./chronicle up.\n\n'
@@ -1456,7 +1463,7 @@ cmd_up() {
   ensure_images
   preflight
   local certificate_after certificate_state
-  dc run --rm --no-deps cert-init || die "certificate preparation failed; correct the cert-init error above (files in ./tls), then rerun ./chronicle up"
+  dc run --rm --no-deps cert-init || die "certificate preparation failed; correct the cert-init error above (files in $STATE_ROOT/tls), then rerun ./chronicle up"
   if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
     # Monitoring is optional: a failure here is reported, and Chronicle starts without it.
     dc run --rm --no-deps monitoring-cert-init || warn "monitoring certificate preparation failed; Chronicle starts without monitoring. Inspect the monitoring-cert-init error above; ./chronicle doctor reports monitoring"
@@ -1483,10 +1490,10 @@ cmd_up() {
     startup_options+=(--no-recreate)
   fi
   if ! configured_services="$(dc config --services)"; then
-    die "could not resolve the Compose service list; run docker compose config and correct the reported error"
+    die "could not resolve the Compose service list; run ./chronicle compose config and correct the reported error"
   fi
   if ! monitoring_services="$(ops_python compose-services monitoring)"; then
-    die "could not resolve the monitoring services; run docker compose config and correct the reported error"
+    die "could not resolve the monitoring services; run ./chronicle compose config and correct the reported error"
   fi
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
@@ -1570,6 +1577,7 @@ status_notes() {
   return 0
 }
 cmd_logs()   { need_env; shift || true; dc logs -f --tail=100 "$@"; }
+cmd_compose() { need_env; shift || true; dc "$@"; }
 cmd_down() {
   shift || true
   [[ $# -eq 0 ]] || die "usage: ./chronicle down (takes no arguments)"
@@ -1840,6 +1848,7 @@ print_command_help() {
     doctor) printf '%s\n' 'usage: ./chronicle doctor [--json]' ;;
     monitoring) printf '%s\n' 'usage: ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer [name]' ;;
     logs) printf '%s\n' 'usage: ./chronicle logs [SERVICE ...]' ;;
+    compose) printf '%s\n' 'usage: ./chronicle compose COMPOSE_COMMAND [ARGS ...]' ;;
     down) printf '%s\n' 'usage: ./chronicle down' ;;
     reconcile) printf '%s\n' 'usage: ./chronicle reconcile stop|uninstall' ;;
     rollback) printf '%s\n' 'usage: ./chronicle rollback --from OLD_DIR --trusted-sha256 SHA [--yes] DUMP' ;;
@@ -1892,6 +1901,7 @@ validate_command_arguments() {
         [[ "$argument" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] ||
           command_usage_error "$command" "invalid log service name or option: $argument"
       done ;;
+    compose) ;;  # Every argument is Docker Compose's own; Compose validates them.
     restore|rollback|cleanup|update)
       local parse_error
       parse_error="$(ops_python -c 'import sys; from chronicle_ops.__main__ import argument_parser; argument_parser().parse_args(sys.argv[1:])' "$command" "$@" 2>&1 >/dev/null)" ||
@@ -1949,6 +1959,7 @@ case "$command" in
   doctor) cmd_doctor "$@" ;;
   monitoring) cmd_monitoring "$@" ;;
   logs)   cmd_logs "$@" ;;
+  compose) cmd_compose "$@" ;;
   down)   cmd_down "$@" ;;
   reconcile) cmd_reconcile "$@" ;;
   restore) cmd_restore "$@" ;;

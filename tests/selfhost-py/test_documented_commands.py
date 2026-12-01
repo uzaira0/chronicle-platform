@@ -1,8 +1,10 @@
 """Pass documented command examples through the shipped command validators."""
+import io
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -17,17 +19,17 @@ def concrete(argument):
             .replace('OPERATION_UUID', '00000000-0000-0000-0000-000000000002'))
 
 
-def documented_commands(document):
+def documented_commands(document, program='./chronicle'):
     for line in document.read_text().replace('\\\n', ' ').splitlines():
         for span in line.split('`'):
             tokens = shlex.shlex(span, posix=True, punctuation_chars=';&|')
             tokens.whitespace_split = True
             tokens.commenters = '#'
-            if './chronicle ' not in span:
+            if program + ' ' not in span:
                 continue
             words = list(tokens)
             for index, word in enumerate(words):
-                if word != './chronicle':
+                if word != program:
                     continue
                 command = []
                 for argument in words[index + 1:]:
@@ -163,6 +165,45 @@ class DocumentedCommandTests(unittest.TestCase):
                 self.assertIsNone(importlib.util.find_spec('chronicle_ops.' + name))
 
 
+RENDERING_DOCKER = '''#!/usr/bin/env python3
+"""Docker for documented Compose commands: `docker compose [-p NAME] COMMAND ...` renders the project
+with the real Compose instead (`config --quiet`), so a variable the Compose files require and the
+environment lacks fails as COMMAND would; nothing starts. Other Docker calls answer nothing."""
+import os, sys
+args = sys.argv[1:]
+if args[:1] != ['compose']:
+    sys.exit(0)
+options = args[1:3] if args[1:2] == ['-p'] else []
+os.execv(os.environ['REAL_DOCKER'], ['docker', 'compose', *options, 'config', '--quiet'])
+'''
+
+
+class DocumentedComposeTests(SelfhostSetupFixture):
+    def test_every_documented_compose_command_renders_from_a_clean_shell(self):
+        # The backup, restore and monitoring services require CHRONICLE_HOST_UID/GID, which .env
+        # cannot carry and only the launcher exports: an operator's shell has neither.
+        docker = shutil.which('docker')
+        if docker is None:
+            self.skipTest('Docker Compose CLI unavailable (no daemon needed)')
+        self.run_setup()
+        shutil.copytree(ROOT / 'selfhost/overlays', self.host / 'overlays', dirs_exist_ok=True)  # COMPOSE_FILE names them
+        (self.host.parent / 'bin/docker').write_text(RENDERING_DOCKER)
+        shell = {name: self.environment[name] for name in ('PATH', 'HOME', 'DOCKER_CONFIG') if name in self.environment}
+        count = 0
+        for document in (ROOT / 'selfhost/README.md', *sorted((ROOT / 'selfhost/docs').glob('*.md'))):
+            for program in ('./chronicle', 'docker'):
+                for arguments in documented_commands(document, program):
+                    if arguments[:1] != ['compose']:
+                        continue
+                    with self.subTest(document=document.name, command=[program, *arguments]):
+                        result = subprocess.run(['bash', program, *arguments] if program == './chronicle' else
+                                                [program, *arguments], cwd=self.host, env=dict(shell, REAL_DOCKER=docker),
+                                                capture_output=True, text=True, timeout=30)
+                        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    count += 1
+        self.assertGreater(count, 0)
+
+
 def section(text, heading):
     """Body under an exact Markdown heading, up to the next heading of the same or a higher level, whitespace-joined."""
     lines = text.splitlines()
@@ -193,6 +234,30 @@ class OperatorDocTruthTests(unittest.TestCase):
         self.assertIn('Only the latest post-reset release receives security and bug fixes.', support)
         security = section((ROOT / 'SECURITY.md').read_text(), '## Supported versions')
         self.assertIn('selfhost/README.md#support', security)
+
+    def test_reviewer_access_guide_states_what_verify_sends_and_accepts(self):
+        from chronicle_ops import verify
+        route, sent, accepted = '/chronicle/v4/mobile/reviewer-enrollment', [], set()
+        for code in ('200', '400', '401', '403', '404', '429', '500'):
+            reports = []
+
+            def request(url, *args, code=code):
+                if url.endswith(route):
+                    sent.append(' '.join(args))
+                    return code, None
+                return '404', None
+            with patch.object(verify, 'anonymous_request', request), patch.object(verify, 'curl', return_value=(0, '')), \
+                    patch('sys.stdout', new_callable=io.StringIO):
+                verify.verify_mobile_bootstrap({'CHRONICLE_REVIEWER_ACCESS_ENABLED': 'true',
+                                                'CHRONICLE_REVIEWER_ACCESS_SECRET': 'reviewer-sentinel'},
+                                               'https://public.example', lambda passed, text: reports.append((passed, text)))
+            if any(passed for passed, text in reports if text.startswith('exact reviewer route')):
+                accepted.add(code)
+        self.assertTrue(sent and not any('reviewer-sentinel' in arguments for arguments in sent), sent)
+        guide = section((ROOT / 'selfhost/README.md').read_text(), '### Google Play reviewer access')
+        claim = guide[guide.rindex('`./chronicle verify`'):]
+        self.assertEqual(accepted, set(re.findall(r'`(\d{3})`', claim)), claim)
+        self.assertIn('never presents the credential', claim)
 
     def launcher(self, script, **environment):
         import tempfile
@@ -484,7 +549,7 @@ INDEPENDENT_SHELL_BLOCKS = {
         'read-only probes that print each answer; a failed probe is the reported result',
     ('BACKUP-RESTORE.md', './chronicle check'): './chronicle up reruns every check and refuses to start on a failure',
     ('SECRET-ROTATION.md', './chronicle verify'): 'two independent verifications, each with its own verdict',
-    ('SECRET-ROTATION.md', 'docker compose ps --all'): 'read-only inspection',
+    ('SECRET-ROTATION.md', './chronicle compose ps --all'): 'read-only inspection',
     ('SECRET-ROTATION.md', './chronicle rotate-secret recover --forward'): 'two alternatives; the operator runs exactly one',
     ('UNINSTALL-DATA-DELETION.md', "grep -E '^[[:space:]]*(export[[:space:]]+)?(COMPOSE_PROJECT_NAME|CHRONICLE_STATE_DIR)=' .env"):
         'read-only inspection',

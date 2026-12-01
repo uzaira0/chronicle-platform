@@ -24,13 +24,13 @@ install -d -m 0700 "$case_dir"
 # Both report failing checks with a non-zero status; the report is the evidence, so go on.
 ./chronicle doctor --json >"$case_dir/doctor.json" || true     # contains no secrets
 ./chronicle status >"$case_dir/status.txt" 2>&1 || true
-docker compose ps -a >"$case_dir/compose-ps.txt"
-docker compose logs --timestamps --no-color >"$case_dir/compose.log" 2>&1
+./chronicle compose ps -a >"$case_dir/compose-ps.txt"
+./chronicle compose logs --timestamps --no-color >"$case_dir/compose.log" 2>&1
 # Application and audit log files (the file half of the audit trail)
-docker compose cp backend:/var/log/chronicle "$case_dir/backend-logs"
+./chronicle compose cp backend:/var/log/chronicle "$case_dir/backend-logs"
 # Database audit trail: request events and structured authorization/application events.
 # The postgres container holds its password only as the file secrets-init writes.
-docker compose exec -T postgres sh -c \
+./chronicle compose exec -T postgres sh -c \
   'PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\copy (SELECT * FROM public.audit) TO STDOUT WITH CSV HEADER"' \
   >"$case_dir/audit.csv"
 # Operator receipts: setup, upgrade, restore and rotation history
@@ -64,7 +64,7 @@ Pick the smallest step that stops the exposure:
   `DASHBOARD_ALLOWED_IPS` (or set it to `127.0.0.1/32`), or set `INTERNAL_BIND=127.0.0.1`,
   then `./chronicle up`. Mobile ingest keeps working.
 - **Shut the public listener:** remove the route on your load balancer, or run
-  `./chronicle reconcile stop` before `docker compose stop web`. This pauses the boot and
+  `./chronicle reconcile stop` before `./chronicle compose stop web`. This pauses the boot and
   15-minute reconciliation schedule, which would otherwise restart `web`. The backend
   remains available for evidence collection. `web` also serves the internal dashboard;
   `./chronicle up` starts it again and resumes reconciliation when enabled.
