@@ -216,8 +216,8 @@ opens the invitation in its browser, install the CA first (below). Android accep
 accepts CA-bearing `chronicle://enroll` links for LAN IP addresses and `localhost`; use the
 server's LAN IP instead of a `.local` name on iOS. URLSession does not expose the connected
 peer during trust evaluation, so iOS cannot safely accept a name that might resolve publicly.
-The dashboard's browser hand-off currently offers Android only; iOS needs a direct
-`chronicle://enroll` invitation from the study team.
+On an iPhone or iPad, the dashboard's invitation page shows an "Open Chronicle for iPhone or
+iPad" button; the iOS app must already be installed, from the installation link the study team provides.
 
 Install the CA on a device (the QR printed by `./chronicle up` points at
 `http://<lan-ip>/local-ca.crt`) when a phone opens the invitation in its browser, or when
