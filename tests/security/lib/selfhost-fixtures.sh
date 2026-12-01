@@ -113,7 +113,7 @@ if [[ -n "${CURL_FIXTURE_INTERRUPT_NAME:-}" && "$name" == "$CURL_FIXTURE_INTERRU
   exit 130
 fi
 case "$url" in
-  https://updates.invalid/latest.json|https://updates.invalid/*.sha256|https://updates.invalid/*.sig|https://updates.invalid/*.slh-dsa|https://updates.invalid/*.tar.gz)
+  https://updates.invalid/latest.json|https://updates.invalid/release-signing.pub|https://updates.invalid/*.sha256|https://updates.invalid/*.sig|https://updates.invalid/*.slh-dsa|https://updates.invalid/*.tar.gz)
     output=""
     while (($#)); do
       case "$1" in -o|--output) output="$2"; break ;; esac
@@ -185,7 +185,8 @@ prepare_update_signer() {
   ssh-keygen -q -t ed25519 -N '' -f "$run_dir/fixture-signing-key"
   cp "$run_dir/fixture-signing-key.pub" "$installed_selfhost/release-signing.pub"
   selfhost_python -c 'import sys; from slh_fixture import slh_keygen; slh_keygen(*sys.argv[1:])' \
-    "$run_dir/fixture-slh-key" "$installed_selfhost/release-signing-slh-dsa.pub"
+    "$run_dir/fixture-slh-key" "$run_dir/fixture-slh-key.pub"
+  cp "$run_dir/fixture-slh-key.pub" "$installed_selfhost/release-signing-slh-dsa.pub"
 }
 
 sign_update_fixture() {
@@ -193,8 +194,10 @@ sign_update_fixture() {
   if [[ "$mode" == valid ]]; then
     selfhost_python - "$run_dir" "$version" <<'PY'
 import sys
+from pathlib import Path
 from test_release import complete_update_fixture
-complete_update_fixture(sys.argv[1], sys.argv[2])
+root = Path(sys.argv[1])
+complete_update_fixture(root, sys.argv[2], root / "fixture-slh-key.pub", root / "fixture-signing-key.pub")
 PY
   fi
   release_signer=$(selfhost_python -c \

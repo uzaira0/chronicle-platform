@@ -15,7 +15,8 @@ The first dual-signed release installs the SLH-DSA public key for future updates
 The maintainer can rotate the Ed25519 key using `scripts/endorse-release-key.sh`.
 The installed key signs its successor in the `chronicle-release-key` namespace.
 The [upgrade and rollback guide](selfhost/docs/UPGRADE-ROLLBACK.md#release-signatures-and-key-rotation)
-describes the transition and rollback behavior.
+gives the operator commands for replacing a lost or compromised SLH-DSA key
+and explains which key is trusted after a rollback.
 
 ## Reporting a vulnerability
 

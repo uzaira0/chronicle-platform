@@ -48,12 +48,12 @@ def prepare_update(root, latest, scenario="valid"):
     run(['bash', str(ROOT / 'tests/security/lib/selfhost-fixtures.sh'), 'update-fixture', str(root), latest],
         env=environment, capture=True, stderr=subprocess.PIPE, check=True, timeout=10)
     slh_keygen(root / 'fixture-slh-key', selfhost / 'release-signing-slh-dsa.pub')
-    complete_update_fixture(root, latest, selfhost / 'release-signing-slh-dsa.pub')
     keys = (root / "fixture-signing-key", root / "other-signing-key")
     for key in keys:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
                        check=True, capture_output=True)
     shutil.copy2(str(keys[0]) + ".pub", selfhost / "release-signing.pub")
+    complete_update_fixture(root, latest, selfhost / "release-signing-slh-dsa.pub", selfhost / "release-signing.pub")
     key = keys[scenario == "foreign-signature"]
     checksum = root / "http" / f"chronicle-selfhost-{latest}.tar.gz.sha256"
     subprocess.run(["ssh-keygen", "-Y", "sign", "-n", RELEASE_SIGNER, "-f",

@@ -5,12 +5,13 @@ import sys
 
 PUBLIC_KEY = 'release-signing-slh-dsa.pub'
 SUFFIX = '.slh-dsa'
+MAX_PUBLIC_KEY_BYTES = 4096
 WHEEL = 'slh_dsa-0.2.5-py3-none-any.whl'
 
 
 def public_key(path):
     path = Path(path)
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PUBLIC_KEY_BYTES:
         raise ValueError(f'missing or unsafe SLH-DSA public key: {path.name}')
     vendor = Path(__file__).resolve().parent / 'vendor'
     wheel = vendor / WHEEL

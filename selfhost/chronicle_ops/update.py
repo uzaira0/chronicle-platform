@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import os
 from . import slh_signature
-from .dump import file_sha256
+from .dump import canonical_digest, file_sha256
 from .release import RELEASE_SIGNER, RELEASES_DIRECTORY, UPDATE_AVAILABLE_EXIT, FRESH_INSTALL_REQUIRED, releases_root, UPGRADE_FROM_MINIMUM, require_upgrade, free_disk_floor, parse_version, read_manifest, require_current_owner
 from .envfile import read_env, value
 from .common import acquire_operation_lock, compose_project, release_operation_lock, require_storage, run, same_path, transfer_timeout, warn, UPDATE_PEAK_BYTES
@@ -482,7 +482,25 @@ def is_stable_release(version):
 
 
 
-def apply_update(selfhost, settings, assets, version, current):
+def stage_recovery_key(recovery_key, directory):
+    source, expected = recovery_key
+    source = Path(source)
+    expected = canonical_digest(expected)
+    if not source.is_absolute() or source.is_symlink() or not source.is_file():
+        raise ValueError('recovery needs an absolute path to a regular SLH-DSA public PEM')
+    # Verify and use the same private staging copy, even if the supplied file changes.
+    with source.open('rb') as stream:
+        pem = stream.read(slh_signature.MAX_PUBLIC_KEY_BYTES + 1)
+    if len(pem) > slh_signature.MAX_PUBLIC_KEY_BYTES:
+        raise ValueError('oversized SLH-DSA recovery public key')
+    staged = directory / 'recovery-slh.pub'
+    staged.write_bytes(pem)
+    if file_sha256(staged) != expected:
+        raise ValueError('SLH-DSA recovery public key fingerprint mismatch; nothing executed')
+    return staged
+
+
+def apply_update(selfhost, settings, assets, version, current, recovery_key=None):
     state = (selfhost / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
     public_key = selfhost / 'release-signing.pub'
     if not public_key.is_file() or public_key.is_symlink():
@@ -504,16 +522,19 @@ def apply_update(selfhost, settings, assets, version, current):
     directory.mkdir(mode=0o700)
     staged = False
     try:
+        slh_key = stage_recovery_key(recovery_key, directory) if recovery_key else selfhost / slh_signature.PUBLIC_KEY
         download_assets(assets, directory)
-        slh_key = selfhost / slh_signature.PUBLIC_KEY
         signer = verify_download(directory, assets, key, slh_key, directory=directory)
+        if recovery_key and signer != key:
+            raise ValueError('SLH-DSA recovery requires the installed Ed25519 signer; nothing extracted or executed')
         extracted = extract_release(directory / assets.archive.name,
                                     f'chronicle-selfhost-{version}', version)
         candidate_slh_key = extracted / 'selfhost' / slh_signature.PUBLIC_KEY
         if slh_signature.public_key(candidate_slh_key).digest() != slh_signature.public_key(slh_key).digest():
-            raise ValueError('release does not ship the installed SLH-DSA trust anchor; nothing executed')
-        if signer != key:
+            raise ValueError('release does not ship the trusted SLH-DSA public key; nothing executed')
+        if recovery_key or signer != key:
             require_bundled_key(extracted, signer)
+        if signer != key:
             print('The release signing key changed; the installed key endorsed the new one, which this '
                   'release installs for the next update.', flush=True)
         candidate, _ = read_manifest(extracted / 'release-manifest.json', True, discovery=True)
@@ -618,7 +639,7 @@ def select_release(releases, version=None):
     return matches[0]
 
 
-def update(check=False, version=None):
+def update(check=False, version=None, recovery_key=None):
     descriptor = None
     try:
         selfhost = Path.cwd().resolve()
@@ -645,6 +666,8 @@ def update(check=False, version=None):
             if handoff.exists() and not recovery.exists():
                 clear_dead_handoff(handoff)
             if recovery.exists() or handoff.exists():
+                if recovery_key:
+                    raise ValueError('an update is already in progress; review the pending update before SLH-DSA recovery')
                 record = json.loads((recovery if recovery.exists() else handoff).read_text())
                 exec_candidate(Path(record['owner']), Path(record['previous']))
             settings = read_env(env_file)
@@ -668,7 +691,7 @@ def update(check=False, version=None):
             raise ValueError('downgrade refused; use guarded rollback with its pre-update dump')
         version = latest.removeprefix('v')
         assets = release_assets(release, f'chronicle-selfhost-{version}.tar.gz')
-        return apply_update(selfhost, settings, assets, version, current)
+        return apply_update(selfhost, settings, assets, version, current, recovery_key)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, tarfile.TarError,
             subprocess.SubprocessError) as error:
         raise ValueError(f'update failed: {error}') from None

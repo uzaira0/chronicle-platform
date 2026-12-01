@@ -14,6 +14,8 @@
 #   ./chronicle verify    prove from outside that the exposure boundary holds; add
 #                         --dashboard-password to read and verify it without shell history
 #   ./chronicle update [VERSION] [--check]  apply a signed release, or check availability (exit 3)
+#   ./chronicle update VERSION --recover-slh-key ABSOLUTE_PEM TRUSTED_SHA256
+#                         recover using a separately authenticated replacement SLH-DSA public key
 #   ./chronicle rollback --from OLD_DIR --trusted-sha256 SHA [--yes] DUMP
 #                         restore and transfer reconciliation to the previous release
 #   ./chronicle cleanup --releases-dir DIR [--apply]
@@ -1845,7 +1847,8 @@ print_command_help() {
     restore) printf '%s\n' 'usage: ./chronicle restore [--yes] [--no-start] --trusted-sha256=SHA256 [DUMP]' \
       '       ./chronicle restore --recover [--yes] [--no-start]' ;;
     deletion-status) printf '%s\n' 'usage: ./chronicle deletion-status STUDY_UUID [OPERATION_UUID]' ;;
-    update) printf '%s\n' 'usage: ./chronicle update [VERSION] [--check]' ;;
+    update) printf '%s\n' 'usage: ./chronicle update [VERSION] [--check]' \
+      '       ./chronicle update VERSION --recover-slh-key ABSOLUTE_PEM TRUSTED_SHA256' ;;
     rotate-secret) printf '%s\n' 'usage: ./chronicle rotate-secret [--yes] dashboard|jwt|internal-web|reviewer|metrics|postgres|postgres-app|grafana|tde' \
       '       ./chronicle rotate-secret [--yes] jwt --revoke-sessions' \
       '       ./chronicle rotate-secret recover --forward|--rollback [--yes]' ;;

@@ -73,7 +73,7 @@ def complete_manifest_fixture(bundle, images=None):
         path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
 
 
-def complete_update_fixture(root, version, slh_public_key=None):
+def complete_update_fixture(root, version, slh_public_key=None, ed_public_key=None):
     import shutil
     import hashlib
     import tarfile
@@ -86,6 +86,8 @@ def complete_update_fixture(root, version, slh_public_key=None):
         bundle = Path(folder) / name
         if slh_public_key is not None:
             shutil.copy2(slh_public_key, bundle / "selfhost/release-signing-slh-dsa.pub")
+        if ed_public_key is not None:
+            shutil.copy2(ed_public_key, bundle / "selfhost/release-signing.pub")
         complete_manifest_fixture(bundle)
         with tarfile.open(archive_path, 'w:gz') as archive:
             archive.add(bundle, arcname=name)

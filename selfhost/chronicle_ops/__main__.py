@@ -50,6 +50,8 @@ def argument_parser():
     child.add_argument("--caddy-image", required=True)
     child = commands.add_parser("update")
     child.add_argument("--check", action="store_true")
+    child.add_argument("--recover-slh-key", nargs=2, metavar=("ABSOLUTE_PEM", "TRUSTED_SHA256"),
+                       help="use an independently authenticated replacement SLH-DSA key for this version")
     child.add_argument("--apply-from", help=argparse.SUPPRESS)
     child.add_argument("version", nargs="?", type=lambda text: text.removeprefix("v"))
     child = commands.add_parser("cleanup")
@@ -318,9 +320,11 @@ def main(args=None):
         return rollback(options.source, options.dump, options.trusted_sha256 or "", options.yes)
     if options.command == "update":
         from .update import apply_candidate, update
+        if options.recover_slh_key and (not options.version or options.check or options.apply_from):
+            raise ValueError("--recover-slh-key requires an explicit version and a normal update")
         if options.apply_from:
             return apply_candidate(options.apply_from)
-        return update(options.check, options.version)
+        return update(options.check, options.version, options.recover_slh_key)
     if options.command == "verify":
         return run_verify(options)
     return run_settings_command(options)

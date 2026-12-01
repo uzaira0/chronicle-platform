@@ -300,6 +300,57 @@ verification across a rotation, verify `release-signing.pub.sig` with the old ke
 `chronicle-release-key`, then the checksum with the new key. Do not replace a trusted key with one
 from an unverified download.
 
+#### If the SLH-DSA key is lost, compromised, or being replaced
+
+**Maintainer.** Loss of the passphrase also prevents signing. For accidental
+loss, an independently protected backup of the same encrypted key and passphrase
+can restore signing under the existing public key. Before resuming publication,
+sign a test checksum and verify it against the enrolled public key. If recovery
+is impossible, or compromise is suspected, retire the old key. Stop publishing
+until the replacement is ready. An endorsement from a compromised key cannot
+establish trust in its successor.
+
+Generate a fresh key on a trusted signing machine with
+`scripts/create-slh-signing-key.sh --key-dir NEW_PRIVATE_DIR --public-key NEW_PUBLIC_PEM`,
+using fresh paths. Store its passphrase separately, enroll the replacement PEM
+in the source, and use the existing Ed25519 key and the new SLH-DSA key to sign
+the recovery release. Give operators the exact release version and SHA-256 of
+the **replacement PEM file** through an independently authenticated channel,
+such as an established institutional contact using a previously verified number.
+Compute that fingerprint with `shasum -a 256 NEW_PUBLIC_PEM`. Keep a recoverable
+offline backup of the encrypted signing key and separate access to its passphrase.
+
+**Operator on a dual-signed installation.** Ordinary updates continue to reject
+a different SLH-DSA key. Obtain the replacement PEM and independently confirm
+its fingerprint and the recovery release version. A fingerprint supplied only
+beside the release download cannot establish the new trust. From your usual
+installation directory, substitute the confirmed values and run:
+
+```bash
+(
+  set -euo pipefail
+  read -rp 'Confirmed recovery release version: ' version
+  read -rp 'Confirmed SHA-256 of the replacement public PEM: ' fingerprint
+  read -rp 'Absolute path to the replacement public PEM: ' replacement
+  ./chronicle update "$version" --recover-slh-key "$replacement" "$fingerprint"
+  ./chronicle check
+  ./chronicle status
+)
+```
+
+This one update verifies the fingerprint, the checksum signatures under the
+replacement SLH-DSA key and the **installed** Ed25519 key, the archive, and
+both public keys inside the candidate. If another update is pending, recovery
+stops so you can review its journal and candidate first. The running installation
+keeps its original files. Once the recovery release owns the deployment, subsequent
+updates use its new key automatically. A rollback to the old dual-signed
+release restores its old pin. Repeat the manual recovery when updating from
+that installation again.
+
+If an untrusted release may already have executed, treat the host as
+compromised and recover from a known-good installation and reviewed backup.
+Changing the trust anchor cannot repair an already compromised deployment.
+
 ## Restore across post-reset releases
 
 Use the [guarded restore](BACKUP-RESTORE.md#restore) with a reviewed backup from the same
