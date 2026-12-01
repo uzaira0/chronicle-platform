@@ -5,17 +5,97 @@
 # of the entries share a date); with the release scans' JSON reports (publish-images.sh, local-ci.sh
 # image-gate) it also fails on an entry that suppressed nothing in any shipped image.
 vulnerabilities:
-  - id: CVE-2026-129483
+  - id: CVE-2026-124709
     purls:
-      - "pkg:rpm/redhat/cyrus-sasl-lib@2.1.27-22.el9?arch=x86_64&distro=redhat-9.9"
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+    expired_at: 2026-12-09
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      This affects an OpenSSL QUIC server. The backend runs Jetty over TCP
+      using SunJSSE. Its release JARs contain no QUIC or native OpenSSL
+      provider. Caddy serves QUIC with quic-go compiled with CGO disabled,
+      and its static forwarding helper listens on TCP. The frontend image
+      supplies /dist to Caddy and runs true. Inspection of these release
+      images found OpenSSL consumers such as apk and ssl_client, neither
+      of which serves QUIC in the deployment. Upgrade both packages to
+      3.5.9-r2 once the age gate passes on 2026-12-08.
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+    expired_at: 2026-12-10
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      Grafana serves HTTPS with its Go server. The server and the bundled
+      Prometheus and VictoriaLogs plugin executables are statically linked.
+      In the release image curl links OpenSSL through libcurl and acts as a
+      client for the loopback health probe. No configured process serves
+      QUIC through OpenSSL. Upgrade both packages to 3.5.9-r2 once the age
+      gate passes on 2026-12-08.
+  - id: CVE-2026-137181
+    paths:
+      - "usr/share/grafana/bin/grafana"
+    expired_at: 2026-12-15
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      The Grafana binary includes OpenFGA v1.18.3. Grafana 13.2.7 and 13.3.2
+      still use that version. The monitoring overlay does not enable Zanzana.
+      Grafana defaults that flag to false, and its authz providers return a
+      no-op client and server before constructing OpenFGA. Recheck before
+      enabling Zanzana or when Grafana incorporates OpenFGA v1.23.0.
+  - id: CVE-2026-124851
+    purls:
+      - "pkg:rpm/redhat/libzstd@1.5.5-1.el9?arch=x86_64&distro=redhat-9.9"
+    expired_at: 2026-12-09
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      The EL9 library in the backup and PostgreSQL images is affected during
+      decompression of untrusted zstd frames. Our pg_dump -Z1 writes gzip SQL,
+      and both restore paths read gzip into psql. PostgreSQL WAL compression
+      is off by default and the shipped HBA does not admit physical replication.
+      Recheck for an EL9 fix or changes to compression, restore or WAL inputs.
+  - id: CVE-2026-82049
+    purls:
+      - "pkg:rpm/redhat/python3@3.9.25-16.el9_9?arch=x86_64&distro=redhat-9.9"
+      - "pkg:rpm/redhat/python3-libs@3.9.25-16.el9_9?arch=x86_64&distro=redhat-9.9"
+    expired_at: 2026-12-10
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      This affects Python tarfile extraction with the data or tar filter.
+      The PostgreSQL and backup images ship CPython, and the backup helpers
+      read gzip SQL, JSON and individual files. No shipped database or backup
+      entry point extracts tar archives with Python. Recheck for a fixed EL9
+      package or a new archive extraction path.
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.7-r0?arch=x86_64&distro=3.24.1"
+      - "pkg:apk/alpine/libssl3@3.5.7-r0?arch=x86_64&distro=3.24.1"
     expired_at: 2026-12-11
     owner: uzaira0
-    rechecked: 2026-11-27
+    rechecked: 2026-12-01
     statement: >-
-      Red Hat tracks the SRP server mechanism in bug 2574071. In both shipped
-      database images the SASL plugin directory contains only libanonymous and
-      libsasldb. The SRP plugin is absent and the deployment supplies no
-      alternate SASL plugin path. Recheck on a base or plugin change.
+      The Docker socket proxy runs HAProxy with Chronicle's docker-api.cfg.
+      It receives plain HTTP on TCP 2375 and forwards to a Unix socket.
+      There is no QUIC server listener. Recheck when the upstream image
+      incorporates the Alpine fix or the proxy transport changes.
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+    expired_at: 2026-12-12
+    owner: uzaira0
+    rechecked: 2026-12-01
+    statement: >-
+      VictoriaMetrics serves plain HTTP on TCP 8428 on Chronicle's monitoring
+      network. The overlay enables no TLS or QUIC listener, and Grafana uses
+      HTTP. Recheck when a vendor build includes the Alpine fix or a listener
+      changes.
   - id: CVE-2026-107494
     purls:
       - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3?arch=amd64&distro=debian-13.7"
