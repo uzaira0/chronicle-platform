@@ -74,6 +74,8 @@ chronicle-server/src/main/resources/messages_es.properties	error.reviewer.creden
 chronicle-server/src/main/resources/messages_es.properties	error.reviewer.scopeMismatch	7db606cecb099cef
 chronicle-server/src/main/resources/messages_es.properties	error.reviewer.unavailable	c45e778a6360caa3
 chronicle-server/src/main/resources/messages_es.properties	error.state.invalid	9d82037b269b4aab
+chronicle-server/src/main/resources/messages_es.properties	error.study.captureClockReviewRequired	c674959f08b45003
+chronicle-server/src/main/resources/messages_es.properties	error.study.deadlineClockUnavailable	889bf28417b94d39
 chronicle-server/src/main/resources/messages_es.properties	error.study.enrollmentDisclosurePending	3060f4d62fe292b1
 chronicle-server/src/main/resources/messages_es.properties	error.study.invalidCollectionDecisionSeq	b3a4c68e788a084a
 chronicle-server/src/main/resources/messages_es.properties	error.study.invalidCollectionSettingsVersion	83ec88c8553c23cb
@@ -93,13 +95,16 @@ chronicle-server/src/main/resources/messages_es.properties	error.webhook.disable
 chronicle-server/src/main/resources/messages_es.properties	error.webhook.recipientsLocked	f8603da526f2db72
 chronicle-server/src/main/resources/messages_es.properties	error.webhook.twilioSignatureInvalid	53ccb0a9dc58830f
 chronicle-server/src/main/resources/messages_es.properties	reminder.appUsage.title	a9114c86e39fa786
-chronicle-web/src/modern/i18n/es/translation.json	activity_cell.day	944c27e5b97ab779
-chronicle-web/src/modern/i18n/es/translation.json	activity_cell.days	ab51004e9d71a485
+chronicle-web/src/modern/i18n/es/translation.json	activity_cell.day	5dda5d36e8a36a9c
+chronicle-web/src/modern/i18n/es/translation.json	activity_cell.days	1a5971aeead8f230
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.diary	bc64125d752f4279
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.entries	87d05cd088174978
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.entry	923fe53966c6cd93
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.idle	6c4cc8a79c1f3727
+chronicle-web/src/modern/i18n/es/translation.json	activity_cell.last_observation	10ec0a2feae6b358
+chronicle-web/src/modern/i18n/es/translation.json	activity_cell.last_readout	c95f130d4167fc2e
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.last_upload	539b1af9c1d38221
+chronicle-web/src/modern/i18n/es/translation.json	activity_cell.local_days_unknown	a9e95cc3baaef0de
 chronicle-web/src/modern/i18n/es/translation.json	activity_cell.no_data	e2e18a767a2b6db5
 chronicle-web/src/modern/i18n/es/translation.json	activity_end_time	12dd870431b45546
 chronicle-web/src/modern/i18n/es/translation.json	adult_media	be3808d84e06b2d6
@@ -496,7 +501,7 @@ chronicle-web/src/modern/i18n/es/translation.json	common.unable_to_load_studies	
 chronicle-web/src/modern/i18n/es/translation.json	common.unknown	b764cdc0eab71374
 chronicle-web/src/modern/i18n/es/translation.json	common.url	e7a241debad56609
 chronicle-web/src/modern/i18n/es/translation.json	compliance.col_reason	4f92568955cebe39
-chronicle-web/src/modern/i18n/es/translation.json	compliance.description	7858aa7444871e23
+chronicle-web/src/modern/i18n/es/translation.json	compliance.description	569554bf52e3602c
 chronicle-web/src/modern/i18n/es/translation.json	compliance.eyebrow	ed8bcda9b1617b87
 chronicle-web/src/modern/i18n/es/translation.json	compliance.load_error_fallback	0ea3a4fd558d434b
 chronicle-web/src/modern/i18n/es/translation.json	compliance.load_error_title	752ec9052b4b19db
@@ -508,6 +513,9 @@ chronicle-web/src/modern/i18n/es/translation.json	compliance.reason_no_recent	2d
 chronicle-web/src/modern/i18n/es/translation.json	compliance.reason_not_enrolled	ff96ddd879fa561f
 chronicle-web/src/modern/i18n/es/translation.json	compliance.section	ed8bcda9b1617b87
 chronicle-web/src/modern/i18n/es/translation.json	compliance.show_more	f46440cf5ee4c114
+chronicle-web/src/modern/i18n/es/translation.json	compliance.sms_disabled	30344d447b3e3ca7
+chronicle-web/src/modern/i18n/es/translation.json	compliance.sms_host_required	ce1366c8c88902fc
+chronicle-web/src/modern/i18n/es/translation.json	compliance.sms_recipients_required	7e088b2e21d2391e
 chronicle-web/src/modern/i18n/es/translation.json	compliance.title	5d73cbe6fc318359
 chronicle-web/src/modern/i18n/es/translation.json	contextual_text	1c111e3b054f383a
 chronicle-web/src/modern/i18n/es/translation.json	day_end_time	cb03f0bf7c255817
@@ -541,6 +549,7 @@ chronicle-web/src/modern/i18n/es/translation.json	download_modal.time_zone	06b21
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.title	34087d10e12f6766
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.tud_label	0b51395480892b26
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.tud_type	b904e2dc76f62466
+chronicle-web/src/modern/i18n/es/translation.json	enrollment.after_install_note	608a766278762d27
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.consent_document_link	c703d4e06482b575
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.continue_body	4d07e2ba81795145
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.continue_title	a280608a86eef89c
@@ -572,8 +581,10 @@ chronicle-web/src/modern/i18n/es/translation.json	enrollment.invalid_preview	a67
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.invalid_reviewer_response	853bd6c831ec3800
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.invalid_reviewer_study	928c7288a03fc1c8
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.invitation_expires	4da002c823afa524
+chronicle-web/src/modern/i18n/es/translation.json	enrollment.ios_install_note	1cbbf9c6e8808449
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.no_short_description	6d0130a610bbdc3b
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.open_android	5e91d180f6412561
+chronicle-web/src/modern/i18n/es/translation.json	enrollment.open_ios	a263ef09df6c63e3
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.platform_always_records	d02b39c1ae42be28
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.play_fallback_note	62962181678fc74e
 chronicle-web/src/modern/i18n/es/translation.json	enrollment.preview_expired	5dbedbc8d2a7c47d
@@ -721,6 +732,7 @@ chronicle-web/src/modern/i18n/es/translation.json	overview.title	1cbf58cdb03b633
 chronicle-web/src/modern/i18n/es/translation.json	overview.updated	a89934bccef706f3
 chronicle-web/src/modern/i18n/es/translation.json	overview.view_studies	ed881302c4b0cd47
 chronicle-web/src/modern/i18n/es/translation.json	participant_access.access_code_required	b07a19b740645bcd
+chronicle-web/src/modern/i18n/es/translation.json	participant_access.clock_update_required	a3f0089d6b078a15
 chronicle-web/src/modern/i18n/es/translation.json	participant_access.error_response	fbfa577f06504a8c
 chronicle-web/src/modern/i18n/es/translation.json	participant_access.error_title	a9eb69983e0627e2
 chronicle-web/src/modern/i18n/es/translation.json	participant_access.eyebrow	6ab7c606d3128746
@@ -768,6 +780,7 @@ chronicle-web/src/modern/i18n/es/translation.json	participant_info.issue_links	3
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.issuing	9c7dfd4108552bc2
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.links_failed	a1186d24deea2f77
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.malformed	c795d50ce98915ed
+chronicle-web/src/modern/i18n/es/translation.json	participant_info.study_clock_unavailable	571956206961ad5c
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.study_id	d1eac2ec1ee4ded9
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.title	2500349fa1c38fef
 chronicle-web/src/modern/i18n/es/translation.json	participant_info.tud_today	5ba2ea8cc6eb6c37
@@ -792,6 +805,7 @@ chronicle-web/src/modern/i18n/es/translation.json	participant_submission.tempora
 chronicle-web/src/modern/i18n/es/translation.json	participant_submission.unconfirmed	3e82840dd395caf5
 chronicle-web/src/modern/i18n/es/translation.json	participant_submission.unreadable	f4bbe537f254c9c7
 chronicle-web/src/modern/i18n/es/translation.json	participant_submission.validation	1855a5a1565f5703
+chronicle-web/src/modern/i18n/es/translation.json	participants.already_registered	588e77740db0e5b4
 chronicle-web/src/modern/i18n/es/translation.json	participants.app_instance	3cd6a5ae920193c9
 chronicle-web/src/modern/i18n/es/translation.json	participants.available_on_device	211d6fef793317cc
 chronicle-web/src/modern/i18n/es/translation.json	participants.awaiting_review	89085ef111be97e6
@@ -800,6 +814,10 @@ chronicle-web/src/modern/i18n/es/translation.json	participants.block_processing_
 chronicle-web/src/modern/i18n/es/translation.json	participants.cancel_pending_description	7f79dab187e83e5d
 chronicle-web/src/modern/i18n/es/translation.json	participants.cancel_pending_enrollment	f2be962aee84e221
 chronicle-web/src/modern/i18n/es/translation.json	participants.cancel_pending_failed	7bbb150be93a9a9c
+chronicle-web/src/modern/i18n/es/translation.json	participants.capture_hold_capture_clock_disputed	61db472d8fae5162
+chronicle-web/src/modern/i18n/es/translation.json	participants.capture_hold_original_authorization_missing	e99cdeb7eaca4eef
+chronicle-web/src/modern/i18n/es/translation.json	participants.capture_hold_review	bc3bd02baa3d81fc
+chronicle-web/src/modern/i18n/es/translation.json	participants.capture_hold_server_refused_capture	00a598015024db3a
 chronicle-web/src/modern/i18n/es/translation.json	participants.change_enrollment	e9baef5bd84fd912
 chronicle-web/src/modern/i18n/es/translation.json	participants.col_actions	ff8059dc6752afdd
 chronicle-web/src/modern/i18n/es/translation.json	participants.col_activity	d2414fe8f17e9d0b
@@ -991,6 +1009,7 @@ chronicle-web/src/modern/i18n/es/translation.json	qr_modal.malformed	ef607e2197a
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.pid_placeholder	718ac692021714d5
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.public_server	9c194182fc9bc859
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.qr_aria	ba32db3271f3a6e8
+chronicle-web/src/modern/i18n/es/translation.json	qr_modal.register_and_issue	c036d67dd2d22f8e
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.replace	c218a32384edad01
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.replace_note	ab0c607574dd3e31
 chronicle-web/src/modern/i18n/es/translation.json	qr_modal.server_not_configured	e141caca5dc933c2
@@ -1057,6 +1076,13 @@ chronicle-web/src/modern/i18n/es/translation.json	questionnaire_builder.save_cha
 chronicle-web/src/modern/i18n/es/translation.json	questionnaire_builder.title	7e8cd2056da73a7f
 chronicle-web/src/modern/i18n/es/translation.json	questionnaire_builder.title_aria	14363ebb11802c5d
 chronicle-web/src/modern/i18n/es/translation.json	questionnaire_builder.untitled	43785d8e2526efc1
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_date_changed	7d451c9fbbd0b9b3
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_day_conflict	ad0bd182f4b80f14
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_dismiss_day	375b0838eec8b625
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_filing_day	6c3fcc05f0519cfd
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_new_day	9c93ea012b28f9ad
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_pending_day	0c1142cbd7e2e6b9
+chronicle-web/src/modern/i18n/es/translation.json	questionnaire_retry_day	cf9a69a80b013c4e
 chronicle-web/src/modern/i18n/es/translation.json	questionnaires.action_failed	9921e88181f476c9
 chronicle-web/src/modern/i18n/es/translation.json	questionnaires.create	29f7a79b8fb5ef04
 chronicle-web/src/modern/i18n/es/translation.json	questionnaires.create_failed	3a6eebb261569e46
@@ -1391,6 +1417,13 @@ chronicle-web/src/modern/i18n/es/translation.json	theme.loading	46a6007891253bf0
 chronicle-web/src/modern/i18n/es/translation.json	theme.system	6725e7bbcd28f3a8
 chronicle-web/src/modern/i18n/es/translation.json	theme.toggle	6026719f081a8f34
 chronicle-web/src/modern/i18n/es/translation.json	today	e0f4f767ac88a930
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_date_today	8bf1f747b1298ffa
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_date_yesterday	8f7ec37e85cda97c
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_first	e63191292c565066
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_repeated	feafad14b61e62ec
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_second	a7e211b5dab7fcc3
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_skipped	2d63d60fd7c59973
+chronicle-web/src/modern/i18n/es/translation.json	tud_clock_zone	b0d4d372e5ad59f3
 chronicle-web/src/modern/i18n/es/translation.json	tud_exports.daily_group	a3e3cf730981e44a
 chronicle-web/src/modern/i18n/es/translation.json	tud_exports.daytime	92b88dbd56d486ee
 chronicle-web/src/modern/i18n/es/translation.json	tud_exports.default_range	69689270b9263e4e
@@ -1424,6 +1457,7 @@ chronicle-web/src/modern/i18n/es/translation.json	tud_route.day	8f2364e11b8be3ff
 chronicle-web/src/modern/i18n/es/translation.json	tud_route.family	bd2d677b2ed4381b
 chronicle-web/src/modern/i18n/es/translation.json	tud_route.landing_description	301b98a6f6f7fdf3
 chronicle-web/src/modern/i18n/es/translation.json	tud_route.loading	6970a586dc35a555
+chronicle-web/src/modern/i18n/es/translation.json	tud_route.submission_storage_failed	2f9a2ca2b66dcae7
 chronicle-web/src/modern/i18n/es/translation.json	tud_route.title	0b51395480892b26
 chronicle-web/src/modern/i18n/es/translation.json	typical_day	766b7af5e6b177a5
 chronicle-web/src/modern/i18n/es/translation.json	typical_day_choices.0	6c7606e9f981d636
@@ -2021,6 +2055,7 @@ chronicle/app/src/main/res/values-es/strings.xml	uploads_breakdown	d46e05a06167b
 chronicle/app/src/main/res/values-es/strings.xml	uploads_counts	d575e40b4b967ce0
 chronicle/app/src/main/res/values-es/strings.xml	uploads_counts_research	997fe7a2322f01be
 chronicle/app/src/main/res/values-es/strings.xml	uploads_details	45989de49fb7f66d
+chronicle/app/src/main/res/values-es/strings.xml	uploads_held_captures	9fcabf6e5fdc0976
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history	42246a0701356406
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history_no_recent	c237ae47095fc179
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history_research	f23c45f18b37b099
@@ -2064,7 +2099,7 @@ chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_local_shutdown_dr
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_local_write_failed	a72f7cdbd7a652b5
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_module_policy_erased	61147659b04dce74
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_noncanonical	3f3e5667fe3dbbda
-chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_sample_quarantined	f4c34bee9a630b8e
+chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_sample_quarantined	5f60e251ce9d6e5b
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_setup_incomplete	eb1e0d95fffa7424
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_source_device_missing	bdf10e9f60d7ea12
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_timeout	09e34e4ad5db7439
