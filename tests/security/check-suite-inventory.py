@@ -274,7 +274,6 @@ def script_test_coverage(root, nodes):
 # (tests/quality/test_test_entrypoints.py requires every entry's file).
 HOST_PROBES = {
     'api-header-tests.sh': 'a deployed backend (BACKEND_URL) and its JWT signing key',
-    'backup-dr-test.sh': 'the Traefik deployment: chronicle-postgres and /opt/chronicle/docker/backup-chronicle.sh',
     'database-security-tests.sh': 'the Traefik deployment: a running chronicle-postgres',
     'ir-drill-checklist.sh': 'an installed self-host stack',
     'test-fail2ban.sh': 'a host with the chronicle-fail2ban container',

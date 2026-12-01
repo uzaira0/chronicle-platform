@@ -310,7 +310,7 @@ source "$1"
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             for module in ('chronicle', 'chronicle-server', 'chronicle-api', 'chronicle-models', 'rhizome', 'rhizome-client', 'chronicle-web'):
-                (root / module / 'src').mkdir(parents=True)
+                (root / module / 'src/main').mkdir(parents=True)  # the scan roots are each module's src/main
                 subprocess.run(['git', 'init', '-q', str(root / module)], check=True, capture_output=True)
             rules = root / 'tests/security'; rules.mkdir(parents=True)
             (rules / 'rules').symlink_to(ROOT / 'tests/security/rules', target_is_directory=True)

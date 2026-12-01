@@ -398,13 +398,15 @@ SH
     mkdir "$directory"
     container_name="chronicle-backup-selfcheck-${RUN_DIR##*/}-${status}"
     SCHEDULER_CONTAINER="$container_name"
+    # The pinned image predates the current scripts: mount each file the current init.sh reads.
     docker run -d --name "$container_name" --network none --memory 256m --user 0 \
       --health-interval=1s --health-start-period=0s --health-retries=1 \
       -e VALIDATE_ON_START=FALSE -e BACKUP_ON_START=TRUE -e "BACKUP_FIXTURE_STATUS=$status" \
       -e BACKUP_SUCCESS_MARKER=/backups/success-marker \
       -v "${RUN_DIR}/scheduled-backup:/backup.sh:ro" -v "$directory:/backups" \
       -v "$IMAGE_DIR/init.sh:/init.sh:ro" -v "$IMAGE_DIR/selfcheck.py:/selfcheck.py:ro" \
-      -v "$ROOT_DIR/selfhost/chronicle_ops/dump.py:/dump.py:ro" "$image" >/dev/null
+      -v "$ROOT_DIR/selfhost/chronicle_ops/dump.py:/dump.py:ro" \
+      -v "$ROOT_DIR/selfhost/chronicle_ops/clock.sh:/chronicle_ops/clock.sh:ro" "$image" >/dev/null
     expected=healthy
     [[ "$status" == 0 ]] || expected=unhealthy
     health=starting
