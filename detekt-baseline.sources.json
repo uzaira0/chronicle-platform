@@ -35,7 +35,6 @@
   "CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()",
   "CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()",
   "CyclomaticComplexMethod:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult",
-  "CyclomaticComplexMethod:SensorRuntimeController.kt$SensorRuntimeController$public fun recordSample( sensorType: AndroidSensorType, values: FloatArray, accuracy: Int?, timestamp: OffsetDateTime = OffsetDateTime.now(), origin: CollectionPersistenceGuard = observationAdmission(sensorType), )",
   "CyclomaticComplexMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun bindControls(view: View)",
   "CyclomaticComplexMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun renderRefresh(view: View, state: SettingsRefreshState)",
   "CyclomaticComplexMethod:StorageAdmission.kt$StorageAdmission$fun allowed(context: Context, usableBytes: Long): Boolean",
@@ -70,7 +69,6 @@
   "LongMethod:CreateReceiptFilterTest.kt$CreateReceiptFilterTest$@Test fun lostCreateResponsesReplayAcrossFilterInstancesWithoutIssuingAnotherCredential()",
   "LongMethod:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$private fun completeOperation(claim: ClaimedDeletion, participantId: String?)",
   "LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testActiveJobHoldsLeaseFenceUntilTerminalCommit()",
-  "LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testAndroidDiagnosticsHistoryPaginatesAndRespectsStudyRls()",
   "LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDeletionAccountabilityIsAtomicDurableAndRetrySafe()",
   "LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDiagnosticUploadWaitsForDeletionBeforeReadingErasureCutoff()",
   "LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDurableWebhookRetryUsesStableDeliveryIdentity()",
@@ -116,14 +114,12 @@
   "LongMethod:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `study finalization completes while another study holds a sensor writer lock`()",
   "LongMethod:StudyLifecycleService.kt$StudyLifecycleService$public open fun cloneStudy(studyId: UUID, userId: String, request: StudyCloneRequest): UUID",
   "LongMethod:StudyService.kt$StudyService$override fun registerParticipant(connection: Connection, studyId: UUID, participant: Participant): UUID",
-  "LongMethod:TimeUseDiaryController.kt$TimeUseDiaryController$@Timed @PostMapping( path = [STUDY_ID_PATH + PARTICIPANT_PATH + PARTICIPANT_ID_PATH], consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE] ) // reason: boundary catch \u2014 must record an audit failure event for any error type and rethrow on the submission path @Suppress(\"TooGenericExceptionCaught\") override fun submitTimeUseDiary( @PathVariable(STUDY_ID) studyId: UUID, @PathVariable(PARTICIPANT_ID) participantId: String, @Valid @RequestBody @Size(max = 10_000) responses: List<TimeUseDiaryResponse> ): UUID",
   "LongMethod:TwilioPoolTest.kt$TwilioPoolTest$@Test fun `enabled sms uses the job connection for its study phone lookup`()",
   "LongMethod:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage",
   "LongMethod:WebhookService.kt$WebhookService$@Suppress(\"TooGenericExceptionCaught\") private fun deliverWebhook(claim: ClaimedDelivery): DeliveryOutcome",
   "LongMethod:WebhookService.kt$WebhookService$private fun deliverWebhook(connection: Connection, claim: ClaimedDelivery, httpUrl: HttpUrl, client: OkHttpClient): DeliveryOutcome",
   "LongParameterList:ChronicleStudyApi.kt$ChronicleStudyApi$( @Path(STUDY_ID) studyId: UUID, @Path(PARTICIPANT_ID) participantId: String, @Header(RANDOM_DEVICE_ID_HEADER) randomDeviceId: String, @Body datasource: SourceDevice, @Header(ChronicleHeaders.ENROLLMENT_CODE_HEADER) enrollmentCode: String? = null, @Header(ChronicleHeaders.MANIFEST_DIGEST_HEADER) manifestDigest: String? = null, @Header(ChronicleHeaders.ENROLLMENT_ATTEMPT_ID_HEADER) enrollmentAttemptId: String? = null, @Header(ChronicleHeaders.PROPOSED_API_KEY_HEADER) proposedApiKey: String? = null, )",
   "LongParameterList:CollectionAckRetryStore.kt$PendingCollectionAckRecord.Companion$( server: UploadServerEntity, accepted: Set<CollectionModuleId>, declined: Set<CollectionModuleId>, unavailable: Set<CollectionModuleId> = emptySet(), trigger: ConsentTrigger, acknowledgedAt: OffsetDateTime, settingsVersion: Int? = null, appVersion: String? = currentAppVersion(), )",
-  "LongParameterList:MalformedSampleQuarantine.kt$( db: ChronicleDb, server: UploadServerEntity, sourceTable: String, sourceId: String, rawData: ByteArray, family: LocalUploadModuleFamily, count: Int = 1, reason: String = LocalOperationalIssue.SAMPLE_QUARANTINED.name, httpStatus: Int? = null, settingsVersion: Int? = null, removeFromActiveQueue: () -> Unit = {}, )",
   "LongParameterList:ParticipantFormAccessService.kt$ParticipantFormAccessService$( studyId: UUID, participantId: String, formKind: ParticipantFormKind, resourceId: UUID?, logicalDate: LocalDate?, requestedExpiresAt: OffsetDateTime?, issuerType: ParticipantAccessCodeIssuerType, issuedBy: String, )",
   "LongParameterList:SensorRuntimeController.kt$SensorRuntimeController$( private val gateway: SensorGateway, private val settings: SensorRuntimeSettings, private val sink: SensorSampleWriter, private val scheduler: SensorRuntimeScheduler, private val collectionGate: (AndroidSensorType) -> Boolean = { true }, private val collectionAdmission: () -> Boolean = { true }, private val prepareCollection: () -> Boolean = collectionAdmission, private val sampleLease: (() -> Unit) -> Unit = { it() }, private val retainOnStop: Boolean = false, private val observationAdmission: (AndroidSensorType) -> CollectionPersistenceGuard = { CollectionPersistenceGuard.ALLOW }, /** Redacted count of already-collected samples affected by a local loss path. */ private val reportLoss: (String, Int) -> Unit = { _, _ -> }, /** Direct-boot capacity refusal has already been counted in its encrypted journal. */ private val zeroWrittenIsCountedLoss: Boolean = false, )",
   "LongParameterList:StudyApi.kt$StudyApi$( @Path(STUDY_ID) studyId: UUID, @Query(\"participantId\") participantId: String? = null, @Query(\"randomDeviceId\") randomDeviceId: UUID? = null, @Query(\"from\") fromDay: LocalDate? = null, @Query(\"to\") toDay: LocalDate? = null, @Query(\"moduleFamily\") moduleFamily: String? = null, @Query(\"issueCode\") issueCode: String? = null, @Query(\"cursor\") cursor: String? = null, @Query(\"limit\") limit: Int = 50, )",
@@ -177,7 +173,6 @@
   "NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun tombstoneKind(rawKey: String): String?",
   "NestedBlockDepth:HazelcastIdNetworkDeadlineTest.kt$HazelcastIdNetworkDeadlineTest$@Test fun `live Hazelcast connection with stalled network cannot exceed the consumer deadline`()",
   "NestedBlockDepth:JobService.kt$JobService$@Suppress(\"TooGenericExceptionCaught\") private fun executeNextJob()",
-  "NestedBlockDepth:JwtBlocklistTest.kt$JwtBlocklistTest$@Test fun durableWritesPurgeOnlyABoundedBatchOfExpiredState()",
   "NestedBlockDepth:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager$internal fun eraseForScope(root: File, digest: String?, preserveDiagnostics: Boolean = true)",
   "NestedBlockDepth:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager$private fun preserveDiagnosticsBeforeErasure(directory: File)",
   "NestedBlockDepth:ParticipantStatsMapstore.kt$ParticipantStatsMapstore$@Timed override fun storeAll(map: Map<ParticipantKey, ParticipantStats>)",
@@ -209,7 +204,6 @@
   "NestedBlockDepth:StudyService.kt$StudyService$override fun getStudyId(studyId: UUID): UUID?",
   "NestedBlockDepth:StudyService.kt$StudyService$override fun getStudySettings(studyId: UUID): Map<StudySettingType, StudySetting>",
   "NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$@Test fun drainCensusFencesAtMostOneBatchOfEligibleStudies()",
-  "NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$@Test fun notificationEnqueuePassesAQueuedFinalizerInGlobalTableOrder()",
   "NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$private fun awaitBlocked(name: String)",
   "NestedBlockDepth:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage",
   "NestedBlockDepth:WebhookService.kt$WebhookService$public fun getDeliveries(studyId: UUID, webhookId: UUID): List<WebhookDeliveryInfo>",
@@ -380,15 +374,15 @@
  "findings": [
   {
    "column": 1,
-   "line": 1067,
+   "line": 1084,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "MaxLineLength",
    "sha256": "3ca8ced738785bc915c8ec15558fa1d1bfe5c1994d63786c5f81458842490fb8",
    "span": {
     "endColumn": 158,
-    "endLine": 1067,
+    "endLine": 1084,
     "startColumn": 1,
-    "startLine": 1067
+    "startLine": 1084
    }
   },
   {
@@ -406,54 +400,54 @@
   },
   {
    "column": 1,
-   "line": 1793,
+   "line": 1848,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "MaxLineLength",
    "sha256": "42dc81735396d8089110a9e636dd15765885af917357fd9751500f468b62763f",
    "span": {
     "endColumn": 157,
-    "endLine": 1793,
+    "endLine": 1848,
     "startColumn": 1,
-    "startLine": 1793
+    "startLine": 1848
    }
   },
   {
    "column": 1,
-   "line": 1890,
+   "line": 1945,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "MaxLineLength",
    "sha256": "001cfea463db25fc27768341b36bc3fabc9cd832a99c9a91f2de9a68f9cc4a6b",
    "span": {
     "endColumn": 155,
-    "endLine": 1890,
+    "endLine": 1945,
     "startColumn": 1,
-    "startLine": 1890
+    "startLine": 1945
    }
   },
   {
    "column": 1,
-   "line": 2040,
+   "line": 2095,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "MaxLineLength",
    "sha256": "be4c20b37ab678f6de038052be1b12afae148790c87c17514145bb294c7abe76",
    "span": {
     "endColumn": 153,
-    "endLine": 2040,
+    "endLine": 2095,
     "startColumn": 1,
-    "startLine": 2040
+    "startLine": 2095
    }
   },
   {
    "column": 1,
-   "line": 265,
+   "line": 285,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchErasureFence.kt",
    "rule": "MaxLineLength",
    "sha256": "8eb2dae7c23fa9385a6bd752fcbce7531991bdfd609de782071b26e52bccdd59",
    "span": {
     "endColumn": 187,
-    "endLine": 265,
+    "endLine": 285,
     "startColumn": 1,
-    "startLine": 265
+    "startLine": 285
    }
   },
   {
@@ -630,10 +624,10 @@
    "line": 74,
    "path": "chronicle/collection-base/src/main/java/com/openlattice/chronicle/storage/UploadDiagnosticDao.kt",
    "rule": "TooManyFunctions",
-   "sha256": "a0b3b546c92af7986ec7749a479abf5e5369a46db4c7c5148e0dac44d3cdacc3",
+   "sha256": "f568885938534dbaad32372daef417795aefc7d897127bdd5bc20366334ff878",
    "span": {
     "endColumn": 2,
-    "endLine": 114,
+    "endLine": 137,
     "startColumn": 1,
     "startLine": 73
    }
@@ -718,15 +712,15 @@
   },
   {
    "column": 13,
-   "line": 337,
+   "line": 340,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/LocalUploadDiagnosticsStore.kt",
    "rule": "ComplexCondition",
    "sha256": "36bcbdef095267349941407cd784b06198ccd12707423950dcb6728410fb4914",
    "span": {
     "endColumn": 53,
-    "endLine": 338,
+    "endLine": 341,
     "startColumn": 13,
-    "startLine": 337
+    "startLine": 340
    }
   },
   {
@@ -926,28 +920,28 @@
   },
   {
    "column": 14,
-   "line": 691,
+   "line": 740,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 30,
-    "endLine": 691,
+    "endLine": 740,
     "startColumn": 14,
-    "startLine": 691
+    "startLine": 740
    }
   },
   {
    "column": 14,
-   "line": 699,
+   "line": 748,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 30,
-    "endLine": 699,
+    "endLine": 748,
     "startColumn": 14,
-    "startLine": 699
+    "startLine": 748
    }
   },
   {
@@ -1030,15 +1024,15 @@
   },
   {
    "column": 14,
-   "line": 81,
+   "line": 82,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooManyFunctions",
-   "sha256": "fac1876f8aded5ae544b33b65d4ed1a036ed8d2f5cc7d74a06432fca86d08d4d",
+   "sha256": "af6628f8b9c5db91c6e9cd2fec3e031eb54c5ab9ecbf05dfe6fdd9683c085a7c",
    "span": {
     "endColumn": 2,
-    "endLine": 780,
+    "endLine": 791,
     "startColumn": 1,
-    "startLine": 81
+    "startLine": 82
    }
   },
   {
@@ -1095,41 +1089,15 @@
   },
   {
    "column": 15,
-   "line": 190,
+   "line": 200,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SweepRevisionRegressionTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "6cbbe03879f8f65fc952409bcec9b57dc552e5fb6c6a209e7baea43bb241fb9f",
    "span": {
     "endColumn": 6,
-    "endLine": 205,
+    "endLine": 215,
     "startColumn": 5,
-    "startLine": 190
-   }
-  },
-  {
-   "column": 15,
-   "line": 218,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/authorization/JwtBlocklistTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "61932020cf0816748d5b28cd6110dfa73aa7e955e25c83dfea63507a4cc433da",
-   "span": {
-    "endColumn": 6,
-    "endLine": 270,
-    "startColumn": 5,
-    "startLine": 218
-   }
-  },
-  {
-   "column": 15,
-   "line": 222,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SweepRevisionRegressionTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "b8885e607cf584262b54f9859f33c5c01aa36b941124b9bbe9a2e48e30ccd927",
-   "span": {
-    "endColumn": 6,
-    "endLine": 271,
-    "startColumn": 5,
-    "startLine": 222
+    "startLine": 200
    }
   },
   {
@@ -1160,15 +1128,15 @@
   },
   {
    "column": 15,
-   "line": 5974,
+   "line": 6031,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "48bb5cb86a788976903c597273db6e9b0387469a1585fbd03fc10302af2dba9b",
    "span": {
     "endColumn": 6,
-    "endLine": 6000,
+    "endLine": 6057,
     "startColumn": 5,
-    "startLine": 5974
+    "startLine": 6031
    }
   },
   {
@@ -1199,15 +1167,15 @@
   },
   {
    "column": 16,
-   "line": 100,
+   "line": 103,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/ParticipantFormAccessController.kt",
    "rule": "ThrowsCount",
    "sha256": "897e5a936919aac64d4016e2dbe443e83db62c51df7dc1b817275dc05aaf761b",
    "span": {
     "endColumn": 6,
-    "endLine": 160,
+    "endLine": 163,
     "startColumn": 5,
-    "startLine": 92
+    "startLine": 95
    }
   },
   {
@@ -1238,67 +1206,67 @@
   },
   {
    "column": 16,
-   "line": 259,
+   "line": 260,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 32,
-    "endLine": 259,
+    "endLine": 260,
     "startColumn": 16,
-    "startLine": 259
+    "startLine": 260
    }
   },
   {
    "column": 16,
-   "line": 324,
+   "line": 325,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a5bdcf967686f4e0e8dbc902ef25b73105e3eedef2de5393d1c6d8bdde81d233",
    "span": {
     "endColumn": 39,
-    "endLine": 324,
+    "endLine": 325,
     "startColumn": 16,
-    "startLine": 324
+    "startLine": 325
    }
   },
   {
    "column": 16,
-   "line": 33,
+   "line": 34,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsQueryService.kt",
    "rule": "CyclomaticComplexMethod",
-   "sha256": "fa054fef9d81ff2775575b9baaedb10980ba465c33fbd865291b54c6afe233a8",
+   "sha256": "cc288a9ea553cd198bbe0e666ed62fa3136d920bc3c057bf8edc5a4c3b63f2b9",
    "span": {
     "endColumn": 6,
-    "endLine": 196,
+    "endLine": 198,
     "startColumn": 5,
-    "startLine": 33
+    "startLine": 34
    }
   },
   {
    "column": 16,
-   "line": 33,
+   "line": 34,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsQueryService.kt",
    "rule": "LongMethod",
-   "sha256": "fa054fef9d81ff2775575b9baaedb10980ba465c33fbd865291b54c6afe233a8",
+   "sha256": "cc288a9ea553cd198bbe0e666ed62fa3136d920bc3c057bf8edc5a4c3b63f2b9",
    "span": {
     "endColumn": 6,
-    "endLine": 196,
+    "endLine": 198,
     "startColumn": 5,
-    "startLine": 33
+    "startLine": 34
    }
   },
   {
    "column": 16,
-   "line": 33,
+   "line": 34,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsQueryService.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "fa054fef9d81ff2775575b9baaedb10980ba465c33fbd865291b54c6afe233a8",
+   "sha256": "cc288a9ea553cd198bbe0e666ed62fa3136d920bc3c057bf8edc5a4c3b63f2b9",
    "span": {
     "endColumn": 6,
-    "endLine": 196,
+    "endLine": 198,
     "startColumn": 5,
-    "startLine": 33
+    "startLine": 34
    }
   },
   {
@@ -1316,28 +1284,15 @@
   },
   {
    "column": 16,
-   "line": 450,
+   "line": 451,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 32,
-    "endLine": 450,
+    "endLine": 451,
     "startColumn": 16,
-    "startLine": 450
-   }
-  },
-  {
-   "column": 16,
-   "line": 538,
-   "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "3e6498b4f0f944669668880cd01dcf30ec722e4cf08ac628438e8aa12b285feb",
-   "span": {
-    "endColumn": 6,
-    "endLine": 569,
-    "startColumn": 5,
-    "startLine": 538
+    "startLine": 451
    }
   },
   {
@@ -1355,15 +1310,15 @@
   },
   {
    "column": 16,
-   "line": 663,
+   "line": 674,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 32,
-    "endLine": 663,
+    "endLine": 674,
     "startColumn": 16,
-    "startLine": 663
+    "startLine": 674
    }
   },
   {
@@ -1472,15 +1427,15 @@
   },
   {
    "column": 17,
-   "line": 1192,
+   "line": 1193,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "LongMethod",
    "sha256": "f7f68f0da4ce1e9d0ebd9dee785ed6f3376366ead38b4982053037b68614ee37",
    "span": {
     "endColumn": 6,
-    "endLine": 1300,
+    "endLine": 1301,
     "startColumn": 5,
-    "startLine": 1192
+    "startLine": 1193
    }
   },
   {
@@ -1498,119 +1453,119 @@
   },
   {
    "column": 17,
-   "line": 1554,
+   "line": 1557,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "5f2580672d1c135d5bfa2c6128a4735b95186f92bba09523579922a784d1b4d8",
    "span": {
     "endColumn": 10,
-    "endLine": 1562,
+    "endLine": 1565,
     "startColumn": 5,
-    "startLine": 1554
+    "startLine": 1557
    }
   },
   {
    "column": 17,
-   "line": 1587,
+   "line": 1590,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "LongMethod",
    "sha256": "e97765e42a7568af1624488c4c9211a3badb3ac1e210818532db59c0ace8cf83",
    "span": {
     "endColumn": 6,
-    "endLine": 1649,
+    "endLine": 1652,
     "startColumn": 5,
-    "startLine": 1587
+    "startLine": 1590
    }
   },
   {
    "column": 17,
-   "line": 1609,
+   "line": 1664,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "ad4f59c063a79b11881cce1f3c598e379b14195fa70c2f63008bf1638751d311",
    "span": {
     "endColumn": 6,
-    "endLine": 1614,
+    "endLine": 1669,
     "startColumn": 5,
-    "startLine": 1609
+    "startLine": 1664
    }
   },
   {
    "column": 17,
-   "line": 1656,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "764c4cb72cbba18be6cc162fd4fd3581a810a36bc17fa5921871a8e9f6a86364",
-   "span": {
-    "endColumn": 6,
-    "endLine": 1661,
-    "startColumn": 5,
-    "startLine": 1656
-   }
-  },
-  {
-   "column": 17,
-   "line": 1693,
+   "line": 1696,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/StudyControllerTest.kt",
    "rule": "LongMethod",
    "sha256": "61a07cd7721bc10112b55737ece4cd9039e7a6a47623c442228b3417894bcddc",
    "span": {
     "endColumn": 6,
-    "endLine": 1813,
+    "endLine": 1816,
     "startColumn": 5,
-    "startLine": 1693
+    "startLine": 1696
    }
   },
   {
    "column": 17,
-   "line": 186,
+   "line": 1711,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "764c4cb72cbba18be6cc162fd4fd3581a810a36bc17fa5921871a8e9f6a86364",
+   "span": {
+    "endColumn": 6,
+    "endLine": 1716,
+    "startColumn": 5,
+    "startLine": 1711
+   }
+  },
+  {
+   "column": 17,
+   "line": 192,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/tasks/AndroidUsageErasureReplayTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "d57b60e954e1dacfea30a92c32fd09c283098bc2d112d158e11df3abe44b1e0b",
    "span": {
     "endColumn": 6,
-    "endLine": 220,
+    "endLine": 226,
     "startColumn": 5,
-    "startLine": 186
+    "startLine": 192
    }
   },
   {
    "column": 17,
-   "line": 1879,
+   "line": 1934,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "b1ef884be49133ee0598ff7a387e3862285e0156b262e4bbc709bb0a33268878",
    "span": {
     "endColumn": 6,
-    "endLine": 1924,
+    "endLine": 1979,
     "startColumn": 5,
-    "startLine": 1879
+    "startLine": 1934
    }
   },
   {
    "column": 17,
-   "line": 204,
+   "line": 205,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilter.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "c1cce4c954efb3f78d101e74be41bc351b2a9e4d8083d17bd819a1b0a3d0453a",
    "span": {
     "endColumn": 6,
-    "endLine": 253,
+    "endLine": 254,
     "startColumn": 5,
-    "startLine": 204
+    "startLine": 205
    }
   },
   {
    "column": 17,
-   "line": 204,
+   "line": 205,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilter.kt",
    "rule": "ReturnCount",
    "sha256": "c1cce4c954efb3f78d101e74be41bc351b2a9e4d8083d17bd819a1b0a3d0453a",
    "span": {
     "endColumn": 6,
-    "endLine": 253,
+    "endLine": 254,
     "startColumn": 5,
-    "startLine": 204
+    "startLine": 205
    }
   },
   {
@@ -1628,28 +1583,28 @@
   },
   {
    "column": 17,
-   "line": 2107,
+   "line": 2162,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "8ef99357b68e40cbac70fb4f5c57c528ff2840f7e2918108eeb2e81f3080c912",
    "span": {
     "endColumn": 6,
-    "endLine": 2170,
+    "endLine": 2225,
     "startColumn": 5,
-    "startLine": 2107
+    "startLine": 2162
    }
   },
   {
    "column": 17,
-   "line": 2192,
+   "line": 2193,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "NestedBlockDepth",
    "sha256": "28019c7733b7d2cf6c32fcf539aac65ca928bc01d75c61e0f0c579455fd1e0b7",
    "span": {
     "endColumn": 6,
-    "endLine": 2239,
+    "endLine": 2240,
     "startColumn": 5,
-    "startLine": 2192
+    "startLine": 2193
    }
   },
   {
@@ -1693,28 +1648,15 @@
   },
   {
    "column": 17,
-   "line": 2500,
+   "line": 2555,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "874d8cffbb123862deebc568e9b524c641fbb54c36dc70d3650b049d58d539de",
    "span": {
     "endColumn": 6,
-    "endLine": 2521,
+    "endLine": 2576,
     "startColumn": 5,
-    "startLine": 2500
-   }
-  },
-  {
-   "column": 17,
-   "line": 284,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/PayloadFixtureIngestionTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "1977e2f84373caf00bdd4c56186bcd7887b5bbaccf85f16dc021f5eb20ee3f7b",
-   "span": {
-    "endColumn": 6,
-    "endLine": 303,
-    "startColumn": 5,
-    "startLine": 284
+    "startLine": 2555
    }
   },
   {
@@ -1732,15 +1674,15 @@
   },
   {
    "column": 17,
-   "line": 307,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SweepRevisionRegressionTest.kt",
+   "line": 286,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/PayloadFixtureIngestionTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "23d8f8f281e19574d7cad39fb376a9374228511f95d73cb92d1ec94b53cb8a5e",
+   "sha256": "1977e2f84373caf00bdd4c56186bcd7887b5bbaccf85f16dc021f5eb20ee3f7b",
    "span": {
     "endColumn": 6,
-    "endLine": 315,
+    "endLine": 305,
     "startColumn": 5,
-    "startLine": 307
+    "startLine": 286
    }
   },
   {
@@ -1758,41 +1700,54 @@
   },
   {
    "column": 17,
-   "line": 338,
+   "line": 334,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SweepRevisionRegressionTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "23d8f8f281e19574d7cad39fb376a9374228511f95d73cb92d1ec94b53cb8a5e",
+   "span": {
+    "endColumn": 6,
+    "endLine": 342,
+    "startColumn": 5,
+    "startLine": 334
+   }
+  },
+  {
+   "column": 17,
+   "line": 339,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconciler.kt",
    "rule": "LongMethod",
    "sha256": "a8248372b239540ae29f88d2553b41141c7a35e2ae62db1e7b6ddea4231d29b2",
    "span": {
     "endColumn": 6,
-    "endLine": 404,
+    "endLine": 405,
     "startColumn": 5,
-    "startLine": 338
+    "startLine": 339
    }
   },
   {
    "column": 17,
-   "line": 346,
+   "line": 348,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/PayloadFixtureIngestionTest.kt",
    "rule": "LongMethod",
-   "sha256": "9adb9e6c42b4e81267e58b62674e0c88df146c7f190cb5ff10ea4fe4ed664423",
+   "sha256": "a10b1757a85330b9d74e2e8a81dc70e77a0ee84b6e365f5fffba418a1de1b5c6",
    "span": {
     "endColumn": 6,
-    "endLine": 438,
+    "endLine": 447,
     "startColumn": 5,
-    "startLine": 346
+    "startLine": 348
    }
   },
   {
    "column": 17,
-   "line": 346,
+   "line": 348,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/PayloadFixtureIngestionTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "9adb9e6c42b4e81267e58b62674e0c88df146c7f190cb5ff10ea4fe4ed664423",
+   "sha256": "a10b1757a85330b9d74e2e8a81dc70e77a0ee84b6e365f5fffba418a1de1b5c6",
    "span": {
     "endColumn": 6,
-    "endLine": 438,
+    "endLine": 447,
     "startColumn": 5,
-    "startLine": 346
+    "startLine": 348
    }
   },
   {
@@ -1849,41 +1804,41 @@
   },
   {
    "column": 17,
-   "line": 532,
+   "line": 534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "bb78f037514bb142b5229f3eb974dbde199cd3cb5fc97b544edf912b411866b3",
    "span": {
     "endColumn": 6,
-    "endLine": 652,
+    "endLine": 654,
     "startColumn": 5,
-    "startLine": 532
+    "startLine": 534
    }
   },
   {
    "column": 17,
-   "line": 532,
+   "line": 534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "bb78f037514bb142b5229f3eb974dbde199cd3cb5fc97b544edf912b411866b3",
    "span": {
     "endColumn": 6,
-    "endLine": 652,
+    "endLine": 654,
     "startColumn": 5,
-    "startLine": 532
+    "startLine": 534
    }
   },
   {
    "column": 17,
-   "line": 532,
+   "line": 534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "bb78f037514bb142b5229f3eb974dbde199cd3cb5fc97b544edf912b411866b3",
    "span": {
     "endColumn": 6,
-    "endLine": 652,
+    "endLine": 654,
     "startColumn": 5,
-    "startLine": 532
+    "startLine": 534
    }
   },
   {
@@ -1914,28 +1869,28 @@
   },
   {
    "column": 17,
-   "line": 589,
-   "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "8684842d216c3890bc4e396f04eb150cc92f321f97f68592301b02736ecbf818",
-   "span": {
-    "endColumn": 6,
-    "endLine": 623,
-    "startColumn": 5,
-    "startLine": 589
-   }
-  },
-  {
-   "column": 17,
-   "line": 590,
+   "line": 591,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconciler.kt",
    "rule": "LongMethod",
    "sha256": "abaa3f8deacf3fb7dbf7a9422ea3e4753b6aa9773020fe540fd3f016b09de1cd",
    "span": {
     "endColumn": 6,
-    "endLine": 708,
+    "endLine": 709,
     "startColumn": 5,
-    "startLine": 590
+    "startLine": 591
+   }
+  },
+  {
+   "column": 17,
+   "line": 596,
+   "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "8684842d216c3890bc4e396f04eb150cc92f321f97f68592301b02736ecbf818",
+   "span": {
+    "endColumn": 6,
+    "endLine": 630,
+    "startColumn": 5,
+    "startLine": 596
    }
   },
   {
@@ -1953,41 +1908,41 @@
   },
   {
    "column": 17,
-   "line": 668,
+   "line": 679,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "0dbe1fc13186964d676afea4af9934bf375a039f4a037cfa1c8074de6541b744",
    "span": {
     "endColumn": 6,
-    "endLine": 747,
+    "endLine": 758,
     "startColumn": 5,
-    "startLine": 668
+    "startLine": 679
    }
   },
   {
    "column": 17,
-   "line": 668,
+   "line": 679,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "LongMethod",
    "sha256": "0dbe1fc13186964d676afea4af9934bf375a039f4a037cfa1c8074de6541b744",
    "span": {
     "endColumn": 6,
-    "endLine": 747,
+    "endLine": 758,
     "startColumn": 5,
-    "startLine": 668
+    "startLine": 679
    }
   },
   {
    "column": 17,
-   "line": 668,
+   "line": 679,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "NestedBlockDepth",
    "sha256": "0dbe1fc13186964d676afea4af9934bf375a039f4a037cfa1c8074de6541b744",
    "span": {
     "endColumn": 6,
-    "endLine": 747,
+    "endLine": 758,
     "startColumn": 5,
-    "startLine": 668
+    "startLine": 679
    }
   },
   {
@@ -2096,28 +2051,41 @@
   },
   {
    "column": 17,
-   "line": 965,
+   "line": 966,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "ThrowsCount",
    "sha256": "7cc5fa5be842dc821ee3b8e4ce644a4325e306f6672e895492347cca24106c1b",
    "span": {
     "endColumn": 6,
-    "endLine": 1007,
+    "endLine": 1008,
     "startColumn": 5,
-    "startLine": 964
+    "startLine": 965
    }
   },
   {
    "column": 17,
-   "line": 983,
+   "line": 984,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "InstanceOfCheckForException",
    "sha256": "bf6ce86763a0390e78b6941f000a0d92977e8bdd523f94cdb0726fdff23e2f3a",
    "span": {
     "endColumn": 56,
-    "endLine": 983,
+    "endLine": 984,
     "startColumn": 17,
-    "startLine": 983
+    "startLine": 984
+   }
+  },
+  {
+   "column": 18,
+   "line": 1005,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
+   "rule": "LongMethod",
+   "sha256": "35611505d1c2c12e115d6071232106e29e50048264d93705cc8832acf23d5a1a",
+   "span": {
+    "endColumn": 6,
+    "endLine": 1073,
+    "startColumn": 5,
+    "startLine": 1005
    }
   },
   {
@@ -2174,41 +2142,15 @@
   },
   {
    "column": 18,
-   "line": 108,
-   "path": "chronicle/app/src/research/java/com/openlattice/chronicle/collection/device/AndroidHealthMetricSource.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
-   "span": {
-    "endColumn": 34,
-    "endLine": 108,
-    "startColumn": 18,
-    "startLine": 108
-   }
-  },
-  {
-   "column": 18,
-   "line": 110,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/TimeUseDiaryController.kt",
-   "rule": "LongMethod",
-   "sha256": "eb1fe8ccae492066645db55e3aa1b32ed06d9254b3f495814351d76acbc08e0e",
-   "span": {
-    "endColumn": 6,
-    "endLine": 189,
-    "startColumn": 5,
-    "startLine": 102
-   }
-  },
-  {
-   "column": 18,
-   "line": 1108,
+   "line": 1119,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
    "rule": "NestedBlockDepth",
    "sha256": "78826c7ceed5cc6b237cdffb366bdf5186cc8512f60da1104a567052bdaac8ec",
    "span": {
     "endColumn": 6,
-    "endLine": 1123,
+    "endLine": 1134,
     "startColumn": 5,
-    "startLine": 1108
+    "startLine": 1119
    }
   },
   {
@@ -2239,15 +2181,28 @@
   },
   {
    "column": 18,
-   "line": 1203,
+   "line": 120,
+   "path": "chronicle/app/src/research/java/com/openlattice/chronicle/collection/device/AndroidHealthMetricSource.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
+   "span": {
+    "endColumn": 34,
+    "endLine": 120,
+    "startColumn": 18,
+    "startLine": 120
+   }
+  },
+  {
+   "column": 18,
+   "line": 1214,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
    "rule": "NestedBlockDepth",
    "sha256": "5062be6b0382f8c45f6e14594338da01538aec1d43af7d77bc02721ee0eabc08",
    "span": {
     "endColumn": 6,
-    "endLine": 1211,
+    "endLine": 1222,
     "startColumn": 5,
-    "startLine": 1203
+    "startLine": 1214
    }
   },
   {
@@ -2369,28 +2324,28 @@
   },
   {
    "column": 18,
-   "line": 141,
+   "line": 142,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/utils/Utils.kt",
    "rule": "SwallowedException",
    "sha256": "9383d6108b20c3d4708454c41eb4eb64a989c07bfd39e97978fef6aedbc90c74",
    "span": {
     "endColumn": 45,
-    "endLine": 141,
+    "endLine": 142,
     "startColumn": 18,
-    "startLine": 141
+    "startLine": 142
    }
   },
   {
    "column": 18,
-   "line": 143,
+   "line": 147,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/mapstores/stats/ParticipantStatsMapstore.kt",
    "rule": "NestedBlockDepth",
    "sha256": "5fcfed0e893c6c557b0d37ed598fac466f67dfff8485d82b9f14fddd51d0d98f",
    "span": {
     "endColumn": 6,
-    "endLine": 170,
+    "endLine": 174,
     "startColumn": 5,
-    "startLine": 142
+    "startLine": 146
    }
   },
   {
@@ -2590,19 +2545,6 @@
   },
   {
    "column": 18,
-   "line": 223,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
-   "span": {
-    "endColumn": 34,
-    "endLine": 223,
-    "startColumn": 18,
-    "startLine": 223
-   }
-  },
-  {
-   "column": 18,
    "line": 228,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/serialization/ChronicleJson.kt",
    "rule": "NestedBlockDepth",
@@ -2611,19 +2553,6 @@
     "endColumn": 6,
     "endLine": 295,
     "startColumn": 5,
-    "startLine": 228
-   }
-  },
-  {
-   "column": 18,
-   "line": 228,
-   "path": "chronicle/app/src/research/java/com/openlattice/chronicle/collection/device/AndroidHealthMetricSource.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "cd780b8fb3ce9bf0f9f50f577146c6ccf525a423eb4de28a81ec3990e23632e4",
-   "span": {
-    "endColumn": 30,
-    "endLine": 228,
-    "startColumn": 18,
     "startLine": 228
    }
   },
@@ -2655,15 +2584,41 @@
   },
   {
    "column": 18,
-   "line": 245,
+   "line": 244,
+   "path": "chronicle/app/src/research/java/com/openlattice/chronicle/collection/device/AndroidHealthMetricSource.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "cd780b8fb3ce9bf0f9f50f577146c6ccf525a423eb4de28a81ec3990e23632e4",
+   "span": {
+    "endColumn": 30,
+    "endLine": 244,
+    "startColumn": 18,
+    "startLine": 244
+   }
+  },
+  {
+   "column": 18,
+   "line": 249,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/mapstores/stats/ParticipantStatsMapstore.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "015a2a28d88afb51cf9689934359191c70fc74ea675f9e574e334230ed36dc8d",
    "span": {
     "endColumn": 41,
-    "endLine": 245,
+    "endLine": 249,
     "startColumn": 18,
-    "startLine": 245
+    "startLine": 249
+   }
+  },
+  {
+   "column": 18,
+   "line": 252,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
+   "span": {
+    "endColumn": 34,
+    "endLine": 252,
+    "startColumn": 18,
+    "startLine": 252
    }
   },
   {
@@ -2759,15 +2714,15 @@
   },
   {
    "column": 18,
-   "line": 350,
+   "line": 351,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a5bdcf967686f4e0e8dbc902ef25b73105e3eedef2de5393d1c6d8bdde81d233",
    "span": {
     "endColumn": 41,
-    "endLine": 350,
+    "endLine": 351,
     "startColumn": 18,
-    "startLine": 350
+    "startLine": 351
    }
   },
   {
@@ -2785,15 +2740,15 @@
   },
   {
    "column": 18,
-   "line": 370,
+   "line": 371,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a5bdcf967686f4e0e8dbc902ef25b73105e3eedef2de5393d1c6d8bdde81d233",
    "span": {
     "endColumn": 41,
-    "endLine": 370,
+    "endLine": 371,
     "startColumn": 18,
-    "startLine": 370
+    "startLine": 371
    }
   },
   {
@@ -2876,19 +2831,6 @@
   },
   {
    "column": 18,
-   "line": 42,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploader.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
-   "span": {
-    "endColumn": 34,
-    "endLine": 42,
-    "startColumn": 18,
-    "startLine": 42
-   }
-  },
-  {
-   "column": 18,
    "line": 422,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/withdrawal/ParticipantWithdrawalManager.kt",
    "rule": "TooGenericExceptionCaught",
@@ -2941,28 +2883,28 @@
   },
   {
    "column": 18,
-   "line": 460,
+   "line": 463,
    "path": "chronicle/app/src/googleServices/java/com/openlattice/chronicle/services/sensors/HardwareSensorService.kt",
    "rule": "SwallowedException",
    "sha256": "9383d6108b20c3d4708454c41eb4eb64a989c07bfd39e97978fef6aedbc90c74",
    "span": {
     "endColumn": 45,
-    "endLine": 460,
+    "endLine": 463,
     "startColumn": 18,
-    "startLine": 460
+    "startLine": 463
    }
   },
   {
    "column": 18,
-   "line": 465,
+   "line": 468,
    "path": "chronicle/app/src/googleServices/java/com/openlattice/chronicle/services/sensors/HardwareSensorService.kt",
    "rule": "SwallowedException",
    "sha256": "9383d6108b20c3d4708454c41eb4eb64a989c07bfd39e97978fef6aedbc90c74",
    "span": {
     "endColumn": 45,
-    "endLine": 465,
+    "endLine": 468,
     "startColumn": 18,
-    "startLine": 465
+    "startLine": 468
    }
   },
   {
@@ -3019,19 +2961,6 @@
   },
   {
    "column": 18,
-   "line": 509,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
-   "span": {
-    "endColumn": 34,
-    "endLine": 509,
-    "startColumn": 18,
-    "startLine": 509
-   }
-  },
-  {
-   "column": 18,
    "line": 52,
    "path": "chronicle/collection-health/src/main/java/com/openlattice/chronicle/collection/device/HealthMetricCollectionModule.kt",
    "rule": "TooGenericExceptionCaught",
@@ -3041,6 +2970,19 @@
     "endLine": 52,
     "startColumn": 18,
     "startLine": 52
+   }
+  },
+  {
+   "column": 18,
+   "line": 53,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploader.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
+   "span": {
+    "endColumn": 34,
+    "endLine": 53,
+    "startColumn": 18,
+    "startLine": 53
    }
   },
   {
@@ -3071,6 +3013,19 @@
   },
   {
    "column": 18,
+   "line": 546,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
+   "span": {
+    "endColumn": 34,
+    "endLine": 546,
+    "startColumn": 18,
+    "startLine": 546
+   }
+  },
+  {
+   "column": 18,
    "line": 55,
    "path": "chronicle/collection-battery/src/test/java/com/openlattice/chronicle/collection/battery/BatterySampleMappingTest.kt",
    "rule": "SwallowedException",
@@ -3084,15 +3039,15 @@
   },
   {
    "column": 18,
-   "line": 581,
+   "line": 588,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a5bdcf967686f4e0e8dbc902ef25b73105e3eedef2de5393d1c6d8bdde81d233",
    "span": {
     "endColumn": 41,
-    "endLine": 581,
+    "endLine": 588,
     "startColumn": 18,
-    "startLine": 581
+    "startLine": 588
    }
   },
   {
@@ -3214,19 +3169,6 @@
   },
   {
    "column": 18,
-   "line": 708,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "95e832a916a3845a08638a8b11df44b854cc3835d98e6ae697b3b5c7f7293885",
-   "span": {
-    "endColumn": 6,
-    "endLine": 764,
-    "startColumn": 5,
-    "startLine": 708
-   }
-  },
-  {
-   "column": 18,
    "line": 71,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/device/ExpansionUploadWorker.kt",
    "rule": "TooGenericExceptionCaught",
@@ -3253,19 +3195,6 @@
   },
   {
    "column": 18,
-   "line": 735,
-   "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
-   "span": {
-    "endColumn": 34,
-    "endLine": 735,
-    "startColumn": 18,
-    "startLine": 735
-   }
-  },
-  {
-   "column": 18,
    "line": 74,
    "path": "chronicle/collection-health/src/main/java/com/openlattice/chronicle/collection/device/HealthMetricCollectionModule.kt",
    "rule": "TooGenericExceptionCaught",
@@ -3275,6 +3204,32 @@
     "endLine": 74,
     "startColumn": 18,
     "startLine": 74
+   }
+  },
+  {
+   "column": 18,
+   "line": 746,
+   "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
+   "span": {
+    "endColumn": 34,
+    "endLine": 746,
+    "startColumn": 18,
+    "startLine": 746
+   }
+  },
+  {
+   "column": 18,
+   "line": 757,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
+   "rule": "CyclomaticComplexMethod",
+   "sha256": "95e832a916a3845a08638a8b11df44b854cc3835d98e6ae697b3b5c7f7293885",
+   "span": {
+    "endColumn": 6,
+    "endLine": 813,
+    "startColumn": 5,
+    "startLine": 757
    }
   },
   {
@@ -3318,19 +3273,6 @@
   },
   {
    "column": 18,
-   "line": 86,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconciler.kt",
-   "rule": "LongMethod",
-   "sha256": "92c987c498e628f2e02e6316ee3b33e093a9fb792cb3ae1a9e00b14fac482c3d",
-   "span": {
-    "endColumn": 6,
-    "endLine": 151,
-    "startColumn": 5,
-    "startLine": 86
-   }
-  },
-  {
-   "column": 18,
    "line": 864,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/webhooks/WebhookService.kt",
    "rule": "TooGenericExceptionCaught",
@@ -3340,6 +3282,19 @@
     "endLine": 864,
     "startColumn": 18,
     "startLine": 864
+   }
+  },
+  {
+   "column": 18,
+   "line": 87,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconciler.kt",
+   "rule": "LongMethod",
+   "sha256": "92c987c498e628f2e02e6316ee3b33e093a9fb792cb3ae1a9e00b14fac482c3d",
+   "span": {
+    "endColumn": 6,
+    "endLine": 152,
+    "startColumn": 5,
+    "startLine": 87
    }
   },
   {
@@ -3357,15 +3312,15 @@
   },
   {
    "column": 18,
-   "line": 90,
+   "line": 94,
    "path": "chronicle/collection-usage/src/main/java/com/openlattice/chronicle/collection/usage/UsageEventsCollectionModule.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "cd780b8fb3ce9bf0f9f50f577146c6ccf525a423eb4de28a81ec3990e23632e4",
    "span": {
     "endColumn": 30,
-    "endLine": 90,
+    "endLine": 94,
     "startColumn": 18,
-    "startLine": 90
+    "startLine": 94
    }
   },
   {
@@ -3382,68 +3337,55 @@
    }
   },
   {
-   "column": 18,
-   "line": 994,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
-   "rule": "LongMethod",
-   "sha256": "35611505d1c2c12e115d6071232106e29e50048264d93705cc8832acf23d5a1a",
-   "span": {
-    "endColumn": 6,
-    "endLine": 1062,
-    "startColumn": 5,
-    "startLine": 994
-   }
-  },
-  {
    "column": 19,
-   "line": 123,
+   "line": 124,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "LargeClass",
-   "sha256": "049659694e2203e7648aca0084842e90ebd6743189f39813bca8ef9b76f3c53f",
+   "sha256": "9955bc6e086eb5757a2d01398d3487c1b1bb4fff00af3b2281e20b0edb025d9f",
    "span": {
     "endColumn": 2,
-    "endLine": 2306,
+    "endLine": 2307,
     "startColumn": 1,
-    "startLine": 123
+    "startLine": 124
    }
   },
   {
    "column": 19,
-   "line": 123,
+   "line": 124,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "TooManyFunctions",
-   "sha256": "049659694e2203e7648aca0084842e90ebd6743189f39813bca8ef9b76f3c53f",
+   "sha256": "9955bc6e086eb5757a2d01398d3487c1b1bb4fff00af3b2281e20b0edb025d9f",
    "span": {
     "endColumn": 2,
-    "endLine": 2306,
+    "endLine": 2307,
     "startColumn": 1,
-    "startLine": 123
+    "startLine": 124
    }
   },
   {
    "column": 19,
-   "line": 359,
+   "line": 361,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
    "rule": "TooManyFunctions",
-   "sha256": "f30bbaf9aa55e115d3e413b9e91f1a326522989877437f7c213b2202fc54d2b4",
+   "sha256": "bbb2ec0b3234691c8c88e04bdb455e9cb57e88d32bced1b0cd41fd87b9d90f9c",
    "span": {
     "endColumn": 2,
-    "endLine": 1234,
+    "endLine": 1245,
     "startColumn": 1,
-    "startLine": 358
+    "startLine": 360
    }
   },
   {
    "column": 19,
-   "line": 36,
+   "line": 37,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconciler.kt",
    "rule": "LargeClass",
-   "sha256": "72b77c5cee4b292faee88b307d40dcb80735a2457996bfbeeabfc544daad9e8a",
+   "sha256": "d76d78a0a6aec03120d3be85b03598beee67fec8c980762cb532c151a8fc49cc",
    "span": {
     "endColumn": 2,
-    "endLine": 989,
+    "endLine": 994,
     "startColumn": 1,
-    "startLine": 36
+    "startLine": 37
    }
   },
   {
@@ -3474,15 +3416,15 @@
   },
   {
    "column": 20,
-   "line": 249,
+   "line": 278,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 36,
-    "endLine": 249,
+    "endLine": 278,
     "startColumn": 20,
-    "startLine": 249
+    "startLine": 278
    }
   },
   {
@@ -3500,41 +3442,41 @@
   },
   {
    "column": 21,
-   "line": 147,
+   "line": 150,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyLifecycleService.kt",
    "rule": "LongMethod",
    "sha256": "e1e1b4abeab321788601855bdebca3cae63f283a900298d571dc643c801811ee",
    "span": {
     "endColumn": 6,
-    "endLine": 215,
+    "endLine": 218,
     "startColumn": 5,
-    "startLine": 147
+    "startLine": 150
    }
   },
   {
    "column": 21,
-   "line": 2134,
+   "line": 2135,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "rule": "ReturnCount",
    "sha256": "cf96abd19a8a3ab5dbf4863765374fa0657bb812e54a982c03fba3a33fef3899",
    "span": {
     "endColumn": 6,
-    "endLine": 2190,
+    "endLine": 2191,
     "startColumn": 5,
-    "startLine": 2133
+    "startLine": 2134
    }
   },
   {
    "column": 21,
-   "line": 413,
+   "line": 416,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/LocalUploadDiagnosticsStore.kt",
    "rule": "ComplexCondition",
    "sha256": "e5877a20f6edb7b082185221c62d2b3b8786f22330d82214d8f2a9716a1a3b90",
    "span": {
     "endColumn": 93,
-    "endLine": 414,
+    "endLine": 417,
     "startColumn": 21,
-    "startLine": 413
+    "startLine": 416
    }
   },
   {
@@ -3630,15 +3572,15 @@
   },
   {
    "column": 22,
-   "line": 204,
+   "line": 207,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyLifecycleService.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a72d10b2a8a06e6e99f32b31c21542edc7924be865a7c0934c43cea1e9f2573d",
    "span": {
     "endColumn": 35,
-    "endLine": 204,
+    "endLine": 207,
     "startColumn": 22,
-    "startLine": 204
+    "startLine": 207
    }
   },
   {
@@ -3682,28 +3624,28 @@
   },
   {
    "column": 22,
-   "line": 471,
+   "line": 474,
    "path": "chronicle/app/src/googleServices/java/com/openlattice/chronicle/services/sensors/HardwareSensorService.kt",
    "rule": "SwallowedException",
    "sha256": "9383d6108b20c3d4708454c41eb4eb64a989c07bfd39e97978fef6aedbc90c74",
    "span": {
     "endColumn": 49,
-    "endLine": 471,
+    "endLine": 474,
     "startColumn": 22,
-    "startLine": 471
+    "startLine": 474
    }
   },
   {
    "column": 22,
-   "line": 482,
+   "line": 485,
    "path": "chronicle/app/src/googleServices/java/com/openlattice/chronicle/services/sensors/HardwareSensorService.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 38,
-    "endLine": 482,
+    "endLine": 485,
     "startColumn": 22,
-    "startLine": 482
+    "startLine": 485
    }
   },
   {
@@ -3786,28 +3728,15 @@
   },
   {
    "column": 22,
-   "line": 696,
+   "line": 698,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a72d10b2a8a06e6e99f32b31c21542edc7924be865a7c0934c43cea1e9f2573d",
    "span": {
     "endColumn": 35,
-    "endLine": 696,
+    "endLine": 698,
     "startColumn": 22,
-    "startLine": 696
-   }
-  },
-  {
-   "column": 22,
-   "line": 74,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AndroidSensorDataUploadService.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "a72d10b2a8a06e6e99f32b31c21542edc7924be865a7c0934c43cea1e9f2573d",
-   "span": {
-    "endColumn": 35,
-    "endLine": 74,
-    "startColumn": 22,
-    "startLine": 74
+    "startLine": 698
    }
   },
   {
@@ -3838,54 +3767,67 @@
   },
   {
    "column": 22,
-   "line": 751,
+   "line": 800,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 38,
-    "endLine": 751,
+    "endLine": 800,
     "startColumn": 22,
-    "startLine": 751
+    "startLine": 800
    }
   },
   {
    "column": 22,
-   "line": 97,
+   "line": 93,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AndroidSensorDataUploadService.kt",
+   "rule": "TooGenericExceptionCaught",
+   "sha256": "a72d10b2a8a06e6e99f32b31c21542edc7924be865a7c0934c43cea1e9f2573d",
+   "span": {
+    "endColumn": 35,
+    "endLine": 93,
+    "startColumn": 22,
+    "startLine": 93
+   }
+  },
+  {
+   "column": 22,
+   "line": 98,
    "path": "chronicle/collection-base/src/main/java/com/openlattice/chronicle/storage/ChronicleDb.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "cd780b8fb3ce9bf0f9f50f577146c6ccf525a423eb4de28a81ec3990e23632e4",
    "span": {
     "endColumn": 34,
-    "endLine": 97,
+    "endLine": 98,
     "startColumn": 22,
-    "startLine": 97
+    "startLine": 98
    }
   },
   {
    "column": 23,
-   "line": 33,
+   "line": 34,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsQueryService.kt",
    "rule": "LongParameterList",
    "sha256": "e7c89c64a2cfa44f20c79d16cc49e06b5a808d77bade3eed05d6cede32c4e2dc",
    "span": {
     "endColumn": 6,
-    "endLine": 43,
+    "endLine": 44,
     "startColumn": 23,
-    "startLine": 33
+    "startLine": 34
    }
   },
   {
    "column": 24,
-   "line": 713,
+   "line": 762,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 40,
-    "endLine": 713,
+    "endLine": 762,
     "startColumn": 24,
-    "startLine": 713
+    "startLine": 762
    }
   },
   {
@@ -3929,15 +3871,15 @@
   },
   {
    "column": 26,
-   "line": 137,
+   "line": 140,
    "path": "chronicle/app/src/googleServices/java/com/openlattice/chronicle/services/sensors/HardwareSensorService.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "4860bf8bd23d9627cc29cd17492f11749a26748be4a3901d3b0677784c97d461",
    "span": {
     "endColumn": 42,
-    "endLine": 137,
+    "endLine": 140,
     "startColumn": 26,
-    "startLine": 137
+    "startLine": 140
    }
   },
   {
@@ -3981,15 +3923,15 @@
   },
   {
    "column": 26,
-   "line": 609,
+   "line": 616,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "TooGenericExceptionCaught",
    "sha256": "a5bdcf967686f4e0e8dbc902ef25b73105e3eedef2de5393d1c6d8bdde81d233",
    "span": {
     "endColumn": 49,
-    "endLine": 609,
+    "endLine": 616,
     "startColumn": 26,
-    "startLine": 609
+    "startLine": 616
    }
   },
   {
@@ -4020,28 +3962,28 @@
   },
   {
    "column": 28,
-   "line": 387,
+   "line": 390,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/LocalUploadDiagnosticsStore.kt",
    "rule": "ComplexCondition",
    "sha256": "6d83ec1e16806d437c93857ac7a302ecd637bc8ea650490c927a3381254a2162",
    "span": {
     "endColumn": 82,
-    "endLine": 389,
+    "endLine": 392,
     "startColumn": 28,
-    "startLine": 387
+    "startLine": 390
    }
   },
   {
    "column": 29,
-   "line": 358,
+   "line": 417,
    "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/device/AppNetworkEnrollmentPersistenceTest.kt",
    "rule": "FunctionOnlyReturningConstant",
    "sha256": "47794411c7aa96ea4aacc7773ecccfc99bb546cf1cd691d6cf529b7f138f6e7c",
    "span": {
     "endColumn": 61,
-    "endLine": 358,
+    "endLine": 417,
     "startColumn": 9,
-    "startLine": 358
+    "startLine": 417
    }
   },
   {
@@ -4059,15 +4001,15 @@
   },
   {
    "column": 31,
-   "line": 359,
+   "line": 361,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyService.kt",
    "rule": "LongParameterList",
    "sha256": "6069737c9ef8a10bdc876447d42f8ce55c5172966d6714a12678d911ff4e3ede",
    "span": {
     "endColumn": 2,
-    "endLine": 371,
+    "endLine": 373,
     "startColumn": 31,
-    "startLine": 359
+    "startLine": 361
    }
   },
   {
@@ -4085,15 +4027,15 @@
   },
   {
    "column": 32,
-   "line": 194,
+   "line": 195,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
    "rule": "LongParameterList",
    "sha256": "d5982c3349d03f4c96bb69eed63f3fde9effa525a1858073a1d3c34ab8f93f96",
    "span": {
     "endColumn": 6,
-    "endLine": 203,
+    "endLine": 204,
     "startColumn": 32,
-    "startLine": 194
+    "startLine": 195
    }
   },
   {
@@ -4150,28 +4092,15 @@
   },
   {
    "column": 37,
-   "line": 81,
+   "line": 82,
    "path": "chronicle/collection-sensors/src/main/java/com/openlattice/chronicle/collection/sensors/SensorRuntimeController.kt",
    "rule": "LongParameterList",
    "sha256": "949fc401efe2e11917fac049971db5b2068dac50780280a25518465fdab97ce6",
    "span": {
     "endColumn": 2,
-    "endLine": 96,
+    "endLine": 97,
     "startColumn": 37,
-    "startLine": 81
-   }
-  },
-  {
-   "column": 39,
-   "line": 13,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/MalformedSampleQuarantine.kt",
-   "rule": "LongParameterList",
-   "sha256": "f365a5a4295e3f5c8da0157bcf235e86c2dfbf5d9dd37835676f117790caffee",
-   "span": {
-    "endColumn": 2,
-    "endLine": 25,
-    "startColumn": 39,
-    "startLine": 13
+    "startLine": 82
    }
   },
   {
@@ -4202,15 +4131,15 @@
   },
   {
    "column": 41,
-   "line": 223,
+   "line": 224,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
    "rule": "LongParameterList",
    "sha256": "d5982c3349d03f4c96bb69eed63f3fde9effa525a1858073a1d3c34ab8f93f96",
    "span": {
     "endColumn": 6,
-    "endLine": 232,
+    "endLine": 233,
     "startColumn": 41,
-    "startLine": 223
+    "startLine": 224
    }
   },
   {
@@ -4280,28 +4209,28 @@
   },
   {
    "column": 5,
-   "line": 19,
+   "line": 22,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/ScreenTimeUsageEnvelope.kt",
    "rule": "EnumNaming",
    "sha256": "1fe289205936c3fdb61158223892c7a8bee6ff4dfa085ea1c094ce0294e32114",
    "span": {
     "endColumn": 16,
-    "endLine": 19,
+    "endLine": 22,
     "startColumn": 5,
-    "startLine": 19
+    "startLine": 22
    }
   },
   {
    "column": 5,
-   "line": 20,
+   "line": 23,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/ScreenTimeUsageEnvelope.kt",
    "rule": "EnumNaming",
    "sha256": "f977c3d52dbfbea7dfe21838b70456d77d9e0adc9950ad3bc1fea2b7f62d156d",
    "span": {
     "endColumn": 14,
-    "endLine": 20,
+    "endLine": 23,
     "startColumn": 5,
-    "startLine": 20
+    "startLine": 23
    }
   },
   {
@@ -4322,10 +4251,10 @@
    "line": 63,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/download/DataDownloadService.kt",
    "rule": "TooManyFunctions",
-   "sha256": "b7c6f7a080f1d1c1c1f68b46e072e23e093b34239c54e63b02abaa16607964e3",
+   "sha256": "4d232083cb0fd21f71cdd9999338c81963a9e761c888bca51b2930269f8d1cd3",
    "span": {
     "endColumn": 6,
-    "endLine": 282,
+    "endLine": 283,
     "startColumn": 5,
     "startLine": 63
    }
@@ -4504,25 +4433,25 @@
    "line": 129,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/StudyControllerTest.kt",
    "rule": "LargeClass",
-   "sha256": "dd6055b3db07899b0e2d1fd9cffd8a60c1cea69e4ea9a61ca13c192e057efc97",
+   "sha256": "04e0e26f4c93e5f6e721e6dbfab2203ac3f8168395abdd1d0f7a4bb1826a6363",
    "span": {
     "endColumn": 2,
-    "endLine": 2126,
+    "endLine": 2129,
     "startColumn": 1,
     "startLine": 129
    }
   },
   {
    "column": 7,
-   "line": 148,
+   "line": 150,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LargeClass",
-   "sha256": "fbce27ff57017e730086f48f05d331c01ba903094a27550d61619f21ddb80076",
+   "sha256": "d30a9010f1968334e8d018d9bb6752164ac1d9b77e0182db0b23aa38ace6d8fb",
    "span": {
     "endColumn": 2,
-    "endLine": 6002,
+    "endLine": 6059,
     "startColumn": 1,
-    "startLine": 148
+    "startLine": 150
    }
   },
   {
@@ -4582,10 +4511,10 @@
    "line": 37,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "LargeClass",
-   "sha256": "729a66ddbb6380437f312346ec5e8f3b652b3bea7ef9ff67f4db7326882f6f31",
+   "sha256": "3fcebfa6696e7f0655067e13e5e930dac4840cc9086eebcc16756da9f6eec123",
    "span": {
     "endColumn": 2,
-    "endLine": 1756,
+    "endLine": 1759,
     "startColumn": 1,
     "startLine": 37
    }
@@ -4657,28 +4586,28 @@
   },
   {
    "column": 8,
-   "line": 44,
+   "line": 45,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/utils/Utils.kt",
    "rule": "TooManyFunctions",
-   "sha256": "31f0dd70da2f95515a063c524e8f3f99f483634eb4bffc4f4f0999ea3e8375dc",
+   "sha256": "0cd30a89a9918b0645fad7a354207f33a08c66401a0cb0654115c6cb299a47b2",
    "span": {
     "endColumn": 2,
-    "endLine": 291,
+    "endLine": 293,
     "startColumn": 1,
-    "startLine": 44
+    "startLine": 45
    }
   },
   {
    "column": 8,
-   "line": 60,
+   "line": 84,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
    "rule": "TooManyFunctions",
-   "sha256": "cefc64f8c33e5df07fd784aacb3257457e94ee8afd0874725599ce8a981ec98e",
+   "sha256": "63f31d10aed0f8ba21a6b5e0fe2b6e62c41870eb4aa5f84fcc01545f7499f5c2",
    "span": {
     "endColumn": 2,
-    "endLine": 795,
+    "endLine": 844,
     "startColumn": 1,
-    "startLine": 60
+    "startLine": 84
    }
   },
   {
@@ -4699,10 +4628,10 @@
    "line": 1013,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/StudyControllerTest.kt",
    "rule": "LongMethod",
-   "sha256": "32c2b91e8c46846f2b7be8a18cc38b61e17449f792ba6f79bb63df332e7cfd18",
+   "sha256": "fd950c91cc524a590c9443781e000943b0b60d33255b052311c986b71d6d3c52",
    "span": {
     "endColumn": 6,
-    "endLine": 1083,
+    "endLine": 1086,
     "startColumn": 5,
     "startLine": 1012
    }
@@ -4712,25 +4641,25 @@
    "line": 1013,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/StudyControllerTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "32c2b91e8c46846f2b7be8a18cc38b61e17449f792ba6f79bb63df332e7cfd18",
+   "sha256": "fd950c91cc524a590c9443781e000943b0b60d33255b052311c986b71d6d3c52",
    "span": {
     "endColumn": 6,
-    "endLine": 1083,
+    "endLine": 1086,
     "startColumn": 5,
     "startLine": 1012
    }
   },
   {
    "column": 9,
-   "line": 1224,
+   "line": 1226,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "LongMethod",
    "sha256": "6d3b787feada4c094f75d7314ddd321b5cab8064071333b597509908d00fe46c",
    "span": {
     "endColumn": 6,
-    "endLine": 1289,
+    "endLine": 1291,
     "startColumn": 5,
-    "startLine": 1223
+    "startLine": 1225
    }
   },
   {
@@ -4800,67 +4729,67 @@
   },
   {
    "column": 9,
-   "line": 1314,
+   "line": 1316,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "95fcb2cbd22f5d7766d055611e977812624f5aeaee7bed445a9ce965d5f8494a",
    "span": {
     "endColumn": 6,
-    "endLine": 1395,
+    "endLine": 1397,
     "startColumn": 5,
-    "startLine": 1313
+    "startLine": 1315
    }
   },
   {
    "column": 9,
-   "line": 1314,
+   "line": 1316,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "LongMethod",
    "sha256": "95fcb2cbd22f5d7766d055611e977812624f5aeaee7bed445a9ce965d5f8494a",
    "span": {
     "endColumn": 6,
-    "endLine": 1395,
+    "endLine": 1397,
     "startColumn": 5,
-    "startLine": 1313
+    "startLine": 1315
    }
   },
   {
    "column": 9,
-   "line": 1314,
+   "line": 1316,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "95fcb2cbd22f5d7766d055611e977812624f5aeaee7bed445a9ce965d5f8494a",
    "span": {
     "endColumn": 6,
-    "endLine": 1395,
+    "endLine": 1397,
     "startColumn": 5,
-    "startLine": 1313
+    "startLine": 1315
    }
   },
   {
    "column": 9,
-   "line": 1432,
+   "line": 1487,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "ca79db09833be3c95192f6892acfb2875eda45f677ed5c9c24bf2975f55bac5a",
    "span": {
     "endColumn": 6,
-    "endLine": 1499,
+    "endLine": 1554,
     "startColumn": 5,
-    "startLine": 1431
+    "startLine": 1486
    }
   },
   {
    "column": 9,
-   "line": 1502,
+   "line": 1557,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "5703d3d7e54c8540edf2ca49ee394e99de29f63cf0ec4c6e0b9fb6a41683aab8",
    "span": {
     "endColumn": 6,
-    "endLine": 1550,
+    "endLine": 1605,
     "startColumn": 5,
-    "startLine": 1501
+    "startLine": 1556
    }
   },
   {
@@ -4878,19 +4807,6 @@
   },
   {
    "column": 9,
-   "line": 1784,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "ef36c0fd248fee6bc4713ebdd3aae2c0cb1d64bbf884718f1f1d757999bfe08d",
-   "span": {
-    "endColumn": 6,
-    "endLine": 1819,
-    "startColumn": 5,
-    "startLine": 1783
-   }
-  },
-  {
-   "column": 9,
    "line": 181,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/filters/ResearcherApiKeyAccessTest.kt",
    "rule": "NestedBlockDepth",
@@ -4904,15 +4820,28 @@
   },
   {
    "column": 9,
-   "line": 1822,
+   "line": 1839,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "ef36c0fd248fee6bc4713ebdd3aae2c0cb1d64bbf884718f1f1d757999bfe08d",
+   "span": {
+    "endColumn": 6,
+    "endLine": 1874,
+    "startColumn": 5,
+    "startLine": 1838
+   }
+  },
+  {
+   "column": 9,
+   "line": 1877,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "e9d116f85aacf9450c7afdebf37dbcd3a60eee9e6eb332161082ab9d288bd340",
    "span": {
     "endColumn": 6,
-    "endLine": 1874,
+    "endLine": 1929,
     "startColumn": 5,
-    "startLine": 1821
+    "startLine": 1876
    }
   },
   {
@@ -4943,19 +4872,6 @@
   },
   {
    "column": 9,
-   "line": 1954,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "5d5dcb60a7be40a5093befed49404591b7312e48c02d278c762fa821291115c4",
-   "span": {
-    "endColumn": 6,
-    "endLine": 2008,
-    "startColumn": 5,
-    "startLine": 1953
-   }
-  },
-  {
-   "column": 9,
    "line": 20,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/UploadPolicy.kt",
    "rule": "ForbiddenComment",
@@ -4969,15 +4885,15 @@
   },
   {
    "column": 9,
-   "line": 2055,
+   "line": 2009,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "cd263152ba6dfb8d71c45bfe375b361aca61a595d094a497af96c28820f5d089",
+   "sha256": "5d5dcb60a7be40a5093befed49404591b7312e48c02d278c762fa821291115c4",
    "span": {
     "endColumn": 6,
-    "endLine": 2092,
+    "endLine": 2063,
     "startColumn": 5,
-    "startLine": 2054
+    "startLine": 2008
    }
   },
   {
@@ -5008,15 +4924,15 @@
   },
   {
    "column": 9,
-   "line": 249,
+   "line": 2110,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "ea6cdea620d0aa352dc7babb1de761788e59716b366ff82d3b767d92a5bd885a",
+   "sha256": "cd263152ba6dfb8d71c45bfe375b361aca61a595d094a497af96c28820f5d089",
    "span": {
     "endColumn": 6,
-    "endLine": 307,
+    "endLine": 2147,
     "startColumn": 5,
-    "startLine": 248
+    "startLine": 2109
    }
   },
   {
@@ -5034,41 +4950,15 @@
   },
   {
    "column": 9,
-   "line": 2567,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
-   "span": {
-    "endColumn": 6,
-    "endLine": 2672,
-    "startColumn": 5,
-    "startLine": 2566
-   }
-  },
-  {
-   "column": 9,
-   "line": 2567,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "LongMethod",
-   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
-   "span": {
-    "endColumn": 6,
-    "endLine": 2672,
-    "startColumn": 5,
-    "startLine": 2566
-   }
-  },
-  {
-   "column": 9,
-   "line": 2567,
+   "line": 251,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
+   "sha256": "ea6cdea620d0aa352dc7babb1de761788e59716b366ff82d3b767d92a5bd885a",
    "span": {
     "endColumn": 6,
-    "endLine": 2672,
+    "endLine": 309,
     "startColumn": 5,
-    "startLine": 2566
+    "startLine": 250
    }
   },
   {
@@ -5086,28 +4976,67 @@
   },
   {
    "column": 9,
-   "line": 2682,
+   "line": 2622,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "CyclomaticComplexMethod",
+   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
+   "span": {
+    "endColumn": 6,
+    "endLine": 2727,
+    "startColumn": 5,
+    "startLine": 2621
+   }
+  },
+  {
+   "column": 9,
+   "line": 2622,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "LongMethod",
+   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
+   "span": {
+    "endColumn": 6,
+    "endLine": 2727,
+    "startColumn": 5,
+    "startLine": 2621
+   }
+  },
+  {
+   "column": 9,
+   "line": 2622,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "62447b15e87acb37f5a3b74cf2b9f5a772b7c468ced4b15b93bb7812ea64f574",
+   "span": {
+    "endColumn": 6,
+    "endLine": 2727,
+    "startColumn": 5,
+    "startLine": 2621
+   }
+  },
+  {
+   "column": 9,
+   "line": 2737,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "1dc6e123b4d1a8e4e1b0f24c201114280a54c917dce7c840854c64408406952e",
    "span": {
     "endColumn": 6,
-    "endLine": 2802,
+    "endLine": 2857,
     "startColumn": 5,
-    "startLine": 2681
+    "startLine": 2736
    }
   },
   {
    "column": 9,
-   "line": 2682,
+   "line": 2737,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "1dc6e123b4d1a8e4e1b0f24c201114280a54c917dce7c840854c64408406952e",
    "span": {
     "endColumn": 6,
-    "endLine": 2802,
+    "endLine": 2857,
     "startColumn": 5,
-    "startLine": 2681
+    "startLine": 2736
    }
   },
   {
@@ -5151,28 +5080,28 @@
   },
   {
    "column": 9,
-   "line": 2909,
+   "line": 2964,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "a1e3636100f143ea421b7339780fa101c59cf88e2ddd4c9cb75f1c47033d652a",
    "span": {
     "endColumn": 6,
-    "endLine": 2992,
+    "endLine": 3047,
     "startColumn": 5,
-    "startLine": 2908
+    "startLine": 2963
    }
   },
   {
    "column": 9,
-   "line": 2909,
+   "line": 2964,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "a1e3636100f143ea421b7339780fa101c59cf88e2ddd4c9cb75f1c47033d652a",
    "span": {
     "endColumn": 6,
-    "endLine": 2992,
+    "endLine": 3047,
     "startColumn": 5,
-    "startLine": 2908
+    "startLine": 2963
    }
   },
   {
@@ -5203,54 +5132,54 @@
   },
   {
    "column": 9,
-   "line": 3055,
+   "line": 3110,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "5a24af4428a5bb88c3df2be6499a9b48f1d5494861e6eefa8bdbb12ecefd415d",
    "span": {
     "endColumn": 6,
-    "endLine": 3118,
+    "endLine": 3173,
     "startColumn": 5,
-    "startLine": 3054
+    "startLine": 3109
    }
   },
   {
    "column": 9,
-   "line": 3055,
+   "line": 3110,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "5a24af4428a5bb88c3df2be6499a9b48f1d5494861e6eefa8bdbb12ecefd415d",
    "span": {
     "endColumn": 6,
-    "endLine": 3118,
+    "endLine": 3173,
     "startColumn": 5,
-    "startLine": 3054
+    "startLine": 3109
    }
   },
   {
    "column": 9,
-   "line": 3121,
+   "line": 3176,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "78a0bb844045a38a2f089df6ca7c1ec15959f12ff9dad20d1bd7290f59ae26ef",
    "span": {
     "endColumn": 6,
-    "endLine": 3194,
+    "endLine": 3249,
     "startColumn": 5,
-    "startLine": 3120
+    "startLine": 3175
    }
   },
   {
    "column": 9,
-   "line": 3121,
+   "line": 3176,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "78a0bb844045a38a2f089df6ca7c1ec15959f12ff9dad20d1bd7290f59ae26ef",
    "span": {
     "endColumn": 6,
-    "endLine": 3194,
+    "endLine": 3249,
     "startColumn": 5,
-    "startLine": 3120
+    "startLine": 3175
    }
   },
   {
@@ -5268,32 +5197,6 @@
   },
   {
    "column": 9,
-   "line": 3294,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "fad8f51a5a99640df16dd09f88b42820c9828b5dec3e3b6bc7f5219fc3f821a9",
-   "span": {
-    "endColumn": 6,
-    "endLine": 3476,
-    "startColumn": 5,
-    "startLine": 3293
-   }
-  },
-  {
-   "column": 9,
-   "line": 3294,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "LongMethod",
-   "sha256": "fad8f51a5a99640df16dd09f88b42820c9828b5dec3e3b6bc7f5219fc3f821a9",
-   "span": {
-    "endColumn": 6,
-    "endLine": 3476,
-    "startColumn": 5,
-    "startLine": 3293
-   }
-  },
-  {
-   "column": 9,
    "line": 334,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/rls/RLSRequestContextTest.kt",
    "rule": "NestedBlockDepth",
@@ -5307,67 +5210,93 @@
   },
   {
    "column": 9,
-   "line": 3479,
+   "line": 3349,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "CyclomaticComplexMethod",
+   "sha256": "fad8f51a5a99640df16dd09f88b42820c9828b5dec3e3b6bc7f5219fc3f821a9",
+   "span": {
+    "endColumn": 6,
+    "endLine": 3531,
+    "startColumn": 5,
+    "startLine": 3348
+   }
+  },
+  {
+   "column": 9,
+   "line": 3349,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "LongMethod",
+   "sha256": "fad8f51a5a99640df16dd09f88b42820c9828b5dec3e3b6bc7f5219fc3f821a9",
+   "span": {
+    "endColumn": 6,
+    "endLine": 3531,
+    "startColumn": 5,
+    "startLine": 3348
+   }
+  },
+  {
+   "column": 9,
+   "line": 3534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "76da36f1345ea14125ca635cdb99cea932a6217606c3deacf41a822ea7549c6c",
    "span": {
     "endColumn": 6,
-    "endLine": 3644,
+    "endLine": 3699,
     "startColumn": 5,
-    "startLine": 3478
+    "startLine": 3533
    }
   },
   {
    "column": 9,
-   "line": 3479,
+   "line": 3534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "76da36f1345ea14125ca635cdb99cea932a6217606c3deacf41a822ea7549c6c",
    "span": {
     "endColumn": 6,
-    "endLine": 3644,
+    "endLine": 3699,
     "startColumn": 5,
-    "startLine": 3478
+    "startLine": 3533
    }
   },
   {
    "column": 9,
-   "line": 3479,
+   "line": 3534,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "76da36f1345ea14125ca635cdb99cea932a6217606c3deacf41a822ea7549c6c",
    "span": {
     "endColumn": 6,
-    "endLine": 3644,
+    "endLine": 3699,
     "startColumn": 5,
-    "startLine": 3478
+    "startLine": 3533
    }
   },
   {
    "column": 9,
-   "line": 375,
+   "line": 377,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "fbc76686552f5302a13824bf5df59b010bbecce6131192e8897d16fe0a9145ba",
    "span": {
     "endColumn": 6,
-    "endLine": 465,
+    "endLine": 467,
     "startColumn": 5,
-    "startLine": 374
+    "startLine": 376
    }
   },
   {
    "column": 9,
-   "line": 375,
+   "line": 377,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "fbc76686552f5302a13824bf5df59b010bbecce6131192e8897d16fe0a9145ba",
    "span": {
     "endColumn": 6,
-    "endLine": 465,
+    "endLine": 467,
     "startColumn": 5,
-    "startLine": 374
+    "startLine": 376
    }
   },
   {
@@ -5385,28 +5314,28 @@
   },
   {
    "column": 9,
-   "line": 3965,
+   "line": 4022,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "b3260145771e3366526be27dde58a29bba87aca53d44e404566ebf116f76f8c2",
    "span": {
     "endColumn": 6,
-    "endLine": 4147,
+    "endLine": 4204,
     "startColumn": 5,
-    "startLine": 3964
+    "startLine": 4021
    }
   },
   {
    "column": 9,
-   "line": 3965,
+   "line": 4022,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "b3260145771e3366526be27dde58a29bba87aca53d44e404566ebf116f76f8c2",
    "span": {
     "endColumn": 6,
-    "endLine": 4147,
+    "endLine": 4204,
     "startColumn": 5,
-    "startLine": 3964
+    "startLine": 4021
    }
   },
   {
@@ -5424,41 +5353,41 @@
   },
   {
    "column": 9,
-   "line": 4153,
+   "line": 4210,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "88381458bd78f9dc965b1521ab04a3680293cca471520bc806e50466403df643",
    "span": {
     "endColumn": 6,
-    "endLine": 4322,
+    "endLine": 4379,
     "startColumn": 5,
-    "startLine": 4152
+    "startLine": 4209
    }
   },
   {
    "column": 9,
-   "line": 4153,
+   "line": 4210,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "88381458bd78f9dc965b1521ab04a3680293cca471520bc806e50466403df643",
    "span": {
     "endColumn": 6,
-    "endLine": 4322,
+    "endLine": 4379,
     "startColumn": 5,
-    "startLine": 4152
+    "startLine": 4209
    }
   },
   {
    "column": 9,
-   "line": 4153,
+   "line": 4210,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "88381458bd78f9dc965b1521ab04a3680293cca471520bc806e50466403df643",
    "span": {
     "endColumn": 6,
-    "endLine": 4322,
+    "endLine": 4379,
     "startColumn": 5,
-    "startLine": 4152
+    "startLine": 4209
    }
   },
   {
@@ -5502,67 +5431,67 @@
   },
   {
    "column": 9,
-   "line": 4614,
+   "line": 4671,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "54d656d2c1f58fe8c0eca76ecc0e68d94add6d24d658df59c8a3255313a31c33",
    "span": {
     "endColumn": 6,
-    "endLine": 4803,
+    "endLine": 4860,
     "startColumn": 5,
-    "startLine": 4613
+    "startLine": 4670
    }
   },
   {
    "column": 9,
-   "line": 4614,
+   "line": 4671,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "54d656d2c1f58fe8c0eca76ecc0e68d94add6d24d658df59c8a3255313a31c33",
    "span": {
     "endColumn": 6,
-    "endLine": 4803,
+    "endLine": 4860,
     "startColumn": 5,
-    "startLine": 4613
+    "startLine": 4670
    }
   },
   {
    "column": 9,
-   "line": 4614,
+   "line": 4671,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "54d656d2c1f58fe8c0eca76ecc0e68d94add6d24d658df59c8a3255313a31c33",
    "span": {
     "endColumn": 6,
-    "endLine": 4803,
+    "endLine": 4860,
     "startColumn": 5,
-    "startLine": 4613
+    "startLine": 4670
    }
   },
   {
    "column": 9,
-   "line": 468,
+   "line": 470,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "1613c835ba2b749f71bf1d002954ab3209fa321677a324f999cb4b3392dbeecd",
    "span": {
     "endColumn": 6,
-    "endLine": 524,
+    "endLine": 526,
     "startColumn": 5,
-    "startLine": 467
+    "startLine": 469
    }
   },
   {
    "column": 9,
-   "line": 4826,
+   "line": 4883,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "8590c0deff7b7be8016b434b4ea0dba40f09c3de8e5a1be01dffa6675a981981",
    "span": {
     "endColumn": 6,
-    "endLine": 4862,
+    "endLine": 4919,
     "startColumn": 5,
-    "startLine": 4825
+    "startLine": 4882
    }
   },
   {
@@ -5580,119 +5509,119 @@
   },
   {
    "column": 9,
-   "line": 551,
+   "line": 5590,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "CyclomaticComplexMethod",
+   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
+   "span": {
+    "endColumn": 6,
+    "endLine": 5737,
+    "startColumn": 5,
+    "startLine": 5589
+   }
+  },
+  {
+   "column": 9,
+   "line": 5590,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "LongMethod",
+   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
+   "span": {
+    "endColumn": 6,
+    "endLine": 5737,
+    "startColumn": 5,
+    "startLine": 5589
+   }
+  },
+  {
+   "column": 9,
+   "line": 5590,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
+   "span": {
+    "endColumn": 6,
+    "endLine": 5737,
+    "startColumn": 5,
+    "startLine": 5589
+   }
+  },
+  {
+   "column": 9,
+   "line": 56,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/StudyErasureFinalizerConcurrencyTest.kt",
+   "rule": "LongMethod",
+   "sha256": "4288be13613d8f31ce6c7eb64f81fce55fbe76660c9a3f6a3f36035d48b48f1f",
+   "span": {
+    "endColumn": 6,
+    "endLine": 126,
+    "startColumn": 5,
+    "startLine": 55
+   }
+  },
+  {
+   "column": 9,
+   "line": 56,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/StudyErasureFinalizerConcurrencyTest.kt",
+   "rule": "NestedBlockDepth",
+   "sha256": "4288be13613d8f31ce6c7eb64f81fce55fbe76660c9a3f6a3f36035d48b48f1f",
+   "span": {
+    "endColumn": 6,
+    "endLine": 126,
+    "startColumn": 5,
+    "startLine": 55
+   }
+  },
+  {
+   "column": 9,
+   "line": 561,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/PayloadFixtureIngestionTest.kt",
    "rule": "LongMethod",
    "sha256": "f3e68e3d81ebff69bd8655e1267f562bf9e015e690afa91850e734cb66d0731e",
    "span": {
     "endColumn": 6,
-    "endLine": 621,
+    "endLine": 631,
     "startColumn": 5,
-    "startLine": 550
+    "startLine": 560
    }
   },
   {
    "column": 9,
-   "line": 5533,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
-   "span": {
-    "endColumn": 6,
-    "endLine": 5680,
-    "startColumn": 5,
-    "startLine": 5532
-   }
-  },
-  {
-   "column": 9,
-   "line": 5533,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "LongMethod",
-   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
-   "span": {
-    "endColumn": 6,
-    "endLine": 5680,
-    "startColumn": 5,
-    "startLine": 5532
-   }
-  },
-  {
-   "column": 9,
-   "line": 5533,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "260fb42331a87e8bdc227b124b6bfeb3c2551810e5bcf4a40f787689610b412c",
-   "span": {
-    "endColumn": 6,
-    "endLine": 5680,
-    "startColumn": 5,
-    "startLine": 5532
-   }
-  },
-  {
-   "column": 9,
-   "line": 56,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/StudyErasureFinalizerConcurrencyTest.kt",
-   "rule": "LongMethod",
-   "sha256": "4288be13613d8f31ce6c7eb64f81fce55fbe76660c9a3f6a3f36035d48b48f1f",
-   "span": {
-    "endColumn": 6,
-    "endLine": 126,
-    "startColumn": 5,
-    "startLine": 55
-   }
-  },
-  {
-   "column": 9,
-   "line": 56,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/StudyErasureFinalizerConcurrencyTest.kt",
-   "rule": "NestedBlockDepth",
-   "sha256": "4288be13613d8f31ce6c7eb64f81fce55fbe76660c9a3f6a3f36035d48b48f1f",
-   "span": {
-    "endColumn": 6,
-    "endLine": 126,
-    "startColumn": 5,
-    "startLine": 55
-   }
-  },
-  {
-   "column": 9,
-   "line": 5683,
+   "line": 5740,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
    "sha256": "3b74d29903724c7224c71c7581f515ca9c88b24f880e641c1dbebe9ec4f9556a",
    "span": {
     "endColumn": 6,
-    "endLine": 5781,
+    "endLine": 5838,
     "startColumn": 5,
-    "startLine": 5682
+    "startLine": 5739
    }
   },
   {
    "column": 9,
-   "line": 5683,
+   "line": 5740,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
    "sha256": "3b74d29903724c7224c71c7581f515ca9c88b24f880e641c1dbebe9ec4f9556a",
    "span": {
     "endColumn": 6,
-    "endLine": 5781,
+    "endLine": 5838,
     "startColumn": 5,
-    "startLine": 5682
+    "startLine": 5739
    }
   },
   {
    "column": 9,
-   "line": 5683,
+   "line": 5740,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "3b74d29903724c7224c71c7581f515ca9c88b24f880e641c1dbebe9ec4f9556a",
    "span": {
     "endColumn": 6,
-    "endLine": 5781,
+    "endLine": 5838,
     "startColumn": 5,
-    "startLine": 5682
+    "startLine": 5739
    }
   },
   {
@@ -5723,41 +5652,41 @@
   },
   {
    "column": 9,
-   "line": 657,
+   "line": 659,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "CyclomaticComplexMethod",
-   "sha256": "8d327950e3a7ee492f528e3991ca6f609e35c43b8f76ee9354b628c30bc9ab03",
+   "sha256": "ef71b38c2faa1d966a944a5c0d5b334292dec8cbad7ebd3318c86c14745be52f",
    "span": {
     "endColumn": 6,
-    "endLine": 774,
+    "endLine": 776,
     "startColumn": 5,
-    "startLine": 656
+    "startLine": 658
    }
   },
   {
    "column": 9,
-   "line": 657,
+   "line": 659,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "LongMethod",
-   "sha256": "8d327950e3a7ee492f528e3991ca6f609e35c43b8f76ee9354b628c30bc9ab03",
+   "sha256": "ef71b38c2faa1d966a944a5c0d5b334292dec8cbad7ebd3318c86c14745be52f",
    "span": {
     "endColumn": 6,
-    "endLine": 774,
+    "endLine": 776,
     "startColumn": 5,
-    "startLine": 656
+    "startLine": 658
    }
   },
   {
    "column": 9,
-   "line": 657,
+   "line": 659,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
    "rule": "NestedBlockDepth",
-   "sha256": "8d327950e3a7ee492f528e3991ca6f609e35c43b8f76ee9354b628c30bc9ab03",
+   "sha256": "ef71b38c2faa1d966a944a5c0d5b334292dec8cbad7ebd3318c86c14745be52f",
    "span": {
     "endColumn": 6,
-    "endLine": 774,
+    "endLine": 776,
     "startColumn": 5,
-    "startLine": 656
+    "startLine": 658
    }
   },
   {
@@ -5771,19 +5700,6 @@
     "endLine": 158,
     "startColumn": 5,
     "startLine": 71
-   }
-  },
-  {
-   "column": 9,
-   "line": 777,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/FlywayMigrationCorpusTest.kt",
-   "rule": "LongMethod",
-   "sha256": "df3a1eac5f0fbf0879410d93170d5887f8f13d9efdbb4e5a91b43b952581d80b",
-   "span": {
-    "endColumn": 6,
-    "endLine": 871,
-    "startColumn": 5,
-    "startLine": 776
    }
   },
   {
@@ -5814,19 +5730,6 @@
   },
   {
    "column": 9,
-   "line": 79,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/utils/Utils.kt",
-   "rule": "CyclomaticComplexMethod",
-   "sha256": "a10dd9391a803e3b9f29da2679a488041060668c16e2170263648555174782c8",
-   "span": {
-    "endColumn": 6,
-    "endLine": 110,
-    "startColumn": 5,
-    "startLine": 78
-   }
-  },
-  {
-   "column": 9,
    "line": 80,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/preferences/StudyModuleAuthorization.kt",
    "rule": "ComplexCondition",
@@ -5836,6 +5739,19 @@
     "endLine": 86,
     "startColumn": 9,
     "startLine": 80
+   }
+  },
+  {
+   "column": 9,
+   "line": 80,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/utils/Utils.kt",
+   "rule": "CyclomaticComplexMethod",
+   "sha256": "a10dd9391a803e3b9f29da2679a488041060668c16e2170263648555174782c8",
+   "span": {
+    "endColumn": 6,
+    "endLine": 111,
+    "startColumn": 5,
+    "startLine": 79
    }
   },
   {
@@ -5951,24 +5867,19 @@
    "text": "@file:Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 102,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 103,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/pods/ChronicleConfigurationPod.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 103,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/testing/FaultInjectingDataSource.kt",
-   "text": "@Suppress(\"SpreadOperator\")"
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 103,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/testing/FaultInjectingDataSource.kt",
+   "text": "@Suppress(\"SpreadOperator\")"
   },
   {
    "line": 104,
@@ -5986,14 +5897,14 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 108,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/configuration/JacksonSecurityConfig.kt",
+   "line": 107,
+   "path": "chronicle/collection-device/src/main/java/com/openlattice/chronicle/collection/device/AppNetworkUsageSource.kt",
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 109,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/TimeUseDiaryController.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+   "line": 108,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/configuration/JacksonSecurityConfig.kt",
+   "text": "@Suppress(\"DEPRECATION\")"
   },
   {
    "line": 11,
@@ -6006,7 +5917,12 @@
    "text": "@Suppress(\"SpreadOperator\")"
   },
   {
-   "line": 111,
+   "line": 110,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/TimeUseDiaryController.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
+   "line": 112,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyV4Controller.kt",
    "text": "@Suppress(\"LongParameterList\")"
   },
@@ -6014,11 +5930,6 @@
    "line": 114,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/filters/CreateReceiptFilter.kt",
    "text": "@Suppress(\"DEPRECATION\")"
-  },
-  {
-   "line": 114,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/BatteryTelemetryUploadService.kt",
-   "text": "@Suppress(\"NestedBlockDepth\")"
   },
   {
    "line": 114,
@@ -6039,6 +5950,11 @@
    "line": 12,
    "path": "chronicle-api/src/main/kotlin/com/openlattice/chronicle/notifications/NotificationStatus.kt",
    "text": "@Suppress(\"EnumNaming\")"
+  },
+  {
+   "line": 120,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 121,
@@ -6141,11 +6057,6 @@
    "text": "@Suppress(\"TooManyFunctions\")"
   },
   {
-   "line": 161,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/UsageEventStorageWriter.kt",
-   "text": "@Suppress(\"DEPRECATION\")"
-  },
-  {
    "line": 164,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/PermissionsControllerTest.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
@@ -6174,6 +6085,11 @@
    "line": 171,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/configuration/ParameterPollutionFilter.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
+   "line": 174,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/BatteryTelemetryUploadService.kt",
+   "text": "@Suppress(\"NestedBlockDepth\")"
   },
   {
    "line": 175,
@@ -6281,11 +6197,6 @@
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 211,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 213,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/PermissionsController.kt",
    "text": "@Suppress(\"LongMethod\", \"NestedBlockDepth\")"
@@ -6296,14 +6207,9 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 2133,
+   "line": 2134,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 217,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\", \"NestedBlockDepth\")"
   },
   {
    "line": 217,
@@ -6311,9 +6217,9 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
-   "line": 218,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/mapstores/stats/ParticipantStatsMapstore.kt",
-   "text": "@Suppress(\"DEPRECATION\")"
+   "line": 219,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\", \"NestedBlockDepth\")"
   },
   {
    "line": 219,
@@ -6336,7 +6242,12 @@
    "text": "@file:Suppress(\"MatchingDeclarationName\")"
   },
   {
-   "line": 2259,
+   "line": 222,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/mapstores/stats/ParticipantStatsMapstore.kt",
+   "text": "@Suppress(\"DEPRECATION\")"
+  },
+  {
+   "line": 2260,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
@@ -6361,6 +6272,11 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
+   "line": 233,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
    "line": 234,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentManifestService.kt",
    "text": "@Suppress(\"DEPRECATION\")"
@@ -6376,19 +6292,14 @@
    "text": "@Suppress(\"SpreadOperator\")"
   },
   {
-   "line": 242,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\", \"NestedBlockDepth\")"
-  },
-  {
    "line": 243,
    "path": "rhizome/src/main/kotlin/com/geekbeast/rhizome/jobs/HazelcastJobService.kt",
    "text": "@Suppress(\"SpreadOperator\")"
   },
   {
    "line": 244,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppDataUploadService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\", \"NestedBlockDepth\")"
   },
   {
    "line": 25,
@@ -6461,6 +6372,11 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
+   "line": 270,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
    "line": 272,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/postgres/ResultSetAdapters.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
@@ -6469,6 +6385,11 @@
    "line": 273,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/security/EncryptionHealthService.kt",
    "text": "@Suppress(\"NestedBlockDepth\")"
+  },
+  {
+   "line": 275,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyComplianceService.kt",
+   "text": "@Suppress(\"SpreadOperator\")"
   },
   {
    "line": 276,
@@ -6481,19 +6402,14 @@
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 279,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 28,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/studies/tasks/StudyLimitsEnforcementTask.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 283,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyComplianceService.kt",
-   "text": "@Suppress(\"SpreadOperator\")"
+   "line": 280,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 29,
@@ -6566,7 +6482,7 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 326,
+   "line": 327,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
@@ -6594,16 +6510,6 @@
    "line": 347,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 348,
-   "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/device/AppNetworkEnrollmentPersistenceTest.kt",
-   "text": "@Suppress(\"UNUSED_PARAMETER\")"
-  },
-  {
-   "line": 349,
-   "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/device/AppNetworkEnrollmentPersistenceTest.kt",
-   "text": "@Suppress(\"UNUSED_PARAMETER\")"
   },
   {
    "line": 35,
@@ -6641,11 +6547,6 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 370,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
-   "text": "@Suppress(\"LongMethod\", \"CyclomaticComplexMethod\")"
-  },
-  {
    "line": 38,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/StudyLimitsServiceTest.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
@@ -6654,6 +6555,11 @@
    "line": 38,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/util/SecureCompareMutationTest.kt",
    "text": "@Suppress(\"ImplicitNullableNothingType\")"
+  },
+  {
+   "line": 388,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/timeusediary/TimeUseDiaryService.kt",
+   "text": "@Suppress(\"LongMethod\", \"CyclomaticComplexMethod\")"
   },
   {
    "line": 39,
@@ -6679,6 +6585,16 @@
    "line": 407,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/PostgresColumns.kt",
    "text": "@Suppress(\"MemberNameEqualsClassName\")"
+  },
+  {
+   "line": 407,
+   "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/device/AppNetworkEnrollmentPersistenceTest.kt",
+   "text": "@Suppress(\"UNUSED_PARAMETER\")"
+  },
+  {
+   "line": 408,
+   "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/device/AppNetworkEnrollmentPersistenceTest.kt",
+   "text": "@Suppress(\"UNUSED_PARAMETER\")"
   },
   {
    "line": 41,
@@ -6731,13 +6647,13 @@
    "text": "@Suppress(\"TooManyFunctions\")"
   },
   {
-   "line": 420,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
+   "line": 421,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 421,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
+   "line": 428,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
@@ -6781,14 +6697,14 @@
    "text": "@Suppress(\"TooManyFunctions\")"
   },
   {
+   "line": 45,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/UsageEventStorageWriter.kt",
+   "text": "@Suppress(\"LongMethod\", \"CyclomaticComplexMethod\", \"NestedBlockDepth\", \"TooGenericExceptionCaught\")"
+  },
+  {
    "line": 456,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 458,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
-   "text": "@Suppress(\"NestedBlockDepth\")"
   },
   {
    "line": 46,
@@ -6821,6 +6737,11 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
+   "line": 480,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
+   "text": "@Suppress(\"NestedBlockDepth\")"
+  },
+  {
    "line": 481,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/ChroniclePostgresTables.kt",
    "text": "@Suppress(\"DEPRECATION\")"
@@ -6841,19 +6762,9 @@
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
-   "line": 486,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyLifecycleService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 49,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/CandidateController.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 49,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/UsageEventStorageWriter.kt",
-   "text": "@Suppress(\"LongMethod\", \"CyclomaticComplexMethod\", \"NestedBlockDepth\", \"TooGenericExceptionCaught\")"
   },
   {
    "line": 49,
@@ -6886,14 +6797,14 @@
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
-   "line": 51,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyComplianceController.kt",
-   "text": "@Suppress(\"UnusedPrivateProperty\")"
+   "line": 505,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/StudyLifecycleService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 51,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
-   "text": "@Suppress(\"DEPRECATION\")"
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyComplianceController.kt",
+   "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
    "line": 514,
@@ -6902,28 +6813,23 @@
   },
   {
    "line": 52,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
-   "text": "@Suppress(\"UnusedPrivateProperty\")"
-  },
-  {
-   "line": 52,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/SleepEventsUploadService.kt",
-   "text": "@Suppress(\"NestedBlockDepth\")"
-  },
-  {
-   "line": 52,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/SsrfValidator.kt",
    "text": "@Suppress(\"TooManyFunctions\")"
+  },
+  {
+   "line": 52,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
+   "text": "@Suppress(\"DEPRECATION\")"
+  },
+  {
+   "line": 53,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
+   "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
    "line": 54,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/serializers/PrincipalStreamSerializer.kt",
    "text": "@Suppress(\"FunctionParameterNaming\")"
-  },
-  {
-   "line": 54,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
-   "text": "@Suppress(\"DEPRECATION\")"
   },
   {
    "line": 54,
@@ -6934,11 +6840,6 @@
    "line": 54,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AppAudioContentUploadService.kt",
    "text": "@Suppress(\"NestedBlockDepth\")"
-  },
-  {
-   "line": 54,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
-   "text": "@Suppress(\"TooManyFunctions\")"
   },
   {
    "line": 548,
@@ -6952,8 +6853,13 @@
   },
   {
    "line": 55,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
-   "text": "@Suppress(\"UnusedPrivateProperty\")"
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/SleepEventsUploadService.kt",
+   "text": "@Suppress(\"NestedBlockDepth\")"
+  },
+  {
+   "line": 55,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
+   "text": "@Suppress(\"TooManyFunctions\")"
   },
   {
    "line": 55,
@@ -6961,7 +6867,7 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
-   "line": 551,
+   "line": 552,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyController.kt",
    "text": "@Suppress(\"DEPRECATION\")"
   },
@@ -6972,11 +6878,6 @@
   },
   {
    "line": 559,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 559,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
@@ -6984,6 +6885,11 @@
    "line": 56,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/authorization/principals/HazelcastPrincipalService.kt",
    "text": "@Suppress(\"TooManyFunctions\")"
+  },
+  {
+   "line": 56,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
+   "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
    "line": 56,
@@ -7009,6 +6915,11 @@
    "line": 56,
    "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/audit/RuntimeOperationsAuditTest.kt",
    "text": "@Suppress(\"DEPRECATION\")"
+  },
+  {
+   "line": 567,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 57,
@@ -7041,11 +6952,6 @@
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 58,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
-   "text": "@Suppress(\"UnusedPrivateProperty\")"
-  },
-  {
    "line": 582,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/webhooks/WebhookService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
@@ -7067,7 +6973,7 @@
   },
   {
    "line": 59,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
@@ -7086,6 +6992,11 @@
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
+   "line": 61,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
+   "text": "@Suppress(\"DEPRECATION\")"
+  },
+  {
    "line": 614,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/SurveyController.kt",
    "text": "@Suppress(\"LongParameterList\", \"TooGenericExceptionCaught\")"
@@ -7096,7 +7007,7 @@
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 63,
+   "line": 64,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/notifications/NotificationService.kt",
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
@@ -7106,14 +7017,14 @@
    "text": "@Suppress(\"UnusedParameter\")"
   },
   {
-   "line": 65,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/BatteryTelemetryUploadService.kt",
-   "text": "@Suppress(\"NestedBlockDepth\")"
+   "line": 66,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
+   "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
    "line": 66,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
-   "text": "@Suppress(\"SpreadOperator\")"
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/tasks/StudyComplianceHazelcastTask.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 66,
@@ -7124,6 +7035,11 @@
    "line": 67,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/pods/servlet/ChronicleServerMvcPod.kt",
    "text": "@Suppress(\"DEPRECATION\")"
+  },
+  {
+   "line": 67,
+   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/tests/TestDataFactory.kt",
+   "text": "@Suppress(\"SpreadOperator\")"
   },
   {
    "line": 681,
@@ -7161,7 +7077,7 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 720,
+   "line": 728,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/apikeys/ApiKeyService.kt",
    "text": "@Suppress(\"LongParameterList\")"
   },
@@ -7196,11 +7112,6 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 773,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
-   "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
    "line": 78,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/authorization/principals/HazelcastPrincipalService.kt",
    "text": "@Suppress(\"SpreadOperator\")"
@@ -7221,24 +7132,19 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
-   "line": 81,
+   "line": 82,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyV4Controller.kt",
    "text": "@Suppress(\"DEPRECATION\", \"TooManyFunctions\")"
   },
   {
-   "line": 82,
-   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
+   "line": 822,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/ResearchPersistenceGate.kt",
+   "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
    "line": 823,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
-   "line": 85,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/tasks/StudyComplianceHazelcastTask.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 87,
@@ -7264,6 +7170,11 @@
    "line": 90,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/util/SsrfException.kt",
    "text": "@Suppress(\"UnusedParameter\")"
+  },
+  {
+   "line": 90,
+   "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
+   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 91,
@@ -7301,8 +7212,8 @@
    "text": "@Suppress(\"LongMethod\", \"ReturnCount\")"
   },
   {
-   "line": 94,
-   "path": "chronicle/collection-device/src/main/java/com/openlattice/chronicle/collection/device/AppNetworkUsageSource.kt",
+   "line": 95,
+   "path": "chronicle/app/src/testOpen/java/com/openlattice/chronicle/collection/state/LiveWriteCaptureWindowTest.kt",
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
@@ -7311,7 +7222,7 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
-   "line": 964,
+   "line": 965,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestrator.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
