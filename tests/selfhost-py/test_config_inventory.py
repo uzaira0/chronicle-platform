@@ -69,6 +69,10 @@ class ConfigInventoryTests(unittest.TestCase):
         self.assertIn('CHRONICLE_CORE_PREFIX', documented)
         self.assertIn('PUBLIC_PROBE_MEM_LIMIT', documented)
 
+    def test_backup_hook_recovery_status_is_supplied_by_the_sidecar(self):
+        root = Path(__file__).resolve().parents[2] / 'selfhost'
+        self.assertNotIn('CHRONICLE_BACKUPS_RECOVERABLE', undocumented_runtime_settings(root, []))
+
     def test_only_the_release_fetcher_uses_the_operator_proxy(self):
         from chronicle_ops.config_inventory import proxy_violations
         with tempfile.TemporaryDirectory() as folder:

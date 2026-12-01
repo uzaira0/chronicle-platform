@@ -489,6 +489,24 @@ cmd_up up
                                  envfile.value(settings, 'JWT_SECRET'))
                 self.assertFalse(rotation.exists())
 
+    def test_repeated_rotation_timestamp_and_pid_preserve_both_safety_dumps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = r'''source "$1"
+date() { echo 20270403T233000Z; }
+postgres_query() { :; }
+dc() { echo "$sample"; }
+POSTGRES_PASSWORD=fixture
+for sample in first second; do take_pre_rotation_backup; done
+'''
+            result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotate-secret.sh')],
+                env=dict(os.environ, STATE_ROOT=folder, RELEASE_VERSION='development'), capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            import gzip
+            bodies = [gzip.decompress(path.read_bytes()) for path in Path(folder).glob('backups/secret-rotation/*.sql.gz')]
+            self.assertEqual(2, len(bodies))
+            self.assertTrue(any(b'first' in body for body in bodies))
+            self.assertTrue(any(b'second' in body for body in bodies))
+
     def test_rotation_recovery_accepts_reused_pid_under_operation_lock(self):
         from selfhost_fixture import rotation_fixture
         with tempfile.TemporaryDirectory() as folder:

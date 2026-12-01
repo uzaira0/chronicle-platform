@@ -150,6 +150,19 @@ source "$1"
             self.assertEqual(0, rollback(old, '/backups/pre-upgrade.sql.gz', 'a' * 64, True))
             self.assertIn('cannot date rollback dump /backups/pre-upgrade.sql.gz', errors.getvalue())
 
+    def test_rollback_reports_unknown_age_after_the_clock_steps_back(self):
+        import io
+        from chronicle_ops.restore import announce_discarded_data
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / 'future.sql.gz'
+            backup.touch()
+            with patch('chronicle_ops.restore.time.time', return_value=backup.stat().st_mtime - 86400), \
+                 patch('sys.stdout', io.StringIO()) as shown:
+                announce_discarded_data(directory, '/backups/future.sql.gz')
+            self.assertIn('age unknown', shown.getvalue())
+            self.assertIn('written since then is discarded', shown.getvalue())
+            self.assertNotIn('0 d 0 h ago', shown.getvalue())
+
     def test_rollback_reports_a_dump_whose_metadata_became_unreadable(self):
         from chronicle_ops.restore import announce_discarded_data
         with patch('chronicle_ops.restore.resolve_host_path') as resolved, patch('chronicle_ops.restore.warn') as warn:

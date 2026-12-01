@@ -15,7 +15,7 @@ import yaml
 
 from chronicle_ops import reconcile
 from chronicle_ops.__main__ import argument_parser
-from chronicle_ops.dump import publish_backup
+from chronicle_ops.dump import publish_backup, retention_time
 from test_restore import DUMP
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -181,11 +181,152 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     self.assertNotEqual(0, refused.returncode)
                     self.assertIn('BACKUP_KEEP_WEEKS must be', refused.stdout)
 
+    def test_backup_preserves_two_distinct_snapshots_at_the_same_clock_second(self):
+        import gzip
+        import shlex
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            backups = root / 'backups'
+            backups.mkdir()
+            image = root / 'image'
+            image.mkdir()
+            shutil.copy2(ROOT / 'selfhost/backup-image/backup.sh', image)
+            (image / 'env.sh').write_text('POSTGRES_DBS=chronicle\nKEEP_MINS=all\nKEEP_DAYS=all\nKEEP_WEEKS=all\nKEEP_MONTHS=all\n')
+            date = shutil.which('gdate') or shutil.which('date')
+            (image / 'date').write_text('#!/bin/sh\nexec ' + shlex.quote(date) + ' -u -d @1806805800 "$@"\n')
+            (image / 'date').chmod(0o700)
+            (image / 'selfcheck.sh').write_text(
+                '#!/usr/bin/env python3\nimport gzip, os, sys\nfrom pathlib import Path\n'
+                'from chronicle_ops.dump import publish_backup\np = Path(sys.argv[3]); fragment = p.with_suffix(".partial")\n'
+                f'fragment.write_bytes(gzip.compress(b"-- " + os.environ["SNAPSHOT"].encode() + b"\\n" + {DUMP!r}))\n'
+                'publish_backup(p, sys.argv[2], {}, pending=fragment)\n')
+            (image / 'selfcheck.sh').chmod(0o700)
+            (image / 'sitecustomize.py').write_text(
+                'import os,time\noriginal=time.time\ntime.time=lambda: original()+int(os.environ["CLOCK_OFFSET"])\n')
+            for label in ('before', 'after', 'rewound', 'resumed'):
+                result = subprocess.run(['bash', str(image / 'backup.sh')], capture_output=True, text=True, timeout=15,
+                    env=dict(os.environ, PATH=str(image) + os.pathsep + os.environ['PATH'], SNAPSHOT=label,
+                             PYTHONPATH=str(image) + os.pathsep + os.environ['PYTHONPATH'],
+                             CLOCK_OFFSET=str(-86400 if label == 'rewound' else 0),
+                             BACKUP_DIR=str(backups), BACKUP_SUFFIX='.sql.gz', POSTGRES_HOST='fixture',
+                             POSTGRES_CLUSTER='FALSE', POSTGRES_EXTRA_OPTS='', BACKUP_LATEST_TYPE='symlink',
+                             BACKUP_SUCCESS_MARKER=str(root / 'success')))
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                current = gzip.decompress((backups / 'last/chronicle-latest.sql.gz').read_bytes())
+                self.assertIn(('-- ' + label).encode(), current)
+                for tier in ('daily', 'weekly', 'monthly'):
+                    latest = gzip.decompress((backups / tier / 'chronicle-latest.sql.gz').read_bytes())
+                    self.assertIn(('-- ' + label).encode(), latest)
+                    if label == 'rewound':
+                        previous = [path for path in (backups / tier).glob('*.sql.gz') if not path.is_symlink()]
+                        self.assertTrue(any(b'-- after' in gzip.decompress(path.read_bytes()) for path in previous))
+            actual = [gzip.decompress(path.read_bytes()) for path in (backups / 'last').glob('*.sql.gz') if not path.is_symlink()]
+            self.assertEqual(4, len(actual), 'a repeated clock label replaced an unexpired snapshot')
+            for label in ('before', 'after', 'rewound', 'resumed'):
+                self.assertTrue(any(('-- ' + label).encode() in content for content in actual))
+
+    def test_abrupt_forward_wall_clock_step_preserves_unexpired_history(self):
+        import gzip
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            backups = root / 'backups'
+            for tier in ('last', 'daily'):
+                (backups / tier).mkdir(parents=True)
+            # While kernel uptime stays continuous, make a one-day-old file appear a year old.
+            (root / 'sitecustomize.py').write_text(
+                'import os,time\noriginal=time.time\ntime.time=lambda: original()+int(os.environ["CLOCK_OFFSET"])\n'
+                'uptime=time.clock_gettime\ntime.clock_gettime=lambda clock: uptime(clock)+int(os.environ["UPTIME_OFFSET"])\n')
+            env = dict(os.environ, BACKUP_DIR=str(backups), POSTGRES_DB='chronicle', POSTGRES_HOST='fixture',
+                       POSTGRES_DB_FILE='**None**', POSTGRES_USER='fixture', POSTGRES_USER_FILE='**None**',
+                       POSTGRES_PASSWORD_FILE='**None**', POSTGRES_PASSFILE_STORE='**None**', BACKUP_KEEP_MINS='30',
+                       BACKUP_KEEP_DAYS='30', BACKUP_KEEP_WEEKS='4', BACKUP_KEEP_MONTHS='6', BACKUP_SUFFIX='.sql.gz',
+                       BACKUP_SUCCESS_MARKER=str(root / 'success'), MIN_FREE_DISK_GIB='999999',
+                       PYTHONPATH=str(root) + os.pathsep + os.environ['PYTHONPATH'])
+            script = ['bash', str(ROOT / 'selfhost/backup-image/backup.sh')]
+            for index, (days, uptime) in enumerate(((-365, 0), (0, 0), (0, 0), (-365, 0), (-333, 32))):
+                if index == 1:
+                    verified = backups / 'last/chronicle-verified.sql.gz'
+                    verified.write_bytes(gzip.compress(DUMP))
+                    publish_backup(verified, 'chronicle', {})
+                    older = backups / 'daily/chronicle-previous.sql.gz'
+                    older.write_bytes(gzip.compress(DUMP))
+                    written = time.time() - 366 * 86400
+                    os.utime(older, (written, written))
+                result = subprocess.run(script, env=dict(env, CLOCK_OFFSET=str(days * 86400), UPTIME_OFFSET=str(uptime * 86400)),
+                                        capture_output=True, text=True)
+                self.assertIn('MIN_FREE_DISK_GIB', result.stderr)
+                if index in (1, 2):
+                    self.assertTrue(older.exists(), 'a host clock jump expired a one-day-old backup despite 30-day retention')
+                if index in (1, 3):
+                    self.assertIn('Host clock discontinuity', result.stderr)
+                if index == 3:
+                    self.assertTrue(older.exists())
+                if index == 4:
+                    self.assertFalse(older.exists(), 'ordinary retention must resume after 32 elapsed days')
+
+    def test_elapsed_retention_recovers_after_a_reboot_without_trusting_downtime(self):
+        from chronicle_ops.dump import retention_time
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / '.backup-retention-clock.json'
+            self.assertIsNotNone(retention_time(folder))
+            sample = json.loads(marker.read_text())
+            sample.update(boot='prior-boot', wall=sample['wall'] - 365 * 86400)
+            marker.write_text(json.dumps(sample))
+            with patch('time.clock_gettime', return_value=10), patch('time.time', return_value=2_000_000_000):
+                wall, elapsed, suffix = retention_time(folder)
+                self.assertEqual((2_000_000_000, 0), (wall, elapsed))
+                self.assertNotEqual('-', suffix)
+            for days in (1, 32):
+                seconds = days * 86400
+                with patch('time.clock_gettime', return_value=10 + seconds), patch('time.time', return_value=wall + seconds):
+                    self.assertEqual((wall + seconds, seconds, suffix), retention_time(folder))
+            marker.write_text('[]')
+            self.assertIsNone(retention_time(folder))
+
+    def test_old_recovery_copy_survives_failed_backup_without_intact_verified_reference(self):
+        import gzip
+        from chronicle_ops.dump import backup_marker
+        for reference in ('absent', 'missing-file', 'damaged-file'):
+            with self.subTest(reference=reference), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / 'last').mkdir()
+                (root / 'daily').mkdir()
+                other = root / 'last/chronicle-reference.sql.gz'
+                other.write_bytes(gzip.compress(DUMP))
+                publish_backup(other, 'chronicle', {})
+                if reference == 'absent':
+                    backup_marker(root, 'chronicle').unlink()
+                if reference == 'damaged-file':
+                    other.write_bytes(b'incomplete')
+                else:
+                    other.unlink()
+                survivor = root / 'daily/chronicle-20270403.sql.gz'
+                survivor.write_bytes(gzip.compress(DUMP))
+                safety = root / 'pre-upgrade-1.sql.gz'
+                safety.write_bytes(survivor.read_bytes())
+                advanced_clock_age = time.time() - 365 * 86400
+                for path in (safety, survivor):
+                    os.utime(path, (advanced_clock_age, advanced_clock_age))
+                environment = dict(os.environ, BACKUP_DIR=folder, BACKUP_KEEP_MINS='1', BACKUP_KEEP_DAYS='1',
+                    BACKUP_KEEP_WEEKS='1', BACKUP_KEEP_MONTHS='1', PRE_OP_BACKUP_KEEP_DAYS='1',
+                    POSTGRES_DB='chronicle', POSTGRES_DB_FILE='**None**', POSTGRES_HOST='fixture',
+                    POSTGRES_USER='fixture', POSTGRES_USER_FILE='**None**', POSTGRES_PASSWORD_FILE='**None**',
+                    POSTGRES_PASSFILE_STORE='**None**', BACKUP_SUFFIX='.sql.gz', BACKUP_SUCCESS_MARKER=str(root / 'success'),
+                    MIN_FREE_DISK_GIB='999999')
+                subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'pre-backup'],
+                               check=True, capture_output=True, env=environment, timeout=15)
+                result = subprocess.run(['bash', str(ROOT / 'selfhost/backup-image/backup.sh')],
+                                        capture_output=True, text=True, env=environment, timeout=15)
+                self.assertIn('MIN_FREE_DISK_GIB', result.stderr)
+                self.assertTrue(survivor.exists(), 'pruned the surviving scheduled recovery point')
+                self.assertTrue(safety.exists(), 'pruned the surviving pre-operation recovery point')
+
     def test_backup_prunes_expired_history_even_when_new_dump_fails(self):
         import gzip
         for keep in ('1', 'all'):
             with self.subTest(keep=keep), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder); image = root / 'image'; image.mkdir(); backups = root / 'backups'; backups.mkdir()
+                retention_time(backups)  # The clock was already observed before these backups.
                 shutil.copy2(ROOT / 'selfhost/backup-image/backup.sh', image)
                 (image / 'env.sh').write_text(f'POSTGRES_DBS=chronicle\nKEEP_MINS=1\nKEEP_DAYS={keep}\nKEEP_WEEKS={keep}\nKEEP_MONTHS={keep}\n')
                 (image / 'selfcheck.sh').write_text('#!/bin/sh\nexit 1\n'); (image / 'selfcheck.sh').chmod(0o700)
@@ -210,6 +351,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
     def test_low_disk_rejection_follows_pruning_and_preserves_verified_backup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); image = root / 'image'; image.mkdir(); backups = root / 'backups'; backups.mkdir()
+            retention_time(backups)  # The clock was already observed before these backups.
             shutil.copy2(ROOT / 'selfhost/backup-image/backup.sh', image)
             (image / 'env.sh').write_text('POSTGRES_DBS=chronicle\nKEEP_MINS=1\nKEEP_DAYS=1\nKEEP_WEEKS=1\nKEEP_MONTHS=1\n')
             for bucket in ('last', 'daily', 'weekly', 'monthly'):
@@ -218,6 +360,8 @@ class UpstreamRuntimeTests(unittest.TestCase):
             import gzip
             verified.write_bytes(gzip.compress(DUMP)); publish_backup(verified, 'chronicle', {})
             expired = backups / 'daily/chronicle-expired.sql.gz'; expired.touch(); os.utime(expired, (0, 0))
+            second_good = backups / 'last/second-verified.sql.gz'
+            second_good.write_bytes(gzip.compress(DUMP)); publish_backup(second_good, 'second', {})
             second_expired = backups / 'daily/second-expired.sql.gz'; second_expired.touch(); os.utime(second_expired, (0, 0))
             (image / 'env.sh').write_text('POSTGRES_DBS="chronicle second"\nKEEP_MINS=1\nKEEP_DAYS=1\nKEEP_WEEKS=1\nKEEP_MONTHS=1\n')
             result = subprocess.run(['bash', str(image / 'backup.sh')], capture_output=True, text=True,
@@ -329,7 +473,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
             expired = Path(folder) / 'pre-upgrade-expired.sql.gz'; expired.touch(); os.utime(expired, (0, 0))
             result = subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'pre-backup'],
                 capture_output=True, text=True, env=dict(os.environ, BACKUP_DIR=folder,
-                    PRE_OP_BACKUP_KEEP_DAYS='1', MIN_FREE_DISK_GIB='999999'))
+                    PRE_OP_BACKUP_KEEP_DAYS='1', CHRONICLE_BACKUPS_RECOVERABLE='true', MIN_FREE_DISK_GIB='999999'))
             self.assertFalse(expired.exists(), result.stderr)
 
     def test_css_names_follow_final_bytes_after_font_rewriting(self):

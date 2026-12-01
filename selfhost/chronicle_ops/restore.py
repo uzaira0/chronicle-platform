@@ -710,10 +710,11 @@ def announce_discarded_data(backups, dump):
     except (OSError, RestoreError) as error:
         warn("cannot date rollback dump {} ({}); the restore step checks it again".format(dump, error))
         return
-    age = max(0, int(time.time() - written))
-    print("{}Rollback replaces the database with {}{}, written {} ({} d {} h ago).".format(
-        BLD, dump, RST, datetime.fromtimestamp(written, timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        age // 86400, age % 86400 // 3600))
+    age = time.time() - written
+    elapsed = (f"{int(age) // 86400} d {int(age) % 86400 // 3600} h ago" if age >= 0
+               else "age unknown, dump timestamp is ahead of the host clock")
+    print("{}Rollback replaces the database with {}{}, written {} ({}).".format(
+        BLD, dump, RST, datetime.fromtimestamp(written, timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), elapsed))
     print("  Data written since then is discarded, including participant uploads and new enrollments;")
     print("  withdrawals and erasures recorded since then stay in force. The restore first saves the")
     print("  current database to backups/pre-restore-*.sql.gz.")

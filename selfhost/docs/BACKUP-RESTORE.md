@@ -89,6 +89,19 @@ answer from the institution's approved retention schedule.
 A setup that reads its answers from a pipe gets no suggestion and must answer. Compose refuses
 to start the backup sidecar until the values are set; nothing is pruned on a Chronicle-chosen clock.
 `0` is not "no limit": it keeps only the newest dump of that tier.
+Before pruning a database's scheduled copies, the sidecar checks the digest and contents of
+its last restore-verified dump. If that recovery point is missing or damaged, it retains the
+existing history until a replacement passes. It also keeps pre-operation copies if any database
+lacks a verified recovery point. If the host clock repeats a second, both scheduled snapshots
+get distinct files under `last/`. Tier links and the verification marker advance to the new copy.
+
+The sidecar records UTC and kernel uptime in `.backup-retention-clock.json`. When their elapsed
+times differ by more than five minutes, the run logs a clock discontinuity. It counts each
+tier's retention from the change using elapsed uptime and gives new calendar-tier files a
+distinct suffix. This keeps a corrected clock or unmeasurable reboot interval from expiring
+history or overwriting a repeated day, week or month. Backups and latest links continue, and
+pruning resumes for each tier once its retention has demonstrably elapsed. Check host UTC
+if the log reports a discontinuity. On the first run after an upgrade, existing history starts a full retention period if its clock record is missing. A fresh installation starts with its ordinary calendar filenames.
 
 `BACKUP_SCHEDULE` (default `@daily`) sets when the sidecar takes a dump. It accepts what the
 sidecar's scheduler (go-cron, robfig/cron v3) accepts: a cron line of five fields (`0 3 * * 1-5`)
@@ -236,7 +249,8 @@ The command also writes a mode-`0600` companion next to the safety dump, named
 `pre-restore-<timestamp>.<suffix>.continuity.sql.gz`. Keep the safety dump and companion
 together in the same protected backup set until reconciliation succeeds.
 
-These safety dumps in the `backups/` root are outside the daily/weekly/monthly rotation. The backup
+These safety dumps in the `backups/` root are outside the daily/weekly/monthly rotation.
+When every database has an intact restore-verified backup and the retention clock is consistent, the backup
 sidecar reclaims expired copies in its pre-backup hook, before free-space admission or
 dumping, and again after backup. A copy can therefore disappear even if that backup later
 fails. Copies expire only under the operator-selected

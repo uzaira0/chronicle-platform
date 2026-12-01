@@ -26,17 +26,12 @@ keep_days="${PRE_OP_BACKUP_KEEP_DAYS:-}"
   echo "ERROR: PRE_OP_BACKUP_KEEP_DAYS must be all or a whole number of days from 1 to 9999" >&2
   exit 1
 }
-[[ "$keep_days" != all ]] || exit 0
-
-find "${BACKUP_DIR:-/backups}" -maxdepth 1 -type f \
-  \( -name 'pre-adopt-*.sql.gz' -o -name 'pre-upgrade-*.sql.gz' -o -name 'pre-restore-*.sql.gz' -o -name '.reviewed-restore.*.sql.gz' \) \
-  -mtime "+${keep_days}" -print -delete |
-  sed 's/^/Pruned pre-operation safety dump older than '"${keep_days}"' days: /'
-
-if [[ -d "${BACKUP_DIR:-/backups}/secret-rotation" ]]; then
-  find "${BACKUP_DIR:-/backups}/secret-rotation" -maxdepth 1 -type f -name '*.sql.gz' \
-    -mtime "+${keep_days}" -print -delete |
-    sed 's/^/Pruned secret-rotation dump older than '"${keep_days}"' days: /'
+[[ "$keep_days" != all && ( -z "${CHRONICLE_PRUNE_TIME+x}" || -n "$CHRONICLE_PRUNE_TIME" ) ]] || exit 0
+# The scheduled backup may still fail after pre-backup. Keep safety copies until each
+# database has an intact verified dump. post-backup runs after the replacement passed.
+if [[ "$1" == pre-backup && "${CHRONICLE_BACKUPS_RECOVERABLE:-false}" != true ]]; then
+  echo "Deferring safety dump pruning until a restore-verified backup is available" >&2
+  exit 0
 fi
 
 # Writers hold the fragment's flock, which also works across the backup bind mount.
@@ -51,7 +46,24 @@ import time
 
 root, keep_days = Path(sys.argv[1]), int(sys.argv[2])
 SECONDS_PER_DAY = 24 * 60 * 60
-now = time.time()
+now = float(os.environ["CHRONICLE_PRUNE_TIME"]) if "CHRONICLE_PRUNE_TIME" in os.environ else time.time()
+required = (keep_days + 1) * SECONDS_PER_DAY
+elapsed = float(os.environ.get("CHRONICLE_PRUNE_ELAPSED", -1))
+if 0 <= elapsed < required:
+    sys.exit(0)
+cutoff = now - required
+for directory, patterns in ((root, ("pre-adopt-*.sql.gz", "pre-upgrade-*.sql.gz", "pre-restore-*.sql.gz", ".reviewed-restore.*.sql.gz")),
+                            (root / "secret-rotation", ("*.sql.gz",))):
+    for pattern in patterns:
+        for path in directory.glob(pattern):
+            try:
+                metadata = path.lstat()
+                if stat.S_ISREG(metadata.st_mode) and metadata.st_mtime <= cutoff:
+                    path.unlink()
+                    print(f"Pruned safety dump older than {keep_days} days: {path}")
+            except FileNotFoundError:
+                continue
+
 for directory, pattern in ((root, "pre-upgrade-*.sql.gz.partial"),
                            (root / "secret-rotation", "*.sql.gz.partial")):
     for path in directory.glob(pattern):
@@ -64,7 +76,7 @@ for directory, pattern in ((root, "pre-upgrade-*.sql.gz.partial"),
                 except BlockingIOError:
                     continue
                 metadata = os.fstat(fragment.fileno())
-                if stat.S_ISREG(metadata.st_mode) and (now - metadata.st_mtime) // SECONDS_PER_DAY > keep_days:
+                if stat.S_ISREG(metadata.st_mode) and metadata.st_mtime <= cutoff:
                     path.unlink()
                     print(f"Pruned interrupted safety dump older than {keep_days} days: {path}")
         except FileNotFoundError:

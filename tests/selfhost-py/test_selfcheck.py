@@ -428,6 +428,10 @@ class BackupScriptTests(unittest.TestCase):
             (image / 'run-parts').chmod(0o755)
             overrides['PATH'] = str(image) + os.pathsep + os.environ['PATH']
         (image / 'selfcheck.sh').write_text('echo "Restore self-check FAIL: fixture" >&2\nexit %d\n' % selfcheck_status)
+        if selfcheck_status == 0:
+            (image / 'selfcheck.sh').write_text(
+                '#!/usr/bin/env python3\nimport gzip, sys\nfrom pathlib import Path\nfrom chronicle_ops.dump import publish_backup\n'
+                f'p = Path(sys.argv[3]); p.write_bytes(gzip.compress({DUMP!r})); publish_backup(p, sys.argv[2], {{}})\n')
         (image / 'selfcheck.sh').chmod(0o755)
         environment = dict(os.environ, BACKUP_DIR=str(self.backups), BACKUP_SUCCESS_MARKER=str(self.marker),
                            POSTGRES_DB='chronicle', POSTGRES_DB_FILE='**None**', POSTGRES_HOST='postgres', POSTGRES_PORT='5432',
@@ -439,15 +443,48 @@ class BackupScriptTests(unittest.TestCase):
         environment.update(overrides)
         return subprocess.run(['bash', str(image / 'backup.sh')], env=environment, capture_output=True, text=True, timeout=60)
 
-    def published(self, folder):
+    def published(self, folder, *, clock_recorded=False):
         self.backups = Path(folder) / 'backups'
         (self.backups / 'daily').mkdir(parents=True)
+        if clock_recorded:
+            from chronicle_ops.dump import retention_time
+            retention_time(self.backups)
         dump = self.backups / 'daily/chronicle-20261030.sql.gz'
         dump.write_bytes(gzip.compress(DUMP))
         self.marker = Path(folder) / 'backup-success'
         self.marker.write_text(str(dump) + '\n')
         with patch.dict(os.environ, BACKUP_SUCCESS_MARKER=str(self.marker)):
             self.assertEqual(0, selfcheck.main(['health']))
+
+    def test_upgrade_without_a_retention_clock_preserves_unexpired_history_on_a_fast_host(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.published(folder)
+            verified = self.backups / 'last/chronicle-verified.sql.gz'
+            verified.parent.mkdir()
+            verified.write_bytes(gzip.compress(DUMP))
+            selfcheck.publish_backup(verified, 'chronicle', {})
+            older = self.backups / 'daily/chronicle-20261030.sql.gz'
+            import time
+            previous_clock = time.time() - 365 * 86400
+            os.utime(older, (previous_clock, previous_clock))
+            result = self.run_backup(folder, MIN_FREE_DISK_GIB='999999')
+            self.assertIn('under MIN_FREE_DISK_GIB', result.stderr)
+            self.assertTrue(older.is_file(), 'first upgraded run credited unobserved wall time to retention')
+
+    def test_unreadable_retention_clock_keeps_publishing_a_new_verified_dump(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.published(folder)
+            older = self.backups / 'daily/chronicle-20261030.sql.gz'
+            os.utime(older, (0, 0))
+            (self.backups / '.backup-retention-clock.json').mkdir()
+            result = self.run_backup(folder, selfcheck_status=0, BACKUP_LATEST_TYPE='symlink')
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn('Backup retention paused', result.stderr)
+            self.assertTrue(older.exists())
+            marker = json.loads((self.backups / 'last/chronicle-verified.json').read_text())
+            latest = self.backups / 'last/chronicle-latest.sql.gz'
+            self.assertTrue(latest.samefile(self.backups / 'last' / marker['file']))
+            self.assertTrue(latest.samefile(self.marker.read_text().strip()))
 
     def test_a_failed_backup_withdraws_the_earlier_success_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -479,7 +516,11 @@ class BackupScriptTests(unittest.TestCase):
         import time
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as folder:
-            self.published(folder)
+            self.published(folder, clock_recorded=True)
+            verified = self.backups / 'last/chronicle-verified.sql.gz'
+            verified.parent.mkdir()
+            verified.write_bytes(gzip.compress(DUMP))
+            selfcheck.publish_backup(verified, 'chronicle', {})
             hooks = Path(folder) / 'hooks'
             hooks.mkdir()
             hook = hooks / '50-prune-pre-operation-dumps'  # the overlays/backups.yml mount name

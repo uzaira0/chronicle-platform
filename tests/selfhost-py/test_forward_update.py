@@ -1001,6 +1001,15 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertFalse(fence_path(self.state).exists())
         self.assertEqual(('success', 'none'), self.receipt())
 
+    def test_repeated_clock_value_preserves_the_previous_upgrade_safety_dump(self):
+        previous = self.state / 'backups/pre-upgrade-123456789.sql.gz'
+        previous.write_bytes(b'previous recovery point')
+        with patch('chronicle_ops.upgrade.time.time_ns', return_value=123456789):
+            status, output, errors = self.upgrade()
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual(b'previous recovery point', previous.read_bytes())
+        self.assertEqual(2, len(list(previous.parent.glob('pre-upgrade-*.sql.gz'))))
+
     def test_update_from_a_release_without_internal_networks_converges_with_no_operator_step(self):
         """2026.11.2 had one bridge for everything. The update picks the core subnet itself, removes
         the previous release's networks with its containers, and only then lets the candidate's

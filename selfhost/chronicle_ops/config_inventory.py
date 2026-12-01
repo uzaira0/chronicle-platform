@@ -16,7 +16,8 @@ COMPOSE_SUPPLIED = frozenset({'CHRONICLE_HOST_UID', 'CHRONICLE_HOST_GID', 'CHRON
 def undocumented_runtime_settings(root, documented):
     root = Path(root)
     # The shell/runtime owns these process conventions, rather than deployment settings.
-    supplied = {'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME'}
+    # The backup sidecar passes its recovery status to backup-prune-hook.sh.
+    supplied = {'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'CHRONICLE_BACKUPS_RECOVERABLE'}
     for path in [root / 'docker-compose.yml', *root.glob('overlays/*.yml')]:
         supplied.update(re.findall(r'^\s{6}([A-Z][A-Z0-9_]*):', path.read_text(), re.MULTILINE))
     shell_readers, python_readers, exported_values, python_assigned = set(), set(), set(), set()

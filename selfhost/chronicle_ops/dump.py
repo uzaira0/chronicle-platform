@@ -7,6 +7,7 @@ import gzip
 import shutil
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -376,6 +377,56 @@ def publish_backup(path, database, source, *, pending=None):
         temporary.unlink(missing_ok=True)
 
 
+def retention_time(backups):
+    """Return wall time, proven elapsed seconds since a clock break, and its tier suffix."""
+    import subprocess
+    import uuid
+    from .receipts import write_json
+    root = Path(backups)
+    path = root / ".backup-retention-clock.json"
+    try:
+        if sys.platform == "darwin":
+            boot = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
+            uptime = time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+        else:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            uptime = time.clock_gettime(time.CLOCK_BOOTTIME)
+        wall = time.time()
+        try:
+            previous = json.loads(path.read_text())
+        except FileNotFoundError:
+            previous = None
+        suffix, elapsed = "-", -1
+        if previous is None:
+            # On upgrade an old dump's mtime may already be a year behind the host.
+            tiers = (root / name for name in ("last", "daily", "weekly", "monthly", "secret-rotation"))
+            if any(root.glob("*.sql.gz")) or any(any(tier.glob("*.sql.gz")) for tier in tiers):
+                elapsed, suffix = 0, uuid.uuid4().hex
+                print("Existing backups have no retention clock record; counting retention from this run", file=sys.stderr)
+        else:
+            if (not isinstance(previous, dict) or not isinstance(previous.get("boot"), str)
+                    or not all(isinstance(previous.get(k), (int, float)) and math.isfinite(previous[k])
+                               for k in ("wall", "uptime", "elapsed"))
+                    or not isinstance(previous.get("suffix"), str)
+                    or not re.fullmatch(r"-|[0-9a-f]{32}", previous["suffix"])):
+                raise ValueError("invalid backup retention clock record")
+            # Across reboots only time since the new boot is provable.
+            interval = uptime - previous["uptime"] if boot == previous["boot"] else uptime
+            if abs(wall - previous["wall"] - interval) > 300:
+                elapsed, suffix = 0, uuid.uuid4().hex
+                print("Host clock discontinuity: keeping existing backup tiers and counting retention "
+                      "from this clock change; check host UTC", file=sys.stderr)
+            else:
+                suffix = previous["suffix"]
+                if suffix != "-":
+                    elapsed = previous["elapsed"] + interval
+        write_json(path, dict(boot=boot, wall=wall, uptime=uptime, suffix=suffix, elapsed=elapsed))
+        return wall, elapsed, suffix
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        print(f"Backup retention paused: cannot verify the host clock: {error}", file=sys.stderr)
+        return None
+
+
 def backup_max_age_seconds(schedule):
     """Age at which the newest verified backup is overdue under BACKUP_SCHEDULE: the longest gap
     go-cron leaves between runs plus BACKUP_OVERDUE_MARGIN_SECONDS. Verification, doctor and the
@@ -388,10 +439,12 @@ def backup_max_age_seconds(schedule):
                          f"(received '{schedule}'; use a cron line such as 0 3 * * *, @daily or @every 6h)") from None
 
 
-def verified_backup(backups, database, schedule):
+def verified_backup(backups, database, schedule, *, require_fresh=True):
     marker = backup_marker(backups, database)
     data = json.loads(marker.read_text())
-    if data.get("database") != database or not 0 <= time.time() - data["verified_at"] <= backup_max_age_seconds(schedule):
+    if not isinstance(data, dict) or data.get("database") != database:
+        raise DumpError("verified backup belongs to another database or is stale")
+    if require_fresh and not 0 <= time.time() - data["verified_at"] <= backup_max_age_seconds(schedule):
         raise DumpError("verified backup belongs to another database or is stale")
     name = data["file"]
     if Path(name).name != name or not name.startswith(database + "-") or not name.endswith(".sql.gz"):

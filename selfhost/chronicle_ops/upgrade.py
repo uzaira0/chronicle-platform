@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import time
+import uuid
 
 from .common import (FORCED_RECREATION, Interrupted, PREPARATION_TIMEOUT_SECONDS, UPDATE_PEAK_BYTES, acquire_operation_lock,
                      application_services, compose_project, release_operation_lock, require, require_storage, run, warn)
@@ -362,7 +363,7 @@ class Upgrade:
         backups = self.state / 'backups'
         require(backups.is_dir() and not backups.is_symlink(), 'unsafe or missing backups directory')
         backups.chmod(0o700)
-        backup = backups / f'pre-upgrade-{time.time_ns()}.sql.gz'
+        backup = backups / f'pre-upgrade-{time.time_ns()}-{uuid.uuid4().hex}.sql.gz'
         partial = backup.with_suffix(backup.suffix + '.partial')
         command, environment = release_command(self.previous, self.project, self.names)
         environment['RELEASE_VERSION'] = json.loads(

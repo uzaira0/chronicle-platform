@@ -138,6 +138,25 @@ class RestoreSchemaTests(PgTdeFixture):
         self.assertEqual(self.key_schema_oid, self.sql(KEY_SCHEMA_OID_SQL))
         self.assertEqual("t", self.sql("SELECT pg_tde_is_encrypted('public.audit'::regclass);"))
 
+    def test_restore_preserves_santiago_fold_and_skipped_midnight_instants_after_clock_rewind(self):
+        self.sql("""CREATE TABLE public.clock_restore_samples (id integer PRIMARY KEY, captured_at timestamptz);
+                    INSERT INTO public.clock_restore_samples VALUES
+                        (1, '2027-04-03 23:30:00-03'), (2, '2027-04-03 23:30:00-04'),
+                        (3, '2027-09-04 23:59:59-04'), (4, '2027-09-05 01:00:00-03');""")
+        try:
+            path = self.dump("clock-restore.sql.gz", *DUMP_EXCLUDE_OPTIONS)
+            # A clock correction makes this real dump's mtime appear a year in the future.
+            future = time.time() + 365 * 86400
+            os.utime(path, (future, future))
+            self.sql("TRUNCATE public.clock_restore_samples;")
+            result = self.restore(path)
+            self.assertEqual(0, result.returncode, result.stderr)
+            rows = self.sql("SET TIME ZONE 'America/Santiago'; SELECT captured_at::text FROM public.clock_restore_samples ORDER BY id;")
+            self.assertEqual(['2027-04-03 23:30:00-03', '2027-04-03 23:30:00-04',
+                              '2027-09-04 23:59:59-04', '2027-09-05 01:00:00-03'], rows.splitlines())
+        finally:
+            self.sql("DROP TABLE IF EXISTS public.clock_restore_samples;")
+
     def test_pre_mutation_failures_restore_the_previous_service_state(self):
         from types import SimpleNamespace
         from unittest.mock import patch
