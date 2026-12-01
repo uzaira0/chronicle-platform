@@ -116,10 +116,29 @@ does not destroy the recovery copy.
 Encrypt the complete backup directory, including the keyring, into a staging directory and
 sync only that directory.
 
-Replace the example GPG recipient with the institution's approved backup recipient.
-Record key custodians, authorized access and a separately protected recovery method.
-Test decryption where the recovery key is held. Encryption does not replace the recipient
-and international-transfer assessment for the off-host destination. The existing recipe is:
+Generate the AES-256 archive passphrase once on a trusted offline workstation. Mount the
+custodian's encrypted removable medium at `/media/chronicle-backup-key`. The command writes
+32 random bytes as 64 hex characters directly to a new file and refuses to overwrite it.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  mountpoint -q /media/chronicle-backup-key
+  set -o noclobber
+  openssl rand -hex 32 > /media/chronicle-backup-key/chronicle.passphrase
+)
+```
+
+Keep a second offline copy under separate custody and test recovery with it. Store both
+apart from the dumps, the staging directory and the off-host account. Keep the old private
+decryption key for any retained archives encrypted to a GPG recipient. Record custodians,
+authorized access, the approved off-host recipient and the international-transfer assessment.
+
+For each copy, mount the key medium read-only at the same path on the trusted backup host.
+Run the block as an account permitted to unmount the medium. It publishes the encrypted
+archive and unmounts the key before the sync. Disconnect and secure the medium afterward,
+including after a failed run.
 
 ```bash
 (
@@ -129,10 +148,11 @@ and international-transfer assessment for the off-host destination. The existing
   archive_tmp=/absolute/chronicle-state/backups-encrypted/chronicle-backups.tar.gz.gpg.partial
   trap 'rm -f -- "$archive_tmp"' EXIT
   tar -C /absolute/chronicle-state/backups -czf - . |
-    gpg --batch --yes --encrypt --recipient ops@example.org >"$archive_tmp"
+    gpg --symmetric --cipher-algo AES256 --batch --pinentry-mode loopback --no-symkey-cache \
+      --passphrase-file /media/chronicle-backup-key/chronicle.passphrase >"$archive_tmp"
   mv -f "$archive_tmp" /absolute/chronicle-state/backups-encrypted/chronicle-backups.tar.gz.gpg
   trap - EXIT
-  # Run from the host after encryption completes, on the approved copy schedule.
+  umount /media/chronicle-backup-key
   rclone sync /absolute/chronicle-state/backups-encrypted remote:chronicle-backups
 )
 ```
@@ -391,15 +411,18 @@ stops at its first failed command, so it prints its success line only when every
 )
 ```
 
-2. Where the recovery key is held, check that the off-host archive decrypts and contains a
-   complete gzip tar stream. A failed copy stops the block, so an archive left in `./check/` by
-   an earlier exercise is never reported as the current copy:
+2. On the trusted recovery host, mount the offline recovery copy of the passphrase read-only
+   at `/media/chronicle-backup-key`. Check that the off-host archive decrypts and contains a
+   complete gzip tar stream. Unmount and secure the key medium after the check. A failed copy
+   stops the block before it can verify an archive left in `./check/` by an earlier exercise.
 
 ```bash
 (
   set -euo pipefail
   rclone copy remote:chronicle-backups/chronicle-backups.tar.gz.gpg ./check/
-  gpg --decrypt ./check/chronicle-backups.tar.gz.gpg | tar -tzf - >/dev/null
+  gpg --decrypt --batch --pinentry-mode loopback --no-symkey-cache \
+    --passphrase-file /media/chronicle-backup-key/chronicle.passphrase \
+    ./check/chronicle-backups.tar.gz.gpg | tar -tzf - >/dev/null
   echo "decrypts and is intact"
 )
 ```
