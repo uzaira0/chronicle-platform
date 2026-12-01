@@ -161,6 +161,31 @@ def install_front_door(front, state):
     return front
 
 
+def edited_front_door_env(directory, state=None):
+    """The front door's .env when it was modified after directory's .env, else None. After an update
+    that file is kept only for a rollback to its release, so an edit there changes nothing. Compares
+    modification times only: both files hold secrets. Without state, directory's .env is read for the
+    state location alone; the front door's .env is never read."""
+    try:
+        active = Path(directory) / ".env"
+        if state is None:
+            if active.is_symlink() or not active.is_file():
+                return None
+            state = Path(directory) / (envfile.value(envfile.read_env(active), "CHRONICLE_STATE_DIR", ".") or ".")
+        record = Path(state) / FRONT_DOOR_FILE
+        if record.is_symlink() or not record.is_file():
+            return None
+        front = Path(record.read_text().strip())
+        if not front.is_absolute() or same_path(front, directory):
+            return None
+        edited = front / ".env"
+        if edited.is_symlink() or not edited.is_file():
+            return None
+        return edited if edited.stat().st_mtime_ns > active.stat().st_mtime_ns else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
 def current_owner(state):
     """The release directory .chronicle-owner names, or None."""
     marker = Path(state) / OWNER_FILE

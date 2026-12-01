@@ -37,6 +37,12 @@ interpolation, concatenated quotes, and backslash escapes are rejected before so
 single quotes preserve dollar signs literally. The launcher and Python operations use
 this same contract.
 
+After `./chronicle update`, the deployment reads the `.env` in the release directory the update
+names (`chronicle-releases/<version>/…/selfhost/.env`); the update's last lines say which file it
+is. The `.env` in the directory you installed stays in place only for a rollback to that release,
+so editing it changes nothing. `./chronicle` warns when that original file was changed after the
+active one.
+
 The upstream body contract is generated from `MAX_REQUEST_SIZE_BYTES` in
 [`ontology/chronicle.linkml.yaml`](../../ontology/chronicle.linkml.yaml), with 16 KiB headers and 300-second idle
 timeouts. Setup collects these values and refuses a smaller contract. Qualify actual

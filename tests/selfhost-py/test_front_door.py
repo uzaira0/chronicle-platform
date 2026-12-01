@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -110,7 +111,8 @@ class FrontDoorTests(unittest.TestCase):
         self.assertTrue((candidate / 'chronicle_ops/update.py').is_file())
         status, output, errors = self.apply_as_candidate(candidate, self.host)
         self.assertEqual(0, status, output + errors)
-        self.assertIn(f'Keep running ./chronicle from {self.host}', output)
+        self.assertIn(f'Keep running ./chronicle from {self.host}; it now runs {candidate}.\n'
+                      f'Settings are now read from {candidate}/.env. {self.host}/.env is no longer read.\n', output)
         self.assertEqual(str(self.host), (self.state / release.FRONT_DOOR_FILE).read_text().strip())
         self.assertEqual('#!/usr/bin/env bash\necho "installed release: $*"\n', (self.host / 'chronicle.release').read_text())
         # The front door runs the owner's launcher from the owner's directory.
@@ -134,8 +136,18 @@ class FrontDoorTests(unittest.TestCase):
         self.assertEqual(0, status, output + errors)
         self.assertEqual(str(self.host), (self.state / release.FRONT_DOOR_FILE).read_text().strip())
         self.assertIn(f'Keep running ./chronicle from {self.host}', output)
+        self.assertIn(f'Settings are now read from {second}/.env. {self.host}/.env is no longer read.', output)
         (second / 'chronicle').write_text('#!/usr/bin/env bash\necho "second: $*"\n')
         self.assertEqual('second: x\n', self.forward('x').stdout)
+
+    def test_an_update_that_runs_in_the_front_door_names_no_other_settings_file(self):
+        program, _, _ = self.stage_with_installed_release()
+        candidate = Path(program).parent
+        (self.state / release.FRONT_DOOR_FILE).write_text(f'{candidate}\n')
+        status, output, errors = self.apply_as_candidate(candidate, self.host)
+        self.assertEqual(0, status, output + errors)
+        self.assertIn(f'Keep running ./chronicle from {candidate}', output)
+        self.assertNotIn('Settings are now read from', output)
 
     def test_this_release_stages_updates_under_chronicle_releases(self):
         from chronicle_ops.envfile import read_env
@@ -222,6 +234,133 @@ class FrontDoorTests(unittest.TestCase):
             release.cleanup_releases(self.root / 'releases', self.state)
         removed = sorted(line.split()[2] for line in output.getvalue().splitlines() if line.startswith('Would remove '))
         self.assertEqual(sorted(str(bundles[name]) for name in ('2026.11.12.1', '2026.11.12.2')), removed)
+
+
+class EditedFrontDoorEnvTests(unittest.TestCase):
+    """After an update the front door's .env is kept only for a rollback; an edit there is reported."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.front, self.active, self.state = (self.root / name for name in ('selfhost', 'release/selfhost', 'state'))
+        for directory in (self.front, self.active, self.state):
+            directory.mkdir(parents=True)
+        (self.state / release.FRONT_DOOR_FILE).write_text(f'{self.front}\n')
+        for directory, mtime in ((self.active, 1_000_000), (self.front, 2_000_000)):
+            (directory / '.env').write_text('')
+            os.utime(directory / '.env', (mtime, mtime))
+
+    def edited(self, active=None):
+        return release.edited_front_door_env(active or self.active, self.state)
+
+    def test_reports_a_front_door_env_changed_after_the_running_release_env(self):
+        self.assertEqual(self.front / '.env', self.edited())
+
+    def test_an_older_or_same_age_front_door_env_is_not_reported(self):
+        for mtime in (500_000, 1_000_000):
+            with self.subTest(mtime=mtime):
+                os.utime(self.front / '.env', (mtime, mtime))
+                self.assertIsNone(self.edited())
+
+    def test_the_front_door_itself_is_not_reported(self):
+        self.assertIsNone(self.edited(self.front))
+
+    def test_a_missing_symlinked_or_empty_record_is_not_reported(self):
+        record = self.state / release.FRONT_DOOR_FILE
+        record.unlink()
+        self.assertIsNone(self.edited())
+        elsewhere = self.root / 'record'
+        elsewhere.write_text(f'{self.front}\n')
+        record.symlink_to(elsewhere)
+        self.assertIsNone(self.edited())
+        record.unlink()
+        empty = self.root / 'empty'
+        empty.mkdir()
+        record.write_text(f'{empty}\n')
+        self.assertIsNone(self.edited())
+
+    def test_a_symlinked_front_door_env_is_not_reported(self):
+        (self.front / '.env').unlink()
+        (self.front / '.env').symlink_to(self.root / 'elsewhere.env')
+        (self.root / 'elsewhere.env').write_text('')
+        os.utime(self.root / 'elsewhere.env', (2_000_000, 2_000_000))
+        self.assertIsNone(self.edited())
+
+    def test_a_missing_running_release_env_is_not_reported(self):
+        (self.active / '.env').unlink()
+        self.assertIsNone(self.edited())
+
+    def test_a_record_naming_a_symlink_loop_is_not_reported(self):
+        loop = self.root / 'loop'
+        loop.symlink_to(loop)
+        (self.state / release.FRONT_DOOR_FILE).write_text(f'{loop}\n')
+        self.assertIsNone(self.edited())
+
+    def test_without_a_state_argument_the_running_release_env_names_the_state_location(self):
+        def active_env(text):
+            (self.active / '.env').write_text(text)
+            os.utime(self.active / '.env', (1_000_000, 1_000_000))
+
+        for setting, state in ((f"CHRONICLE_STATE_DIR='{self.state}'\n", self.state),
+                               ('CHRONICLE_STATE_DIR=./data\n', self.active / 'data'), ('', self.active)):
+            with self.subTest(setting=setting):
+                state.mkdir(exist_ok=True)
+                (state / release.FRONT_DOOR_FILE).write_text(f'{self.front}\n')
+                active_env(setting)
+                self.assertEqual(self.front / '.env', release.edited_front_door_env(self.active))
+        active_env('CHRONICLE_STATE_DIR=$(pwd)\n')
+        self.assertIsNone(release.edited_front_door_env(self.active))
+        (self.active / '.env').unlink()
+        self.assertIsNone(release.edited_front_door_env(self.active))
+
+    def test_every_command_warns_once_and_keeps_its_exit_status(self):
+        from selfhost_fixture import copy_selfhost_fixture
+        copy_selfhost_fixture(self.active)
+        (self.active / '.env').write_text(f"CHRONICLE_STATE_DIR='{self.state}'\nCHRONICLE_ALERT_EGRESS=closed\n")
+        (self.active / '.env').chmod(0o600)
+        bin_directory = self.root / 'bin'
+        bin_directory.mkdir()
+        (bin_directory / 'docker').write_text('#!/usr/bin/env bash\nexit 7\n')
+        (bin_directory / 'docker').chmod(0o755)
+        environment = dict(os.environ, PATH=f'{bin_directory}{os.pathsep}{os.environ["PATH"]}')
+
+        (bin_directory / 'python3').write_text(
+            '#!/usr/bin/env bash\n'
+            'if [[ "$*" == *edited_front_door_env* && "${BROKEN_ENV_CHECK:-}" == 1 ]]; then\n'
+            '  echo partial; echo diagnostic >&2; exit 3\n'
+            'fi\n'
+            'if [[ "$*" == "-m chronicle_ops update --check" ]]; then\n'
+            '  if [[ "${REENTER_LAUNCHER:-}" == 1 ]]; then exec bash ./chronicle logs; fi\n'
+            '  echo update-result; exit 3\n'
+            'fi\n'
+            f'exec {shlex.quote(sys.executable)} "$@"\n')
+        (bin_directory / 'python3').chmod(0o755)
+
+        for command, status, reenter in ((['logs'], 7, '0'), (['update', '--check'], 3, '0'),
+                                         (['update', '--check'], 7, '1')):
+            with self.subTest(command=command, reenter=reenter):
+                def run(broken=False):
+                    return subprocess.run(['bash', './chronicle', *command], cwd=self.active,
+                                          env=dict(environment, BROKEN_ENV_CHECK='1' if broken else '0',
+                                                   REENTER_LAUNCHER=reenter),
+                                          capture_output=True, text=True, timeout=30)
+                os.utime(self.front / '.env', (1, 1))
+                quiet = run()
+                os.utime(self.front / '.env')
+                warned = run()
+                broken = run(broken=True)
+                self.assertEqual((status, status, status), (quiet.returncode, warned.returncode, broken.returncode),
+                                 warned.stderr + broken.stderr)
+                self.assertEqual((quiet.stdout, quiet.stdout), (warned.stdout, broken.stdout))
+                self.assertEqual(quiet.stderr, broken.stderr)
+                for result in (quiet, broken):
+                    self.assertNotIn('was changed', result.stderr)
+                self.assertEqual(1, warned.stderr.count('.env was changed'), warned.stderr)
+                self.assertIn(f'warning:\x1b[0m {self.front}/.env was changed after the last update, '
+                              f'but this deployment reads {self.active}/.env.\n'
+                              f'Make the change in {self.active}/.env; {self.front}/.env is kept only for a rollback.\n',
+                              warned.stderr)
 
 
 if __name__ == '__main__':

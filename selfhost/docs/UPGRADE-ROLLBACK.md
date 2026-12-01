@@ -172,6 +172,11 @@ makes the directory it runs from the front door. Updates install each release at
 because 2026.11.2's own updater chooses it.
 The old directory, private settings and safety dump remain available for recovery.
 
+After an update, settings are read from the `.env` in the new release directory, and the update's
+last lines name that file. The `.env` in the directory you installed is kept only for a rollback to
+that release, so change settings in the active file. `./chronicle` warns when the original `.env`
+was changed after the active one.
+
 ## Failed or interrupted updates
 
 A failed startup or verification automatically restores the safety dump through guarded

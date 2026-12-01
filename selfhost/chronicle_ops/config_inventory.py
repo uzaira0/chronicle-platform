@@ -17,7 +17,9 @@ def undocumented_runtime_settings(root, documented):
     root = Path(root)
     # The shell/runtime owns these process conventions, rather than deployment settings.
     # The backup sidecar passes its recovery status to backup-prune-hook.sh.
-    supplied = {'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'CHRONICLE_BACKUPS_RECOVERABLE'}
+    # ./chronicle marks its once-per-command settings-file check for the launcher an update re-executes.
+    supplied = {'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'CHRONICLE_BACKUPS_RECOVERABLE',
+                'CHRONICLE_FRONT_DOOR_ENV_CHECKED'}
     for path in [root / 'docker-compose.yml', *root.glob('overlays/*.yml')]:
         supplied.update(re.findall(r'^\s{6}([A-Z][A-Z0-9_]*):', path.read_text(), re.MULTILINE))
     shell_readers, python_readers, exported_values, python_assigned = set(), set(), set(), set()

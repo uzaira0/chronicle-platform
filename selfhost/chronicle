@@ -1932,6 +1932,14 @@ if [[ $# -ge 2 && ( "$2" == -h || "$2" == --help ) ]]; then
 fi
 validate_command_arguments "$@"
 
+# Update skips need_env and re-executes the candidate's launcher; warn once across that handoff.
+if [[ -z "${CHRONICLE_FRONT_DOOR_ENV_CHECKED:-}" ]]; then
+  export CHRONICLE_FRONT_DOOR_ENV_CHECKED=1
+  active="$(pwd -P)/.env"
+  edited="$(ops_python -c 'from chronicle_ops.release import edited_front_door_env; print(edited_front_door_env(".") or "")' 2>/dev/null)" || edited=""
+  [[ -z "$edited" ]] || warn "$edited was changed after the last update, but this deployment reads $active."$'\n'"Make the change in $active; $edited is kept only for a rollback." || true
+fi
+
 case "$command" in
   setup)  cmd_setup "$@" ;;
   up)     cmd_up "$@" ;;

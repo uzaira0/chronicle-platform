@@ -617,6 +617,8 @@ def apply_candidate(previous):
                 front = state / FRONT_DOOR_FILE
                 front = front.read_text().strip() if front.is_file() and not front.is_symlink() else previous
                 print(f'Keep running ./chronicle from {front}; it now runs {candidate}.')
+                if not same_path(str(front), candidate):
+                    print(f'Settings are now read from {candidate}/.env. {front}/.env is no longer read.')
             try:
                 cleanup_releases(releases_root(candidate), state, apply=True, rollback_target=previous.parent)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
