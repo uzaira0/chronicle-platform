@@ -46,8 +46,7 @@ git -C "$ROOT_DIR" archive --format=tar -o "${RUN_DIR}/committed-inputs.tar" "$S
   selfhost docker/init-db-roles.sql LICENSE THIRD-PARTY.md CHANGELOG.md SECURITY.md
 tar -xf "${RUN_DIR}/committed-inputs.tar" -C "$SOURCE_SNAPSHOT"
 /bin/rm -f -- "${RUN_DIR}/committed-inputs.tar"
-export CHRONICLE_RELEASE_SLH_VERIFY_KEY="$RUN_DIR/fixture-slh.pub"
-openssl genpkey -algorithm SLH-DSA-SHAKE-256s -out "$RUN_DIR/fixture-slh-key" -outpubkey "$CHRONICLE_RELEASE_SLH_VERIFY_KEY"
+unset CHRONICLE_RELEASE_SLH_VERIFY_KEY
 run_builder() {
   GIT_WORK_TREE="$SOURCE_SNAPSHOT" GIT_OPTIONAL_LOCKS=0 "$BUILDER" "$@"
 }
@@ -161,6 +160,9 @@ second_hash="$(sha256sum "${RUN_DIR}/second/$(basename "$ARCHIVE")" | awk '{prin
   || fail "published archive checksum does not verify"
 
 tar -tzf "$ARCHIVE" >"${RUN_DIR}/archive-members.txt"
+tar -xOzf "$ARCHIVE" "$(basename "$BUNDLE")/selfhost/release-signing-slh-dsa.pub" \
+  | cmp -s - "$SOURCE_SNAPSHOT/selfhost/release-signing-slh-dsa.pub" \
+  || fail "archive does not contain the SLH-DSA public key enrolled in the source revision"
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(m.get("public_revision") != "fedcba9876543210fedcba9876543210fedcba98")' \
   "${BUNDLE}/release-manifest.json" || fail "manifest does not record the public source revision"
 publish_plan="$(cd "$ROOT_DIR" && bash scripts/publish-images.sh "$RELEASE_VERSION" --dry-run 2>&1)" \
