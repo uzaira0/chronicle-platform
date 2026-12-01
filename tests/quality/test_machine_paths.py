@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,6 +34,23 @@ class MachinePathTests(unittest.TestCase):
             (root / "private/keep.md").write_text(f"`{home}/file`\n")
             subprocess.run(["git", "-C", str(root), "add", "."], check=True)
             self.assertEqual(["bad.sh", "private/keep.md"], checker.scan(root))
+
+    def test_a_hook_git_dir_does_not_redirect_a_repository_scan(self):
+        # Git exports GIT_DIR to hooks; a pre-push in a worktree then scanned the root again for each submodule.
+        with tempfile.TemporaryDirectory() as directory:
+            clean, other = Path(directory, "clean"), Path(directory, "other")
+            for repository in (clean, other):
+                subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            home = "/".join(("", "home", "fixture", "checkout"))
+            (other / "bad.py").write_text(f'p = "{home}/data"\n')
+            subprocess.run(["git", "-C", str(other), "add", "."], check=True)
+            (clean / "ok.py").write_text("p = 1\n")
+            subprocess.run(["git", "-C", str(clean), "add", "."], check=True)
+            with unittest.mock.patch.dict("os.environ", {"GIT_DIR": str(other / ".git")}):
+                spec = importlib.util.spec_from_file_location("machine_paths_hook", ROOT / "scripts/check-machine-paths.py")
+                checker = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(checker)
+                self.assertEqual([], checker.scan(clean))
 
 
 if __name__ == "__main__":
