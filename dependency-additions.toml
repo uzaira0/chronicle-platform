@@ -51,6 +51,20 @@ name = "@oven/bun-linux-x64-android"
 reviewer = "plan splendid-strolling-mountain lane D (user decision: Bun 1.4.4 if older than 7 days)"
 reason = "Platform binary of the bun npm package that bun-plugin-tailwind's peer pulls into bun.lock; never installed (peer = false)."
 
+# Both Conscrypt pins are 2.10.0. Maven Central published both coordinates at
+# 2026-11-23 13:35:20 UTC. The AAR, JAR, POMs and Gradle module checksums match
+# Central. Android API 26 and 36 upload TLS checks passed on both trust paths.
+# Both coordinates passed the seven-day age gate at 2026-11-30 13:35:20 UTC.
+# Android release-line source passed both trust paths on API 26 and 36.
+# The API 26 app matched both upload receipts, and the independent X25519-only
+# control was rejected. Trust, hostname, deadlines, runtime dependencies and
+# 16 KiB native-library alignment checks passed.
+[[addition]]
+ecosystem = "maven"
+name = "org.conscrypt:conscrypt-android"
+reviewer = "Chronicle mobile TLS review, 2026-11-28 and 2026-11-30"
+reason = "Client-only JSSE provider for X25519MLKEM768 on Android API 26 and later. Google publishes the AAR on Maven Central. The upload client retains Android certificate trust and configures named groups on its own socket factories. Conscrypt 2.10.0 fixes GHSA-h3wp-2gww-26c4 for multi-tenant TLS servers. The host JVM tests use the matching conscrypt-openjdk-uber version."
+
 [[addition]]
 ecosystem = "oci"
 name = "docker.io/renovate/renovate"

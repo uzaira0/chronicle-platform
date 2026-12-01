@@ -22,3 +22,55 @@ inputs; the security group runs the server's duration-bounded Jazzer targets.
 
 Execution results, failures and source revisions belong in the local gate report. A missing
 required environment or an unexecuted device check remains a verification gap in that report.
+
+## Mobile upload TLS
+
+Use OpenSSL 3.5 or newer with tracing support. Set `OPENSSL` to its executable if
+the default is older. With a dedicated attached Android device or an available
+iOS simulator, run the corresponding gate from the repository root:
+
+```sh
+ANDROID_SERIAL=emulator-5554 scripts/local-ci.sh android-instrumented
+SIMULATOR_DESTINATION='platform=iOS Simulator,id=SIMULATOR-UDID' scripts/local-ci.sh ios-verify
+```
+
+Replace the example serial or UDID with the device selected for the run. To run
+only the probes, use the following commands from the directories shown.
+Android requires the selected device in `ANDROID_SERIAL` and an available ADB
+reverse connection. The iOS probe can use the Release configuration with testability enabled.
+
+```sh
+# repository root
+ANDROID_SERIAL=emulator-5554 tests/check-android-upload-tls.sh
+
+# chronicle-ios/
+python3 ../tests/check-mobile-upload-tls.py \
+  xcodebuild test -project chronicle.xcodeproj -scheme chronicle \
+    -configuration Release ENABLE_TESTABILITY=YES -destination 'id=SIMULATOR-UDID' \
+    -parallel-testing-enabled NO -only-testing:chronicleTests/ApiClientUploadTests/testUploadClientHello
+```
+
+The host reads the built app's ClientHello from a certificate-free loopback
+listener. It fails the gate when `supported_groups` omits X25519MLKEM768
+(4588). The listener closes during the handshake, before any HTTP upload.
+Android tests exercise both the ordinary OkHttp client and the invitation-CA client.
+The invitation certificate and hostname checks run in `InvitedServerCaHandshakeTest`.
+iOS exercises the screen-time upload through the app's Foundation URLSession.
+The iOS contract generator verifies the v4 enrollment and Screen Time routes
+against the pinned OpenAPI definition before the simulator suite runs.
+
+Android bundles Conscrypt 2.10.0 for API 26 and later and uses the matching
+OpenJDK provider for host JVM tests. Both upload clients offered the hybrid
+group on Android 8.0 (API 26) and Android 16 (API 36). The independent
+X25519-only control was rejected by the same ClientHello gate.
+On the API 26 arm64 emulator, a local TLS server selected X25519MLKEM768
+for both trust paths. On each path the app saved the enrollment, uploaded a
+synthetic battery record, and verified its UUID in the server receipt. The
+ordinary path used a test root in the emulator’s system store. The invitation
+path rejected the server until the app received its separate root in the invitation.
+
+On the iOS 26.4 simulator (23E244), the Release build's screen-time upload
+offered X25519MLKEM768 and sent a 1,216-byte hybrid key share in the first
+ClientHello. Debug and Release builds also offered the group on iOS 26.5.
+Apple documents hybrid key exchange for URLSession starting in iOS 26.
+[Apple TLS security](https://support.apple.com/guide/security/tls-security-sec100a75d12/web)

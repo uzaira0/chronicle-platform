@@ -1846,7 +1846,8 @@ job_android_instrumented() {
   require_cmd adb "install Android platform-tools"
   # Debug and test packages only; the installed release app is never replaced or uninstalled.
   [[ "$(adb get-state 2>/dev/null)" == device ]] || { log "android-instrumented: no device attached (set ANDROID_SERIAL)"; return 2; }
-  (cd "$ROOT_DIR/chronicle" && ./gradlew connectedDebugAndroidTest --no-daemon)
+  (cd "$ROOT_DIR/chronicle" && ./gradlew connectedDebugAndroidTest --no-daemon) || return $?
+  "$ROOT_DIR/tests/check-android-upload-tls.sh"
 }
 
 job_ios_verify() {
@@ -1868,9 +1869,13 @@ job_ios_verify() {
     fi
     destination="platform=iOS Simulator,name=$sim_name"
   fi
+  local tls_probe=()
+  if [[ "${RUN_SIMULATOR_TESTS:-1}" == 1 ]]; then
+    tls_probe=(python3 "$ROOT_DIR/tests/check-mobile-upload-tls.py")
+  fi
   RUN_PHYSICAL_DEVICE=0 SIMULATOR_DESTINATION="$destination" \
     REPORT_DIR="$ROOT_DIR/chronicle-ios/build/ios-no-aws" \
-    "$ROOT_DIR/chronicle-ios/scripts/ios-no-aws-verify.sh"
+    "${tls_probe[@]}" "$ROOT_DIR/chronicle-ios/scripts/ios-no-aws-verify.sh"
 }
 
 job_gitleaks() {
