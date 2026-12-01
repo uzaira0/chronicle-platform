@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 import random
 import re
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -45,6 +47,54 @@ def brute_force_zone_gap(spec, start, days):
 
 
 class BackupScheduleTests(unittest.TestCase):
+    def test_scheduler_gets_graceful_signal_after_a_wall_clock_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            init = root / 'init.sh'
+            source = (ROOT / 'selfhost/backup-image/init.sh').read_text()
+            init.write_text(source.replace('/usr/local/bin/go-cron', '"$FIXTURE/scheduler"')
+                            .replace('/chronicle_ops/clock.sh', '"$FIXTURE/clock.sh"'))
+            commands = {
+                'clock.sh': 'monotonic_seconds() { echo 1000; }\n',
+                'date': '#!/bin/sh\ncat "$FIXTURE/time"\n',
+                'sleep': '#!/bin/sh\n/bin/sleep 0.05\n',
+                'scheduler': '''#!/bin/bash
+trap 'echo drained; exit 0' TERM
+touch "$FIXTURE/ready"
+while true; do /bin/sleep 0.05; done
+''',
+            }
+            for name, content in commands.items():
+                script = root / name
+                script.write_text(content)
+                script.chmod(0o700)
+
+            env = dict(os.environ, FIXTURE=folder, PATH=folder + os.pathsep + os.environ['PATH'],
+                       BACKUP_SUCCESS_MARKER=str(root / 'success'), VALIDATE_ON_START='FALSE',
+                       BACKUP_ON_START='TRUE', SCHEDULE='TZ=UTC @daily', HEALTHCHECK_PORT='0')
+            for seconds in (-86400, 86400):
+                with self.subTest(seconds=seconds):
+                    (root / 'time').write_text('1800000000\n')
+                    with subprocess.Popen(['bash', init], env=env, start_new_session=True,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+                        try:
+                            deadline = time.monotonic() + 3
+                            while not (root / 'ready').exists() and time.monotonic() < deadline:
+                                time.sleep(0.01)
+                            self.assertTrue((root / 'ready').exists())
+                            (root / 'ready').unlink()
+                            self.assertIsNone(process.poll())
+                            step = root / 'step'
+                            step.write_text(str(1800000000 + seconds) + '\n')
+                            step.replace(root / 'time')
+                            output, error = process.communicate(timeout=3)
+                            self.assertEqual(0, process.returncode, error)
+                            self.assertIn('drained', output)
+                            self.assertIn('Host clock changed', error)
+                        finally:
+                            if process.poll() is None:
+                                os.killpg(process.pid, signal.SIGKILL)
+
     def test_a_time_zone_prefix_measures_gaps_across_daylight_saving_changes(self):
         # Santiago skips 00:00 on 2026-09-06 (robfig finds no midnight that day) and repeats 23:00-24:00
         # on 2026-04-04 (a run in that hour happens twice, an hour apart).

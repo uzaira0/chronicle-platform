@@ -96,6 +96,19 @@ SCHEDULE="$custom" run_entrypoint "${RUN_DIR}/custom-state" 3 1 1 "${RUN_DIR}/cu
 grep -Fq 'Backup dependencies are ready' "$success_output" \
   || fail "successful readiness was not reported"
 
+clock_step="$RUN_DIR/clock-step.bash"
+cat >"$clock_step" <<'EOF'
+# Jump Bash's elapsed wall timer after the first readiness call as a host clock correction would.
+BACKUP_TEST_CLOCK_STEPPED=0
+trap 'if [[ -s "$BACKUP_TEST_STATE/pg.count" && "$BACKUP_TEST_CLOCK_STEPPED" == 0 ]]; then
+  SECONDS=3600
+  BACKUP_TEST_CLOCK_STEPPED=1
+fi' DEBUG
+EOF
+BASH_ENV="$clock_step" run_entrypoint "$RUN_DIR/clock-step" 6 2 2 "$RUN_DIR/clock-step.init" "$RUN_DIR/clock-step.log" \
+  || fail "a wall-clock step expired the backup startup deadline"
+[[ -f "$RUN_DIR/clock-step.init" ]] || fail "the scheduler was not started after a wall-clock step"
+
 failure_state="${RUN_DIR}/failure-state"
 failure_marker="${RUN_DIR}/failure.init"
 failure_output="${RUN_DIR}/failure.log"

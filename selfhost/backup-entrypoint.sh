@@ -52,15 +52,20 @@ fi
 command -v pg_isready >/dev/null 2>&1 || fail "pg_isready is unavailable in the backup image"
 command -v curl >/dev/null 2>&1 || fail "curl is unavailable in the backup image"
 
-started_at=$SECONDS
-deadline=$((started_at + startup_timeout))
-next_progress_at=$started_at
+clock_script="$(dirname "$0")/chronicle_ops/clock.sh"
+[[ -r "$clock_script" ]] || clock_script=/chronicle_ops/clock.sh
+# shellcheck source=selfhost/chronicle_ops/clock.sh
+source "$clock_script"
+
+now=$(monotonic_seconds)
+deadline=$((now + startup_timeout))
+next_progress_at=$now
 database_ready=false
 backend_ready=false
 http_status=unavailable
 
-while (( SECONDS < deadline )); do
-  remaining=$((deadline - SECONDS))
+while (( now < deadline )); do
+  remaining=$((deadline - now))
   probe_timeout=5
   (( remaining < probe_timeout )) && probe_timeout=$remaining
   (( probe_timeout < 1 )) && probe_timeout=1
@@ -91,17 +96,19 @@ while (( SECONDS < deadline )); do
     exec "$@"
   fi
 
-  if (( SECONDS >= next_progress_at )); then
+  now=$(monotonic_seconds)
+  if (( now >= next_progress_at )); then
     printf 'Waiting for backup dependencies (database=%s, backend_http=%s, timeout=%ss).\n' \
       "$database_ready" "$http_status" "$startup_timeout"
-    next_progress_at=$((SECONDS + 15))
+    next_progress_at=$((now + 15))
   fi
 
-  remaining=$((deadline - SECONDS))
+  remaining=$((deadline - now))
   (( remaining <= 0 )) && break
   sleep_for=$poll_interval
   (( remaining < sleep_for )) && sleep_for=$remaining
   sleep "$sleep_for"
+  now=$(monotonic_seconds)
 done
 
 fail "backup startup timed out after ${startup_timeout}s waiting for PostgreSQL and the Chronicle backend; the scheduler was not started"

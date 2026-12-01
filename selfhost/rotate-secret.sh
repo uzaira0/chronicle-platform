@@ -16,6 +16,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROTATION_ARGS=("$@")
 cd "$SCRIPT_DIR"
 source "$SCRIPT_DIR/network-policy.sh"
+# shellcheck source=selfhost/chronicle_ops/clock.sh
+source "$SCRIPT_DIR/chronicle_ops/clock.sh"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -425,8 +427,10 @@ apply_configuration() {
 }
 
 wait_for_metrics_target() {
-  local targets deadline=$((SECONDS + SECRET_ROTATION_WAIT_TIMEOUT_SECONDS))
-  while (( SECONDS < deadline )); do
+  local targets deadline now
+  now=$(monotonic_seconds) || return 1
+  deadline=$((now + SECRET_ROTATION_WAIT_TIMEOUT_SECONDS))
+  while (( now < deadline )); do
     if targets="$(dc exec -T grafana wget -T 8 -qO- \
         http://victoriametrics:8428/api/v1/targets 2>/dev/null)" &&
       printf '%s' "$targets" | python3 -c '
@@ -445,6 +449,7 @@ raise SystemExit(0 if any(
       return 0
     fi
     sleep 1
+    now=$(monotonic_seconds) || return 1
   done
   return 1
 }
@@ -828,20 +833,22 @@ configure_apply() {
 }
 
 ensure_recovery_service_running() {
-  local service="$1" container_id deadline
+  local service="$1" container_id deadline now
   container_id="$(dc ps -q "$service" 2>/dev/null || true)"
   if [[ -z "$container_id" ]]; then
     log "Starting the existing $service service for recovery (without dependent services)."
     dc up -d --no-deps "$service"
   fi
-  deadline=$((SECONDS + SECRET_ROTATION_WAIT_TIMEOUT_SECONDS))
-  while (( SECONDS < deadline )); do
+  now=$(monotonic_seconds)
+  deadline=$((now + SECRET_ROTATION_WAIT_TIMEOUT_SECONDS))
+  while (( now < deadline )); do
     container_id="$(dc ps -q "$service" 2>/dev/null || true)"
     if [[ -n "$container_id" ]] &&
         [[ "$(docker inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null || true)" == true ]]; then
       return 0
     fi
     sleep 1
+    now=$(monotonic_seconds)
   done
   fail "Compose service '$service' did not enter the running state within ${SECRET_ROTATION_WAIT_TIMEOUT_SECONDS}s"
 }
@@ -1054,7 +1061,7 @@ rotate_dashboard() {
   end_dashboard_sessions
 
   # Check the source ACL before submitting the new password to the app login.
-  local code deadline
+  local code deadline now
   code="$(curl -s --cacert "$DASHBOARD_CA" --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 15 \
     "${DASHBOARD_URL}/chronicle/api/web/study")"
   if [[ "$code" == 403 && "${INTERNAL_BIND:-127.0.0.1}" != 127.* && "${INTERNAL_BIND:-}" != ::1 && "${INTERNAL_BIND:-}" != '[::1]' ]]; then
@@ -1062,10 +1069,13 @@ rotate_dashboard() {
     warn "host is outside the researcher ACL; verify the new password from an allowed researcher browser at $DASHBOARD_URL/chronicle/"
   else
     [[ "$code" == 401 ]] || fail "dashboard API must require an app session (HTTP $code)"
-    deadline=$((SECONDS + 75))
+    now=$(monotonic_seconds)
+    deadline=$((now + 75))
     while :; do
       code="$(dashboard_login_code "$password" "${DASHBOARD_URL}/chronicle/v3/auth/dashboard-login")"
-      [[ "$code" == 429 && $SECONDS -lt $deadline ]] || break
+      [[ "$code" == 429 ]] || break
+      now=$(monotonic_seconds)
+      (( now < deadline )) || break
       sleep 15
     done
     [[ "$code" == 200 ]] || fail "new dashboard credential did not establish a backend session (HTTP $code)"

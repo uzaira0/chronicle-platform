@@ -399,6 +399,7 @@ def operator_files(selfhost=SELFHOST):
         "init-tde.sh",
         "restore.sh",
         "restore-continuity.version",
+        "chronicle_ops/clock.sh",
         "chronicle_ops/restore-session.properties",
         "chronicle_ops/vendor/" + slh_signature.WHEEL,
         "chronicle_ops/vendor/requirements.txt",

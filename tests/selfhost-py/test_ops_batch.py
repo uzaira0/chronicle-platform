@@ -270,6 +270,48 @@ esac
                     self.assertEqual('fail', checks[row]['status'])
         self.assertEqual(0, self.run_doctor(fixture).returncode)
 
+    def test_credential_rotation_retries_survive_a_wall_clock_step(self):
+        script = '''source "$1"
+SECRET_ROTATION_WAIT_TIMEOUT_SECONDS=3
+COMPOSE_FILE=overlays/mode-local-https.yml
+STATE_ROOT="$PWD"
+attempt=0
+sleep() { attempt=$((attempt + 1)); SECONDS=3600; }
+dc() {
+  case "$1" in
+    exec) (( attempt > 0 )) || return 1
+          printf '%s' '{"data":{"activeTargets":[{"labels":{"job":"chronicle-backend"},"health":"up"}]}}' ;;
+    ps) printf 'synthetic-container' ;;
+    *) return 99 ;;
+  esac
+}
+docker() {
+  case "$1" in
+    inspect) if (( attempt > 0 )); then printf true; else printf false; fi ;;
+    run) cat >/dev/null; printf '%s' '$2synthetic' ;;
+    *) return 99 ;;
+  esac
+}
+python3() {
+  if [[ "$1" == -c && "$2" == *dashboard_origin* ]]; then printf https://dashboard.example.test
+  elif [[ "$1" == -c && "$2" == *dashboard_ca* ]]; then printf synthetic-ca
+  else command python3 "$@"
+  fi
+}
+curl() { printf 401; }
+dashboard_login_code() { if (( attempt > 1 )); then printf 200; else printf 429; fi; }
+for name in service_running configure_apply begin_transaction env_update write_phase apply_configuration end_dashboard_sessions complete_transaction; do
+  eval "$name() { :; }"
+done
+"$2" postgres
+'''
+        for command in ('wait_for_metrics_target', 'ensure_recovery_service_running', 'rotate_dashboard'):
+            with self.subTest(command=command):
+                result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotate-secret.sh'), command],
+                                        input='synthetic-passphrase\n' * 2, capture_output=True, text=True, timeout=10,
+                                        env=dict(PATH=os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1', PYTHONNOUSERSITE='1'))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_grafana_password_change_causes_apply_to_rotation_and_recovery(self):
         script = '''set -Eeuo pipefail
 source "$1"

@@ -106,6 +106,11 @@ starts with its ordinary calendar filenames. If the volume is full and the clock
 with its previous sample from this boot, the sidecar can reclaim expired history while keeping the
 restore-verified copy, then record the clock once storage is available.
 
+The running sidecar also compares the wall clock with kernel uptime every minute. A difference of
+more than five minutes tells go-cron to finish any active dump and exit. Docker restarts the
+sidecar, which checks its dependencies, takes a startup dump through the normal verification path,
+and rearms the configured schedule.
+
 The default `BACKUP_SCHEDULE='TZ=UTC @daily'` takes a dump at 00:00 UTC every day.
 The previous default, `@daily`, also runs at 00:00 UTC even if the backup container uses
 another time zone. The interval stays at 24 hours through daylight-saving changes.
