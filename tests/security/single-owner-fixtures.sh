@@ -19,10 +19,11 @@ for rule in sorted((root / "tests/security/ast-grep").glob("*-single-owner.yml")
         for line, text in enumerate(fixture.read_text().splitlines(), 1):
             marker = text.strip().removeprefix("// ruleid: ")
             if text.strip().startswith("// ruleid: ") and marker.startswith(rule.stem):
-                expected[(marker, str(fixture), line + 1)] += 1
+                expected[(marker, str(fixture.relative_to(root)), line + 1)] += 1
+    # Relative paths: the rules' ignore globs (e.g. **/src/test*/**) must not match the checkout's own location.
     result = subprocess.run(
-        ["ast-grep", "scan", "--rule", str(rule), str(fixtures), "--json=compact"],
-        capture_output=True, text=True,
+        ["ast-grep", "scan", "--rule", str(rule), str(fixtures.relative_to(root)), "--json=compact"],
+        capture_output=True, text=True, cwd=root,
     )
     if result.returncode not in (0, 1):
         sys.exit(result.stderr)
