@@ -158,7 +158,8 @@ PATH="$COMMAND_DIR:$PATH" \
 [[ -s "$PYTHON_ENV_MARKER" ]] || fail "the Python signer environment boundary was not exercised"
 
 [[ -s "$TOKEN_FILE" ]] || fail "JWT output file is empty"
-[[ "$(stat -f '%Lp' "$TOKEN_FILE" 2>/dev/null || stat -c '%a' "$TOKEN_FILE")" == "600" ]] || \
+# GNU form first: GNU stat -f reads '%Lp' as a path and still prints the token file's file system.
+[[ "$(stat -c '%a' "$TOKEN_FILE" 2>/dev/null || stat -f '%Lp' "$TOKEN_FILE")" == "600" ]] || \
   fail "JWT output file must have mode 0600"
 grep -Fq "$SENTINEL" "$STDOUT_FILE" "$STDERR_FILE" && \
   fail "JWT signing secret reached process output"

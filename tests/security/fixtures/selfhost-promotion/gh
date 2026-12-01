@@ -30,7 +30,8 @@ case "$1 $2" in
     done
     for name in "${patterns[@]}"; do cp "$ASSETS/$name" "$destination/"; done ;;
   'repo view') printf 'example/chronicle\n' ;;
-  'api --paginate') printf '%s\n' "$RELEASE_CATALOG" ;;
+  # A file: the recorded catalog is larger than one environment string may hold (128 KiB).
+  'api --paginate') cat "$RELEASE_CATALOG_FILE" ;;
   'release edit')
     case "${GH_EDIT_FAILS:-}" in
       '') printf '%s\n' "$@" >"$PROMOTED" ;;

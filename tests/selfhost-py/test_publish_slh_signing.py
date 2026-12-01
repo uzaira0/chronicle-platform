@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from host_tools import modern_bash
 from test_publish_promotion import Promotion
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,7 +59,8 @@ fi""")
         try:
             if explicit is not None:
                 env['CHRONICLE_RELEASE_SLH_PASSPHRASE_FD'] = str(read_fd)
-            result = subprocess.run(['/bin/bash', SIGN, self.key, self.checksum, self.output], stdin=stdin,
+            # publish-images.sh runs the signer with the bash on PATH.
+            result = subprocess.run([modern_bash(), SIGN, self.key, self.checksum, self.output], stdin=stdin,
                                     env=dict(self.env, STORE_FD=str(read_fd), **env), pass_fds=(read_fd,),
                                     capture_output=True, timeout=15)
         finally:

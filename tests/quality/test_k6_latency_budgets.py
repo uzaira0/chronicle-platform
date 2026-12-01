@@ -159,7 +159,10 @@ class LocalCiJobTests(unittest.TestCase):
             k6.write_text('#!/usr/bin/env bash\nprintf "%s %s\\n" "${K6_LATENCY_BUDGETS:-unset}" "${!#}" >>"$K6_CALLS"\n'
                           'case "${!#}" in *k6-dos-patterns.js) exit 99 ;; esac\n')
             k6.chmod(k6.stat().st_mode | stat.S_IXUSR)
-            env = dict(os.environ, PATH=f'{folder}:{os.environ["PATH"]}', K6_CALLS=str(calls),
+            # local-ci.sh puts CHRONICLE_LOCAL_BIN_DIR first on PATH, ahead of this folder; a real k6 there
+            # would run instead of the fake one.
+            env = dict(os.environ, PATH=f'{folder}:{os.environ["PATH"]}', CHRONICLE_LOCAL_BIN_DIR=folder,
+                       K6_CALLS=str(calls),
                        K6_LATENCY_BUDGETS='record', BASE_URL='http://127.0.0.1:9', AUTH_TOKEN='synthetic',
                        TEST_STUDY_ID='synthetic', TEST_PARTICIPANT_ID='synthetic', TEST_RANDOM_DEVICE_ID='synthetic',
                        API_KEY='synthetic', DEVICE_FIXTURES_FILE='synthetic')

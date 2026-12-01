@@ -628,7 +628,11 @@ def test_release_promotion_uses_installed_key() -> None:
         # resulting catalog (scripts/check-release-discovery.py, UPD-N2).
         draft = catalog_row(RELEASE_FIXTURE_VERSION, True)
         gh_calls = root / "gh-calls"
-        env = dict(os.environ, ASSETS=str(root), RELEASE_CATALOG=json.dumps([[draft]]), GH_CALLS=str(gh_calls),
+        def catalog(pages):
+            path = root / "release-catalog.json"
+            path.write_text(json.dumps(pages) + "\n")
+            return str(path)
+        env = dict(os.environ, ASSETS=str(root), RELEASE_CATALOG_FILE=catalog([[draft]]), GH_CALLS=str(gh_calls),
                    PROMOTED=str(root / "promoted"), CHRONICLE_RELEASE_SLH_VERIFY_KEY=str(slh_pub), PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
         def promote():
             return subprocess.run(["bash", str(publisher / "scripts/publish-images.sh"), RELEASE_FIXTURE_VERSION, '--promote', str(result)],
@@ -659,7 +663,7 @@ def test_release_promotion_uses_installed_key() -> None:
         assert asked == [FEED_RELEASES_URL], f"promotion asked for the releases feed at {asked}, not once at {FEED_RELEASES_URL}"
         # With a newer release published, installed servers select that one, so this draft stays a draft.
         newer = str(version_key(RELEASE_FIXTURE_VERSION)[0] + 1) + '.0.0'
-        env['RELEASE_CATALOG'] = json.dumps([[draft, catalog_row(newer, False)]])
+        env['RELEASE_CATALOG_FILE'] = catalog([[draft, catalog_row(newer, False)]])
         (root / "promoted").unlink()
         refused = promote()
         assert refused.returncode != 0 and "would not discover this release" in refused.stderr, refused.stderr
@@ -667,7 +671,7 @@ def test_release_promotion_uses_installed_key() -> None:
         # A bundle that lists no release from the feed GitHub serves stays a draft: here the feed's
         # links carry a host the bundle's updater does not read, as a candidate bundle built
         # before the rename did not read the new repository name.
-        env['RELEASE_CATALOG'] = json.dumps([[draft]])
+        env['RELEASE_CATALOG_FILE'] = catalog([[draft]])
         feed.write_bytes(recorded_feed.replace(b'href="https://github.com/', b'href="https://github.example/'))
         unread = promote()
         assert unread.returncode != 0 and "the bundle (releases feed): FAILS" in unread.stdout, unread.stdout + unread.stderr

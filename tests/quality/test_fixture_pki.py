@@ -21,8 +21,11 @@ HOST = 'fixture.example.test'
 def issue(directory, without_identifiers=False):
     """CA and server leaf for HOST in directory through the helper; optionally the pre-fix leaf."""
     script = 'source "$1"; fixture_ca "$2" fixture-CA && fixture_leaf "$2" lb "$3"'
-    if without_identifiers:  # the extension file the smoke used before the fix
-        script += ' && printf "subjectAltName=DNS:%s\\n" "$3" >"$2/old.ext" && openssl x509 -req -in "$2/lb.csr" ' \
+    if without_identifiers:
+        # The extension file the smoke used before the fix. OpenSSL 3.5 `x509 -req -extfile` adds both
+        # identifiers unless told not to, which would turn this back into a valid leaf.
+        script += ' && printf "subjectAltName=DNS:%s\\nsubjectKeyIdentifier=none\\nauthorityKeyIdentifier=none\\n" ' \
+                  '"$3" >"$2/old.ext" && openssl x509 -req -in "$2/lb.csr" ' \
                   '-CA "$2/ca.crt" -CAkey "$2/ca.key" -CAcreateserial -days 2 -extfile "$2/old.ext" -out "$2/lb.crt"'
     subprocess.run(['bash', '-c', script, 'fixture-pki', str(HELPER), str(directory), HOST],
                    check=True, capture_output=True, timeout=60)

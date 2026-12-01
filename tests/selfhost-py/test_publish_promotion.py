@@ -268,7 +268,7 @@ class Promotion:
                                                 asked=str(root / 'api-requests'), api=self.api.base, curl=shutil.which('curl')))
         for tool in tools.iterdir():
             tool.chmod(0o755)
-        return dict(os.environ, ASSETS=str(root), RELEASE_CATALOG=json.dumps(self.catalog), GH_CALLS=str(root / 'gh-calls'),
+        return dict(os.environ, ASSETS=str(root), RELEASE_CATALOG_FILE=self.catalog_file(self.catalog), GH_CALLS=str(root / 'gh-calls'),
                     PROMOTED=str(root / 'promoted'), CHRONICLE_RELEASE_VERIFY_KEY=str(key) + '.pub',
                     CHRONICLE_RELEASE_SLH_VERIFY_KEY=str(self.checkout / 'selfhost/release-signing-slh-dsa.pub'),
                     PATH=str(tools) + os.pathsep + os.environ['PATH'])
@@ -283,7 +283,7 @@ class Promotion:
         """`publish-images.sh <release>` in the checkout, with `rows` as GitHub's release list and
         every local prerequisite of a cut in place (registry token, keys, tools, a clean tree, a
         changelog entry). A cut that its gate lets through stops at the publish.sh stub."""
-        environment = dict(self.environment, RELEASE_CATALOG=json.dumps([rows]),
+        environment = dict(self.environment, RELEASE_CATALOG_FILE=self.catalog_file([rows]),
                            CHRONICLE_RELEASE_SLH_SIGNING_KEY=str(self.root / 'release-slh-key'),
                            CHRONICLE_RELEASE_SIGNING_KEY=str(self.root / 'release-key'),
                            CHRONICLE_IMAGE_SIGNING_KEY=str(self.root / 'release-key'))
@@ -310,6 +310,14 @@ class Promotion:
     def published_rows(self):
         """GitHub's release list without the draft being promoted."""
         return [row for row in self.catalog[0] if row['draft'] is False]
+
+    def catalog_file(self, pages):
+        """GitHub's release list for the fixture gh, in a file: the recorded catalog is larger than
+        the 128 KiB one environment string may hold."""
+        handle, path = tempfile.mkstemp(dir=self.root, prefix='release-catalog-', suffix='.json')
+        with os.fdopen(handle, 'w') as catalog:
+            catalog.write(json.dumps(pages) + '\n')
+        return path
 
     def another_release(self, version, draft=False):
         """A row of GitHub's release list for one more release of this repository."""
@@ -843,7 +851,7 @@ class PromotionRecoveryTests(PromotionFixture):
         promotion = self.promotion()
         promotion.ledger.unlink()
         promotion.api.published = []  # under either name, as in the catalog below: the draft alone
-        result = promotion.promote(RELEASE_CATALOG=json.dumps([[promotion.catalog[0][0]]]))
+        result = promotion.promote(RELEASE_CATALOG_FILE=promotion.catalog_file([[promotion.catalog[0][0]]]))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual({VERSION: promotion.migrations}, self.recorded(promotion))
         self.assertNotIn('No such file', result.stderr)
@@ -952,7 +960,7 @@ class UnrecordedPublicationTests(PromotionFixture):
         promotion = self.promotion()
         before = promotion.ledger.read_bytes()
         rows = [promotion.catalog[0][0], promotion.another_release(self.UNRECORDED), *promotion.published_rows]
-        result = promotion.promote(RELEASE_CATALOG=json.dumps([rows]))
+        result = promotion.promote(RELEASE_CATALOG_FILE=promotion.catalog_file([rows]))
         output = result.stdout + result.stderr
         self.assertNotEqual(0, result.returncode, output)
         self.assertIn(f'error: example/chronicle has published {self.UNRECORDED}, and selfhost/published-migrations.json does not record it',
