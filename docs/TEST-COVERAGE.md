@@ -23,6 +23,9 @@ inputs; the security group runs the server's duration-bounded Jazzer targets.
 Execution results, failures and source revisions belong in the local gate report. A missing
 required environment or an unexecuted device check remains a verification gap in that report.
 
+The SAST gate scans deployed JVM source sets alongside Android and web sources.
+Its rule fixtures exercise both intentional violations and clean examples.
+
 ## Mobile upload TLS
 
 Use OpenSSL 3.5 or newer with tracing support. Set `OPENSSL` to its executable if

@@ -162,10 +162,11 @@ run_sast_semgrep() {
   local android_roots=()
   mapfile -t android_roots < <(android_source_roots)
   [ "${#android_roots[@]}" -gt 0 ] || return 2
+  # Scan deployed JVM sources. The rule fixture step separately checks intentional violations.
   semgrep scan --quiet --config "$ROOT_DIR/tests/security/rules/" \
     --sarif -o "$report" \
-    "$ROOT_DIR/chronicle-server/src" "$ROOT_DIR/chronicle-api/src" \
-    "$ROOT_DIR/chronicle-models/src" "$ROOT_DIR/rhizome/src" "$ROOT_DIR/rhizome-client/src" \
+    "$ROOT_DIR/chronicle-server/src/main" "$ROOT_DIR/chronicle-api/src/main" \
+    "$ROOT_DIR/chronicle-models/src/main" "$ROOT_DIR/rhizome/src/main" "$ROOT_DIR/rhizome-client/src/main" \
     "$ROOT_DIR/chronicle-web/src" "${android_roots[@]}" || status=$?
   validate_sarif "$report" || return 2
   python3 - "$report" "$count_report" <<'PY'
