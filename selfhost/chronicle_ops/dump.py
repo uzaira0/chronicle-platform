@@ -425,7 +425,8 @@ def retention_time(backups):
                     or not isinstance(previous.get("suffix"), str)
                     or not re.fullmatch(r"-|[0-9a-f]{32}", previous["suffix"])):
                 raise ValueError("invalid backup retention clock record")
-            prior_prune_wall = previous.get("prune_wall", previous["wall"])
+            # Not .get(key, default): with an Any default mypy types that as "Any | None".
+            prior_prune_wall = previous["prune_wall"] if "prune_wall" in previous else previous["wall"]
             if (type(prior_prune_wall) not in (int, float) or not math.isfinite(prior_prune_wall)
                     or prior_prune_wall > previous["wall"] or previous["uptime"] < 0
                     or (previous["suffix"] == "-" and previous["elapsed"] != -1)
