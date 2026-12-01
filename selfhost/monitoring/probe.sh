@@ -56,10 +56,6 @@ dir_bytes() {
   printf '%s' "${usage%%[[:space:]]*}"
 }
 
-file_epoch() {
-  stat -c '%Y' "$1" 2>/dev/null || printf '0'
-}
-
 certificate_expiry() {
   local expiry
   expiry="$(openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)"
@@ -165,7 +161,7 @@ EOF
 
 collect() {
   local now tmp db_up=0 web_up=0 logs_up=0 internal_cert_expiry backup_epoch=0 backup_valid=0 backups_expected=0
-  local backup_max_age
+  local backup_max_age host_clock_synchronized
   local db_size="" connections="" max_connections="" commits="" rollbacks="" deadlocks="" flyway="" tde_expected=0 tde_healthy=0
   local metrics_bytes logs_bytes backups_bytes
   tmp="/metrics/.operational.prom.$$"
@@ -216,23 +212,24 @@ collect() {
   internal_cert_expiry="$(public_tls_expiry "$INTERNAL_TLS_URL" "$internal_ca" web:8081)"
 
   [[ "$COMPOSE_FILE_SELECTION" == *overlays/backups.yml* ]] && backups_expected=1
-  local latest_backup=""
+  local latest_verified_at=""
   if [[ -f "/backups/last/$POSTGRES_DB-verified.json" ]]; then
-    latest_backup="$(python3 - "$POSTGRES_DB" <<'PY_BACKUP'
+    latest_verified_at="$(python3 - "$POSTGRES_DB" <<'PY_BACKUP'
 from chronicle_ops.dump import BACKUP_VERIFICATION_CACHE, cached_verified_backup
 from pathlib import Path
 import os
 import sys
 try:
-    print(cached_verified_backup('/backups', sys.argv[1], Path('/metrics') / BACKUP_VERIFICATION_CACHE,
-                                 os.environ.get('BACKUP_SCHEDULE', '')).path)
+    backup = cached_verified_backup('/backups', sys.argv[1], Path('/metrics') / BACKUP_VERIFICATION_CACHE,
+                                    os.environ.get('BACKUP_SCHEDULE', ''))
+    print(backup.marker['verified_at'])
 except (OSError, ValueError, KeyError, TypeError):
     sys.exit(0)  # Empty output becomes backup_valid=0 in the emitted metrics.
 PY_BACKUP
 )"
   fi
-  if [[ -n "$latest_backup" && -s "$latest_backup" ]]; then
-    backup_epoch="$(file_epoch "$latest_backup")"
+  if [[ -n "$latest_verified_at" ]]; then
+    backup_epoch="$latest_verified_at"
     backup_valid=1
   fi
   # An invalid schedule leaves this unmeasured, so the stale-backup alert sees no data and fires.
@@ -242,6 +239,20 @@ PY_BACKUP
   logs_bytes="$(dir_bytes /observability-data/logs)"
   backups_bytes="$(dir_bytes /backups)"
 
+  host_clock_synchronized="$(python3 - <<'PY_CLOCK'
+import ctypes
+
+try:
+    libc = ctypes.CDLL("libc.so.6")
+    # glibc's ntptimeval contains nine longs on the supported 64-bit Linux targets.
+    # ntp_gettimex always queries the kernel with modes=0.
+    sample = (ctypes.c_long * 9)()
+    state = libc.ntp_gettimex(ctypes.byref(sample))
+except (OSError, AttributeError):
+    state = -1
+print(1 if state in range(5) else 0 if state == 5 else -1)
+PY_CLOCK
+)"
   now="$(date +%s)"
   # A sample with no value was not measured: drop it rather than let it read as zero.
   awk '/^#/ || NF > 1' >"$tmp" <<EOF
@@ -254,6 +265,9 @@ chronicle_operational_probe_timestamp_seconds $now
 # HELP chronicle_operational_probe_interval_seconds Configured delay between operational collections.
 # TYPE chronicle_operational_probe_interval_seconds gauge
 chronicle_operational_probe_interval_seconds $PROBE_INTERVAL_SECONDS
+# HELP chronicle_host_clock_synchronized Kernel clock synchronization (1 synchronized, 0 unsynchronized, -1 unavailable).
+# TYPE chronicle_host_clock_synchronized gauge
+chronicle_host_clock_synchronized $host_clock_synchronized
 # HELP chronicle_database_up PostgreSQL accepted an authenticated readiness query.
 # TYPE chronicle_database_up gauge
 chronicle_database_up $db_up
@@ -288,7 +302,7 @@ chronicle_tde_healthy $tde_healthy
 # HELP chronicle_tde_expected Whether encryption at rest is enabled for this deployment.
 # TYPE chronicle_tde_expected gauge
 chronicle_tde_expected $tde_expected
-# HELP chronicle_backup_latest_success_timestamp_seconds Latest local backup modification time.
+# HELP chronicle_backup_latest_success_timestamp_seconds Time of the latest successful backup verification.
 # TYPE chronicle_backup_latest_success_timestamp_seconds gauge
 chronicle_backup_latest_success_timestamp_seconds $backup_epoch
 # HELP chronicle_backup_max_age_seconds Age at which the newest verified backup is overdue under BACKUP_SCHEDULE.

@@ -9,6 +9,7 @@ import yaml
 import gzip
 import io
 import os
+import operator
 import re
 import runpy
 import shlex
@@ -25,7 +26,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "selfhost"))
@@ -355,6 +356,84 @@ def test_backup_probe_caches_verified_file_identity() -> None:
             else:
                 raise AssertionError('cached replaced backup accepted')
             assert validate.call_count == 2
+
+def test_backup_probe_reports_the_verified_timestamp_after_a_clock_step() -> None:
+    from chronicle_ops import dump
+    contents = runpy.run_path(str(ROOT / "tests/selfhost-py/test_restore.py"))["DUMP"]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        backups, metrics = root / "backups", root / "metrics"
+        last = backups / "last"
+        last.mkdir(parents=True)
+        metrics.mkdir()
+        schedule = "TZ=UTC @daily"
+        now = 1_800_000_000
+        written_at, verified_at = now + 3600, now - 9.5
+        path = last / "chronicle-20270115-090000.sql.gz"
+        path.write_bytes(gzip.compress(contents))
+        stamp = dump.stamp_installed_backup
+
+        def stamp_before_clock_step(path, selfhost):
+            stamp(path, selfhost)
+            os.utime(path, (written_at, written_at))
+
+        with patch.object(dump, "stamp_installed_backup", side_effect=stamp_before_clock_step), \
+             patch.object(time, "time", return_value=verified_at):
+            dump.publish_backup(path, "chronicle", {})
+        marker = dump.backup_marker(backups, "chronicle")
+        verified = json.loads(marker.read_text())
+        assert path.stat().st_mtime == written_at
+        assert verified["verified_at"] == verified_at
+
+        source = (ROOT / "selfhost/monitoring/probe.sh").read_text()
+        probe = root / "probe.sh"
+        probe.write_text(re.sub(r'''(?<=['" ])/(backups|metrics|tls)(?=[/'"\s])''',
+                                lambda match: str(root / match[1]), source))
+        harness = root / "collect.sh"
+        harness.write_text('''source "$1"
+pg_isready() { return 1; }
+curl() { return 1; }
+openssl() { return 1; }
+dir_bytes() { :; }
+share_public_trust() { :; }
+public_tls_expiry() { :; }
+stat() { python3 -c 'import os, sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$3"; }
+date() { printf '%s\\n' "$PROBE_FIXTURE_NOW"; }
+logs_probe_category=""
+collect
+''')
+        (root / "sitecustomize.py").write_text(
+            'import os, time\ntime.time = lambda: float(os.environ["PROBE_FIXTURE_NOW"])\n')
+        environment = dict(PATH=os.environ["PATH"], PROBE_SCOPE="internal", POSTGRES_PASSWORD="fixture",
+                           DASHBOARD_BASE_URL="https://management.example.test",
+                           COMPOSE_FILE_SELECTION="overlays/backups.yml", BACKUP_SCHEDULE=schedule,
+                           PROBE_FIXTURE_NOW=str(now), PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1",
+                           PYTHONPATH=os.pathsep.join((str(root), str(ROOT / "selfhost"))))
+        cases = {
+            "missing": None,
+            "fresh": verified,
+            "fresh cached": verified,
+            "wrong database": dict(verified, database="chronicle-pilot"),
+            "wrong digest": dict(verified, sha256="0" * 64),
+            "stale": dict(verified, verified_at=now - dump.backup_max_age_seconds(schedule) - 1),
+            "future": dict(verified, verified_at=now + 1),
+        }
+        observed, expected = {}, {}
+        for case, data in cases.items():
+            if data is None:
+                marker.unlink()
+            else:
+                marker.write_text(json.dumps(data))
+            result = subprocess.run([modern_bash(), str(harness), str(probe)], cwd=root, env=environment,
+                                    capture_output=True, text=True, timeout=10)
+            assert result.returncode == 0, (case, result.stderr)
+            values = dict(line.split() for line in (metrics / "operational.prom").read_text().splitlines()
+                          if line.startswith("chronicle_backup_latest_"))
+            observed[case] = (float(values["chronicle_backup_latest_success_timestamp_seconds"]),
+                              int(values["chronicle_backup_latest_verified"]))
+            expected[case] = (verified_at, 1) if data is verified else (0, 0)
+        assert observed == expected, observed
+
 
 def test_cadvisor_oom_counter(rules: dict) -> None:
     fixture = 'container_oom_events_total{name="chronicle-postgres-1"} 1'
@@ -764,6 +843,14 @@ def test_operation_writers_serialize_metrics_and_events() -> None:
         assert 'operation="status",outcome="success"' in metrics
         assert len((root / "operator-events.jsonl").read_text().splitlines()) == len(processes)
 
+        # Repairing the same command clears its failure without erasing the logged incident.
+        subprocess.run(["bash", str(writer), "verify", "success"], check=True, timeout=10)
+        metrics = (root / "operations.prom").read_text()
+        assert 'operation="verify",outcome="failure"' not in metrics
+        assert 'operation="verify",outcome="success"' in metrics
+        assert 'operation="status",outcome="success"' in metrics
+        assert '"operation":"verify","outcome":"failure"' in (root / "operator-events.jsonl").read_text()
+
 
 def test_operation_event_lock_failure_never_writes() -> None:
     with tempfile.TemporaryDirectory() as folder:
@@ -869,8 +956,8 @@ def test_probe_staleness_accounts_for_collection_cycle(rules: dict) -> None:
     collect = source[source.index("\ncollect() {"):]
     assert collect.index('now="$(date +%s)"') > collect.index('backups_bytes="$(dir_bytes /backups)')
     expr = models["A"]["expr"]
-    assert expr == 'time()-chronicle_operational_probe_timestamp_seconds-chronicle_operational_probe_interval_seconds'
-    threshold = float(re.fullmatch(r'\$B > ([0-9.]+)', models[rule["condition"]]["expression"])[1])
+    threshold = int(re.search(r"chronicle_operational_probe_interval_seconds \+ (\d+)\)", expr)[1])
+    assert models[rule["condition"]]["expression"] == "$B > 0"
     pending = int(rule["for"].removesuffix("s"))
     scrape_lag = 15
     for interval in (30, 300):
@@ -1009,6 +1096,13 @@ exit 1
             path.write_text(contents, encoding="utf-8")
             path.chmod(0o700)
 
+        # Inject only the kernel query result; wall time and endpoint health are held steady.
+        clock_state = {"": 5, "local": 0, "private": -1}[public_trust]
+        (run_root / "sitecustomize.py").write_text(
+            "import ctypes\nfrom types import SimpleNamespace\nreal = ctypes.CDLL\n"
+            f"ctypes.CDLL = lambda name, *a, **kw: SimpleNamespace(ntp_gettimex=lambda _: {clock_state!r}) "
+            "if name == 'libc.so.6' else real(name, *a, **kw)\n"
+        )
         env = os.environ.copy()
         env.update({
             "PATH": f"{bin_dir}:/usr/bin:/bin:{Path(shutil.which('flock')).parent}",
@@ -1019,7 +1113,7 @@ exit 1
             "DOMAIN": "private-configured-domain.test",
             "PUBLIC_TLS_URL": "https://public-origin.example.test:8443/study",
             "DASHBOARD_BASE_URL": "https://management.example.test:8443",
-            "PYTHONPATH": str(ROOT / "selfhost"),
+            "PYTHONPATH": os.pathsep.join((str(run_root), str(ROOT / "selfhost"))),
             "LOGS_HEALTH_URL": "http://victorialogs:9428/health",
             "ENABLE_ENCRYPTION": "false",
             "PROBE_TEST_DB_AUTH": str(database_authenticated).lower(),
@@ -1048,6 +1142,8 @@ exit 1
             events = [json.loads(line) for line in (metrics_dir / 'operator-events.jsonl').read_text().splitlines()]
             assert any(event['operation'] == 'logs-probe' and event['outcome'] == 'success' for event in events)
             metrics = output.read_text(encoding="utf-8")
+            expected_clock_sync = {0: 1, 5: 0, -1: -1}[clock_state]
+            assert f"chronicle_host_clock_synchronized {expected_clock_sync}" in metrics, metrics
             # The public endpoint is measured only by public-probe, below.
             assert "chronicle_certificate_expiry_timestamp_seconds" not in metrics
             assert "chronicle_public_probe_success" not in metrics
@@ -1273,10 +1369,31 @@ def test_monitoring_configuration() -> None:
     assert "## Attach a notification channel" in runbook_md
     assert "permanently muted" not in runbook_md
 
-    stale = {row["refId"]: row["model"] for row in rules["backup-stale"]["data"]}
-    assert stale["A"]["expr"] == ("chronicle_backups_expected * (time()-chronicle_backup_latest_success_timestamp_seconds"
-                                  "-chronicle_backup_max_age_seconds)")
-    assert stale[rules["backup-stale"]["condition"]]["expression"] == "$B > 0"
+    expected_clock_rules = {
+        "public-probe-down": (
+            "chronicle_public_probe_success * (chronicle_public_probe_timestamp_seconds <= bool time())"
+            " * (time() - chronicle_public_probe_timestamp_seconds < bool 660)",
+            "$B < 1",
+        ),
+        "probe-stale": (
+            "(chronicle_operational_probe_timestamp_seconds > bool time())"
+            " + (time() - chronicle_operational_probe_timestamp_seconds > bool chronicle_operational_probe_interval_seconds + 180)",
+            "$B > 0",
+        ),
+        "backup-stale": (
+            "chronicle_backups_expected * ((chronicle_backup_latest_success_timestamp_seconds > bool time())"
+            " + (time() - chronicle_backup_latest_success_timestamp_seconds > bool chronicle_backup_max_age_seconds))",
+            "$B > 0",
+        ),
+        "operation-failed": ('time()-max by (operation) (chronicle_operator_operation_timestamp_seconds{outcome="failure"})', "$B < 3600"),
+        "host-clock-unsynchronized": ("chronicle_host_clock_synchronized", "$B < 1"),
+    }
+    for uid, (query, condition) in expected_clock_rules.items():
+        rule = rules[uid]
+        models = {row["refId"]: row["model"] for row in rule["data"]}
+        assert models["A"]["expr"] == query, uid
+        assert models[rule["condition"]]["expression"] == condition, uid
+    assert rules["host-clock-unsynchronized"]["for"] == "15m"
     pressure = {row["refId"]: row["model"] for row in rules["disk-pressure"]["data"]}
     assert pressure["A"]["expr"] == ('1-(container_fs_usage_bytes{id="/"}/container_fs_limit_bytes{id="/"})'
                                      ' - on() group_left() chronicle_disk_low_free_ratio')
@@ -1290,6 +1407,8 @@ def test_monitoring_configuration() -> None:
     assert "chronicle_internal_certificate_expiry_timestamp_seconds" in alert_text
 
     dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
+    public_probe = next(panel for panel in dashboard["panels"] if panel["title"] == "Public probe")
+    assert public_probe["targets"][0]["expr"] == expected_clock_rules["public-probe-down"][0]
     certificate_panels = {panel["title"]: panel for panel in dashboard["panels"] if "certificate" in panel["title"].casefold()}
     assert "Public certificate days remaining" in certificate_panels
     assert "Internal certificate days remaining" in certificate_panels
@@ -1339,6 +1458,65 @@ def alert_samples(state: str) -> str:
         f'container_fs_usage_bytes{{id="/"}} {95000000000 if fault else 40000000000}',
         "chronicle_disk_low_free_ratio 0.10",
     )) + "\n"
+
+
+def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
+    """Repeated scrapes of the last .prom file get current sample times even if its writer stopped."""
+    first = int(time.time()) - 7200  # Keep these samples outside the live alert-delivery window.
+    cases = [
+        # (probe age, public success, backups enabled, expected firing rule IDs)
+        (0, 1, 1, {"operation-failed"}),
+        (10, 0, 1, {"public-probe-down", "operation-failed"}),
+        (86400, 1, 1, {"public-probe-down", "probe-stale", "backup-stale"}),
+        (-86400, 1, 1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
+        (-1, 1, 0, {"public-probe-down", "probe-stale", "operation-failed"}),
+        (660, 1, 1, {"public-probe-down", "probe-stale", "operation-failed"}),
+        (31536000, 1, 1, {"public-probe-down", "probe-stale", "backup-stale"}),
+        (-31536000, 1, 1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
+    ]
+    samples = []
+    for index, (age, success, enabled, _) in enumerate(cases):
+        now = first + index * 30
+        values = {
+            "chronicle_public_probe_timestamp_seconds": now - age,
+            "chronicle_public_probe_success": success,
+            "chronicle_operational_probe_timestamp_seconds": now - age,
+            "chronicle_operational_probe_interval_seconds": 30,
+            "chronicle_backup_latest_success_timestamp_seconds": now - age,
+            "chronicle_backup_max_age_seconds": 3600,
+            "chronicle_backups_expected": enabled,
+            'chronicle_operator_operation_timestamp_seconds{outcome="failure",operation="restore"}': now - age,
+        }
+        samples.extend(f"{metric} {value} {now * 1000}" for metric, value in values.items())
+    data = ("\n".join(samples) + "\n").encode()
+    urllib.request.urlopen(metrics_url + "/api/v1/import/prometheus", data=data, timeout=10).close()
+    urllib.request.urlopen(metrics_url + "/internal/force_flush", timeout=10).close()
+    dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
+    panel = next(panel for panel in dashboard["panels"] if panel["title"] == "Public probe")
+    differences = []
+    for index, (age, _, _, expected) in enumerate(cases):
+        now = first + index * 30
+        def value(expr):
+            params = urlencode({"query": expr, "time": now, "nocache": 1})
+            with urllib.request.urlopen(metrics_url + "/api/v1/query?" + params, timeout=10) as response:
+                rows = json.load(response)["data"]["result"]
+            assert len(rows) == 1, (expr, now, rows)
+            return float(rows[0]["value"][1])
+        for uid in ("public-probe-down", "probe-stale", "backup-stale", "operation-failed"):
+            rule = rules[uid]
+            models = {row["refId"]: row["model"] for row in rule["data"]}
+            measured = value(models["A"]["expr"])
+            conditions = models[rule["condition"]]["expression"].split(" && ")
+            firing = True
+            for condition in conditions:
+                comparison, threshold = re.fullmatch(r"\$B ([<>]) (\d+)", condition).groups()
+                firing &= {"<": operator.lt, ">": operator.gt}[comparison](measured, float(threshold))
+            if firing != (uid in expected):
+                differences.append((age, uid, measured, firing))
+        healthy = value(panel["targets"][0]["expr"])
+        if healthy != int("public-probe-down" not in expected):
+            differences.append((age, "public dashboard", healthy))
+    assert not differences, differences
 
 
 def test_alerts_reach_the_operator_webhook() -> None:
@@ -1462,6 +1640,8 @@ def test_alerts_reach_the_operator_webhook() -> None:
         # Healthy: the pipeline delivers (an unconfigured deployment check fires on no data) but no target fires.
         config_invalid = "Chronicle configuration validation failed"
         wait_for(lambda: config_invalid in delivered(200), 240, "Grafana never delivered any alert")
+        test_probe_rules_after_clock_steps(metrics_url.rsplit("/api/", 1)[0],
+                                          {rule["uid"]: rule for rule in provisioned["groups"][0]["rules"]})
         # Every shipped dashboard is provisioned and opens, with each panel's datasource one Grafana has.
         def grafana_get(path: str):
             request = urllib.request.Request(grafana_url + path)
@@ -1559,6 +1739,7 @@ def main() -> None:
     test_public_source_equality()
     test_public_researcher_credentials()
     test_backup_probe_caches_verified_file_identity()
+    test_backup_probe_reports_the_verified_timestamp_after_a_clock_step()
     test_release_signature_rejects_tampered_checksum()
     test_release_archive_rejects_unsafe_inventory()
     test_candidate_smoke_matches_images_and_archive()

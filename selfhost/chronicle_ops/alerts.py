@@ -99,7 +99,7 @@ def log_to_syslog(alerts, state, now=None):
             last = datetime.datetime.fromisoformat(previous["at"])
         except (KeyError, TypeError, ValueError):
             last = None
-        if last is None or now - last >= REPEAT:
+        if last is None or last > now or now - last >= REPEAT:
             summary = f": {alert.summary}" if alert.summary else ""
             syslog("user.crit", f"Chronicle alert firing: {alert.name} ({alert.severity}){summary}. Run ./chronicle doctor")
             last = now

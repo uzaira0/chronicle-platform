@@ -82,6 +82,17 @@ class SyslogTests(unittest.TestCase):
         alerts.log_to_syslog([], state, NOW + datetime.timedelta(hours=26))
         self.assertEqual(3, len(self.lines()))
 
+    def test_clock_rewind_resumes_alert_delivery_on_corrected_clock(self):
+        state = Path(self.folder)
+        firing = alerts.firing(RESPONSE)
+        alerts.log_to_syslog(firing, state, NOW + datetime.timedelta(days=365))
+        alerts.log_to_syslog(firing, state, NOW)
+        self.assertEqual(2, len(self.lines()))
+        alerts.log_to_syslog(firing, state, NOW + datetime.timedelta(minutes=15))
+        self.assertEqual(2, len(self.lines()))
+        alerts.log_to_syslog(firing, state, NOW + alerts.REPEAT)
+        self.assertEqual(3, len(self.lines()))
+
     def test_a_damaged_record_logs_again_instead_of_failing(self):
         state = Path(self.folder)
         (state / alerts.SYSLOG_RECORD).write_text('{not json')

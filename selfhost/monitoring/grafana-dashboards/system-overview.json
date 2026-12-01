@@ -150,7 +150,9 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "chronicle_public_probe_success",
+          "expr": "chronicle_public_probe_success * (chronicle_public_probe_timestamp_seconds <= bool time()) * (time() - chronicle_public_probe_timestamp_seconds < bool 660)",
+          "instant": true,
+          "range": false,
           "datasource": {
             "type": "prometheus",
             "uid": "chronicle-victoriametrics"
