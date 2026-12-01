@@ -63,6 +63,8 @@ for directory, patterns in ((root, ("pre-adopt-*.sql.gz", "pre-upgrade-*.sql.gz"
                     print(f"Pruned safety dump older than {keep_days} days: {path}")
             except FileNotFoundError:
                 continue
+            except OSError as error:
+                print(f"Could not prune {path}: {error}", file=sys.stderr)
 
 for directory, pattern in ((root, "pre-upgrade-*.sql.gz.partial"),
                            (root / "secret-rotation", "*.sql.gz.partial")):
@@ -81,4 +83,6 @@ for directory, pattern in ((root, "pre-upgrade-*.sql.gz.partial"),
                     print(f"Pruned interrupted safety dump older than {keep_days} days: {path}")
         except FileNotFoundError:
             continue  # The writer can finish and rename a fragment during enumeration.
+        except OSError as error:
+            print(f"Could not prune {path}: {error}", file=sys.stderr)
 PY

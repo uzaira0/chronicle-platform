@@ -64,11 +64,17 @@ else:
         cutoff = float(now) - required
         owned = scheduled_backup_pattern(database, tier, suffix)
         for path in (Path(root) / tier).iterdir():
-            if owned.fullmatch(path.name):
+            if not owned.fullmatch(path.name):
+                continue
+            try:
                 entry = path.lstat()
                 if stat.S_ISREG(entry.st_mode) and entry.st_mtime <= cutoff and not os.path.samestat(entry, protected):
                     path.unlink()
                     print(f"Pruned expired {tier} backup {path}", file=sys.stderr)
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                print(f"Could not prune {path}: {error}", file=sys.stderr)
     print("true")
 PY_KEEP
   )

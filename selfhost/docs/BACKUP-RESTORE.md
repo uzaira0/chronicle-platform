@@ -95,13 +95,16 @@ existing history until a replacement passes. It also keeps pre-operation copies 
 lacks a verified recovery point. If the host clock repeats a second, both scheduled snapshots
 get distinct files under `last/`. Tier links and the verification marker advance to the new copy.
 
-The sidecar records UTC and kernel uptime in `.backup-retention-clock.json`. When their elapsed
-times differ by more than five minutes, the run logs a clock discontinuity. It counts each
-tier's retention from the change using elapsed uptime and gives new calendar-tier files a
-distinct suffix. This keeps a corrected clock or unmeasurable reboot interval from expiring
-history or overwriting a repeated day, week or month. Backups and latest links continue, and
-pruning resumes for each tier once its retention has demonstrably elapsed. Check host UTC
-if the log reports a discontinuity. On the first run after an upgrade, existing history starts a full retention period if its clock record is missing. A fresh installation starts with its ordinary calendar filenames.
+The sidecar records UTC and kernel uptime in `.backup-retention-clock.json`. When these readings
+prove a clock step of more than five minutes, it logs the change and starts a full retention period
+for existing history. New calendar-tier files get a distinct suffix to protect earlier snapshots
+of a repeated day, week, or month. Across restarts the sidecar keeps the uptime it already measured
+and adds the uptime of the new boot. It leaves the unmeasured interval between boots out of pruning
+calculations. Check host UTC if the log reports a discontinuity. On the first run after an upgrade,
+existing history starts a full retention period if its clock record is missing. A fresh installation
+starts with its ordinary calendar filenames. If the volume is full and the clock remains consistent
+with its previous sample from this boot, the sidecar can reclaim expired history while keeping the
+restore-verified copy, then record the clock once storage is available.
 
 The default `BACKUP_SCHEDULE='TZ=UTC @daily'` takes a dump at 00:00 UTC every day.
 The previous default, `@daily`, also runs at 00:00 UTC even if the backup container uses

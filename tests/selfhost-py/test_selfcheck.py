@@ -487,6 +487,88 @@ class BackupScriptTests(unittest.TestCase):
             self.assertTrue(latest.samefile(self.backups / 'last' / marker['file']))
             self.assertTrue(latest.samefile(self.marker.read_text().strip()))
 
+    def test_full_backup_volume_reclaims_only_with_a_checked_clock_and_recovery_point(self):
+        for clock_ok, recovery_ok in ((True, True), (False, True), (True, False)):
+            with self.subTest(clock_ok=clock_ok, recovery_ok=recovery_ok), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self.published(folder, clock_recorded=True)
+                last = self.backups / 'last'
+                last.mkdir()
+                verified = last / 'chronicle-20261030-020000.sql.gz'
+                if recovery_ok:
+                    verified.write_bytes(gzip.compress(DUMP))
+                    selfcheck.publish_backup(verified, 'chronicle', {})
+                expired = self.backups / 'daily/chronicle-20261030.sql.gz'
+                os.utime(expired, (0, 0))
+                if not clock_ok:
+                    record = self.backups / '.backup-retention-clock.json'
+                    sample = json.loads(record.read_text())
+                    record.write_text(json.dumps(dict(sample, wall=sample['wall'] - 86400,
+                                                      prune_wall=sample.get('prune_wall', sample['wall']) - 86400)))
+
+                (root / 'sitecustomize.py').write_text('''import errno, os
+from pathlib import Path
+from types import SimpleNamespace
+from chronicle_ops import receipts
+expired = Path(os.environ["BACKUP_DIR"]) / "daily/chronicle-20261030.sql.gz"
+persist = receipts.write_json
+def write_json(path, value):
+    if path.name == ".backup-retention-clock.json" and expired.exists():
+        raise OSError(errno.ENOSPC, "fixture backup volume is full")
+    persist(path, value)
+receipts.write_json = write_json
+def statvfs(path):
+    return SimpleNamespace(f_bavail=0 if expired.exists() else 4 * 1024**3, f_frsize=1)
+os.statvfs = statvfs
+''')
+                result = self.run_backup(folder, selfcheck_status=0, MIN_FREE_DISK_GIB='1',
+                                         PYTHONPATH=os.pathsep.join((str(root), str(Path(__file__).resolve().parents[2] / 'selfhost'))))
+                should_prune = clock_ok and recovery_ok
+                self.assertEqual(int(not should_prune), result.returncode, result.stdout + result.stderr)
+                self.assertEqual(recovery_ok, verified.exists(), result.stderr)
+                self.assertEqual(not should_prune, expired.exists(), result.stderr)
+                if not clock_ok:
+                    self.assertIn('Host clock discontinuity', result.stderr)
+
+    def test_a_failed_unlink_does_not_cancel_the_backup_or_other_pruning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = Path(__file__).resolve().parents[2] / 'selfhost'
+            self.published(folder, clock_recorded=True)
+            last = self.backups / 'last'
+            last.mkdir()
+            verified = last / 'chronicle-20261030-020000.sql.gz'
+            verified.write_bytes(gzip.compress(DUMP))
+            selfcheck.publish_backup(verified, 'chronicle', {})
+            expired = self.backups / 'daily/chronicle-20261030.sql.gz'
+            denied = (self.backups / 'daily/chronicle-20261031.sql.gz',
+                      self.backups / 'pre-restore-denied.sql.gz')
+            for path in (expired, *denied):
+                path.write_bytes(gzip.compress(DUMP))
+                os.utime(path, (0, 0))
+            (root / 'sitecustomize.py').write_text('''import errno
+from pathlib import Path
+unlink = Path.unlink
+def guarded(path, *args, **kwargs):
+    if path.name in ("chronicle-20261031.sql.gz", "pre-restore-denied.sql.gz"):
+        raise PermissionError(errno.EACCES, "fixture cannot unlink")
+    return unlink(path, *args, **kwargs)
+Path.unlink = guarded
+''')
+            hooks = root / 'hooks'
+            hooks.mkdir()
+            hook = hooks / '50-prune-pre-operation-dumps'
+            hook.write_bytes((source / 'backup-prune-hook.sh').read_bytes())
+            hook.chmod(0o755)
+            result = self.run_backup(folder, selfcheck_status=0, hooks=hooks, PRE_OP_BACKUP_KEEP_DAYS='1',
+                                     PYTHONPATH=os.pathsep.join((str(root), str(source))))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertTrue(verified.exists())
+            self.assertFalse(expired.exists())
+            for path in denied:
+                self.assertTrue(path.exists())
+                self.assertIn(str(path), result.stderr)
+
     def test_a_failed_backup_withdraws_the_earlier_success_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
             self.published(folder)

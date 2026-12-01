@@ -391,7 +391,8 @@ def publish_backup(path, database, source, *, pending=None):
 
 
 def retention_time(backups):
-    """Return wall time, proven elapsed seconds since a clock break, and its tier suffix."""
+    """Return conservative pruning time, proven elapsed time since a clock break, and the tier suffix."""
+    import errno
     import subprocess
     import uuid
     from .receipts import write_json
@@ -409,7 +410,8 @@ def retention_time(backups):
             previous = json.loads(path.read_text())
         except FileNotFoundError:
             previous = None
-        suffix, elapsed = "-", -1
+        suffix, elapsed, prune_wall = "-", -1, wall
+        continuity_checked = False
         if previous is None:
             # On upgrade an old dump's mtime may already be a year behind the host.
             tiers = (root / name for name in ("last", "daily", "weekly", "monthly", "secret-rotation"))
@@ -418,23 +420,43 @@ def retention_time(backups):
                 print("Existing backups have no retention clock record; counting retention from this run", file=sys.stderr)
         else:
             if (not isinstance(previous, dict) or not isinstance(previous.get("boot"), str)
-                    or not all(isinstance(previous.get(k), (int, float)) and math.isfinite(previous[k])
+                    or not all(type(previous.get(k)) in (int, float) and math.isfinite(previous[k])
                                for k in ("wall", "uptime", "elapsed"))
                     or not isinstance(previous.get("suffix"), str)
                     or not re.fullmatch(r"-|[0-9a-f]{32}", previous["suffix"])):
                 raise ValueError("invalid backup retention clock record")
-            # Across reboots only time since the new boot is provable.
-            interval = uptime - previous["uptime"] if boot == previous["boot"] else uptime
-            if abs(wall - previous["wall"] - interval) > 300:
+            prior_prune_wall = previous.get("prune_wall", previous["wall"])
+            if (type(prior_prune_wall) not in (int, float) or not math.isfinite(prior_prune_wall)
+                    or prior_prune_wall > previous["wall"] or previous["uptime"] < 0
+                    or (previous["suffix"] == "-" and previous["elapsed"] != -1)
+                    or (previous["suffix"] != "-" and previous["elapsed"] < 0)):
+                raise ValueError("invalid backup retention clock record")
+            same_boot = boot == previous["boot"]
+            interval = uptime - previous["uptime"] if same_boot else uptime
+            if interval < 0:
+                raise ValueError("backup retention uptime moved backwards")
+            gap = wall - previous["wall"] - interval
+            if gap < -300 or (same_boot and gap > 300):
                 elapsed, suffix = 0, uuid.uuid4().hex
                 print("Host clock discontinuity: keeping existing backup tiers and counting retention "
                       "from this clock change; check host UTC", file=sys.stderr)
             else:
+                # A reboot gives no proof of the wall gap before this boot. Small wall adjustments
+                # within the tolerance cannot advance pruning any faster than the elapsed clock.
+                prune_wall = min(wall, prior_prune_wall + interval)
+                continuity_checked = same_boot
                 suffix = previous["suffix"]
                 if suffix != "-":
                     elapsed = previous["elapsed"] + interval
-        write_json(path, dict(boot=boot, wall=wall, uptime=uptime, suffix=suffix, elapsed=elapsed))
-        return wall, elapsed, suffix
+        try:
+            write_json(path, dict(boot=boot, wall=wall, uptime=uptime, suffix=suffix,
+                                  elapsed=elapsed, prune_wall=prune_wall))
+        except OSError as error:
+            if not continuity_checked or error.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            print(f"Could not record backup retention clock: {error}. Reclaiming space using the checked clock.",
+                  file=sys.stderr)
+        return prune_wall, elapsed, suffix
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         print(f"Backup retention paused: cannot verify the host clock: {error}", file=sys.stderr)
         return None

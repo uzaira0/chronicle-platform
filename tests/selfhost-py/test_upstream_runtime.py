@@ -265,23 +265,39 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     self.assertFalse(older.exists(), 'ordinary retention must resume after 32 elapsed days')
 
     def test_elapsed_retention_recovers_after_a_reboot_without_trusting_downtime(self):
-        from chronicle_ops.dump import retention_time
         with tempfile.TemporaryDirectory() as folder:
             marker = Path(folder) / '.backup-retention-clock.json'
-            self.assertIsNotNone(retention_time(folder))
-            sample = json.loads(marker.read_text())
-            sample.update(boot='prior-boot', wall=sample['wall'] - 365 * 86400)
-            marker.write_text(json.dumps(sample))
-            with patch('time.clock_gettime', return_value=10), patch('time.time', return_value=2_000_000_000):
-                wall, elapsed, suffix = retention_time(folder)
-                self.assertEqual((2_000_000_000, 0), (wall, elapsed))
+            day = 86400
+            wall = 1_800_000_000
+            with patch('time.clock_gettime', return_value=10), patch('time.time', return_value=wall):
+                self.assertEqual((wall, -1, '-'), retention_time(folder))
+            wall += 301 + 10
+            with patch('time.clock_gettime', return_value=20), patch('time.time', return_value=wall):
+                self.assertEqual((wall, 0), retention_time(folder)[:2])
+                suffix = json.loads(marker.read_text())['suffix']
                 self.assertNotEqual('-', suffix)
-            for days in (1, 32):
-                seconds = days * 86400
-                with patch('time.clock_gettime', return_value=10 + seconds), patch('time.time', return_value=wall + seconds):
-                    self.assertEqual((wall + seconds, seconds, suffix), retention_time(folder))
+            # Six restarts with 6 days of uptime and a 31-day unmeasured wall gap in each.
+            for boot in range(1, 7):
+                sample = json.loads(marker.read_text())
+                marker.write_text(json.dumps(dict(sample, boot=f'prior-{boot}')))
+                with patch('time.clock_gettime', return_value=6 * day), patch('time.time', return_value=wall + boot * 37 * day):
+                    self.assertEqual((wall + boot * 6 * day, boot * 6 * day, suffix), retention_time(folder))
+            sample = json.loads(marker.read_text())
+            marker.write_text(json.dumps(dict(sample, boot='prior-rewind')))
+            rewind = sample['wall'] + 10 - 301
+            with patch('time.clock_gettime', return_value=10), patch('time.time', return_value=rewind):
+                cutoff, elapsed, new_suffix = retention_time(folder)
+                self.assertEqual((rewind, 0), (cutoff, elapsed))
+                self.assertNotEqual(suffix, new_suffix)
             marker.write_text('[]')
             self.assertIsNone(retention_time(folder))
+
+    def test_retention_clock_tolerance_never_counts_extra_wall_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch('time.clock_gettime', return_value=10), patch('time.time', return_value=1_800_000_000):
+                self.assertEqual((1_800_000_000, -1, '-'), retention_time(folder))
+            with patch('time.clock_gettime', return_value=20), patch('time.time', return_value=1_800_000_310):
+                self.assertEqual((1_800_000_010, -1, '-'), retention_time(folder))
 
     def test_old_recovery_copy_survives_failed_backup_without_intact_verified_reference(self):
         import gzip
