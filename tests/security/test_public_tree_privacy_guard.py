@@ -46,6 +46,10 @@ class LineFindingsTests(unittest.TestCase):
         package = f'com.{INSTITUTION}.chronicle'
         self.assertEqual([], guard.line_findings('README.md', f'The application ID {package} is the one on Play.'))
         self.assertEqual([LABEL], guard.line_findings('README.md', f'{package} is published by {INSTITUTION.upper()}.'))
+        # The instrumentation package of the same application is public too; a longer name is not.
+        runner = f'{package}.debug.test/androidx.test.runner.AndroidJUnitRunner'
+        self.assertEqual([], guard.line_findings('tests/check-android-upload-tls.sh', runner))
+        self.assertEqual([LABEL], guard.line_findings('README.md', f'{package}.debug.testing'))
 
     def test_an_operational_uuid_is_reported_next_to_a_namespace(self):
         line = "ns = 'http://linux.duke.edu/metadata/repo'  # 11111111-2222-4333-8444-555555555555"

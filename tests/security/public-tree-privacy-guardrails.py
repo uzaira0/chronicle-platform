@@ -19,8 +19,9 @@ OPERATIONAL_PREFIXES = (
 THIS_GUARD = "tests/security/public-tree-privacy-guardrails.py"
 # Frozen until ported as selfhost overlays: no gate scans them.
 FROZEN_PREFIXES = ("docker/", "k8s/")
+# Android names an application's instrumentation package `<application ID>.test`.
 PUBLIC_ANDROID_PACKAGE = re.compile(
-    r"(?<![A-Za-z0-9_.])com\.bcm\.chronicle(?:\.debug)?(?![A-Za-z0-9_.])",
+    r"(?<![A-Za-z0-9_.])com\.bcm\.chronicle(?:\.debug)?(?:\.test)?(?![A-Za-z0-9_.])",
     re.IGNORECASE,
 )
 PUBLIC_ANDROID_PACKAGE_REGEX = re.compile(
