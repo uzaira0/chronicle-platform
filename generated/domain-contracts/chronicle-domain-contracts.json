@@ -6,7 +6,7 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "2c679ce1729f45878aa2a71ee42bd02ca98dead54b1d11d5cf2db6e82aea5afc"
+      "sha256": "9bc1166f98247d52b38366de78e1a8e414bc4a4c940f3189f50c43fca4c957c3"
     },
     "openModuleRegistry": {
       "path": "chronicle/app/src/open/assets/approved-module-registry.json",

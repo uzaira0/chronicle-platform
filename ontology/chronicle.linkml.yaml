@@ -125,6 +125,9 @@ constants:
   ENROLLMENT_STUDY_CHANGED_CODE:
     value: ENROLLMENT_STUDY_CHANGED
     description: ApiError code of the 409 that answers an enroll whose reviewed study changed before it bound (RS-3). The phone ends that attempt and asks the participant to open the same link again.
+  PARTICIPANT_ALREADY_REGISTERED_CODE:
+    value: PARTICIPANT_ALREADY_REGISTERED
+    description: ApiError code of the 409 that answers a registration of a participant ID the study already has. The dashboard treats the participant as registered and shows the enrollment link already sent; every other 409 keeps its own reason.
   UPLOAD_BODY_TIMEOUT_SECONDS:
     value: 300
     description: Fixed whole-body proxy deadline. Android adapts its byte target on slow links.
