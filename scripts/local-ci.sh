@@ -1109,7 +1109,8 @@ job_web() {
   log "web check"
   (cd "$WEB_DIR" && bun run check)
   log "web modern tests"
-  (cd "$WEB_DIR" && bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src/modern scripts)
+  # Fixed startup zone: with TZ unset, Bun applies a test's later TZ assignment wrongly once another test deleted TZ.
+  (cd "$WEB_DIR" && TZ=UTC bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src/modern scripts)
   log "k6 probe self-tests"
   (cd "$ROOT_DIR" && bun test tests/security/k6-race-conditions.test.ts)
   log "OpenAPI type generation check"
