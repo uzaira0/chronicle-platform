@@ -5392,15 +5392,15 @@
   },
   {
    "column": 9,
-   "line": 426,
+   "line": 435,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/AuthTokenControllerTest.kt",
    "rule": "NestedBlockDepth",
    "sha256": "dca5e116935d5a6664bb18f2e10586e590b9c213b13749ef22ec0583c92b9548",
    "span": {
     "endColumn": 6,
-    "endLine": 466,
+    "endLine": 475,
     "startColumn": 5,
-    "startLine": 425
+    "startLine": 434
    }
   },
   {
@@ -6977,7 +6977,7 @@
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
   {
-   "line": 59,
+   "line": 62,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormSubmissionReceiptService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
