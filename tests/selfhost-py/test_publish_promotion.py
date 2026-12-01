@@ -175,7 +175,9 @@ class Promotion:
         self.ledger = self.checkout / 'selfhost/published-migrations.json'
         self.revision = self.make_checkout()
         published = json.loads(self.ledger.read_text())
-        self.migrations = migrations or dict(published[INSTALLED], **{'V2__fixture.sql': 'b' * 64})
+        # Every migration a recorded release shipped (the ledger refuses a release without one), plus one new one.
+        shipped = {name: digest for hashes in published.values() for name, digest in hashes.items()}
+        self.migrations = migrations or dict(shipped, **{'V2__fixture.sql': 'b' * 64})
         self.catalog = test_publish_discovery.promotion_catalog(VERSION)
         draft = self.catalog[0][0]
         assert draft['draft'] is True and draft['tag_name'] == VERSION
