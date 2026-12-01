@@ -1456,11 +1456,11 @@ cmd_up() {
   ensure_images
   preflight
   local certificate_after certificate_state
+  dc run --rm --no-deps cert-init || die "certificate preparation failed; correct the cert-init error above (files in ./tls), then rerun ./chronicle up"
   if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
     # Monitoring is optional: a failure here is reported, and Chronicle starts without it.
     dc run --rm --no-deps monitoring-cert-init || warn "monitoring certificate preparation failed; Chronicle starts without monitoring. Inspect the monitoring-cert-init error above; ./chronicle doctor reports monitoring"
   fi
-  dc run --rm --no-deps cert-init || die "certificate preparation failed; correct the cert-init error above (files in ./tls), then rerun ./chronicle up"
   certificate_after=$(ops_python certificates digest) || die "could not read the prepared certificates; run ./chronicle doctor"
   certificate_state=$(printf '%s\n' "$certificate_after" | ops_python certificates compare) || die "could not compare the prepared certificates; run ./chronicle doctor"
   printf '%sStarting%s (%s)\n' "$BLD" "$RST" "${COMPOSE_FILE:-docker-compose.yml}"

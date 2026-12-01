@@ -102,7 +102,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 5 -subj /CN=dashboard.example.or
 operator_cert=$(<"$TLS/internal-cert.pem")
 cert_init behind-proxy || { cat "$RUN_DIR/output" >&2; fail 'expiring operator certificate refused'; }
 [[ "$(<"$TLS/internal-cert.pem")" == "$operator_cert" ]] || fail 'operator certificate was replaced'
-grep -Fq 'expires within 30 days; replace' "$RUN_DIR/output" || fail 'no expiry warning for operator certificate'
+grep -Fq 'check the host clock and certificate dates' "$RUN_DIR/output" || fail 'no expiry warning for operator certificate'
 echo 'PASS: expiring generated pair renewed; operator certificate kept with a warning'
 
 # A failed generation publishes nothing at the final names.
