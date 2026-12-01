@@ -748,6 +748,38 @@ class RestoreTests(unittest.TestCase):
 
 
 class RollbackRestoreTests(unittest.TestCase):
+    def test_rollback_resumes_if_the_saved_archive_name_already_exists(self):
+        import tempfile
+        from chronicle_ops.restore import OPERATOR_RECEIPTS_DIR, Rollback
+        from chronicle_ops.reconcile import RECOVERY_FILE
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            previous, current, marker = (state / name for name in ('previous', 'candidate', 'marker'))
+            private = state / OPERATOR_RECEIPTS_DIR
+            for directory in (previous, current, marker, private):
+                directory.mkdir()
+            (previous / '.env.example').touch()
+            candidate = current / '.env'
+            candidate.write_bytes(b'SYNTHETIC=current\n')
+            candidate.chmod(0o600)
+            collision = private / '.env.rollback-123'
+            collision.write_bytes(b'SYNTHETIC=keep\n')
+            rollback = Rollback.__new__(Rollback)
+            rollback.state, rollback.current, rollback.previous, rollback.marker = state, current, previous, marker
+            rollback.settings, rollback.current_settings = {}, {}
+            rollback.record = dict(phase='rollback-settings', settings_archive=str(collision))
+            with patch('chronicle_ops.env_migration.merge_env'), \
+                 patch('chronicle_ops.env_migration.running_selection', return_value=[]), \
+                 patch('chronicle_ops.restore.time.time_ns', return_value=123):
+                rollback.transfer_settings()
+                archive = Path(rollback.record['settings_archive'])
+                rollback.transfer_settings()
+            self.assertEqual(archive, Path(json.loads((marker / RECOVERY_FILE).read_text())['settings_archive']))
+            self.assertEqual(b'SYNTHETIC=keep\n', collision.read_bytes())
+            self.assertEqual(b'SYNTHETIC=current\n', archive.read_bytes())
+            self.assertEqual(0o600, archive.stat().st_mode & 0o777)
+            self.assertFalse(candidate.exists())
+
     def test_rollback_restore_alone_requests_the_continuity_proof_and_stays_stopped(self):
         import tempfile
         from chronicle_ops.restore import Rollback

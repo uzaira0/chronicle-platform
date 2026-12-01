@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 from .reconcile import RECOVERY_FILE, RESTORE_LOCK, ROTATION_MARKER, UPGRADE_LOCK, recovery_command
 
@@ -509,12 +510,16 @@ class Restore:
         return status
 
 
+def rollback_settings_path(state):
+    return state / OPERATOR_RECEIPTS_DIR / f".env.rollback-{time.time_ns()}-{uuid.uuid4().hex}"
+
+
 def archive_rollback_settings(current, state, destination=None):
     private = state / OPERATOR_RECEIPTS_DIR
     require(not private.is_symlink(), "unsafe operator receipt directory")
     private.mkdir(mode=0o700, exist_ok=True)
     private.chmod(0o700)
-    archived_env = Path(destination) if destination else private / f".env.rollback-{time.time_ns()}"
+    archived_env = Path(destination) if destination else rollback_settings_path(state)
     require(not os.path.lexists(archived_env),
             "candidate .env.rollback already exists; archive it privately before retrying rollback")
     durable_replace(current / ".env", archived_env)
@@ -632,12 +637,12 @@ class Rollback:
                               or key.startswith(('MOBILE_SIGNING_', 'CHRONICLE_REVIEWER_'))})
         merge_env(self.settings, (self.previous / '.env.example').read_text(), self.previous / '.env',
                   self.state, running_selection(self.settings, self.previous), preserve_images=True)
-        archive = self.record.get('settings_archive')
-        if archive is None:
-            archive = str(self.state / OPERATOR_RECEIPTS_DIR / f'.env.rollback-{time.time_ns()}')
-            self.record['settings_archive'] = archive
-            self.save(self.record['phase'])
         if (self.current / '.env').exists():
+            archive = self.record.get('settings_archive')
+            if archive is None or os.path.lexists(archive):
+                archive = str(rollback_settings_path(self.state))
+                self.record['settings_archive'] = archive
+                self.save(self.record['phase'])
             archive_rollback_settings(self.current, self.state, archive)
 
     def transfer_owner(self):

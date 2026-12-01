@@ -598,19 +598,19 @@ write_receipt() {
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
   /bin/mkdir -p "$RECEIPT_DIR"
   /bin/chmod 0700 "$RECEIPT_DIR"
-  path="${RECEIPT_DIR}/${timestamp}-${kind}-${action}-$$.json"
+  path="$(
   ROTATION_RECEIPT_KIND="$kind" \
   ROTATION_RECEIPT_ACTION="$action" \
   ROTATION_RECEIPT_VERSION="${RELEASE_VERSION:-unknown}" \
   ROTATION_RECEIPT_TIMESTAMP="$timestamp" \
   ROTATION_RECEIPT_DETAIL="$RECEIPT_DETAIL" \
-    python3 - "$path" <<'PY'
+    python3 - "$RECEIPT_DIR" <<'PY'
 from pathlib import Path
 import json
 import os
 import sys
+import uuid
 
-path = Path(sys.argv[1])
 document = {
     "schema_version": 1,
     "status": "completed",
@@ -619,6 +619,7 @@ document = {
     "release_version": os.environ["ROTATION_RECEIPT_VERSION"],
     "completed_at_utc": os.environ["ROTATION_RECEIPT_TIMESTAMP"],
 }
+path = Path(sys.argv[1]) / f"{document['completed_at_utc']}-{document['secret']}-{document['action']}-{uuid.uuid4().hex}.json"
 detail = os.environ.get("ROTATION_RECEIPT_DETAIL", "")
 if detail:
     document["verification"] = detail
@@ -641,7 +642,9 @@ finally:
         temporary.unlink()
     except FileNotFoundError:
         pass
+print(path)
 PY
+  )"
   /bin/chmod 0600 "$path"
   log "Rotation receipt: $path"
 }

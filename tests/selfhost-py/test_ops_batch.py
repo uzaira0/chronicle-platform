@@ -312,6 +312,22 @@ done
                                         env=dict(PATH=os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1', PYTHONNOUSERSITE='1'))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_same_second_and_pid_keep_both_backup_rotation_receipts(self):
+        script = '''source "$1"
+date() { printf 20261130T020000Z; }
+RECEIPT_DIR=$2
+RECEIPT_DETAIL=first
+write_receipt tde rotate
+RECEIPT_DETAIL=second
+write_receipt tde rotate
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotate-secret.sh'), folder],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(0, result.returncode, result.stderr)
+            receipts = {json.loads(path.read_text())['verification'] for path in Path(folder).glob('*.json')}
+            self.assertEqual({'first', 'second'}, receipts)
+
     def test_grafana_password_change_causes_apply_to_rotation_and_recovery(self):
         script = '''set -Eeuo pipefail
 source "$1"
