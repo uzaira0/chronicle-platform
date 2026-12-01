@@ -64,7 +64,8 @@ dc() {
     'import sys; from chronicle_ops.common import before_compose; print(*before_compose(sys.argv[1], sys.argv[2:]))' "$PROJECT" "$@")"
   if [[ -z "$anonymous" ]]; then
     docker compose -p "$PROJECT" "$@"
-    return
+    # Explicit status: in the EXIT-trap rollback, bash 5.1 makes a bare return give the pre-trap status.
+    return $?
   fi
   # This command can remove containers that mount anonymous volumes (one per VOLUME path of the
   # PostgreSQL image that no named volume covers). Compose leaves those volumes, so they are
