@@ -45,7 +45,7 @@ import os
 from pathlib import Path
 import stat
 import sys
-from chronicle_ops.dump import verified_backup
+from chronicle_ops.dump import scheduled_backup_pattern, verified_backup
 root, database, suffix, now, elapsed, *limits = sys.argv[1:]
 try:
     protected = verified_backup(root, database, "", require_fresh=False).path.stat()
@@ -62,8 +62,9 @@ else:
         if 0 <= float(elapsed) < required:
             continue
         cutoff = float(now) - required
+        owned = scheduled_backup_pattern(database, tier, suffix)
         for path in (Path(root) / tier).iterdir():
-            if path.name.startswith(database + "-") and path.name.endswith(suffix):
+            if owned.fullmatch(path.name):
                 entry = path.lstat()
                 if stat.S_ISREG(entry.st_mode) and entry.st_mtime <= cutoff and not os.path.samestat(entry, protected):
                     path.unlink()

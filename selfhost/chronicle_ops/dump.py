@@ -290,6 +290,19 @@ def backup_marker(backups, database):
     return Path(backups) / "last" / f"{database}-verified.json"
 
 
+_SCHEDULED_BACKUP_LABELS = {
+    "last": r"[0-9]{8}-[0-9]{6}(?:-[1-9][0-9]*)?",
+    "daily": r"[0-9]{8}(?:-[0-9a-f]{32})?",
+    "weekly": r"[0-9]{6}(?:-[0-9a-f]{32})?",
+    "monthly": r"[0-9]{6}(?:-[0-9a-f]{32})?",
+}
+
+
+def scheduled_backup_pattern(database, tier, suffix=".sql.gz"):
+    """Match the complete database name and date label written by backup.sh."""
+    return re.compile(re.escape(database) + "-" + _SCHEDULED_BACKUP_LABELS[tier] + re.escape(suffix))
+
+
 @dataclass(frozen=True)
 class VerifiedBackup:
     path: Path

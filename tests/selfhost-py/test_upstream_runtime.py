@@ -248,7 +248,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     verified = backups / 'last/chronicle-verified.sql.gz'
                     verified.write_bytes(gzip.compress(DUMP))
                     publish_backup(verified, 'chronicle', {})
-                    older = backups / 'daily/chronicle-previous.sql.gz'
+                    older = backups / 'daily/chronicle-20260101.sql.gz'
                     older.write_bytes(gzip.compress(DUMP))
                     written = time.time() - 366 * 86400
                     os.utime(older, (written, written))
@@ -331,9 +331,10 @@ class UpstreamRuntimeTests(unittest.TestCase):
                 (image / 'env.sh').write_text(f'POSTGRES_DBS=chronicle\nKEEP_MINS=1\nKEEP_DAYS={keep}\nKEEP_WEEKS={keep}\nKEEP_MONTHS={keep}\n')
                 (image / 'selfcheck.sh').write_text('#!/bin/sh\nexit 1\n'); (image / 'selfcheck.sh').chmod(0o700)
                 expired = []
-                for bucket in ('last', 'daily', 'weekly', 'monthly'):
+                for bucket, label in (('last', '20260101-000000'), ('daily', '20260101'),
+                                      ('weekly', '202601'), ('monthly', '202601')):
                     directory = backups / bucket; directory.mkdir()
-                    old = directory / 'chronicle-expired.sql.gz'; old.write_bytes(gzip.compress(DUMP))
+                    old = directory / f'chronicle-{label}.sql.gz'; old.write_bytes(gzip.compress(DUMP))
                     os.utime(old, (0, 0)); expired.append(old)
                 verified = backups / 'last/chronicle-verified.sql.gz'; verified.write_bytes(gzip.compress(DUMP))
                 publish_backup(verified, 'chronicle', {})
@@ -349,29 +350,52 @@ class UpstreamRuntimeTests(unittest.TestCase):
                 self.assertTrue(verified.exists(), 'last verified recovery point was pruned')
 
     def test_low_disk_rejection_follows_pruning_and_preserves_verified_backup(self):
+        import gzip
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder); image = root / 'image'; image.mkdir(); backups = root / 'backups'; backups.mkdir()
+            root = Path(folder)
+            backups = root / 'backups'
+            backups.mkdir()
+            image = ROOT / 'selfhost/backup-image'
+            script = (image / 'backup.sh').read_text().replace('HOOKS_DIR="/hooks"', f'HOOKS_DIR="{root / "no-hooks"}"')
+            (root / 'backup.sh').write_text(script)
+            shutil.copy2(image / 'env.sh', root)
             retention_time(backups)  # The clock was already observed before these backups.
-            shutil.copy2(ROOT / 'selfhost/backup-image/backup.sh', image)
-            (image / 'env.sh').write_text('POSTGRES_DBS=chronicle\nKEEP_MINS=1\nKEEP_DAYS=1\nKEEP_WEEKS=1\nKEEP_MONTHS=1\n')
-            for bucket in ('last', 'daily', 'weekly', 'monthly'):
+            labels = dict(last='20260101-000000', daily='20260101', weekly='202601', monthly='202601')
+            for bucket in labels:
                 (backups / bucket).mkdir()
-            verified = backups / 'last/chronicle-verified.sql.gz'
-            import gzip
-            verified.write_bytes(gzip.compress(DUMP)); publish_backup(verified, 'chronicle', {})
-            expired = backups / 'daily/chronicle-expired.sql.gz'; expired.touch(); os.utime(expired, (0, 0))
-            second_good = backups / 'last/second-verified.sql.gz'
-            second_good.write_bytes(gzip.compress(DUMP)); publish_backup(second_good, 'second', {})
-            second_expired = backups / 'daily/second-expired.sql.gz'; second_expired.touch(); os.utime(second_expired, (0, 0))
-            (image / 'env.sh').write_text('POSTGRES_DBS="chronicle second"\nKEEP_MINS=1\nKEEP_DAYS=1\nKEEP_WEEKS=1\nKEEP_MONTHS=1\n')
-            result = subprocess.run(['bash', str(image / 'backup.sh')], capture_output=True, text=True,
-                env=dict(os.environ, BACKUP_DIR=str(backups), BACKUP_SUFFIX='.sql.gz', POSTGRES_HOST='fixture',
-                         MIN_FREE_DISK_GIB='999999', BACKUP_SUCCESS_MARKER=str(root / 'success')))
+            protected, expired = [], []
+            for database in ('trial', 'trial-pilot'):
+                verified = backups / 'last' / f'{database}-20260108-000000.sql.gz'
+                verified.write_bytes(gzip.compress(DUMP))
+                publish_backup(verified, database, {})
+                os.utime(verified, (0, 0))
+                protected.append(verified)
+                for bucket, label in labels.items():
+                    flagged = '1' if bucket == 'last' else 'a' * 32
+                    old = backups / bucket / f'{database}-{label}-{flagged}.sql.gz'
+                    old.touch()
+                    os.utime(old, (0, 0))
+                    expired.append(old)
+                    if bucket != 'last':
+                        link = backups / bucket / f'{database}-{label}.sql.gz'
+                        os.link(verified, link)
+                        protected.append(link)
+            retired = backups / 'daily/trial-retired-20260101.sql.gz'
+            retired.write_bytes(gzip.compress(DUMP))
+            os.utime(retired, (0, 0))
+            result = subprocess.run(['bash', str(root / 'backup.sh')],
+                capture_output=True, text=True, timeout=10,
+                env=dict(os.environ, BACKUP_DIR=str(backups), BACKUP_SUFFIX='.sql.gz',
+                         BACKUP_KEEP_MINS='1', BACKUP_KEEP_DAYS='1', BACKUP_KEEP_WEEKS='1', BACKUP_KEEP_MONTHS='1',
+                         POSTGRES_DB='trial,trial-pilot', POSTGRES_DB_FILE='**None**', POSTGRES_HOST='fixture',
+                         POSTGRES_USER='fixture', POSTGRES_USER_FILE='**None**', POSTGRES_PASSWORD='fixture',
+                         POSTGRES_PASSWORD_FILE='**None**', POSTGRES_PASSFILE_STORE='**None**',
+                         MIN_FREE_DISK_GIB='999999', BACKUP_SUCCESS_MARKER=str(backups / 'success')))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('MIN_FREE_DISK_GIB', result.stderr)
-            self.assertFalse(expired.exists())
-            self.assertFalse(second_expired.exists(), 'every database must prune before the disk guard')
-            self.assertTrue(verified.exists())
+            self.assertEqual([], [path.relative_to(backups) for path in expired if path.exists()], result.stderr)
+            self.assertEqual([], [path.relative_to(backups) for path in protected if not path.exists()], result.stderr)
+            self.assertTrue(retired.exists(), result.stderr)
 
     def test_successful_runs_roll_tiers_over_midnight_iso_year_and_month_end(self):
         """Seven verified runs on the sidecar's UTC clock (no TZ, no /etc/localtime in its image). 2026-12-31 and

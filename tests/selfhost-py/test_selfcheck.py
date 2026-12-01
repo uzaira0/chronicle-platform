@@ -295,8 +295,9 @@ class SelfcheckEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             last = Path(folder) / "last"
             last.mkdir()
-            abandoned = [last / "chronicle-20261030-020000.sql.gz.partial", last / "chronicle-20261030-020000.sql.gz.release.partial"]
-            foreign = last / "other-20261030-020000.sql.gz.partial"
+            abandoned = [last / ("chronicle-20261030-020000-1.sql.gz" + suffix) for suffix in
+                         (".partial", ".release.partial", ".partial.release.partial")]
+            foreign = last / "chronicle-pilot-20261030-020000.sql.gz.partial"
             for path in (*abandoned, foreign):
                 path.write_bytes(gzip.compress(DUMP))
             seen = []
@@ -309,7 +310,7 @@ class SelfcheckEntryTests(unittest.TestCase):
                 self.assertEqual(0, selfcheck.main(["dump", "chronicle", str(last / "chronicle-20261031-020000.sql.gz")]))
             self.assertEqual([], seen)
             self.assertTrue(foreign.exists())
-            self.assertEqual(["chronicle-20261031-020000.sql.gz", "chronicle-verified.json", foreign.name],
+            self.assertEqual(sorted(["chronicle-20261031-020000.sql.gz", "chronicle-verified.json", foreign.name]),
                              sorted(path.name for path in last.iterdir() if not path.name.startswith(".")))
 
     def test_a_dump_whose_verified_marker_cannot_be_written_is_withdrawn(self):

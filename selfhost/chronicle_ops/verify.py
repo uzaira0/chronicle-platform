@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from .common import BLD, GIB, GRN, RED, RST, YEL, LOW_FREE_PERCENT, MIN_FREE_INODES, compose, compose_project, dashboard_ca, dashboard_origin, database_volume_path, run, require, storage_report
 from .mobile_canary import CANARY_FILE_SETTING
 from .credentials import parse_timestamp, secret_dates
-from .dump import BACKUP_SCRATCH_FACTOR, BACKUP_VERIFICATION_CACHE, TDE_GENERATION_SCHEMA, DumpError, cached_verified_backup, validate_dump, verified_backup
+from .dump import BACKUP_SCRATCH_FACTOR, BACKUP_VERIFICATION_CACHE, TDE_GENERATION_SCHEMA, DumpError, cached_verified_backup, scheduled_backup_pattern, validate_dump, verified_backup
 from .release import free_disk_floor, postgres_sql
 from .env_migration import DeploymentMode, deployment_mode
 from .startup import caddy_duration_nanoseconds
@@ -223,14 +223,16 @@ def backup_footprint(settings, backups, dump_size=None):
         return (row, "warn", "Backup retention has not been chosen",
                 "Run ./chronicle setup and answer the backup retention questions")
     dumps = {}
+    database = value(settings, "POSTGRES_DB", "chronicle")
     try:
         for directory in ("last", "daily", "weekly", "monthly"):
             try:
                 entries = list((Path(backups) / directory).iterdir())
             except FileNotFoundError:
                 continue
+            owned = scheduled_backup_pattern(database, directory)
             for path in entries:
-                if path.match(value(settings, "POSTGRES_DB", "chronicle") + "-*.sql.gz") and not path.is_symlink():
+                if owned.fullmatch(path.name) and not path.is_symlink():
                     info = path.stat()
                     dumps[info.st_dev, info.st_ino] = (info.st_mtime, info.st_size)
         if dump_size is None:

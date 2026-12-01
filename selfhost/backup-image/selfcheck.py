@@ -14,7 +14,7 @@ import sys
 
 SCRATCH = "chronicle_restore_selfcheck"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from chronicle_ops.dump import APPLICATION_TABLE_POLICIES, BACKUP_SCRATCH_FACTOR, CATALOG_GATE_SQL, DUMP_EXCLUDE_OPTIONS, RESTORE_EXTENSIONS_SQL, publish_backup, validate_dump
+from chronicle_ops.dump import APPLICATION_TABLE_POLICIES, BACKUP_SCRATCH_FACTOR, CATALOG_GATE_SQL, DUMP_EXCLUDE_OPTIONS, RESTORE_EXTENSIONS_SQL, publish_backup, scheduled_backup_pattern, validate_dump
 
 MANIFEST_SQL = """
 SELECT json_build_object(
@@ -194,8 +194,10 @@ def main(args=None):
         if mode != "dump":
             raise ValueError("unknown self-check mode")
         # A killed run leaves its dump fragment or publish_backup's release-stamp copy; both hold full data.
-        for pattern in ("-*.sql.gz.partial", "-*.sql.gz*.release.partial"):
-            for abandoned in dump_file.parent.glob(database + pattern):
+        fragments = [scheduled_backup_pattern(database, "last", suffix) for suffix in
+                     (".sql.gz.partial", ".sql.gz.release.partial", ".sql.gz.partial.release.partial")]
+        for abandoned in dump_file.parent.iterdir():
+            if any(pattern.fullmatch(abandoned.name) for pattern in fragments):
                 abandoned.unlink()
         source = dump_snapshot(database, partial, options)
         check_dump(database, partial, source)

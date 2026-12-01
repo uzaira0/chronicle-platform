@@ -589,6 +589,16 @@ class BackupFootprintTests(unittest.TestCase):
         self.assertEqual('warn', status, message)
         self.assertIn('./chronicle setup', action)
 
+    def test_footprint_ignores_backups_for_a_database_with_the_same_prefix(self):
+        from chronicle_ops.verify import backup_footprint
+        with tempfile.TemporaryDirectory() as folder:
+            last = Path(folder) / 'last'
+            last.mkdir()
+            (last / 'chronicle-pilot-20260101-000000.sql.gz').write_bytes(b'other database')
+            _, status, message, _ = backup_footprint(self.RETENTION, folder)
+            self.assertEqual('ok', status, message)
+            self.assertIn('first backup', message)
+
     def test_the_database_estimate_stands_in_for_a_missing_dump(self):
         gib = 1024 ** 3
         _, status, message, _ = self.footprint(self.RETENTION, gib + 4000, dump=None, dump_size=1000)
