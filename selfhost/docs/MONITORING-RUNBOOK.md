@@ -70,6 +70,25 @@ resolve `TLS_DIR` again before using it in later commands:
 )
 ```
 
+## A participant upload appears under the wrong day
+
+In the researcher dashboard, select the participant and export **Usage Events** for
+the date shown on the phone at capture. The export filters on the event time. An
+event captured with a January 1970 device clock can be absent from an export for
+its November 2026 upload day. In the exported row, keep `client_event_id`,
+`event_timestamp`, `uploaded_at` and `timezone` together. The event timestamp is
+the phone's observation and the upload timestamp is the server's receipt. A large
+gap can also occur after a long period offline. Preserve both timestamps when
+the original capture time cannot be independently established.
+
+An empty `timezone` on a historical Android usage event means its capture zone
+was unavailable. Count it on the study calendar using the study’s configured
+time zone. Leave its participant-local day unknown. On server 2026.11.28 the
+participant’s activity-day count can include the UTC date of such a row.
+For analysis on that release use the exported instants and capture zones.
+Existing aggregate counts can combine observations from several sources and
+cannot identify which historical zone was measured for an individual event.
+
 ## Viewer access
 
 Grafana is never anonymous and never binds every interface. Create one account per trusted

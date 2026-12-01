@@ -39,7 +39,35 @@ All datasets include `study_id` (study UUID) and `participant_id` (researcher-as
 | AppUsageSurvey | `survey_date`: the answered survey day; `app_package_name` and `application_label`: the app asked about; `event_timestamp`: start of the answered block (the start of the day for the daily survey), not a usage event time; `timezone`: study time zone of the survey day; `users`: the selected answers as a PostgreSQL array string, for example `{"Parent alone","I don't know"}`; `submission_date`: server receipt instant shared by the submitted batch, not a calendar date; `answer_lag_seconds`: seconds from the end of the survey day to `submission_date`. |
 | BatteryTelemetry | `sample_id`: phone-assigned retry identity; `sample_timestamp`: capture time; `timezone`: phone IANA zone; `level_percent`: 0–100; `charging_state`: UNKNOWN, CHARGING, DISCHARGING, NOT_CHARGING or FULL; `plug_type`: UNPLUGGED, AC, USB, WIRELESS or DOCK; `health`: UNKNOWN, GOOD, OVERHEAT, DEAD, OVER_VOLTAGE, UNSPECIFIED_FAILURE or COLD; `temperature_deci_c`: tenths of a degree Celsius; `voltage_millivolts`: millivolts; `uploaded_at`: server receipt time; `low_power_mode`: empty for Android pilot samples; `random_device_id`: authenticated enrolled app instance; `device_type`: Android or Ios; `producer_version`: collector build recorded with the sample at capture. Historic source metadata and versions that older collectors did not record are empty, never inferred from the current app or enrollment version. |
 | SensorAvailability | `random_device_id`: enrolled app instance; `available_sensors`: every modeled sensor type the device has, checked whether or not any sensor module is enabled (a modeled type missing from the list is one the device lacks); `reported_at`: latest server receipt time. The schema also has `screen_width_pixels`, `screen_height_pixels`, `screen_density_dpi`, `display_rotation` and `interaction_pointer_capture_capability`; the pilot app leaves these empty. The `sensor_availability` module toggle decides whether the report is sent. There is one latest snapshot per participant/device, rather than one row per refresh. |
-| UploadDiagnostics | `random_device_id`: enrolled app instance; `event_id`: diagnostic retry identity; `diagnostic_day`: phone-local occurrence day; `module_family`: affected collection family; `issue_code`: closed failure category; `occurrence_count`: equivalent failures at one instant; `first_occurred_at` and `last_occurred_at`: that instant (always equal); `http_status`: response code when available; `error_type`: redacted exception class when available; `uploaded_at`: server receipt time. Credentials, URLs, exception messages and stack traces are excluded. |
+| UploadDiagnostics | `random_device_id`: enrolled app instance; `event_id`: diagnostic retry identity; `diagnostic_day`: phone-local occurrence day; `module_family`: affected collection family; `issue_code`: closed failure category; `occurrence_count`: equivalent failures at one observation time; `first_occurred_at` and `last_occurred_at`: that instant (always equal); `http_status`: response code when available; `error_type`: redacted exception class when available; `uploaded_at`: server receipt time; `capture_hold_reason`: closed reason for a reported Android capture hold when available. Credentials, URLs, exception messages and stack traces are excluded. |
+
+### Held Android captures
+
+Open the participant's **Android diagnostics history** and filter for
+`SAMPLE_QUARANTINED`. A reported hold gives an observation-time count. Earlier
+servers show generic quarantine history. The participant's **Uploads → Details**
+shows the current held count by reason on that device. Historic counts can include
+records that subsequently uploaded or were erased. Held events carry a diagnostic
+UUID, an observation time, and a count. The payload, capture UUID, and disputed
+capture timestamp stay on the device.
+
+**Upload Now** sends pending records. If a response was lost, a transport retry
+uses the original event UUID. A complete receipt finalizes each discarded record
+under the enrollment that submitted it. Chronicle keeps the original bytes and
+available authorization evidence on that device for study review. Ask for the
+participant's **Uploads → Details** counts when reviewing a server refusal.
+
+For missing authorization, review contemporaneous evidence tied to the same
+record and original enrollment. A settings version alone leaves the decision
+sequence unresolved. For a disputed clock, review contemporaneous evidence that
+bounds the actual capture against the study cutoff. A newly set clock supplies no
+historical anchor for an unobserved interval. Leave the capture held when the
+evidence is inconclusive. A new sharing decision applies through the existing
+consent flow. A study-approved retrospective transfer would require separate
+participant authorization and proof that the original capture was permitted.
+Withdrawal, a verified capture window, and required erasure still govern the
+record. An ordinary pause keeps these encrypted holds. A verified hard stop
+clears the affected enrollment's held research records on the phone.
 
 Usage and battery date ranges include their lower instant and exclude their upper
 instant. Availability uses `reported_at` with the same rule. The survey selects the survey
