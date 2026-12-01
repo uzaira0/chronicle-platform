@@ -158,6 +158,7 @@ extract_binary_from_zip() { fixture_binary "$3"; }
 # Top-level module -> the distributions that provide it, for release-script imports.
 MODULE_DISTRIBUTIONS = {
     'google': {'google-auth'}, 'googleapiclient': {'google-api-python-client'}, 'packaging': {'packaging'},
+    'slhdsa': {'slh-dsa'},
 }
 RELEASE_NAME = re.compile(r'release|publish|upload|sign|bundle', re.IGNORECASE)
 

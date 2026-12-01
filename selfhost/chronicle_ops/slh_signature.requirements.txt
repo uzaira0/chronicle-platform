@@ -1,0 +1,4 @@
+# slh_signature.py imports slhdsa from the wheel in vendor/, which it checks against vendor/requirements.txt.
+# Same pin and hash as that file (the py3-none-any wheel); change both together.
+slh-dsa==0.2.5 \
+    --hash=sha256:9d8292a4b606085089fedbe526d26c8036e9a57da43b67ac3e97f44545e6bd9d

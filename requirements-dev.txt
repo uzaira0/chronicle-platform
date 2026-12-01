@@ -3,6 +3,8 @@
 # Regenerate after changing a pin below (direct pins: pyyaml==6.0.3, openpyxl==3.1.5):
 #   printf 'pyyaml==6.0.3\nopenpyxl==3.1.5\n' | uv pip compile --python-version 3.9 --universal --generate-hashes --no-header --annotation-style line - -o requirements-dev.txt
 # scripts/check-python-dev-pins.py (run by scripts/verify-toolchain.sh) fails when the installed versions differ.
+# slh-dsa is added by hand after regenerating: one hash, the py3-none-any wheel that
+# selfhost/chronicle_ops/vendor/requirements.txt pins, so this lock and the bundled verifier pin the same file.
 et-xmlfile==2.0.0 \
     --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
     --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
@@ -85,4 +87,7 @@ pyyaml==6.0.3 \
     --hash=sha256:f7057c9a337546edc7973c0d3ba84ddcdf0daa14533c2065749c9075001090e6 \
     --hash=sha256:fa160448684b4e94d80416c0fa4aac48967a969efe22931448d853ada8baf926 \
     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
+    # direct
+slh-dsa==0.2.5 \
+    --hash=sha256:9d8292a4b606085089fedbe526d26c8036e9a57da43b67ac3e97f44545e6bd9d
     # direct

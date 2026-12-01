@@ -31,7 +31,7 @@ LOCK_FILE = 'requirements-dev.txt'
 INSTALL_HINT = ('uv pip install --system --break-system-packages --python "$(command -v python3)" '
                 '--require-hashes -r requirements-dev.txt')
 # Import name -> distribution name where they differ.
-IMPORT_DISTRIBUTION = {'yaml': 'pyyaml'}
+IMPORT_DISTRIBUTION = {'yaml': 'pyyaml', 'slhdsa': 'slh-dsa'}
 # Import name -> (environment variable naming its directory, default directory). These are the
 # workstation's shared helpers, loaded by path; a missing file fails here before a gate needs it.
 MACHINE_MODULES = {

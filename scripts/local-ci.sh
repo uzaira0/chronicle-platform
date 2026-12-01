@@ -988,7 +988,11 @@ job_architecture() {
   selfhost_python "$ROOT_DIR/tests/security/selfhost-monitoring.py"
   require_cmd uvx "install uv"
   # --check-untyped-defs: without it mypy skipped every unannotated body and reported 0 errors (AF-P12).
-  uvx --with types-PyYAML==6.0.12.20250915 --from mypy==1.18.2 mypy --check-untyped-defs "$ROOT_DIR/selfhost/chronicle_ops"
+  # slh_signature.py imports slhdsa from the vendored wheel; mypy reads that same file (uvx does not
+  # check --hash lines, and slh_signature.py checks this wheel against vendor/requirements.txt).
+  uvx --with types-PyYAML==6.0.12.20250915 \
+    --with "$ROOT_DIR/selfhost/chronicle_ops/vendor/slh_dsa-0.2.5-py3-none-any.whl" \
+    --from mypy==1.18.2 mypy --check-untyped-defs "$ROOT_DIR/selfhost/chronicle_ops"
 }
 
 job_migration_safety() {
