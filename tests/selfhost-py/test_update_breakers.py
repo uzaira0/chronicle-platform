@@ -421,7 +421,7 @@ class FeedTagWithoutReleaseTests(unittest.TestCase):
         def row(tag):
             name = f'chronicle-selfhost-{tag}.tar.gz'
             return dict(tag_name=tag, draft=False, prerelease=False, assets=[
-                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig')])
+                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')])
         self.assertEqual(('2026.11.9', []), self.select({}, rows=[row('2026.11.8'), row('2026.11.9')])[:2])
         self.assertEqual(('2026.11.9', []), self.select({}, version='2026.11.9')[:2])
 
@@ -558,7 +558,7 @@ class DownloadPathTests(unittest.TestCase):
         def complete(tag):
             name = f'chronicle-selfhost-{tag}.tar.gz'
             return dict(tag_name=tag, draft=False, prerelease=False, assets=[
-                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig')])
+                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')])
         partial = complete('2026.11.9')
         partial['assets'] = partial['assets'][:2]  # signature not uploaded yet
         catalog = [complete('2026.11.5'), dict(tag_name='2026.11.10'), dict(tag_name='latest', draft=False, prerelease=False),
@@ -572,7 +572,7 @@ class DownloadPathTests(unittest.TestCase):
         def complete(tag):
             name = f'chronicle-selfhost-{tag}.tar.gz'
             return dict(tag_name=tag, draft=False, prerelease=False, assets=[
-                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig')])
+                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')])
         broken = complete('2026.11.11')
         broken['assets'] = [None, *broken['assets']]
         odd = complete('2026.11.10')
@@ -588,7 +588,7 @@ class DownloadPathTests(unittest.TestCase):
         def row(tag, flag):
             name = f'chronicle-selfhost-{tag}.tar.gz'
             return dict(tag_name=tag, draft=False, prerelease=flag, assets=[
-                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig')])
+                dict(name=item, browser_download_url='https://example.org/' + item) for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')])
         api = [row('2026.11.5', False), row('2026.11.8', True), row('2026.11.9-rc.1', False)]
         feed = releases_feed(['2026.11.5', '2026.11.8', '2026.11.9-rc.1'])
         with patch('chronicle_ops.update.curl', return_value=feed):

@@ -9,6 +9,7 @@ import subprocess
 
 from chronicle_ops.common import run
 from chronicle_ops.release import RELEASE_SIGNER
+from slh_fixture import slh_keygen, slh_sign
 from selfhost_fixture import copy_selfhost_fixture
 from test_release import complete_update_fixture
 
@@ -46,7 +47,8 @@ def prepare_update(root, latest, scenario="valid"):
         environment.pop(key, None)
     run(['bash', str(ROOT / 'tests/security/lib/selfhost-fixtures.sh'), 'update-fixture', str(root), latest],
         env=environment, capture=True, stderr=subprocess.PIPE, check=True, timeout=10)
-    complete_update_fixture(root, latest)
+    slh_keygen(root / 'fixture-slh-key', selfhost / 'release-signing-slh-dsa.pub')
+    complete_update_fixture(root, latest, selfhost / 'release-signing-slh-dsa.pub')
     keys = (root / "fixture-signing-key", root / "other-signing-key")
     for key in keys:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
@@ -56,6 +58,7 @@ def prepare_update(root, latest, scenario="valid"):
     checksum = root / "http" / f"chronicle-selfhost-{latest}.tar.gz.sha256"
     subprocess.run(["ssh-keygen", "-Y", "sign", "-n", RELEASE_SIGNER, "-f",
                     str(key), str(checksum)], check=True, capture_output=True)
+    slh_sign(root / "fixture-slh-key", checksum)
     signature = checksum.with_name(checksum.name + ".sig")
     environment.update(DOCKER_FIXTURE_ROOT=str(root), MIN_FREE_DISK_GIB="0")
     return UpdateFixture(root=root, host=selfhost, release=release, environment=environment,

@@ -18,14 +18,17 @@ case "$1 $2" in
       if [[ -e "$PROMOTED" ]]; then printf 'false\n'; else printf 'true\n'; fi
     fi ;;
   'release download')
-    tag=$3
     destination=''
+    patterns=()
     shift 3
     while (( $# )); do
-      if [[ "$1" == --dir ]]; then destination=$2; shift; fi
+      case "$1" in
+        --dir) destination=$2; shift ;;
+        --pattern) patterns+=("$2"); shift ;;
+      esac
       shift
     done
-    cp "$ASSETS/chronicle-selfhost-${tag#v}.tar.gz"* "$destination/" ;;
+    for name in "${patterns[@]}"; do cp "$ASSETS/$name" "$destination/"; done ;;
   'repo view') printf 'example/chronicle\n' ;;
   'api --paginate') printf '%s\n' "$RELEASE_CATALOG" ;;
   'release edit')

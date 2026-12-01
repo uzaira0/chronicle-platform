@@ -27,6 +27,7 @@ ghcr_token=${GHCR_TOKEN:-}
 unset GHCR_TOKEN
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 release_verify_key=${CHRONICLE_RELEASE_VERIFY_KEY:-$root/selfhost/release-signing.pub}
+slh_verify_key=${CHRONICLE_RELEASE_SLH_VERIFY_KEY:-$root/selfhost/release-signing-slh-dsa.pub}
 
 # The published releases at or above the upgrade floor that selfhost/published-migrations.json has
 # no entry for, one tag per line. $1: `gh api --paginate --slurp repos/<repository>/releases`.
@@ -148,23 +149,24 @@ if [[ "$dry_run" == --promote ]]; then
   # written from it after publication, and the commands printed if that fails name it.
   promoted_manifest="$root/build/releases/chronicle-selfhost-${release#v}.promoted-manifest.json"
   gh release download "$release" --repo "$public_repo" --dir "$candidate_dir" \
-    --pattern "$name" --pattern "$name.sha256" --pattern "$name.sha256.sig"
-  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$public_remote" "$release" "$promoted_manifest" <<'PY_PROMOTE'
+    --pattern "$name" --pattern "$name.sha256" --pattern "$name.sha256.sig" --pattern "$name.sha256.slh-dsa"
+  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$slh_verify_key" "$public_remote" "$release" "$promoted_manifest" <<'PY_PROMOTE'
 from pathlib import Path
 import json
 import os
 import runpy
 import sys
 import tarfile
-root, archive, result, verify_key = map(Path, sys.argv[1:5])
-public_remote, release, kept = sys.argv[5:]
+root, archive, result, verify_key, slh_key = map(Path, sys.argv[1:6])
+public_remote, release, kept = sys.argv[6:]
 builder = runpy.run_path(str(root / 'scripts/build-selfhost-release.py'))
 checksum = Path(str(archive) + '.sha256')
-builder['verify_release_signature'](checksum, Path(str(checksum) + '.sig'), verify_key)
+builder['verify_release_signature'](checksum, Path(str(checksum) + '.sig'), verify_key, Path(str(checksum) + '.slh-dsa'), slh_key)
 builder['require_archive_checksum'](archive, checksum)
 builder['require_smoke_result'](result, archive)
 builder['require_public_archive_images'](archive)
 with tarfile.open(archive, 'r:gz') as source:
+    builder['require_archive_slh_key'](source, release.removeprefix('v'), slh_key)
     manifest = builder['archive_manifest'](source)
 if manifest['release_version'] != release.removeprefix('v'):
     builder['fail']('candidate release version does not match the promotion tag')
@@ -221,6 +223,7 @@ PY_PROMOTE
   exit
 fi
 release_signing_key=${CHRONICLE_RELEASE_SIGNING_KEY:-$HOME/.config/chronicle/release-signing-key}
+slh_signing_key=${CHRONICLE_RELEASE_SLH_SIGNING_KEY:-$HOME/.config/chronicle/release-signing-slh-dsa.key}
 # Images are signed with a cosign key kept beside the release-signing key (scripts/create-image-signing-key.sh
 # makes it once); its public half ships in the bundle, and ./chronicle update checks every first-party
 # digest against it before pulling (chronicle_ops/image_signatures.py).
@@ -391,6 +394,14 @@ if [[ -z "$dry_run" ]]; then
     echo 'error: release verification key is missing; set CHRONICLE_RELEASE_VERIFY_KEY to the trusted public key' >&2
     exit 1
   }
+  [[ -f "$slh_signing_key" && -f "$slh_verify_key" ]] || {
+    echo 'error: missing SLH-DSA release key; provision scripts/create-slh-signing-key.sh before cutting a release' >&2
+    exit 1
+  }
+  if ! openssl list -signature-algorithms | grep -Fi 'SLH-DSA-SHAKE-256s' >/dev/null; then
+    echo 'error: release signing needs OpenSSL 3.5+ with SLH-DSA-SHAKE-256s' >&2
+    exit 1
+  fi
   [[ -f "$image_signing_key" ]] || {
     echo 'error: image signing key is missing; run scripts/create-image-signing-key.sh once, or set CHRONICLE_IMAGE_SIGNING_KEY' >&2
     exit 1
@@ -619,7 +630,7 @@ run docker logout ghcr.io
 # verified above so the bundle maps to published source.
 stamp 'bundle and GitHub release'
 bundle="build/releases/chronicle-selfhost-${release#v}.tar.gz"
-if [[ -z "$dry_run" && ( -e "$bundle.sha256.sig" || -L "$bundle.sha256.sig" ) ]]; then
+if [[ -z "$dry_run" && ( -e "$bundle.sha256.sig" || -L "$bundle.sha256.sig" || -e "$bundle.sha256.slh-dsa" || -L "$bundle.sha256.slh-dsa" ) ]]; then
   echo 'error: refusing to replace an existing release signature' >&2
   exit 1
 fi
@@ -627,16 +638,17 @@ run python3 scripts/build-selfhost-release.py --version "$release" \
   --source-revision "$revision" --public-revision "$public_revision" --source-date-epoch "$epoch" \
   --backend-image "$backend_digest" --frontend-image "$frontend_digest" --caddy-image "$caddy_digest" \
   --backup-image "$backup_digest" --grafana-image "$grafana_digest" --postgres-image "$postgres_digest" --fluentbit-image "$fluentbit_digest" \
-  --image-signatures "$attestations"
+  --image-signatures "$attestations" --release-slh-verify-key "$slh_verify_key"
 run ssh-keygen -Y sign -n "$release_signer" -f "$release_signing_key" "$bundle.sha256"
+run bash "$root/scripts/sign-slh-checksum.sh" "$slh_signing_key" "$bundle.sha256" "$bundle.sha256.slh-dsa"
 run python3 -c '
 from pathlib import Path
 import runpy
 import sys
-root, checksum, verify_key = map(Path, sys.argv[1:])
+root, checksum, verify_key, slh_key = map(Path, sys.argv[1:])
 runpy.run_path(str(root / "scripts/build-selfhost-release.py"))["verify_release_signature"](
-    checksum, Path(str(checksum) + ".sig"), verify_key)
-' "$root" "$bundle.sha256" "$release_verify_key"
+    checksum, Path(str(checksum) + ".sig"), verify_key, Path(str(checksum) + ".slh-dsa"), slh_key)
+' "$root" "$bundle.sha256" "$release_verify_key" "$slh_verify_key"
 capture sbom_output env CHRONICLE_SBOM_SOURCE_REVISION="$revision" bash "$root/scripts/write-image-sboms.sh" "$release" "$root/build/releases" \
   "$backend_digest" "$frontend_digest" "$caddy_digest" "$backup_digest" "$grafana_digest" "$postgres_digest" "$fluentbit_digest"
 mapfile -t sbom_assets <<< "$sbom_output"
@@ -655,7 +667,7 @@ release, destination, fingerprint, signer = sys.argv[1:]
 v = release.removeprefix("v")
 Path(destination).write_text(f"""## New installation
 
-Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256` and `.sha256.sig` sidecars.
+Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256`, `.sha256.sig` and `.sha256.slh-dsa` sidecars.
 The public key ships in the bundle. Extract only the key and show its fingerprint:
 
 ```bash
@@ -670,12 +682,15 @@ This release expects `{fingerprint.split()[1]}`.
 Run the next commands on the Linux server, as a user in the `docker` group:
 
 ```bash
-set -e
+set -euo pipefail
 printf "{signer} %s\\n" "$(cat release-signing.pub)" > allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I {signer} -n {signer} \\
   -s chronicle-selfhost-{v}.tar.gz.sha256.sig < chronicle-selfhost-{v}.tar.gz.sha256
+# Use an independently authenticated SLH-DSA public key and OpenSSL 3.5+ for this manual check.
+openssl pkeyutl -verify -pubin -inkey /path/to/trusted/release-signing-slh-dsa.pub -rawin \\
+  -in chronicle-selfhost-{v}.tar.gz.sha256 -sigfile chronicle-selfhost-{v}.tar.gz.sha256.slh-dsa
 # Check the download and unpack it. Images are pulled later.
-sha256sum -c chronicle-selfhost-{v}.tar.gz.sha256
+sha256sum chronicle-selfhost-{v}.tar.gz | cmp - chronicle-selfhost-{v}.tar.gz.sha256
 tar -xzpf chronicle-selfhost-{v}.tar.gz
 cd chronicle-selfhost-{v}/selfhost
 # Configure the domain, TLS mode and dashboard password. Secrets are generated.
@@ -730,7 +745,7 @@ See `CHANGELOG.md` in the bundle, section [{v}].
 release_flags=(--draft --latest=false)
 [[ "$release" != *-* ]] || release_flags+=(--prerelease)
 run gh release create "$release" --repo "$public_repo" --target "$public_revision" \
-  "$bundle" "$bundle.sha256" "$bundle.sha256.sig" "$sca_evidence" "${sbom_assets[@]}" --notes-file "$notes_dir/notes.md" "${release_flags[@]}"
+  "$bundle" "$bundle.sha256" "$bundle.sha256.sig" "$bundle.sha256.slh-dsa" "$sca_evidence" "${sbom_assets[@]}" --notes-file "$notes_dir/notes.md" "${release_flags[@]}"
 # Nothing is recorded here: a draft is not a publication. --promote writes the ledger once the
 # release is public (see the promotion path above).
 printf '%s is a draft, not a publication. After the smoke drill, scripts/publish-images.sh %s --promote <smoke-result.txt> publishes it and records it in selfhost/published-migrations.json.\n' "$release" "$release"

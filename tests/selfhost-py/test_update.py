@@ -141,7 +141,7 @@ class ExtractReleaseTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         base = 'http://127.0.0.1:%d/' % server.server_address[1]
-        assets = ReleaseAssets(*(ReleaseAsset(name, base + name) for name in ('archive', 'checksum', 'signature')))
+        assets = ReleaseAssets(*(ReleaseAsset(name, base + name) for name in ('archive', 'checksum', 'signature', 'slh-signature')))
         for limit, completed in ((4095, False), (4096, True)):
             destination = self.root / f'download-{limit}'
             destination.mkdir()
@@ -260,7 +260,7 @@ class UpdateCommandTests(unittest.TestCase):
         def assets(tag):
             name = f"chronicle-selfhost-{tag.removeprefix('v')}.tar.gz"
             return [dict(name=item, browser_download_url='https://updates.example.cl/' + item)
-                    for item in (name, name + '.sha256', name + '.sha256.sig')]
+                    for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')]
         self.pages[url] = [dict(tag_name=tag, draft=False, prerelease=False, assets=assets(tag), **flags) for tag in tags]
 
     def cli(self, *args):

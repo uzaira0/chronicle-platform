@@ -75,40 +75,36 @@ test it on a staging host before production.
 Blocks enclosed in `( ... )` stop on failure without closing your interactive shell.
 Their directory changes and variables stay inside the block.
 
-From a published release bundle (download the archive, `.sha256`, and `.sha256.sig` from the
-repository's GitHub Releases page):
+For a first installation of a dual-signed release, download the archive and all three
+sidecars from GitHub Releases: `.sha256`, `.sha256.sig`, and `.sha256.slh-dsa`.
+Obtain the Ed25519 and SLH-DSA **public** keys independently from your study's
+Chronicle contact. Save them as `release-signing.pub` and
+`release-signing-slh-dsa.pub` in the download directory. The expected Ed25519
+fingerprint is `SHA256:PuOdejZ2d1CQgrWEF/tf95asMPC5RnsbCidg1PB6VSo`.
+Compare it to the result of `ssh-keygen -lf release-signing.pub -E sha256`.
 
-The public key ships in the bundle. Only its fingerprint must come separately from the
-maintainer, by email or message from your study's Chronicle contact.
-The expected Ed25519 fingerprint is
-`SHA256:PuOdejZ2d1CQgrWEF/tf95asMPC5RnsbCidg1PB6VSo`.
-Replace `<version>` with the release version in the file name. Extract only the key:
+Enter the published version when prompted. Manual SLH-DSA verification uses
+OpenSSL 3.5 or later. If the deployment host has an older OpenSSL, verify both
+signatures on a trusted machine and transfer the verified archive and checksum
+to the host over an authenticated connection. Check the archive against that
+checksum again before extraction. For installations through 2026.11.28, use the
+verification instructions shipped with that specific version.
 
 ```bash
 (
   set -euo pipefail
-  tar -xzOf chronicle-selfhost-<version>.tar.gz chronicle-selfhost-<version>/selfhost/release-signing.pub > release-signing.pub
-  ssh-keygen -lf release-signing.pub -E sha256
-)
-```
-
-Compare this fingerprint with the one the maintainer sent separately.
-If it differs, stop. Do not install. If it matches, verify the signature and checksum below.
-See [Release signatures and key rotation](docs/UPGRADE-ROLLBACK.md#release-signatures-and-key-rotation).
-`./chronicle setup` also prints the installed fingerprint.
-
-```bash
-(
-  # 1. Verify and extract the bundle. It contains no source and builds nothing:
-  #    `up` pulls the digest-pinned images. On macOS use:
-  #    shasum -a 256 -c chronicle-selfhost-<version>.tar.gz.sha256
-  set -euo pipefail
+  read -rp 'Release version: ' version
+  archive="chronicle-selfhost-${version}.tar.gz"
   printf 'chronicle-release %s\n' "$(cat release-signing.pub)" > allowed_signers
   ssh-keygen -Y verify -f allowed_signers -I chronicle-release -n chronicle-release \
-    -s chronicle-selfhost-<version>.tar.gz.sha256.sig < chronicle-selfhost-<version>.tar.gz.sha256
-  sha256sum -c chronicle-selfhost-<version>.tar.gz.sha256
-  tar -xzpf chronicle-selfhost-<version>.tar.gz
-  cd chronicle-selfhost-<version>/selfhost
+    -s "$archive.sha256.sig" < "$archive.sha256"
+  openssl pkeyutl -verify -pubin -inkey release-signing-slh-dsa.pub -rawin \
+    -in "$archive.sha256" -sigfile "$archive.sha256.slh-dsa"
+  # Compare both the digest and the filename before extracting this archive.
+  # On macOS replace sha256sum with shasum -a 256.
+  sha256sum "$archive" | cmp - "$archive.sha256"
+  tar -xzpf "$archive"
+  cd "chronicle-selfhost-${version}/selfhost"
 
   # 2. Configure interactively. Secrets are generated and never printed.
   ./chronicle setup

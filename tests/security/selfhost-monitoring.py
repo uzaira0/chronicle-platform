@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "selfhost"))
 sys.path.insert(0, str(ROOT / "tests/selfhost-py"))
 from chronicle_ops.route_surface import RETIRED_PREFIXES
 from host_tools import modern_bash
+from slh_fixture import slh_keygen, slh_sign
 
 USERS: dict[str, dict] = {}
 NEXT_ID = 1
@@ -99,7 +100,7 @@ def test_release_signatures() -> None:
     assert command[:6] == ["ssh-keygen", "-Y", "sign", "-n", RELEASE_SIGNER, "-f"]
     assert command[-1] == checksum
     release = shlex.split(next(line for line in output.splitlines() if line.startswith("gh release create ")))
-    assert checksum + ".sig" in release
+    assert checksum + ".sig" in release and checksum + ".slh-dsa" in release
     assert output.index("ssh-keygen ") < output.index("gh release create ")
     with tempfile.TemporaryDirectory() as folder:
         rejected = subprocess.run(
@@ -378,10 +379,13 @@ def test_release_signature_rejects_tampered_checksum() -> None:
         subprocess.run(["ssh-keygen", "-Y", "sign", "-n", builder["RELEASE_SIGNER"], "-f", str(key), str(checksum)],
                        check=True, capture_output=True, timeout=10)
         signature, public_key = Path(str(checksum) + ".sig"), Path(str(key) + ".pub")
-        builder["verify_release_signature"](checksum, signature, public_key)
+        slh_key, slh_pub = root / "slh-key", root / "slh-key.pub"
+        slh_keygen(slh_key, slh_pub)
+        slh_signature = slh_sign(slh_key, checksum)
+        builder["verify_release_signature"](checksum, signature, public_key, slh_signature, slh_pub)
         checksum.write_text("tampered checksum\n")
         try:
-            builder["verify_release_signature"](checksum, signature, public_key)
+            builder["verify_release_signature"](checksum, signature, public_key, slh_signature, slh_pub)
         except SystemExit:
             pass
         else:
@@ -478,6 +482,8 @@ def test_release_promotion_uses_installed_key() -> None:
         for part in ("scripts", "selfhost/chronicle_ops"):
             shutil.copytree(ROOT / part, publisher / part, ignore=shutil.ignore_patterns("__pycache__"))
         ledger = publisher / "selfhost/published-migrations.json"
+        slh_key, slh_pub = root / "slh-key", publisher / "selfhost/release-signing-slh-dsa.pub"
+        slh_keygen(slh_key, slh_pub)
         old_key, new_key = root / "old-key", root / "new-key"
         for key in (old_key, new_key):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
@@ -494,6 +500,7 @@ def test_release_promotion_uses_installed_key() -> None:
         bundle = archive.name.removesuffix(".tar.gz")
         with tarfile.open(archive, "w:gz") as source:
             builder["add_to_tar"](source, manifest, f"{bundle}/release-manifest.json", 0)
+            builder["add_to_tar"](source, slh_pub, f"{bundle}/selfhost/release-signing-slh-dsa.pub", 0)
             builder["add_to_tar"](source, Path(str(new_key) + ".pub"), f"{bundle}/selfhost/release-signing.pub", 0)
             builder["add_to_tar"](source, overlay, f"{bundle}/selfhost/overlays/backups.yml", 0)
             builder["add_to_tar"](source, cli, f"{bundle}/selfhost/chronicle", 0)
@@ -505,6 +512,7 @@ def test_release_promotion_uses_installed_key() -> None:
 
         subprocess.run(["ssh-keygen", "-Y", "sign", "-n", builder["RELEASE_SIGNER"], "-f", str(old_key),
                         str(archive) + ".sha256"], check=True, capture_output=True, timeout=10)
+        slh_sign(slh_key, Path(str(archive) + ".sha256"))
         result = root / "result.txt"
         evidence = dict(status="passed", **{builder["SMOKE_ARCHIVE_HASH_FIELD"]: builder["sha256"](archive)},
                         **builder["SMOKE_REQUIRED_EVIDENCE"])
@@ -534,7 +542,7 @@ def test_release_promotion_uses_installed_key() -> None:
             f'  esac\ndone\nexec {shlex.quote(shutil.which("curl"))} "$@"\n')
         (bin_dir / "curl").chmod(0o755)
         def catalog_row(tag, draft):
-            names = [f"chronicle-selfhost-{tag}.tar.gz" + suffix for suffix in ("", ".sha256", ".sha256.sig")]
+            names = [f"chronicle-selfhost-{tag}.tar.gz" + suffix for suffix in ("", ".sha256", ".sha256.sig", ".sha256.slh-dsa")]
             return dict(tag_name=tag, draft=draft, prerelease=False, assets=[
                 dict(name=name, browser_download_url=f"https://example.invalid/{tag}/{name}") for name in names])
         # Promotion publishes the draft only when installed servers would discover it in the
@@ -542,7 +550,7 @@ def test_release_promotion_uses_installed_key() -> None:
         draft = catalog_row(RELEASE_FIXTURE_VERSION, True)
         gh_calls = root / "gh-calls"
         env = dict(os.environ, ASSETS=str(root), RELEASE_CATALOG=json.dumps([[draft]]), GH_CALLS=str(gh_calls),
-                   PROMOTED=str(root / "promoted"), PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+                   PROMOTED=str(root / "promoted"), CHRONICLE_RELEASE_SLH_VERIFY_KEY=str(slh_pub), PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
         def promote():
             return subprocess.run(["bash", str(publisher / "scripts/publish-images.sh"), RELEASE_FIXTURE_VERSION, '--promote', str(result)],
                                  env=env, capture_output=True, text=True, timeout=15)

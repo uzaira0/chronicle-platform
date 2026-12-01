@@ -13,6 +13,7 @@ from unittest.mock import patch
 from chronicle_ops import release, dump
 from chronicle_ops.__main__ import argument_parser
 from test_restore import DUMP
+from slh_fixture import slh_sign
 
 
 def next_version(version):
@@ -629,6 +630,7 @@ class SignedDownloadTests(unittest.TestCase):
         self.fixture.signature.unlink()
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', RELEASE_SIGNER, '-f', str(self.root / key),
                         str(self.fixture.checksum)], check=True, capture_output=True)
+        slh_sign(self.root / 'fixture-slh-key', self.fixture.checksum)
 
     def assert_nothing_staged(self):
         from chronicle_ops.update import HANDOFF_FILE
@@ -660,7 +662,8 @@ class SignedDownloadTests(unittest.TestCase):
                                 (rsa_key, 'invalid installed release-signing.pub'),
                                 (two_keys, 'invalid installed release-signing.pub')):
             original = {path: path.read_bytes() for path in (self.archive, self.fixture.checksum, self.fixture.signature,
-                                                             self.fixture.host / 'release-signing.pub')}
+                                                             self.fixture.host / 'release-signing.pub',
+                                                             Path(str(self.fixture.checksum) + '.slh-dsa'))}
             change()
             with self.subTest(change.__name__):
                 with self.assertRaisesRegex(ValueError, message):
@@ -963,6 +966,17 @@ class UpgradeTransactionTests(unittest.TestCase):
         from chronicle_ops.reconcile import UPGRADE_LOCK
         self.assertFalse((self.state / UPGRADE_LOCK).exists())
         self.assertFalse(fence_path(self.state).exists())
+
+    def test_an_image_digest_different_from_the_manifest_stops_before_pull(self):
+        path = self.candidate.parent / 'release-manifest.json'
+        manifest = json.loads(path.read_text())
+        manifest['images']['backend'] = 'fixture/backend@sha256:' + 'b' * 64
+        path.write_text(json.dumps(manifest))
+        status, output, errors = self.upgrade()
+        self.assertNotEqual(0, status)
+        self.assertIn('manifest image inventory', errors + output)
+        self.assertFalse(any(args[:1] in (('pull',), ('stop',), ('down',)) for _, args in self.stack.calls))
+        self.assertFalse(self.dumps)
 
     def test_verified_update_dumps_after_writers_stop_then_commits_the_candidate(self):
         from chronicle_ops.envfile import read_env, value

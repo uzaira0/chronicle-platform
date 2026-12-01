@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from slh_fixture import slh_keygen, slh_sign
 from chronicle_ops import update
 from chronicle_ops.release import RELEASE_SIGNER
 
@@ -24,6 +25,7 @@ class KeyRotationTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
+        slh_keygen(self.folder / "slh-key", self.folder / "slh.pub")
         self.keys = {name: self.key(name) for name in ('installed', 'rotated', 'stranger')}
         (self.folder / ARCHIVE).write_bytes(b'fixture release archive\n')
         digest = subprocess.run(['shasum', '-a', '256', ARCHIVE], cwd=self.folder, capture_output=True, text=True,
@@ -47,7 +49,8 @@ class KeyRotationTests(unittest.TestCase):
     def assets(self, *, checksum_signer, endorsement_signer=None, namespace=update.KEY_ROTATION_NAMESPACE):
         self.sign(checksum_signer, self.folder / (ARCHIVE + '.sha256'), RELEASE_SIGNER,
                   self.folder / (ARCHIVE + '.sha256.sig'))
-        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig']
+        slh_sign(self.folder / 'slh-key', self.folder / (ARCHIVE + '.sha256'))
+        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig', ARCHIVE + '.sha256.slh-dsa']
         if endorsement_signer:
             endorsed = self.folder / update.ROTATED_KEY_ASSET
             endorsed.write_text(self.public('rotated') + '\n')
@@ -60,7 +63,7 @@ class KeyRotationTests(unittest.TestCase):
         return update.release_assets(release, ARCHIVE)
 
     def verify(self, assets):
-        return update.verify_download(self.folder, assets, self.public('installed'), directory=self.folder)
+        return update.verify_download(self.folder, assets, self.public('installed'), self.folder / 'slh.pub', directory=self.folder)
 
     def test_a_release_signed_by_the_installed_key_needs_no_endorsement(self):
         assets = self.assets(checksum_signer='installed')
@@ -94,12 +97,14 @@ class KeyRotationTests(unittest.TestCase):
         for name in (update.ROTATED_KEY_ASSET, update.ROTATION_ENDORSEMENT_ASSET):
             shutil.copy(output / name, self.folder / name)
         self.assertEqual([update.ROTATED_KEY_ASSET, update.ROTATION_ENDORSEMENT_ASSET], sorted(os.listdir(output)))
-        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig', update.ROTATED_KEY_ASSET, update.ROTATION_ENDORSEMENT_ASSET]
+        slh_sign(self.folder / 'slh-key', self.folder / (ARCHIVE + '.sha256'))
+        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig', ARCHIVE + '.sha256.slh-dsa', update.ROTATED_KEY_ASSET, update.ROTATION_ENDORSEMENT_ASSET]
         release = {'assets': [{'name': name, 'browser_download_url': 'https://example.invalid/' + name} for name in names]}
         self.assertEqual(self.public('rotated'), self.verify(update.release_assets(release, ARCHIVE)))
 
     def test_a_rotated_key_without_its_endorsement_asset_is_refused_before_download(self):
-        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig', update.ROTATED_KEY_ASSET]
+        slh_sign(self.folder / 'slh-key', self.folder / (ARCHIVE + '.sha256'))
+        names = [ARCHIVE, ARCHIVE + '.sha256', ARCHIVE + '.sha256.sig', ARCHIVE + '.sha256.slh-dsa', update.ROTATED_KEY_ASSET]
         release = {'assets': [{'name': name, 'browser_download_url': 'https://example.invalid/' + name} for name in names]}
         with self.assertRaisesRegex(ValueError, 'needs both'):
             update.release_assets(release, ARCHIVE)

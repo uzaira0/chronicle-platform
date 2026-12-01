@@ -73,7 +73,8 @@ def complete_manifest_fixture(bundle, images=None):
         path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
 
 
-def complete_update_fixture(root, version):
+def complete_update_fixture(root, version, slh_public_key=None):
+    import shutil
     import hashlib
     import tarfile
     root = Path(root)
@@ -83,6 +84,8 @@ def complete_update_fixture(root, version):
         with tarfile.open(archive_path) as archive:
             archive.extractall(folder)
         bundle = Path(folder) / name
+        if slh_public_key is not None:
+            shutil.copy2(slh_public_key, bundle / "selfhost/release-signing-slh-dsa.pub")
         complete_manifest_fixture(bundle)
         with tarfile.open(archive_path, 'w:gz') as archive:
             archive.add(bundle, arcname=name)
@@ -487,7 +490,11 @@ class ReleaseTests(unittest.TestCase):
                 bundle = Path(folder) / 'bundle'
                 previous = os.umask(umask)
                 try:
-                    builder['copy_bundle_inputs'](bundle, None, EveryPath(), source_root=root)
+                    from slh_fixture import slh_keygen
+                    from types import SimpleNamespace
+                    public = Path(folder) / 'slh.pub'
+                    slh_keygen(Path(folder) / 'fixture-slh-key', public)
+                    builder['copy_bundle_inputs'](bundle, SimpleNamespace(release_slh_verify_key=public), EveryPath(), source_root=root)
                 finally:
                     os.umask(previous)
                 return {path.relative_to(bundle).as_posix(): path.stat().st_mode & 0o7777
@@ -552,7 +559,10 @@ class ReleasePlatformTests(unittest.TestCase):
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         version = '2026.11.12'
         bundle = Path(folder) / ('chronicle-selfhost-' + version)
-        args = SimpleNamespace(source_revision='a' * 40, public_revision=None, inputs_tree='b' * 40,
+        from slh_fixture import slh_keygen
+        public = Path(folder) / 'slh.pub'
+        slh_keygen(Path(folder) / 'fixture-slh-key', public)
+        args = SimpleNamespace(release_slh_verify_key=public, source_revision='a' * 40, public_revision=None, inputs_tree='b' * 40,
                                source_date_epoch=1700000000, migrations=migration_hashes(ROOT))
         tracked = builder['tracked_source_paths'](ROOT) | {'selfhost/' + name for name in bundle_fixture_files(builder)}
         builder['copy_bundle_inputs'](bundle, args, tracked)

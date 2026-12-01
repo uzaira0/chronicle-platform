@@ -83,7 +83,13 @@ url = os.environ["CHRONICLE_RELEASES_URL"]
 read = getattr(update, "catalog_releases", None)
 releases = read(url) if read else update.fetch_published_releases()
 chosen = update.select_release(releases)
-assets = update.release_assets(chosen, "chronicle-selfhost-" + sys.argv[2] + ".tar.gz")
+archive = "chronicle-selfhost-" + sys.argv[2] + ".tar.gz"
+assets = update.release_assets(chosen, archive)
+required = [archive, archive + ".sha256", archive + ".sha256.sig"]
+if hasattr(update, "slh_signature"):
+    required.append(archive + ".sha256.slh-dsa")
+if [asset.name for asset in assets.all()][:len(required)] != required:
+    raise ValueError("installed updater did not request its required checksum signatures")
 print(json.dumps([chosen["tag_name"], [asset.url for asset in assets.all()]]))
 '''
 # The release's feed source (update.feed_releases, in releases from 2026.11.12) on the feed at argv[3].

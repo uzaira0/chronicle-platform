@@ -36,6 +36,7 @@ from selfhost_fixture import (FIXTURE_POSTGRES_PASSWORD, AnonymousVolumeWatch, a
 import test_restore_deployment as deployed
 import test_restore_schemas as schemas
 from test_forward_update import next_version
+from slh_fixture import slh_keygen, slh_sign
 
 
 class QuietHTTP(SimpleHTTPRequestHandler):
@@ -189,6 +190,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         bundle = output / name
         args = SimpleNamespace(source_revision='a' * 40, public_revision=None,
                                inputs_tree='b' * 40, source_date_epoch=1700000000,
+                               release_slh_verify_key=self.work / 'drill-slh-key.pub',
                                migrations=migration_hashes(source))
         tracked = builder['tracked_source_paths'](schemas.ROOT) | {
             'selfhost/' + name for name in bundle_fixture_files(builder)}
@@ -217,6 +219,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         checksum = self.http / checksum.name
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', release.RELEASE_SIGNER,
                         '-f', str(key), str(checksum)], check=True, capture_output=True)
+        slh_sign(self.work / 'drill-slh-key', checksum)
         return self.http / name
 
     def compose(self, directory, project, names, *args, **kwargs):
@@ -320,6 +323,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         migration.write_text('ALTER TABLE public.forward_drill_data ADD COLUMN migrated boolean DEFAULT true;\n')
         key = self.work / 'drill-signing-key'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True)
+        slh_keygen(self.work / 'drill-slh-key', self.work / 'drill-slh-key.pub')
         bundles = {version: self.build_bundle(version, source, key) for version, source in self.sources.items()}
         host = bundles[first] / 'selfhost'
         env = set_env_values((host / '.env.example').read_text(), {

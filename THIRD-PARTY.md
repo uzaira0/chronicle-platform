@@ -52,3 +52,8 @@ with unused packages removed.
 | Equal (`@eqds/tokens`, `@eqds/css`, `@eqds/react`, `@eqds/icons`) | Uzair Alam (project owner) | MIT | `chronicle-web/vendor/equal/`; provenance and LICENSE included there; private owner source, no upstream URL |
 
 The bundled Atkinson Hyperlegible and IBM Plex Mono fonts retain their SIL OFL 1.1 licenses.
+
+The self-host updater includes SLH-DSA 0.2.5 (LGPL-3.0-or-later) for offline
+signature verification. The unmodified Python wheel includes the library's
+source, COPYING and COPYING.LESSER. The adjacent requirements.txt records the
+PyPI digest. [Upstream source and release history](https://github.com/colinxu2020/slhdsa)

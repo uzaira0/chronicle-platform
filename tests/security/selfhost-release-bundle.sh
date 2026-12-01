@@ -46,6 +46,8 @@ git -C "$ROOT_DIR" archive --format=tar -o "${RUN_DIR}/committed-inputs.tar" "$S
   selfhost docker/init-db-roles.sql LICENSE THIRD-PARTY.md CHANGELOG.md SECURITY.md
 tar -xf "${RUN_DIR}/committed-inputs.tar" -C "$SOURCE_SNAPSHOT"
 /bin/rm -f -- "${RUN_DIR}/committed-inputs.tar"
+export CHRONICLE_RELEASE_SLH_VERIFY_KEY="$RUN_DIR/fixture-slh.pub"
+openssl genpkey -algorithm SLH-DSA-SHAKE-256s -out "$RUN_DIR/fixture-slh-key" -outpubkey "$CHRONICLE_RELEASE_SLH_VERIFY_KEY"
 run_builder() {
   GIT_WORK_TREE="$SOURCE_SNAPSHOT" GIT_OPTIONAL_LOCKS=0 "$BUILDER" "$@"
 }

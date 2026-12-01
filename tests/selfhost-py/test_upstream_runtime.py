@@ -500,10 +500,10 @@ class UpstreamRuntimeTests(unittest.TestCase):
     def test_update_discovers_highest_published_stable_release(self):
         from chronicle_ops import update
         from chronicle_ops.release import UPDATE_AVAILABLE_EXIT
-        def assets(version):  # discovery offers only a release whose three assets are published
+        def assets(version):  # discovery offers only a release whose required assets are published
             name = f'chronicle-selfhost-{version}.tar.gz'
             return [{'name': item, 'browser_download_url': 'https://example.org/' + item}
-                    for item in (name, name + '.sha256', name + '.sha256.sig')]
+                    for item in (name, name + '.sha256', name + '.sha256.sig', name + '.sha256.slh-dsa')]
         releases = [{'tag_name': version, 'draft': draft, 'prerelease': prerelease, 'assets': assets(version)}
                     for version, draft, prerelease in [('1.1.0', False, False), ('1.2.0', False, False),
                                                        ('2.0.0', True, False), ('3.0.0-rc.1', False, True)]]

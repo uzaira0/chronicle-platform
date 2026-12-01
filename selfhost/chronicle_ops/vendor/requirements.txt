@@ -1,0 +1,2 @@
+# Distributed unmodified in this directory for offline verification on Python 3.9 and newer.
+slh-dsa==0.2.5 --hash=sha256:9d8292a4b606085089fedbe526d26c8036e9a57da43b67ac3e97f44545e6bd9d

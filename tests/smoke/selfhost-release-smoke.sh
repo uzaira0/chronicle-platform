@@ -175,13 +175,13 @@ is_immutable_image() {
 }
 
 verify_release_signature() {
-  python3 - "$BUILDER" "$1" "$2" "$3" <<'PY_SIGNATURE'
+  python3 - "$BUILDER" "$@" <<'PY_SIGNATURE'
 from pathlib import Path
 import runpy
 import sys
-builder, checksum, signature, key = map(Path, sys.argv[1:])
+builder, checksum, signature, key, slh_signature, slh_key = map(Path, sys.argv[1:])
 helpers = runpy.run_path(str(builder))
-helpers['verify_release_signature'](checksum, signature, key)
+helpers['verify_release_signature'](checksum, signature, key, slh_signature, slh_key)
 print(helpers['SMOKE_ARCHIVE_HASH_FIELD'])
 PY_SIGNATURE
 }
@@ -193,8 +193,10 @@ for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$CADDY_IMAGE" ${BACKUP_IMAGE:+"
     fail "$image is not a digest reference; push it to a registry (e.g. localhost:5000) and pass name@sha256:..."
 done
 
-SMOKE_ARCHIVE_HASH_FIELD="$(verify_release_signature "$RELEASE_SHA256_FILE" "$RELEASE_SIGNATURE_FILE" "${CHRONICLE_RELEASE_VERIFY_KEY:-$ROOT_DIR/selfhost/release-signing.pub}")" ||
-  fail "candidate signature does not match the release verification key"
+SMOKE_ARCHIVE_HASH_FIELD="$(verify_release_signature "$RELEASE_SHA256_FILE" "$RELEASE_SIGNATURE_FILE" \
+  "${CHRONICLE_RELEASE_VERIFY_KEY:-$ROOT_DIR/selfhost/release-signing.pub}" "$RELEASE_SHA256_FILE.slh-dsa" \
+  "${CHRONICLE_RELEASE_SLH_VERIFY_KEY:-$ROOT_DIR/selfhost/release-signing-slh-dsa.pub}")" ||
+  fail "candidate release signature verification failed"
 release_metadata="$(python3 - "$BUILDER" "$RELEASE_ARCHIVE" "$RELEASE_SHA256_FILE" <<'PY_ARCHIVE'
 from pathlib import Path
 import runpy

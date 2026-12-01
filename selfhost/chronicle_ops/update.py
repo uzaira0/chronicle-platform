@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import json
 import os
+from . import slh_signature
 from .dump import file_sha256
 from .release import RELEASE_SIGNER, RELEASES_DIRECTORY, UPDATE_AVAILABLE_EXIT, FRESH_INSTALL_REQUIRED, releases_root, UPGRADE_FROM_MINIMUM, require_upgrade, free_disk_floor, parse_version, read_manifest, require_current_owner
 from .envfile import read_env, value
@@ -199,12 +200,13 @@ class ReleaseAssets:
     archive: ReleaseAsset
     checksum: ReleaseAsset
     signature: ReleaseAsset
+    slh_signature: ReleaseAsset
     rotated_key: "ReleaseAsset | None" = None
     endorsement: "ReleaseAsset | None" = None
 
     def all(self) -> tuple[ReleaseAsset, ...]:
         rotation = (self.rotated_key, self.endorsement) if self.rotated_key and self.endorsement else ()
-        return (self.archive, self.checksum, self.signature, *rotation)
+        return (self.archive, self.checksum, self.signature, self.slh_signature, *rotation)
 
 
 def release_assets(release, archive_name) -> ReleaseAssets:
@@ -216,7 +218,7 @@ def release_assets(release, archive_name) -> ReleaseAssets:
     def asset(name: str) -> ReleaseAsset:
         matches = [a for a in rows if a.get("name") == name]
         if len(matches) != 1 or not matches[0].get("browser_download_url"):
-            kind = "release signature asset" if name == signature_name else "release asset"
+            kind = "release signature asset" if name in (signature_name, checksum_name + slh_signature.SUFFIX) else "release asset"
             raise ValueError(f"missing or ambiguous {kind}: {name}")
         return ReleaseAsset(name=name, url=matches[0]["browser_download_url"])
     def optional(name: str) -> "ReleaseAsset | None":
@@ -225,7 +227,7 @@ def release_assets(release, archive_name) -> ReleaseAssets:
     if bool(rotated_key) != bool(endorsement):
         raise ValueError(f"a key rotation needs both {ROTATED_KEY_ASSET} and {ROTATION_ENDORSEMENT_ASSET}")
     return ReleaseAssets(archive=asset(archive_name), checksum=asset(checksum_name), signature=asset(signature_name),
-                         rotated_key=rotated_key, endorsement=endorsement)
+                         slh_signature=asset(checksum_name + slh_signature.SUFFIX), rotated_key=rotated_key, endorsement=endorsement)
 
 
 def ssh_verifies(message, signature, key, namespace, directory):
@@ -258,7 +260,7 @@ def endorsed_key(asset_root, assets: ReleaseAssets, key, directory):
     return rotated
 
 
-def verify_download(asset_root, assets: ReleaseAssets, key, *, directory):
+def verify_download(asset_root, assets: ReleaseAssets, key, slh_public_key, *, directory):
     """Verify the checksum signature and the archive; return the key that signed the release: the
     installed key, or a rotated key the installed key endorsed (the bundle must then ship it)."""
     checksum = asset_root / assets.checksum.name
@@ -268,6 +270,7 @@ def verify_download(asset_root, assets: ReleaseAssets, key, *, directory):
         signer = endorsed_key(asset_root, assets, key, directory)
         if signer is None or not ssh_verifies(checksum, signature, signer, RELEASE_SIGNER, directory):
             raise ValueError("invalid release signature; nothing extracted or executed")
+    slh_signature.verify(checksum, asset_root / assets.slh_signature.name, slh_public_key)
     # Restrict the checksum file to exactly this archive, then verify it in-process:
     # Use the same stdlib hash on Linux and macOS.
     entry = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]" + re.escape(assets.archive.name) + r"\n?",
@@ -294,7 +297,7 @@ def download_assets(assets: ReleaseAssets, asset_root):
             try:
                 curl(asset.url, output, MAX_ARCHIVE_BYTES if asset == assets.archive else MAX_METADATA_BYTES)
             except subprocess.CalledProcessError:
-                if asset == assets.signature:
+                if asset in (assets.signature, assets.slh_signature):
                     raise ValueError("missing or unavailable release signature; nothing extracted or executed")
                 raise
             output.flush()
@@ -437,7 +440,7 @@ def feed_tags(feed):
 
 
 def feed_releases(url):
-    """The same catalog rows the API returns, built from the releases feed: each release's three
+    """The same catalog rows the API returns, built from the releases feed: each release's
     assets sit at GitHub's fixed download path, and their signature is still verified. The path is
     asked for under RELEASES_REPOSITORY; after a rename GitHub redirects it like the feed itself."""
     feed = curl(url, max_bytes=MAX_CATALOG_BYTES).decode("utf-8", errors="replace")
@@ -446,7 +449,7 @@ def feed_releases(url):
         archive = f"chronicle-selfhost-{tag.removeprefix('v')}.tar.gz"
         releases.append({"tag_name": tag, "draft": False, FEED_ROW: True, "assets": [
             dict(name=name, browser_download_url=f"https://github.com/{RELEASES_REPOSITORY}/releases/download/{quote(tag)}/{quote(name)}")
-            for name in (archive, archive + ".sha256", archive + ".sha256.sig")]})
+            for name in (archive, archive + ".sha256", archive + ".sha256.sig", archive + ".sha256" + slh_signature.SUFFIX)]})
     if not releases:
         raise ValueError("release feed lists no releases")
     return releases
@@ -502,9 +505,13 @@ def apply_update(selfhost, settings, assets, version, current):
     staged = False
     try:
         download_assets(assets, directory)
-        signer = verify_download(directory, assets, key, directory=directory)
+        slh_key = selfhost / slh_signature.PUBLIC_KEY
+        signer = verify_download(directory, assets, key, slh_key, directory=directory)
         extracted = extract_release(directory / assets.archive.name,
                                     f'chronicle-selfhost-{version}', version)
+        candidate_slh_key = extracted / 'selfhost' / slh_signature.PUBLIC_KEY
+        if slh_signature.public_key(candidate_slh_key).digest() != slh_signature.public_key(slh_key).digest():
+            raise ValueError('release does not ship the installed SLH-DSA trust anchor; nothing executed')
         if signer != key:
             require_bundled_key(extracted, signer)
             print('The release signing key changed; the installed key endorsed the new one, which this '

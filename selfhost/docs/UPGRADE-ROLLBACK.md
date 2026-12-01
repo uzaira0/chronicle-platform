@@ -86,21 +86,23 @@ supported installed release's own discovery is run on the catalog it will publis
 A host that reaches GitHub only through a proxy does this once, for the update to 2026.11.12 or
 later; every update after it is run by the newer release and uses the proxy:
 
-1. On any machine that can reach GitHub, download the new release's three assets from its GitHub
-   release page: `chronicle-selfhost-<version>.tar.gz`, `.tar.gz.sha256` and `.tar.gz.sha256.sig`.
+1. On any machine that can reach GitHub, download the archive and checksum with their detached signatures.
+   A dual-signed release includes both `.sha256.sig` and `.sha256.slh-dsa`.
 2. Put them on an HTTP or HTTPS server that the Chronicle host reaches directly, without the proxy
    (an internal web server; for HTTPS its certificate must be trusted by the host's `curl`), and
-   beside them a `releases.json` that names them, as below (here for 2026.11.12 at
-   `https://mirror.example.internal/chronicle/`):
+   beside them a `releases.json` that names them. Replace the example version `2099.1.2`
+   and mirror URL throughout this file.
 
    ```json
-   [{"tag_name": "2026.11.12", "draft": false, "prerelease": false, "assets": [
-     {"name": "chronicle-selfhost-2026.11.12.tar.gz",
-      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2026.11.12.tar.gz"},
-     {"name": "chronicle-selfhost-2026.11.12.tar.gz.sha256",
-      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2026.11.12.tar.gz.sha256"},
-     {"name": "chronicle-selfhost-2026.11.12.tar.gz.sha256.sig",
-      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2026.11.12.tar.gz.sha256.sig"}]}]
+   [{"tag_name": "2099.1.2", "draft": false, "prerelease": false, "assets": [
+     {"name": "chronicle-selfhost-2099.1.2.tar.gz",
+      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2099.1.2.tar.gz"},
+     {"name": "chronicle-selfhost-2099.1.2.tar.gz.sha256",
+      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2099.1.2.tar.gz.sha256"},
+     {"name": "chronicle-selfhost-2099.1.2.tar.gz.sha256.sig",
+      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2099.1.2.tar.gz.sha256.sig"},
+     {"name": "chronicle-selfhost-2099.1.2.tar.gz.sha256.slh-dsa",
+      "browser_download_url": "https://mirror.example.internal/chronicle/chronicle-selfhost-2099.1.2.tar.gz.sha256.slh-dsa"}]}]
    ```
 
 3. Run the update with that file as the catalog:
@@ -109,8 +111,7 @@ later; every update after it is run by the newer release and uses the proxy:
    CHRONICLE_RELEASES_URL=https://mirror.example.internal/chronicle/releases.json ./chronicle update
    ```
 
-The mirror needs no trust: the archive is still verified against the installed
-`release-signing.pub` before anything is extracted or run.
+The installed updater verifies the download with its own trusted keys before extraction.
 
 Release downloads and image pulls each have a 600-second transfer deadline by default.
 On a slow connection, set `CHRONICLE_TRANSFER_TIMEOUT_SECONDS` to a positive integer
@@ -255,31 +256,40 @@ trust it.
 
 ### Release signatures and key rotation
 
-Release checksums are signed in the `chronicle-release` SSH namespace. The publisher
-requires the private key at `~/.config/chronicle/release-signing-key`, or the path set by
-`CHRONICLE_RELEASE_SIGNING_KEY`; it uploads the detached `.sha256.sig` alongside the
-archive and checksum. Every new bundle contains the public key. Verify the downloaded checksum with an independently trusted public key before extraction.
+The enrolled SLH-DSA public key is `selfhost/release-signing-slh-dsa.pub`.
+The encrypted private key is kept on the signing machine at
+`~/.config/chronicle/release-signing-slh-dsa.key`. On macOS, the publisher
+reads the passphrase from the login Keychain generic-password item with service
+`chronicle-release-slh-dsa-passphrase` and account `id -un`. The Keychain
+must be unlocked and allow the signing account to read the item unattended.
+Override the service or account with `CHRONICLE_RELEASE_SLH_KEYCHAIN_SERVICE`
+or `CHRONICLE_RELEASE_SLH_KEYCHAIN_ACCOUNT`. An already-open descriptor in
+`CHRONICLE_RELEASE_SLH_PASSPHRASE_FD` takes precedence and also works on
+other systems. Only its number goes in the environment. Unattended signing with
+an encrypted key stops if neither source can supply its passphrase. The publisher accepts
+`CHRONICLE_RELEASE_SLH_SIGNING_KEY` and `CHRONICLE_RELEASE_SLH_VERIFY_KEY`
+to select the private key and its independently trusted public PEM.
 
-For manual verification, download all three assets and use your installed public key:
+The publisher signs the exact bytes of the archive's checksum file twice. The
+`.sha256.sig` signature uses Ed25519 in the `chronicle-release` SSH namespace.
+The `.sha256.slh-dsa` signature uses SLH-DSA-SHAKE-256s, the compact SHAKE parameter set at
+FIPS 205 security category 5. Its detached signature adds 29,792 bytes per release. The
+authenticated archive contains the manifest with each container image's digest.
 
-```bash
-(
-  set -euo pipefail
-  printf 'chronicle-release %s\n' "$(cat /path/to/current/selfhost/release-signing.pub)" > allowed_signers
-  ssh-keygen -Y verify -f allowed_signers -I chronicle-release -n chronicle-release \
-    -s chronicle-selfhost-<new-version>.tar.gz.sha256.sig \
-    < chronicle-selfhost-<new-version>.tar.gz.sha256
-  sha256sum -c chronicle-selfhost-<new-version>.tar.gz.sha256
-)
-```
+Installations running 2026.11.2, 2026.11.12, 2026.11.16 or 2026.11.28 use
+their installed Ed25519 key to authenticate the first dual-signed release during
+`./chronicle update`. That first update establishes the SLH-DSA public key for
+subsequent updates. From then on both signatures must verify. Guarded rollback
+can still use the retained previous installation. Rolling back to one of those
+four versions restores its Ed25519-only updater.
 
-Proceed to extraction only if both commands succeed. For a first installation, the public
-key ships in the bundle. Follow [Quick start](../README.md#quick-start) to extract only the
-key and run `ssh-keygen -lf release-signing.pub -E sha256`. Compare its fingerprint with
-the one the maintainer sent separately, by email or message from your study's Chronicle
-contact. If it differs, stop. Do not install. Only the fingerprint comes separately.
+For a manual download, follow the [Quick start](../README.md#quick-start) to
+check both signatures and the archive before extraction. If the installed release
+already supports both signatures, its `selfhost/release-signing.pub` and
+`selfhost/release-signing-slh-dsa.pub` are trusted public keys for that procedure.
+For a first install, obtain both public keys independently.
 
-A changed signing key needs no operator step on 2026.11.12 and later. A release signed by a new
+A changed Ed25519 signing key needs no operator step on 2026.11.12 and later. A release signed by a new
 key carries two extra assets: `release-signing.pub`, the new key, and `release-signing.pub.sig`,
 the installed key's signature over it in the separate `chronicle-release-key` namespace.
 `./chronicle update` accepts the new key only through that signature, verifies the checksum with

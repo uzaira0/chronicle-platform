@@ -372,7 +372,7 @@ image-signing key, then verifies the registry copies with the public key. The ke
 pinned key is the trust anchor, as for the SSH release signature.
 
 The two Sigstore bundles per image ship in the release under `selfhost/image-signatures/`, named in
-`release-manifest.json` (`image_signatures`) and covered by the signed checksum. `./chronicle update`
+`release-manifest.json` (`image_signatures`) and covered by both signatures on the archive checksum in dual-signed releases. `./chronicle update`
 checks them offline before it pulls (`selfhost/chronicle_ops/image_signatures.py`: the DSSE signature
 verifies with the shipped key through openssl, the predicate is the right one, and the statement names
 exactly the pinned digest); a release from before 2026.11.12 ships none and updates as before. Anyone can

@@ -308,7 +308,7 @@ def cleanup_releases(parent, state, apply=False, rollback_target=None):
         print(f"{'Removing' if apply else 'Would remove'} {path} and its archive/checksum/signature")
         if apply:
             shutil.rmtree(path)
-            for suffix in (".tar.gz", ".tar.gz.sha256", ".tar.gz.sha256.sig"):
+            for suffix in (".tar.gz", ".tar.gz.sha256", ".tar.gz.sha256.sig", ".tar.gz.sha256.slh-dsa"):
                 path.with_name(path.name + suffix).unlink(missing_ok=True)
             wrapper = path.parent
             if is_staging_directory(wrapper) and not any(wrapper.iterdir()):

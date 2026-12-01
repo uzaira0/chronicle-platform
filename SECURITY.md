@@ -4,30 +4,18 @@ Chronicle handles research participant data.
 
 ## Self-host release signing key
 
-The public key ships in the bundle at `selfhost/release-signing.pub`.
-The Ed25519 release key has fingerprint
-`SHA256:PuOdejZ2d1CQgrWEF/tf95asMPC5RnsbCidg1PB6VSo`.
-Only the fingerprint must come separately from the maintainer, by email or message from
-your study's Chronicle contact. Replace `<version>` with the release version in the file name.
-Extract only the key and show its fingerprint:
+Dual-signed releases authenticate the archive checksum with Ed25519 and
+SLH-DSA-SHAKE-256s. Before a first installation obtain the two public keys from
+your study's Chronicle contact through an independently trusted channel. The
+Ed25519 fingerprint is `SHA256:PuOdejZ2d1CQgrWEF/tf95asMPC5RnsbCidg1PB6VSo`.
+Verify both signatures and the archive as described in [Quick start](selfhost/README.md#quick-start).
 
-```bash
-set -e
-tar -xzOf chronicle-selfhost-<version>.tar.gz chronicle-selfhost-<version>/selfhost/release-signing.pub > release-signing.pub
-ssh-keygen -lf release-signing.pub -E sha256
-```
-
-Compare it with the fingerprint the maintainer sent separately.
-If it differs, stop. Do not install. If it matches, follow the signature and checksum steps
-in [Quick start](selfhost/README.md#quick-start) before extracting the rest of the bundle.
-Setup also prints the installed fingerprint.
-
-The maintainer rotates the key with `scripts/endorse-release-key.sh`, which signs the new public
-key with the old one (namespace `chronicle-release-key`); both files are uploaded with each release
-the new key signs. An installed server (2026.11.12 or later) follows the rotation in
-`./chronicle update` with no step of its own; see
-[upgrade and rollback](selfhost/docs/UPGRADE-ROLLBACK.md). A first installation still compares
-the fingerprint of the key in the bundle with the one the maintainer sent separately.
+Releases through 2026.11.28 authenticate their next update with Ed25519 alone.
+The first dual-signed release installs the SLH-DSA public key for future updates.
+The maintainer can rotate the Ed25519 key using `scripts/endorse-release-key.sh`.
+The installed key signs its successor in the `chronicle-release-key` namespace.
+The [upgrade and rollback guide](selfhost/docs/UPGRADE-ROLLBACK.md#release-signatures-and-key-rotation)
+describes the transition and rollback behavior.
 
 ## Reporting a vulnerability
 

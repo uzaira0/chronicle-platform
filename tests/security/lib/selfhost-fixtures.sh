@@ -113,7 +113,7 @@ if [[ -n "${CURL_FIXTURE_INTERRUPT_NAME:-}" && "$name" == "$CURL_FIXTURE_INTERRU
   exit 130
 fi
 case "$url" in
-  https://updates.invalid/latest.json|https://updates.invalid/*.sha256|https://updates.invalid/*.sig|https://updates.invalid/*.tar.gz)
+  https://updates.invalid/latest.json|https://updates.invalid/*.sha256|https://updates.invalid/*.sig|https://updates.invalid/*.slh-dsa|https://updates.invalid/*.tar.gz)
     output=""
     while (($#)); do
       case "$1" in -o|--output) output="$2"; break ;; esac
@@ -158,7 +158,9 @@ manifest = {"release_version": version}
 if revision:
     manifest["source_revision"] = revision
 with tarfile.open(archive_path, "w:gz") as archive:
-    files = [(name + "/selfhost/chronicle", stub, 0o755), (name + "/CHANGELOG.md", changelog, 0o644)]
+    template = f"RELEASE_VERSION={version}\nCHRONICLE_STATE_DIR=.\nCOMPOSE_PROJECT_NAME=fixture\nCOMPOSE_FILE=docker-compose.yml\n"
+    files = [(name + "/selfhost/chronicle", stub, 0o755), (name + "/CHANGELOG.md", changelog, 0o644),
+             (name + "/selfhost/.env.example", template.encode(), 0o644)]
     if mode != "missing-manifest":
         files.append((name + "/release-manifest.json", json.dumps(manifest).encode(), 0o644))
     if mode == "traversal":
@@ -173,7 +175,7 @@ with tarfile.open(archive_path, "w:gz") as archive:
 digest = hashlib.sha256(archive_path.read_bytes()).hexdigest() if mode != "corrupt" else "0" * 64
 archive_path.with_suffix(".gz.sha256").write_text(f"{digest}  {archive_path.name}\n", encoding="ascii")
 assets = [{"name": filename, "browser_download_url": f"https://updates.invalid/{filename}"}
-          for filename in (archive_path.name, archive_path.name + ".sha256", archive_path.name + ".sha256.sig")]
+          for filename in (archive_path.name, archive_path.name + ".sha256", archive_path.name + ".sha256.sig", archive_path.name + ".sha256.slh-dsa")]
 (root / "latest.json").write_text(json.dumps([{"tag_name": latest, "assets": assets, "body": body, "draft": False, "prerelease": False}]))
 PY
 }
@@ -182,6 +184,8 @@ prepare_update_signer() {
   local run_dir="$1" installed_selfhost="$2"
   ssh-keygen -q -t ed25519 -N '' -f "$run_dir/fixture-signing-key"
   cp "$run_dir/fixture-signing-key.pub" "$installed_selfhost/release-signing.pub"
+  selfhost_python -c 'import sys; from slh_fixture import slh_keygen; slh_keygen(*sys.argv[1:])' \
+    "$run_dir/fixture-slh-key" "$installed_selfhost/release-signing-slh-dsa.pub"
 }
 
 sign_update_fixture() {
@@ -198,6 +202,7 @@ PY
   checksum="$run_dir/http/chronicle-selfhost-$version.tar.gz.sha256"
   rm -f -- "$checksum.sig"
   ssh-keygen -q -Y sign -n "$release_signer" -f "$run_dir/fixture-signing-key" "$checksum"
+  selfhost_python -c 'import sys; from slh_fixture import slh_sign; slh_sign(*sys.argv[1:])' "$run_dir/fixture-slh-key" "$checksum"
 }
 
 write_selfhost_setup_answers() {

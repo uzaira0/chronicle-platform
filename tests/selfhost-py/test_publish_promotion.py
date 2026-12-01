@@ -31,6 +31,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from host_tools import modern_bash
+from slh_fixture import slh_keygen, slh_sign
 import test_publish_discovery
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -167,7 +168,7 @@ class GitHubApi:
 class Promotion:
     """The publisher checkout, the signed candidate the draft holds, and the fixture tools."""
 
-    def __init__(self, root, migrations=None, release=VERSION):
+    def __init__(self, root, migrations=None, release=VERSION, bundled_slh_key=None):
         self.root, self.release = Path(root), release
         self.builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         self.checkout, self.public = self.root / 'checkout', self.root / 'public.git'
@@ -180,7 +181,7 @@ class Promotion:
         assert draft['draft'] is True and draft['tag_name'] == VERSION
         draft.update(tag_name=self.release, name=self.release)  # the tag as the draft was cut; its assets drop a leading v
         self.api = GitHubApi([row for row in self.catalog[0] if row['draft'] is False])
-        self.environment = self.make_candidate()
+        self.environment = self.make_candidate(bundled_slh_key)
 
     def make_checkout(self):
         """A repository with the tag of every release the ledger records, each holding what this
@@ -213,6 +214,7 @@ class Promotion:
         shutil.copytree(ROOT / 'scripts', self.checkout / 'scripts', ignore=ignore)
         for name in (*LAYOUT, 'selfhost/published-migrations.json', 'selfhost/image-signing.pub'):
             shutil.copy2(ROOT / name, self.checkout / name)
+        slh_keygen(self.root / 'release-slh-key', self.checkout / 'selfhost/release-signing-slh-dsa.pub')
         # What a cut needs from its checkout before it asks GitHub anything: a changelog entry for
         # the release and the committed image-signing public key. publish.sh is the stub above.
         (self.checkout / 'CHANGELOG.md').write_text(CHANGELOG)
@@ -226,7 +228,7 @@ class Promotion:
         git(self.checkout, 'remote', 'add', 'public', str(self.public))
         return revision
 
-    def make_candidate(self):
+    def make_candidate(self, bundled_slh_key):
         builder, root = self.builder, self.root
         key = root / 'release-key'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True, capture_output=True, timeout=10)
@@ -243,12 +245,15 @@ class Promotion:
         with tarfile.open(archive, 'w:gz') as source:
             builder['add_to_tar'](source, manifest, f'{bundle}/release-manifest.json', 0)
             builder['add_to_tar'](source, Path(str(key) + '.pub'), f'{bundle}/selfhost/release-signing.pub', 0)
+            builder['add_to_tar'](source, bundled_slh_key or self.checkout / 'selfhost/release-signing-slh-dsa.pub',
+                                  f'{bundle}/selfhost/release-signing-slh-dsa.pub', 0)
             builder['add_to_tar'](source, cli, f'{bundle}/selfhost/chronicle', 0)
             source.add(ROOT / 'selfhost/chronicle_ops', f'{bundle}/selfhost/chronicle_ops',
                        filter=lambda member: None if '__pycache__' in member.name else member)
         Path(str(archive) + '.sha256').write_text(f'{builder["sha256"](archive)}  {archive.name}\n')
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', builder['RELEASE_SIGNER'], '-f', str(key), str(archive) + '.sha256'],
                        check=True, capture_output=True, timeout=10)
+        slh_sign(root / 'release-slh-key', Path(str(archive) + '.sha256'))
         evidence = dict(status='passed', **{builder['SMOKE_ARCHIVE_HASH_FIELD']: builder['sha256'](archive)},
                         **builder['SMOKE_REQUIRED_EVIDENCE'])
         (root / 'result.txt').write_text(''.join(f'{name}={value}\n' for name, value in evidence.items()))
@@ -265,6 +270,7 @@ class Promotion:
             tool.chmod(0o755)
         return dict(os.environ, ASSETS=str(root), RELEASE_CATALOG=json.dumps(self.catalog), GH_CALLS=str(root / 'gh-calls'),
                     PROMOTED=str(root / 'promoted'), CHRONICLE_RELEASE_VERIFY_KEY=str(key) + '.pub',
+                    CHRONICLE_RELEASE_SLH_VERIFY_KEY=str(self.checkout / 'selfhost/release-signing-slh-dsa.pub'),
                     PATH=str(tools) + os.pathsep + os.environ['PATH'])
 
     def promote(self, mode='intact', **environment):
@@ -278,6 +284,7 @@ class Promotion:
         every local prerequisite of a cut in place (registry token, keys, tools, a clean tree, a
         changelog entry). A cut that its gate lets through stops at the publish.sh stub."""
         environment = dict(self.environment, RELEASE_CATALOG=json.dumps([rows]),
+                           CHRONICLE_RELEASE_SLH_SIGNING_KEY=str(self.root / 'release-slh-key'),
                            CHRONICLE_RELEASE_SIGNING_KEY=str(self.root / 'release-key'),
                            CHRONICLE_IMAGE_SIGNING_KEY=str(self.root / 'release-key'))
         environment.pop('GHCR_TOKEN', None)
@@ -760,6 +767,16 @@ class PromotionRecoveryTests(PromotionFixture):
         (promotion.root / 'promoted').write_text('published by a run that did not record it\n')
         return promotion
 
+    def test_a_validly_signed_release_with_a_different_bundled_slh_key_stays_a_draft(self):
+        with tempfile.TemporaryDirectory() as directory:
+            public = Path(directory) / 'different.pub'
+            slh_keygen(Path(directory) / 'different-key', public)
+            promotion = self.promotion(bundled_slh_key=public)
+        result = promotion.promote()
+        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('does not ship the trusted SLH-DSA public key', result.stderr)
+        self.assertFalse(promotion.promoted)
+
     def test_a_public_release_missing_from_the_ledger_is_verified_and_recorded(self):
         promotion = self.public_and_unrecorded()
         before = self.recorded(promotion)
@@ -781,10 +798,15 @@ class PromotionRecoveryTests(PromotionFixture):
         before = promotion.ledger.read_bytes()
         other = promotion.root / 'other-key'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(other)], check=True, capture_output=True, timeout=10)
-        result = promotion.promote(CHRONICLE_RELEASE_VERIFY_KEY=str(other) + '.pub')
-        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(before, promotion.ledger.read_bytes())
-        self.assertIsNone(self.tag(promotion))
+        other_slh_pub = promotion.root / 'other-slh-key.pub'
+        slh_keygen(promotion.root / 'other-slh-key', other_slh_pub)
+        for override in ({'CHRONICLE_RELEASE_VERIFY_KEY': str(other) + '.pub'},
+                         {'CHRONICLE_RELEASE_SLH_VERIFY_KEY': str(other_slh_pub)}):
+            with self.subTest(key=next(iter(override))):
+                result = promotion.promote(**override)
+                self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(before, promotion.ledger.read_bytes())
+                self.assertIsNone(self.tag(promotion))
         smoke = promotion.root / 'result.txt'
         field = promotion.builder['SMOKE_ARCHIVE_HASH_FIELD']
         smoke.write_text(''.join(f'{field}={"0" * 64}\n' if line.startswith(field + '=') else line

@@ -48,7 +48,8 @@ def uploaded_assets(version):
     following = script[script.index(create):].split('\n', 2)[1]
     assert '"$bundle" "$bundle.sha256" "$bundle.sha256.sig"' in following, following
     archive = f'chronicle-selfhost-{version}.tar.gz'
-    return [archive, archive + '.sha256', archive + '.sha256.sig', 'sca-evidence.json']
+    assert '"$bundle.sha256.slh-dsa"' in following, following
+    return [archive, archive + '.sha256', archive + '.sha256.sig', archive + '.sha256.slh-dsa', 'sca-evidence.json']
 
 
 def published_catalog(version):
@@ -84,20 +85,22 @@ class PublishDiscoveryTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_every_supported_release_discovers_the_release_being_published(self):
-        version = next_release()
+        version = '9999.1.1'  # Exercise every shipped updater, including the latest signed release.
         catalog = published_catalog(version)
-        expected = [version, [f'https://github.com/uzaira0/chronicle-platform/releases/download/{version}/chronicle-selfhost-{version}.tar.gz{suffix}'
-                              for suffix in ('', '.sha256', '.sha256.sig')]]
-        self.assertEqual(expected, self.discover(ROOT / 'selfhost', catalog, version))
+        urls = [f'https://github.com/uzaira0/chronicle-platform/releases/download/{version}/chronicle-selfhost-{version}.tar.gz{suffix}'
+                for suffix in ('', '.sha256', '.sha256.sig', '.sha256.slh-dsa')]
+        self.assertEqual([version, urls], self.discover(ROOT / 'selfhost', catalog, version))
         tags = supported_tags(version)
-        self.assertIn('2026.11.2', tags, 'run `git fetch --tags`: discovery must be checked against every supported release')
+        legacy = {'2026.11.2', '2026.11.12', '2026.11.16', '2026.11.28'}
+        self.assertTrue(legacy.issubset(tags), 'fetch the four supported Ed25519-only tags')
         for tag in tags:
             with self.subTest(installed=tag), tempfile.TemporaryDirectory() as folder:
                 archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', tag, 'selfhost/chronicle_ops'],
                                          capture_output=True, check=True).stdout
                 with tarfile.open(fileobj=io.BytesIO(archive)) as members:
                     members.extractall(folder, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
-                self.assertEqual(expected, self.discover(Path(folder) / 'selfhost', catalog, version))
+                self.assertEqual([version, urls[:3] if tag in legacy else urls],
+                                 self.discover(Path(folder) / 'selfhost', catalog, version))
 
 
 def load_checker():
@@ -248,8 +251,11 @@ class PromotionCatalogTests(unittest.TestCase):
                 with self.subTest(installed=installed):
                     tag, urls = checker.discovered(package, url, version)
                     self.assertEqual(version, tag)
+                    suffixes = ('', '.sha256', '.sha256.sig')
+                    if installed == 'this tree':
+                        suffixes += ('.sha256.slh-dsa',)
                     self.assertEqual([f'https://mirror.example.internal/chronicle/chronicle-selfhost-{version}.tar.gz{suffix}'
-                                      for suffix in ('', '.sha256', '.sha256.sig')], urls)
+                                      for suffix in suffixes], urls)
 
     def test_promotion_runs_the_check_before_publishing_the_draft(self):
         script = (ROOT / 'scripts/publish-images.sh').read_text()

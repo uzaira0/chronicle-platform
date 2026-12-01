@@ -24,6 +24,7 @@ SELFHOST = ROOT / "selfhost"
 sys.path.insert(0, str(SELFHOST))
 from chronicle_ops.release import ANDROID_COMPATIBILITY, PLATFORM_KEY, RELEASE_PLATFORM, RELEASE_SIGNER, UPGRADE_FROM_MINIMUM, UPGRADE_FLOOR_KEY, parse_version, read_manifest, require_migration_inventory
 from chronicle_ops.migrations import MIGRATIONS_KEY, require_database_volume_continuity, require_immutable_migrations
+from chronicle_ops import slh_signature
 from chronicle_ops.image_signatures import KINDS as SIGNATURE_KINDS, SIGNATURES_KEY, verify_release_images
 from chronicle_ops.images import IMAGE_INPUTS_KEY, INPUTS_TREE_LABEL, SOURCE_IMAGES, archive_source, bundle_images, source_inputs_tree
 
@@ -77,6 +78,7 @@ def parse_args() -> argparse.Namespace:
     # Directory with <component>.signature.sigstore.json and <component>.provenance.sigstore.json for
     # every first-party image (scripts/publish-images.sh, cosign sign/attest); they ship in the bundle.
     parser.add_argument("--image-signatures", type=Path)
+    parser.add_argument("--release-slh-verify-key", type=Path, default=os.environ.get("CHRONICLE_RELEASE_SLH_VERIFY_KEY"))
     return parser.parse_args()
 
 
@@ -92,7 +94,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_release_signature(checksum: Path, signature: Path, public_key: Path) -> None:
+def verify_release_signature(checksum, signature, public_key, slh_signature_file, slh_public_key) -> None:
     with tempfile.TemporaryDirectory(prefix="chronicle-release-signature-") as directory:
         allowed = Path(directory) / "allowed_signers"
         allowed.write_text(f"{RELEASE_SIGNER} {public_key.read_text().strip()}\n")
@@ -103,6 +105,23 @@ def verify_release_signature(checksum: Path, signature: Path, public_key: Path) 
                 stdin=message, capture_output=True, timeout=30)
         if result.returncode:
             fail("invalid release signature")
+    try:
+        slh_signature.verify(checksum, slh_signature_file, slh_public_key)
+    except (OSError, ValueError) as error:
+        fail(str(error))
+
+
+def require_archive_slh_key(source, version, trusted_key):
+    """Ed25519-only installed launchers adopt this authenticated key on their first update."""
+    name = f"chronicle-selfhost-{version}/selfhost/{slh_signature.PUBLIC_KEY}"
+    matches = [member for member in source.getmembers() if member.name == name]
+    if len(matches) == 1 and matches[0].isfile() and matches[0].size <= 4096:
+        with source.extractfile(matches[0]) as bundled, tempfile.NamedTemporaryFile() as copy:
+            copy.write(bundled.read())
+            copy.flush()
+            if slh_signature.public_key(copy.name).digest() == slh_signature.public_key(trusted_key).digest():
+                return
+    fail("the archive does not ship the trusted SLH-DSA public key")
 
 
 def require_archive_checksum(archive: Path, checksum: Path) -> None:
@@ -381,6 +400,8 @@ def operator_files(selfhost=SELFHOST):
         "restore.sh",
         "restore-continuity.version",
         "chronicle_ops/restore-session.properties",
+        "chronicle_ops/vendor/" + slh_signature.WHEEL,
+        "chronicle_ops/vendor/requirements.txt",
         "chronicle_ops/restore-table-policy.json",
         "rotate-secret.sh",
         "rotation-http.sh",
@@ -425,6 +446,15 @@ def copy_bundle_inputs(bundle, args, tracked_paths, *, source_root=ROOT):
         copy_tree(source_root / "selfhost" / directory, bundle / "selfhost" / directory,
                   tracked_paths=tracked_paths, repository_root=source_root)
     copy_operator_files(bundle, tracked_paths, source_root=source_root)
+    trusted_key = getattr(args, "release_slh_verify_key", None)
+    if trusted_key is None:
+        trusted_key = source_root / "selfhost" / slh_signature.PUBLIC_KEY
+        if not trusted_key.is_file():
+            fail("missing SLH-DSA public trust anchor; enroll scripts/create-slh-signing-key.sh before cutting a release")
+        require_tracked(trusted_key, source_root, tracked_paths)
+    trusted_key = Path(trusted_key)
+    slh_signature.public_key(trusted_key)
+    copy_release_file(trusted_key, bundle / "selfhost" / slh_signature.PUBLIC_KEY, 0o644)
     for name in ("tests/deployment/selfhost-platform.md", "tests/deployment/selfhost-client.py",
                  "generated/upload-limits.json", "ontology/chronicle.linkml.yaml"):
         source = source_root / name

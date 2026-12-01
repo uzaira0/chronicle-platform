@@ -790,3 +790,9 @@ ecosystem = "rpm"
 name = "el9/libxml2"
 reviewer = "release session 2026-11-13: Red Hat's own package from the UBI 9 baseos repository, already installed in the Percona base image (2.9.13-14.el9_8.5); no new package enters either image"
 reason = "selfhost/Dockerfile.postgres and selfhost/Dockerfile.backup upgrade libxml2 to 2.9.13-18.el9_9.1, the build RHSA-2026:98468 (2026-11-11) names as the fix for CVE-2026-74860 and CVE-2026-86140; the image gate's Trivy database of 2026-11-13 reports both against the base build. UBI received this build on 2026-10-22T09:35:34Z (baseos primary.xml), 21.9 days before this change, past the 7-day wait. Neither image has python3-libxml2."
+
+[[addition]]
+ecosystem = "pypi"
+name = "slh-dsa"
+reviewer = "Chronicle release-signing review, 2026-11-28"
+reason = "Offline FIPS 205 verification on Python 3.9 without a host OpenSSL upgrade. The pinned pure-Python wheel has no runtime dependencies; its external SHAKE-256s verification is checked against NIST ACVP sigVer vectors."
