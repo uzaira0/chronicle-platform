@@ -36,7 +36,7 @@ esac
 test -d "$latest_dir"
 
 timestamp="$(basename "$latest_dir")"
-if ! [[ "$timestamp" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+if ! [[ "$timestamp" =~ ^[0-9]{8}T[0-9]{6}Z(\.[1-9][0-9]*)?$ ]]; then
   echo "FATAL: latest backup directory is not a UTC timestamp: ${timestamp}" >&2
   exit 1
 fi
@@ -96,14 +96,42 @@ for artifact in "${raw_artifacts[@]}"; do
   artifact_list+=("$artifact")
 done
 
-destination="/offhost-backups/${timestamp}"
-staging="/offhost-backups/.staging-${timestamp}"
-if [ -e "$destination" ] || [ -e "$staging" ]; then
-  echo "FATAL: off-host export path already exists for ${timestamp}" >&2
+exec 9>>/offhost-backups/.export.lock
+if ! flock -n -x 9; then
+  echo 'FATAL: could not acquire the off-host backup export lock' >&2
   exit 1
 fi
 
-mkdir -p "$staging"
+publish_latest() {
+  ln -sfnT "$name" /offhost-backups/latest.next
+  mv -Tf /offhost-backups/latest.next /offhost-backups/latest
+  echo "Chronicle off-host backup export passed: source=${latest_dir} destination=${destination}"
+}
+
+verified_export_receipt() {
+  local digest
+  # Earlier exports recorded the digest with the name of the staging path.
+  read -r digest _ <offhost-export-receipt.json.sha256 &&
+    printf '%s  offhost-export-receipt.json\n' "$digest" | sha256sum -c --status
+}
+
+name="$timestamp"
+for ((n=1; ; n++)); do
+  destination="/offhost-backups/${name}"
+  [[ -e "$destination" || -L "$destination" ]] || break
+  if [[ -d "$destination" && ! -L "$destination" ]] &&
+      cmp -s manifest.json "$destination/manifest.json" &&
+      cmp -s manifest.json.sha256 "$destination/manifest.json.sha256" &&
+      cmp -s artifact-sha256sums.txt "$destination/artifact-sha256sums.txt" &&
+      (cd "$destination" && sha256sum -c --status manifest.json.sha256 &&
+        sha256sum -c --status artifact-sha256sums.txt && verified_export_receipt); then
+    publish_latest
+    exit 0
+  fi
+  name="${timestamp%%.*}.$n"
+done
+
+staging=$(mktemp -d "/offhost-backups/.staging-${name}.XXXXXXXX")
 cleanup() {
   rm -rf "$staging"
 }
@@ -134,11 +162,9 @@ cat > "$receipt" <<EOF
 }
 EOF
 chmod 0600 "$receipt"
-sha256sum "$receipt" > "${staging}/offhost-export-receipt.json.sha256"
+(cd "$staging" && sha256sum offhost-export-receipt.json >offhost-export-receipt.json.sha256)
 chmod 0600 "${staging}/offhost-export-receipt.json.sha256"
 
-mv "$staging" "$destination"
-ln -sfn "$timestamp" /offhost-backups/latest
+mv -T "$staging" "$destination"
 trap - EXIT
-
-echo "Chronicle off-host backup export passed: source=${latest_dir} destination=${destination}"
+publish_latest

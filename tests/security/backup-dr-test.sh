@@ -158,7 +158,7 @@ section "Test 2: Tampered Backup Detection"
 if [ "$POSTGRES_RUNNING" = false ] || [ "$KEY_AVAILABLE" = false ]; then
     skip "Test 2: prerequisites not met (container or key missing)"
 else
-    LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+    LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
     if [ -z "$LATEST_BACKUP" ]; then
         skip "Test 2: no backup found to tamper with"
     else
@@ -223,7 +223,7 @@ fi
 # ===========================================================================
 section "Test 3: Wrong Encryption Key"
 
-LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
 if [ -z "$LATEST_BACKUP" ]; then
     skip "Test 3: no backup found"
 elif [ ! -f "$LATEST_BACKUP/database.dump.enc" ]; then
@@ -260,7 +260,7 @@ elif [ "$POSTGRES_RUNNING" = false ]; then
 elif [ "$KEY_AVAILABLE" = false ]; then
     skip "Test 4: encryption key not available"
 else
-    LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+    LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
     if [ -z "$LATEST_BACKUP" ] || [ ! -f "$LATEST_BACKUP/database.dump.enc" ]; then
         skip "Test 4: no valid backup found"
     else
@@ -378,7 +378,7 @@ fi
 # ===========================================================================
 section "Test 5: TDE Keyring Backup Check"
 
-LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
 if [ -z "$LATEST_BACKUP" ]; then
     skip "Test 5: no backup found"
 else
@@ -419,24 +419,19 @@ fi
 # ===========================================================================
 section "Test 6: Backup Recency"
 
-LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
 if [ -z "$LATEST_BACKUP" ]; then
     skip "Test 6: no backups found"
 else
-    BACKUP_NAME=$(basename "$LATEST_BACKUP")
-
-    # Extract timestamp from directory name (format: YYYYMMDD_HHMMSS)
-    if [[ "$BACKUP_NAME" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})_([0-9]{2})([0-9]{2})([0-9]{2})$ ]]; then
-        BACKUP_TS=$(date -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}" +%s 2>/dev/null || echo "0")
-    else
-        # Fallback: use directory modification time
-        BACKUP_TS=$(stat -c%Y "$LATEST_BACKUP" 2>/dev/null || echo "0")
+    # The manifest records an offset, including during a repeated local hour.
+    BACKUP_TS=""
+    if STAMP=$(jq -er '.timestamp | select(type == "string" and length > 0)' "$LATEST_BACKUP/manifest.json"); then
+        BACKUP_TS=$(date -d "$STAMP" +%s) || BACKUP_TS=""
     fi
-
     NOW_TS=$(date +%s)
-    AGE_HOURS=$(( (NOW_TS - BACKUP_TS) / 3600 ))
-
-    if [ "$AGE_HOURS" -le 48 ]; then
+    if [[ -z "$BACKUP_TS" || "$BACKUP_TS" -gt "$NOW_TS" ]]; then
+        fail "Test 6: Most recent backup timestamp is unreadable or in the future"
+    elif AGE_HOURS=$(( (NOW_TS - BACKUP_TS) / 3600 )) && (( NOW_TS - BACKUP_TS <= 48*3600 )); then
         pass "Test 6: Most recent backup is ${AGE_HOURS} hours old (within 48h threshold)"
     else
         AGE_DAYS=$(( AGE_HOURS / 24 ))
@@ -483,7 +478,7 @@ fi
 # ===========================================================================
 section "Test 8: Production Recoverability Artifact Set"
 
-LATEST_BACKUP=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+LATEST_BACKUP=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
 if [ -z "$LATEST_BACKUP" ]; then
     skip "Test 8: no backups found"
 elif [ ! -f "$LATEST_BACKUP/manifest.json" ]; then

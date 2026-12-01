@@ -13,7 +13,8 @@
 #   0 2 * * *   /opt/chronicle/docker/backup-chronicle.sh >> /var/log/chronicle-backup.log 2>&1
 #   0 3 * * 0   /opt/chronicle/docker/backup-chronicle.sh --verify >> /var/log/chronicle-backup.log 2>&1
 #
-# Retention: 7 daily, 4 weekly (Sunday), 3 monthly (1st of month)
+# Retention: 7 daily, 4 weekly (Sunday), 3 monthly (1st of month).
+# Pruning starts after --verify succeeds and keeps that recovery point until another passes.
 
 set -euo pipefail
 
@@ -451,9 +452,9 @@ write_backup_manifest() {
     fi
     REQUIRED_ARTIFACTS="${REQUIRED_ARTIFACTS}]"
 
-    # Retention tags
-    DAY_OF_WEEK=$(date '+%u')  # 7=Sunday
-    DAY_OF_MONTH=$(date '+%d')
+    # Use the bundle's calendar date even if copying the artifacts crossed midnight.
+    DAY_OF_WEEK=$(date -u -d "${TIMESTAMP:0:8}" '+%u')  # 7=Sunday
+    DAY_OF_MONTH=${TIMESTAMP:6:2}
     TAGS="[\"daily\""
     [ "$DAY_OF_WEEK" = "7" ] && TAGS="${TAGS},\"weekly\""
     [ "$DAY_OF_MONTH" = "01" ] && TAGS="${TAGS},\"monthly\""
@@ -494,9 +495,17 @@ MANIFEST
 do_full_backup() {
     check_prereqs
 
-    TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
-    BACKUP_DIR="${BACKUP_ROOT}/${TIMESTAMP}"
-    mkdir -p "$BACKUP_DIR"
+    local stamp newest generation=0
+    stamp=$(date '+%Y%m%d_%H%M%S')
+    newest=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
+    if [[ ${newest##*/} == *.* ]]; then generation=${newest##*.}; fi
+    while :; do
+        generation=$((generation + 1))
+        TIMESTAMP="$stamp.$generation"
+        [[ -e "$BACKUP_ROOT/$TIMESTAMP" || -L "$BACKUP_ROOT/$TIMESTAMP" ]] || break
+    done
+    BACKUP_DIR=$(mktemp -d "$BACKUP_ROOT/.incomplete.XXXXXXXX")
+    TEMP_DIRS+=("$BACKUP_DIR")
 
     log "Starting full backup to ${BACKUP_DIR}"
 
@@ -547,6 +556,8 @@ do_full_backup() {
     # Set permissions
     chmod 700 "$BACKUP_DIR"
     chmod 600 "${BACKUP_DIR}"/*
+    mv -T "$BACKUP_DIR" "$BACKUP_ROOT/$TIMESTAMP"
+    BACKUP_DIR="$BACKUP_ROOT/$TIMESTAMP"
 
     log ""
     log "Backup complete: ${BACKUP_DIR}"
@@ -562,7 +573,7 @@ do_verify() {
     check_prereqs
 
     # Find latest backup
-    LATEST=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+    LATEST=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
     if [ -z "$LATEST" ]; then
         log_err "No backups found in ${BACKUP_ROOT}"
         exit 1
@@ -731,6 +742,8 @@ PROM
 
     echo ""
     if [ "$ERRORS" -eq 0 ]; then
+        ln -sfn "${LATEST##*/}" "$BACKUP_ROOT/.verified.next"
+        mv -Tf "$BACKUP_ROOT/.verified.next" "$BACKUP_ROOT/.verified"
         log_ok "Backup verification PASSED"
     else
         log_err "Backup verification FAILED ($ERRORS errors)"
@@ -744,7 +757,7 @@ do_list() {
     printf "%-20s %-10s %-8s %-8s %s\n" "DIRECTORY" "DB SIZE" "TABLES" "TDE" "TAGS"
     printf "%-20s %-10s %-8s %-8s %s\n" "---------" "-------" "------" "---" "----"
 
-    for DIR in $(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r); do
+    for DIR in $(backup_bundles "$BACKUP_ROOT"); do
         MANIFEST="${DIR}/manifest.json"
         if [ -f "$MANIFEST" ]; then
             DIRNAME=$(basename "$DIR")
@@ -762,7 +775,7 @@ do_prune() {
     log "Pruning old backups (keep: ${KEEP_DAILY}d, ${KEEP_WEEKLY}w, ${KEEP_MONTHLY}m)..."
 
     # Get all backup directories sorted newest first
-    mapfile -t DIRS < <(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r)
+    mapfile -t DIRS < <(backup_bundles "$BACKUP_ROOT")
     TOTAL=${#DIRS[@]}
 
     if [ "$TOTAL" -eq 0 ]; then
@@ -770,10 +783,19 @@ do_prune() {
         return
     fi
 
+    local verified
+    verified=$(readlink "$BACKUP_ROOT/.verified" || true)
+    if [[ -z "$verified" || "$verified" == */* || ! -f "$BACKUP_ROOT/$verified/manifest.json" ]]; then
+        log_warn "Keeping completed backups until --verify confirms a recovery point"
+        return
+    fi
+
     DAILY_KEPT=0
     WEEKLY_KEPT=0
     MONTHLY_KEPT=0
     REMOVED=0
+    local -A months=() weeks=()
+    local name month week
 
     for DIR in "${DIRS[@]}"; do
         MANIFEST="${DIR}/manifest.json"
@@ -781,17 +803,26 @@ do_prune() {
 
         if [ -f "$MANIFEST" ]; then
             TAGS=$(grep -o '"retention_tags"[[:space:]]*:[[:space:]]*\[[^]]*\]' "$MANIFEST" 2>/dev/null || echo "")
+            name=${DIR##*/}
+            month=${name:0:6}
 
-            # Check monthly tag
-            if echo "$TAGS" | grep "monthly" >/dev/null && [ "$MONTHLY_KEPT" -lt "$KEEP_MONTHLY" ]; then
+            # A repeated calendar label occupies one retention slot, regardless of publication count.
+            if echo "$TAGS" | grep "monthly" >/dev/null && [ "$MONTHLY_KEPT" -lt "$KEEP_MONTHLY" ] &&
+                [[ -z ${months[$month]+present} ]]; then
                 KEEP=true
+                months[$month]=1
                 MONTHLY_KEPT=$((MONTHLY_KEPT + 1))
             fi
 
-            # Check weekly tag
             if echo "$TAGS" | grep "weekly" >/dev/null && [ "$WEEKLY_KEPT" -lt "$KEEP_WEEKLY" ]; then
-                KEEP=true
-                WEEKLY_KEPT=$((WEEKLY_KEPT + 1))
+                if ! week=$(date -u -d "${name:0:8}" '+%G%V'); then
+                    log_warn "Keeping $name because its calendar date is invalid"
+                    KEEP=true
+                elif [[ -z ${weeks[$week]+present} ]]; then
+                    KEEP=true
+                    weeks[$week]=1
+                    WEEKLY_KEPT=$((WEEKLY_KEPT + 1))
+                fi
             fi
 
             # Daily: keep N most recent
@@ -799,15 +830,9 @@ do_prune() {
                 KEEP=true
                 DAILY_KEPT=$((DAILY_KEPT + 1))
             fi
-        else
-            # No manifest — keep if within daily limit
-            if [ "$DAILY_KEPT" -lt "$KEEP_DAILY" ]; then
-                KEEP=true
-                DAILY_KEPT=$((DAILY_KEPT + 1))
-            fi
         fi
 
-        if [ "$KEEP" = false ]; then
+        if [[ "$KEEP" == false && "${DIR##*/}" != "$verified" ]]; then
             log "  Removing: $(basename "$DIR")"
             rm -rf "$DIR"
             REMOVED=$((REMOVED + 1))
@@ -821,6 +846,14 @@ do_prune() {
 
 # Main
 MODE="${1:---full}"
+
+case "$MODE" in
+    --full|--verify|--prune)
+        mkdir -p "$BACKUP_ROOT"
+        exec 8>>"$BACKUP_ROOT/.backup.lock"
+        flock -n -x 8 || { log_err "Could not acquire the backup lock at $BACKUP_ROOT/.backup.lock"; exit 1; }
+        ;;
+esac
 
 case "$MODE" in
     --full)

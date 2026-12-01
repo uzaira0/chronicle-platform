@@ -30,7 +30,7 @@ cd "$latest_dir"
 validate_backup_freshness() {
   local timestamp now_epoch backup_epoch age_seconds max_age_seconds
   timestamp="$(basename "$latest_dir")"
-  if ! [[ "$timestamp" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+  if ! [[ "$timestamp" =~ ^[0-9]{8}T[0-9]{6}Z(\.[1-9][0-9]*)?$ ]]; then
     echo "FATAL: latest backup directory is not a UTC timestamp: ${timestamp}" >&2
     exit 1
   fi

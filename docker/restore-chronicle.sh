@@ -880,8 +880,7 @@ if [ -z "$BACKUP_DIR" ]; then
     echo "Usage: $0 <backup-directory> [encryption-key-file]"
     echo ""
     echo "Available backups:"
-    find /opt/chronicle/backups -mindepth 1 -maxdepth 1 -type d -name '[0-9]*_[0-9]*' -print \
-        2>/dev/null | sort -r | while read -r d; do
+    backup_bundles /opt/chronicle/backups | while read -r d; do
         echo "  $(basename "$d")"
     done
     exit 1

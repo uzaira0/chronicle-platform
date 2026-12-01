@@ -15,21 +15,26 @@ for var in POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER PGPASSWORD BACK
 done
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-backup_dir="/backups/${timestamp}"
-artifact_dir="/backups/.staging-${timestamp}"
-stage="/work/${timestamp}"
+# CronJobs and operator-triggered jobs can overlap on the same PVC.
+exec 9>>/backups/.backup.lock
+if ! flock -n -x 9; then
+  echo "FATAL: could not acquire the backup lock at /backups/.backup.lock" >&2
+  exit 1
+fi
+name=$timestamp
+for ((n=1; ; n++)); do
+  backup_dir="/backups/$name"
+  [[ -e "$backup_dir" || -L "$backup_dir" ]] || break
+  name="$timestamp.$n"
+done
 
+artifact_dir=$(mktemp -d "/backups/.staging-$name.XXXXXXXX")
+stage="/work/$name"
 cleanup() {
   rm -rf "$stage" "$artifact_dir"
 }
 trap cleanup EXIT
-
-if [ -e "$backup_dir" ] || [ -e "$artifact_dir" ]; then
-  echo "FATAL: backup path already exists for ${timestamp}" >&2
-  exit 1
-fi
-
-mkdir -p "$artifact_dir" "$stage"
+mkdir -p "$stage"
 
 encrypt_file() {
   local src="$1"
@@ -117,8 +122,10 @@ cat > "${artifact_dir}/manifest.json" <<EOF
 EOF
 
 (cd "$artifact_dir" && sha256sum manifest.json > manifest.json.sha256)
-mv "$artifact_dir" "$backup_dir"
-ln -sfn "$timestamp" /backups/latest
+mv -T "$artifact_dir" "$backup_dir"
+# /work may be another filesystem; publish the link by rename on the backup PVC.
+ln -sfn "$name" /backups/.latest.next
+mv -Tf /backups/.latest.next /backups/latest
 
 find "$backup_dir" -maxdepth 1 -type f -print | sort
 echo "Chronicle Kubernetes backup complete: ${backup_dir}"

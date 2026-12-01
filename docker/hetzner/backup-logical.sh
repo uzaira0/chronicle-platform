@@ -78,9 +78,14 @@ SQL
 (cd "$work" && sha256sum chronicle.dump pg_restore.list oracle.json > SHA256SUMS)
 printf '%s\n' "$stamp" > "$work/complete"
 chmod 0600 "$work"/*
-final="$backup_root/$stamp"
-mv "$work" "$final"
-ln -sfn "$stamp" "$latest.next"
+name=$stamp
+for ((n=1; ; n++)); do
+  [[ -e "$backup_root/$name" || -L "$backup_root/$name" ]] || break
+  name="$stamp.$n"
+done
+final="$backup_root/$name"
+mv -T "$work" "$final"
+ln -sfn "$name" "$latest.next"
 mv -Tf "$latest.next" "$latest"
 trap - EXIT
 echo "$final"

@@ -28,10 +28,12 @@ METRICS_FILE="/var/log/chronicle/restore-drill-metrics.prom"
 
 # Cleanup temp files and drill database on exit
 TEMP_FILES=()
+drill_started=false
 cleanup() {
-    # Drop the temporary database if it exists
-    docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -c \
-        "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>/dev/null || true
+    if [[ "$drill_started" == true ]]; then
+        docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -c \
+            "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>/dev/null || true
+    fi
     rm -f "${TEMP_FILES[@]}"
 }
 trap cleanup EXIT
@@ -100,8 +102,21 @@ if ! docker inspect "$CONTAINER" --format='{{.State.Running}}' 2>/dev/null | gre
     exit 1
 fi
 
+# An existing lock can be opened read-only by the drill account.
+lock="$BACKUP_ROOT/.backup.lock"
+if ! { exec 8<"$lock"; } 2>/dev/null && ! { exec 8>>"$lock"; }; then
+    log_err "Could not open the backup lock at $lock"
+    write_metrics 0 0 0 0
+    exit 1
+fi
+if ! flock -n -s 8; then
+    log_err "Could not acquire the backup lock at $lock"
+    write_metrics 0 0 0 0
+    exit 1
+fi
+
 # Find latest backup
-LATEST=$(ls -d "${BACKUP_ROOT}"/[0-9]*_[0-9]* 2>/dev/null | sort -r | sed -n 1p)
+LATEST=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
 if [ -z "$LATEST" ]; then
     log_err "No backups found in ${BACKUP_ROOT}"
     write_metrics 0 0 0 0
@@ -206,6 +221,7 @@ if ! decrypt_file "${LATEST}/database.dump.enc" "$DUMP_TMP"; then
     exit 1
 fi
 log_ok "Database dump decrypted"
+exec 8>&-
 
 # -----------------------------------------------------------------------
 # Step 2: Create temporary database and restore
@@ -213,6 +229,7 @@ log_ok "Database dump decrypted"
 log "Step 2: Creating temporary database '${DRILL_DB}'..."
 
 # Drop if leftover from a previous failed run
+drill_started=true
 docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -c \
     "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>/dev/null || true
 
