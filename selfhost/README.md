@@ -337,6 +337,18 @@ infrastructure:
   exposed; verification then requires its redirect to that canonical HTTPS origin.
   The default is a TLS-only public endpoint with no port-80 requirement.
 
+  The participant-facing proxy must offer the TLS 1.3 hybrid key exchange group
+  `X25519MLKEM768`. From outside the institution's network, use OpenSSL 3.5 or
+  newer and replace `HOST` with the public upload hostname and `443` with its HTTPS port.
+
+  ```sh
+  openssl s_client -connect HOST:443 -servername HOST -tls1_3 -groups X25519MLKEM768 \
+    -verify_hostname HOST -verify_return_error </dev/null
+  ```
+
+  A successful handshake prints `Negotiated TLS1.3 group: X25519MLKEM768`.
+  For an institution-issued certificate, use a client that trusts the issuing CA.
+
   > Set `HTTP_BIND` to a reachable private pool address and retain the fixed `HTTP_PORT`
   > configured in the LB. `./chronicle verify` and `doctor` probe canonical public HTTPS
   > with certificate validation from this host. Run the separate-host harness too:
