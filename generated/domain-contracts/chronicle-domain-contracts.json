@@ -6,7 +6,7 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "3b45f75dab56f1605a8cf1c5c33ee86ec2dad3ea2ef668d97d282d80eb177da0"
+      "sha256": "fe6b3a3aed98cec451833835d01b4c00c50ea9507c4508aaa0e554d9d4f414c1"
     },
     "openModuleRegistry": {
       "path": "chronicle/app/src/open/assets/approved-module-registry.json",
@@ -35,6 +35,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": true,
         "activeDefaultEnabled": true,
         "intervalGated": false,
         "playStoreBuild": true
@@ -48,6 +49,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -61,6 +63,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": true,
         "intervalGated": false,
         "playStoreBuild": true
@@ -74,6 +77,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -87,6 +91,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": true,
         "intervalGated": false,
         "playStoreBuild": true
@@ -100,6 +105,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": true,
         "intervalGated": false,
         "playStoreBuild": true
@@ -113,6 +119,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": true,
         "intervalGated": false,
         "playStoreBuild": true
@@ -126,6 +133,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": true,
         "intervalGated": true,
         "playStoreBuild": true
@@ -139,6 +147,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -152,6 +161,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -165,6 +175,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -178,6 +189,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -191,6 +203,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -204,6 +217,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -217,6 +231,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -230,6 +245,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -243,6 +259,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -256,6 +273,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -269,6 +287,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -282,6 +301,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": true,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": true
@@ -295,6 +315,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -308,6 +329,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -321,6 +343,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -334,6 +357,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -347,6 +371,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -360,6 +385,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -373,6 +399,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": true,
         "playStoreBuild": false
@@ -386,6 +413,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": true,
         "playStoreBuild": true
@@ -399,6 +427,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": true,
         "playStoreBuild": true
@@ -412,6 +441,7 @@
         "defaultEnabledOverride": false,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": true,
         "playStoreBuild": true
@@ -425,6 +455,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -438,6 +469,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": true,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -451,6 +483,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -464,6 +497,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -477,6 +511,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -490,6 +525,7 @@
         "defaultEnabledOverride": null,
         "defaultEnabled": false,
         "androidSensorModule": false,
+        "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
         "playStoreBuild": false
@@ -556,6 +592,9 @@
       "sensor_significant_motion",
       "sensor_tilt_detector",
       "sensor_screen_orientation"
+    ],
+    "iosCollectedModuleIds": [
+      "usage_events"
     ],
     "consentGatedCollectionModuleIds": [
       "usage_events",

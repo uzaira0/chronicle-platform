@@ -592,6 +592,7 @@ def collection_modules(schema: dict) -> list[dict[str, Any]]:
                 "defaultEnabledOverride": None if default_override is None else default_override.lower() == "true",
                 "defaultEnabled": annotation_bool(body, "defaultEnabled"),
                 "androidSensorModule": annotation_bool(body, "androidSensorModule"),
+                "iosCollected": annotation_bool(body, "iosCollected"),
                 "activeDefaultEnabled": annotation_bool(body, "activeDefaultEnabled"),
                 "intervalGated": annotation_bool(body, "intervalGated"),
                 "playStoreBuild": value in approved_ids,
@@ -651,6 +652,7 @@ def domain_contract(schema: dict) -> dict[str, Any]:
             ],
             "inactiveCollectionModuleIds": [module["id"] for module in modules if not module["active"]],
             "androidSensorModuleIds": [module["id"] for module in modules if module["androidSensorModule"]],
+            "iosCollectedModuleIds": [module["id"] for module in modules if module["iosCollected"]],
             "consentGatedCollectionModuleIds": [module["id"] for module in modules if module["consentGated"]],
             "intervalGatedCollectionModuleIds": [module["id"] for module in modules if module["intervalGated"]],
             "playStoreBuildCollectionModuleIds": [module["id"] for module in modules if module["playStoreBuild"]],
@@ -701,6 +703,10 @@ def consent_policy_outputs(schema: dict) -> dict[Path, str]:
         "public object CollectionConsentContracts {",
         "    public val consentGatedModules: Set<CollectionModuleId> = setOf("]
     lines += [f"        CollectionModuleId.{module['enumName']}," for module in collection_modules(schema) if module['consentGated']]
+    lines += ["    )",
+              "    /** The modules the iPhone app collects; an iOS device reports every other module unavailable. */",
+              "    public val iosCollectedModules: Set<CollectionModuleId> = setOf("]
+    lines += [f"        CollectionModuleId.{module['enumName']}," for module in collection_modules(schema) if module['iosCollected']]
     lines += ["    )",
               f"    public const val COLLECTION_ACK_REJECTED_CODE: String = {json.dumps(schema['constants']['COLLECTION_ACK_REJECTED_CODE']['value'])}",
               "}", ""]
