@@ -5,6 +5,128 @@
 # of the entries share a date); with the release scans' JSON reports (publish-images.sh, local-ci.sh
 # image-gate) it also fails on an entry that suppressed nothing in any shipped image.
 vulnerabilities:
+  - id: CVE-2026-140044
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4"
+    expired_at: 2026-12-16
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      The advisory is BusyBox's httpd applet disclosing files when its document
+      root is unconfigured. The backend, Caddy and frontend images (Alpine 3.24.4)
+      never start httpd: the backend runs Java from backend-entrypoint.sh, web runs
+      Caddy, the forwarder runs chronicle-forward and the frontend image only
+      supplies /dist. BusyBox wget is used by the health checks as a client.
+      Remove when busybox 1.37.0-r32 clears the package age gate.
+  - id: CVE-2026-140044
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.3"
+    expired_at: 2026-12-17
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      BusyBox httpd document-root disclosure. Grafana (Alpine 3.24.3) runs the
+      Grafana Go server and VictoriaMetrics v1.155.0 runs its own Go HTTP server
+      on TCP 8428; neither image starts httpd, and BusyBox wget is only a health
+      check client. Recheck when either base image carries busybox 1.37.0-r32.
+  - id: CVE-2026-140044
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.1"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.1"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.1"
+    expired_at: 2026-12-18
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      BusyBox httpd document-root disclosure. tecnativa/docker-socket-proxy
+      v0.5.0 runs HAProxy (entrypoint haproxy -f /etc/haproxy/chronicle.cfg);
+      httpd is never started and its health check uses wget as a client.
+      Recheck when the vendor image incorporates the Alpine fix.
+  - id: CVE-2026-140044
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r30?arch=x86_64&distro=3.23.6"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r30?arch=x86_64&distro=3.23.6"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r30?arch=x86_64&distro=3.23.6"
+    expired_at: 2026-12-19
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      BusyBox httpd document-root disclosure. cAdvisor v0.60.6 runs the cadvisor
+      Go binary on TCP 8080 of the monitoring network; httpd is never started and
+      the health check runs /usr/bin/wget as a client. Recheck when a vendor
+      build includes the Alpine fix.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+    expired_at: 2026-12-20
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      The advisory is unbounded QUIC frame queueing in OpenSSL's QUIC stack, as
+      for CVE-2026-124709 on the same packages. The backend runs Jetty over TCP
+      with SunJSSE, Caddy serves QUIC with quic-go (CGO disabled), and the
+      frontend image only supplies /dist. No process uses OpenSSL QUIC. Remove
+      when OpenSSL 3.5.10-r0 clears the package age gate.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+    expired_at: 2026-12-21
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      OpenSSL QUIC frame queueing. Grafana serves HTTPS with its Go server; curl
+      links OpenSSL only as the loopback health probe client over HTTP. No
+      process uses OpenSSL QUIC. Remove when OpenSSL 3.5.10-r0 clears the age gate.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+    expired_at: 2026-12-22
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      OpenSSL QUIC frame queueing. VictoriaMetrics serves plain HTTP on TCP 8428
+      on the monitoring network with its Go server; no TLS or QUIC listener and no
+      OpenSSL QUIC user. Recheck when a vendor build includes the Alpine fix.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.7-r0?arch=x86_64&distro=3.24.1"
+      - "pkg:apk/alpine/libssl3@3.5.7-r0?arch=x86_64&distro=3.24.1"
+    expired_at: 2026-12-23
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      OpenSSL QUIC frame queueing. The Docker socket proxy runs HAProxy receiving
+      plain HTTP on TCP 2375 and forwarding to a Unix socket; there is no QUIC
+      listener. Recheck when the upstream image incorporates the Alpine fix.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.8-r0?arch=x86_64&distro=3.23.6"
+      - "pkg:apk/alpine/libssl3@3.5.8-r0?arch=x86_64&distro=3.23.6"
+    expired_at: 2026-12-24
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      OpenSSL QUIC frame queueing. cAdvisor is a Go binary serving plain HTTP on
+      TCP 8080 of the monitoring network; nothing in the image uses OpenSSL QUIC.
+      Recheck when a vendor build includes the Alpine fix.
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.8-r0?arch=x86_64&distro=3.23.6"
+      - "pkg:apk/alpine/libssl3@3.5.8-r0?arch=x86_64&distro=3.23.6"
+    expired_at: 2026-12-25
+    owner: uzaira0
+    rechecked: 2026-12-02
+    statement: >-
+      OpenSSL QUIC server memory leak. cAdvisor is a Go binary serving plain HTTP
+      on TCP 8080 of the monitoring network; there is no QUIC server and nothing
+      in the image uses OpenSSL. Recheck when a vendor build includes the Alpine fix.
   - id: CVE-2026-124709
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4"
