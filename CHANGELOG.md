@@ -5,6 +5,20 @@ matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chron
 One bundle per calendar day: a same-day suffix such as `-2` is a semver prerelease and
 would sort below the day's release, so `./chronicle update` would refuse it.
 
+## [2026.12.3]
+
+Server fix, updated in place from 2026.12.2 or any release 2026.12.2 updates from, with
+`./chronicle update`. No database migrations, no operator step and no new Android build. iPhone
+participants need the iPhone app build from 2 December 2026 or later.
+
+### Fixed
+
+- iPhone enrollment: a study whose data collection settings require modules that only Android
+  collects (for example device on/off events or battery telemetry) no longer refuses every
+  iPhone. The iPhone app collects App & Web Usage and reports every other module as unavailable,
+  and the server now accepts that from an iPhone. An Android device can still report only missing
+  hardware sensors as unavailable.
+
 ## [2026.12.2]
 
 Server, dashboard and self-host bundle, updated in place from 2026.12.1 or any release 2026.12.1
