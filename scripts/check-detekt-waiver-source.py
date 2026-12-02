@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 METADATA = ROOT / "detekt-baseline.sources.json"
 BASELINE_BASE = "5dc62f05"
 # Pin the reviewed Git blob so the first metadata commit cannot authorize its own refresh.
-METADATA_BLOB = "d015f60d2e3609b4254df9ba6fcb7bbdc6931a6c"
+METADATA_BLOB = "ac933ddd679d59080d446961f8ca42f3a1ce4c60"
 FUNCTION_RULES = {"LongMethod", "NestedBlockDepth", "CyclomaticComplexMethod", "ReturnCount", "ThrowsCount",
                   "FunctionOnlyReturningConstant"}
 FUNCTION_KINDS = {"function_declaration", "getter", "setter", "secondary_constructor", "anonymous_function"}

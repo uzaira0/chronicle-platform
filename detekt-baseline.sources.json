@@ -6072,7 +6072,7 @@
    "text": "@Suppress(\"SpreadOperator\")"
   },
   {
-   "line": 17,
+   "line": 18,
    "path": "chronicle-models/src/test/kotlin/com/openlattice/chronicle/collection/CollectionModelsTest.kt",
    "text": "@Suppress(\"DEPRECATION\")"
   },
@@ -6407,7 +6407,7 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 280,
+   "line": 283,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
@@ -6482,7 +6482,7 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 327,
+   "line": 330,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
