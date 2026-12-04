@@ -83,6 +83,12 @@ constants:
   COLLECTION_DECISION_HEADER:
     value: X-Chronicle-Collection-Decision
     description: Sequence number of the phone's latest collection decision when an upload batch was captured.
+  SERVER_RELEASE_HEADER:
+    value: X-Chronicle-Server-Release
+    description: >-
+      Response header naming the release the server was bundled for (1-64 printable ASCII characters, no spaces).
+      Absent, never empty, when the deployment names no release. A phone sends rows the server refused by name once
+      more for each release it has not seen.
   IDEMPOTENCY_KEY_HEADER:
     value: Idempotency-Key
     description: Client key that makes a create retry replay the first response.
@@ -122,6 +128,9 @@ constants:
   ENROLLMENT_CANCELLED_CODE:
     value: ENROLLMENT_CANCELLED
     description: ApiError code of the 410 that answers an enroll whose attempt a cancel (dashboard or phone) ended. The phone ends that attempt as cancelled (D4); the participant is never withdrawn.
+  ENROLLMENT_CODE_ALREADY_USED_CODE:
+    value: ENROLLMENT_CODE_ALREADY_USED
+    description: ApiError code of the 401 that answers an enroll whose invitation code another enrollment attempt already used. The phone ends that attempt; the participant needs a new invitation. Every other 401 of an enroll is an invalid or expired invitation.
   ENROLLMENT_STUDY_CHANGED_CODE:
     value: ENROLLMENT_STUDY_CHANGED
     description: ApiError code of the 409 that answers an enroll whose reviewed study changed before it bound (RS-3). The phone ends that attempt and asks the participant to open the same link again.

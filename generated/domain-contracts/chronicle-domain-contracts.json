@@ -6,15 +6,15 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "fe6b3a3aed98cec451833835d01b4c00c50ea9507c4508aaa0e554d9d4f414c1"
+      "sha256": "c174462620b1cbb8ac76684d1305f70cb0675c48987d4b5fe5d51eb8fd0c8acf"
     },
     "openModuleRegistry": {
       "path": "chronicle/app/src/open/assets/approved-module-registry.json",
-      "sha256": "d90dd712b1026cb8bcd518976b8bdd9e40130cdcd91f80785a83de6a53713b16"
+      "sha256": "dac22dc317d68f8112415e1788df6e17173130fca96d379fa9970f0d606a0ec1"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
-      "sha256": "afefb0d19e7652a2c191dd790403160b69d3fdaaf1c9bed35c30ee5635a84b4e"
+      "sha256": "30b2229fbc02e216df1451dc359d4fb3811c5b2a2e30effc326856720d1bfa0f"
     }
   },
   "contracts": {
@@ -234,7 +234,7 @@
         "iosCollected": false,
         "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "playStoreBuild": true
       },
       {
         "enumName": "SENSOR_LIGHT",
@@ -647,6 +647,7 @@
       "sensor_gravity",
       "sensor_linear_acceleration",
       "sensor_rotation_vector",
+      "sensor_step_counter",
       "sensor_light",
       "sensor_proximity",
       "sensor_significant_motion",
@@ -945,6 +946,26 @@
           "backendHandler": "ScreenTimeUsageUploadService",
           "backendTable": "ios_screen_time_usage",
           "notes": "Envelope DTO lives in chronicle-server (ScreenTimeUsageEnvelope, StudyV4Controller); the wire shape is produced by chronicle-ios ScreenTimeUsagePayload.swift. Each app and web-domain record becomes one ios_screen_time_usage row."
+        },
+        {
+          "family": "screen-time-usage-v2",
+          "collectionModuleId": null,
+          "payloadSchemaVersion": 2,
+          "jvmClass": null,
+          "fixtureFiles": [
+            "fixtures/payloads/screen-time-usage-v2/valid.json",
+            "fixtures/payloads/screen-time-usage-v2/invalid-device-hour-names-an-app.json",
+            "fixtures/payloads/screen-time-usage-v2/invalid-schema-one-envelope.json"
+          ],
+          "timeSemantics": "generatedAt/capturedAt/observationStart/observationEnd/firstPickupAt/longestActivityStart/longestActivityEnd/screenTimeUpdatedAt: ISO-8601 UTC, second precision (Swift JSONEncoder .iso8601); Swift encoder sorts keys and omits nil fields",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "randomDeviceId"
+          ],
+          "backendHandler": "ScreenTimeUsageUploadService",
+          "backendTable": "ios_screen_time_usage",
+          "notes": "Record schema 2 of the same POST v4 .../ios/screen-time envelope: adds deviceHour rows (the whole phone's hour, with first pickup, longest activity and pickups without app activity) and categoryHour rows (one category's hour), plus screenTimeUpdatedAt and deviceModel on every row. The app sends it only to a server whose upload reply names schema 2 in X-Chronicle-Screen-Time-Schema; otherwise it sends the screen-time-usage (schema 1) shape."
         },
         {
           "family": "device-settings",

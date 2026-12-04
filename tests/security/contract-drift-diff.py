@@ -87,7 +87,8 @@ def check_upload_diagnostics(root, spec):
         kotlin = re.search(rf"val {constant} = setOf\((.*?)\)", model, re.DOTALL)
         if field == "issueCode":
             # The model derives its codes from the generated AndroidUploadIssueCode enum.
-            kotlin = re.search(r"enum class AndroidUploadIssueCode \{(.*?)\}", issue_codes, re.DOTALL)
+            # Each entry carries its ontology category: SAMPLE_QUARANTINED("quarantined"),
+            kotlin = re.search(r"enum class AndroidUploadIssueCode(?:\([^)]*\))? \{(.*?)\n\}", issue_codes, re.DOTALL)
         generated = re.search(rf"\b{field}: ([^;]+);", block.group(1))
         if not canonical or not kotlin or not generated or column not in sql:
             raise ValueError(f"incomplete upload diagnostic catalog: {field}")
@@ -100,7 +101,7 @@ def check_upload_diagnostics(root, spec):
             if not local:
                 raise ValueError(f"incomplete Android diagnostic catalog: {name}")
             mobile.update(re.findall(r"\b[A-Z][A-Z_]+\b", local.group(1)))
-        model_values = (re.findall(r"\b([A-Z][A-Z_]+),", kotlin.group(1)) if field == "issueCode"
+        model_values = (re.findall(r"\b([A-Z][A-Z_]+)(?:\(\"[a-z_]+\"\))?,", kotlin.group(1)) if field == "issueCode"
                         else re.findall(r'"([^"]+)"', kotlin.group(1)))
         consumers = {"model": set(model_values), "SQL": sql[column], "Android": mobile}
         if field == "issueCode":

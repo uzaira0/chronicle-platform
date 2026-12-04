@@ -218,10 +218,13 @@ def study_enum_outputs(schema: dict) -> dict[Path, str]:
     for name, package in (("StudySettingType", "study"), ("AppUsageFrequency", "settings"), ("BrowserErrorKind", "observability"),
                           ("AndroidUploadIssueCode", "collection"), ("WithdrawalMode", "study"),
                           ("AppUsageDayState", "survey"), ("AppUsageDayConflict", "survey")):
+        parameter = {"StudySettingType": "(public val lockedAfterEnrollment: Boolean)",
+                     "AndroidUploadIssueCode": "(public val category: String)"}.get(name, "")
         lines = generated_header("//") + ["", f"package com.openlattice.chronicle.{package}", "",
-            f"public enum class {name}" + ("(public val lockedAfterEnrollment: Boolean)" if name == "StudySettingType" else "") + " {"]
+            f"public enum class {name}{parameter} {{"]
         for value, body in enum_value_bodies(schema, name):
-            argument = f"({str(value in enrollment_locked_fields(schema)).lower()})" if name == "StudySettingType" else ""
+            argument = (f"({str(value in enrollment_locked_fields(schema)).lower()})" if name == "StudySettingType"
+                        else f"({kotlin_string(annotation(body, 'category'))})" if name == "AndroidUploadIssueCode" else "")
             lines.append(f"    {value}{argument},")
         lines.extend(["}", ""])
         outputs[ROOT / f"chronicle-models/src/main/kotlin/com/openlattice/chronicle/{package}/{name}.kt"] = "\n".join(lines)
@@ -331,6 +334,12 @@ def annotation_int(body: dict[str, Any], key: str) -> int | None:
 
 def ts_string(value: str) -> str:
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def kotlin_string(value: str) -> str:
+    if "$" in value:
+        raise ValueError(f"Kotlin string templates are not generated: {value}")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def cue_string(value: str) -> str:
@@ -717,7 +726,7 @@ def consent_policy_outputs(schema: dict) -> dict[Path, str]:
     attempts = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
         "public object EnrollmentAttemptContracts {"]
     attempts += [f"    public const val {name}: String = {json.dumps(schema['constants'][name]['value'])}"
-                 for name in ("ENROLLMENT_CANCELLED_CODE", "ENROLLMENT_STUDY_CHANGED_CODE")]
+                 for name in ("ENROLLMENT_CANCELLED_CODE", "ENROLLMENT_CODE_ALREADY_USED_CODE", "ENROLLMENT_STUDY_CHANGED_CODE")]
     attempts += ["}", ""]
     metadata = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
         "public object SessionMetadataFields {",
