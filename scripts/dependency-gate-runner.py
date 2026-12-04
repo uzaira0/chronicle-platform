@@ -104,6 +104,10 @@ GIT_SAFETY = (('core.hooksPath', '/dev/null'), ('core.fsmonitor', 'false'), ('pr
 # anything else and is cheap, so these are retried on every run.
 RETRY_ALWAYS = {'age', 'age-indeterminate'}
 MAX_ATTEMPTS = 3
+# Set in host steps only (host_env), never passed into the sandbox: deps-sandbox.sh, deps-regenerate.py,
+# os-package-pins.py and local-ci's image gate check the 30 GiB floor under it. CHRONICLE_DEPENDENCY_BASE
+# cannot serve, since the gate jobs need it inside the sandbox, whose HOME is a 1 GiB tmpfs.
+DISK_FLOOR_ENV = 'CHRONICLE_DEPENDENCY_DISK_FLOOR'
 
 
 def with_git_safety(env: dict[str, str] | None) -> dict[str, str]:
@@ -581,6 +585,7 @@ def host_env(work: Path, base: str) -> dict[str, str]:
         'DOCKER_CONFIG': str(gate_docker_config(work)),
         'ROBUST_FETCH_DIR': robust_fetch_dir(),
         'CHRONICLE_DEPENDENCY_BASE': base,
+        DISK_FLOOR_ENV: '1',
         'CHRONICLE_LOCAL_BIN_DIR': str(work / 'bin'),
         'CHRONICLE_LOCAL_CI_KEEP_GOING': '1',
         'TRIVY_CACHE_DIR': str(work / 'cache' / 'trivy'),
@@ -618,6 +623,7 @@ def sandbox(root: Path, source: Path, command: list[str], network: str, env: dic
 def snapshot(source: Path, target: Path) -> None:
     """A copy for the sandbox (an APFS clone, so it costs no space). The sandbox never sees the
     candidate itself, whose git directories the runner commits and pushes from."""
+    require_disk_space()
     if target.exists():
         shutil.rmtree(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -759,6 +765,12 @@ def gate_steps(root: Path, tree: Path, paths: list[str], logs: Path, work: Path,
     return steps
 
 
+def require_disk_space() -> None:
+    free = shutil.disk_usage(Path.home()).free
+    if free < 30 * 1024**3:
+        raise SystemExit(f'dependency-gate: stopping intake: {free} bytes free on the home volume, below 30 GiB')
+
+
 def run_steps(steps: list[Step], tree: Path, work: Path, logs: Path) -> list[str]:
     """Run each step's commands in order (a step stops at its first failing command); the failed step names."""
     failed = []
@@ -766,6 +778,7 @@ def run_steps(steps: list[Step], tree: Path, work: Path, logs: Path) -> list[str
         if step.sandboxed:
             snapshot(tree, work / 'sandbox')
         for command in step.commands:
+            require_disk_space()
             code = run(command, step.cwd or tree, logs / f'{step.name}.log', step.env)
             if code:
                 failed.append('age-indeterminate' if step.name == 'age' and code == 2 else step.name)
@@ -777,6 +790,7 @@ def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: 
                 local: bool = False) -> list[str] | None:
     """Gate one candidate against the trusted base: the failed gates, [] when it passed (and was pushed
     unless dry_run), None when it was skipped. local: sha and base are already in this checkout."""
+    require_disk_space()
     logs = work / 'logs' / f'{branch.replace("/", "_")}-{sha[:12]}'
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / 'git.log'
@@ -802,12 +816,14 @@ def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: 
         failed.append('protected')
     else:
         # Nothing from the update runs before the age gate has passed on Renovate's own change.
+        require_disk_space()
         code = run(['python3', str(root / 'scripts/check-dependency-age.py'), '--root', str(tree), '--base', base,
                     '--cache', str(work / 'age-cache.json'), '--report', str(logs / 'age-renovate.txt')],
                    tree, logs / 'age-renovate.log', env)
         if code:
             failed.append('age-indeterminate' if code == 2 else 'age')
         else:
+            require_disk_space()
             if run(['python3', str(root / 'scripts/deps-regenerate.py'), '--root', str(tree), '--base', base,
                     '--scratch', str(work / 'regenerate')], tree, logs / 'regenerate.log', env):
                 failed.append('regenerate')
@@ -820,6 +836,7 @@ def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: 
                 paths = changed_paths(tree, base)
                 (logs / 'changed-paths.txt').write_text('\n'.join(paths) + '\n')
                 failed += run_steps(gate_steps(root, tree, paths, logs, work, base), tree, work, logs)
+    require_disk_space()
     state = 'error' if failed and set(failed) <= {'age-indeterminate'} else 'failure' if failed else 'success'
     description = (f'failed: {", ".join(failed)}' if failed
                    else 'passed: protected, age, MAL-, toolchain, security, web, images')
@@ -888,6 +905,7 @@ def record_result(key: str, failed: list[str], current: str) -> dict:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--check-disk', action='store_true', help='check the 30 GiB intake disk floor and exit')
     parser.add_argument('--branch', help='gate only this renovate/* branch')
     parser.add_argument('--dry-run', action='store_true', help='gate, but post no status, push or record nothing')
     parser.add_argument('--init-base', metavar='REF', help=f'create {BASE} at REF, trust it and exit')
@@ -897,6 +915,9 @@ def main(argv: list[str]) -> int:
                              '(implies --dry-run)')
     parser.add_argument('--base-ref', metavar='REF', help='base for --candidate')
     args = parser.parse_args(argv)
+    if args.check_disk:
+        require_disk_space()
+        return 0
     root = args.root.resolve()
     if args.init_base:
         return init_base(root, args.init_base)

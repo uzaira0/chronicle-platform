@@ -109,6 +109,9 @@ def image_files(reference: str, *paths: str) -> dict[str, str]:
     """Files from an image, copied out of a created (never started) container."""
     image = amd64_reference(reference)
     if subprocess.run(['docker', 'image', 'inspect', image], capture_output=True, check=False).returncode:
+        if os.environ.get('CHRONICLE_DEPENDENCY_DISK_FLOOR'):  # the gate runner's host steps (its DISK_FLOOR_ENV)
+            subprocess.run([sys.executable, str(Path(__file__).with_name('dependency-gate-runner.py')), '--check-disk'],
+                           check=True)
         pulled = subprocess.run(['docker', 'pull', '--quiet', image], capture_output=True, text=True, check=False)
         if pulled.returncode:
             raise Indeterminate(f'cannot pull {image}: {pulled.stderr.strip()}')

@@ -98,6 +98,14 @@ done
 source_dir=$(cd "$source_dir" && pwd -P)
 [[ "$network" != gomodules || "$image" == go ]] || { echo 'deps-sandbox: --network gomodules takes --image go only' >&2; exit 2; }
 
+# The dependency intake's 30 GiB floor, before an image build and before the run, when the gate runner's
+# host steps call this script: CHRONICLE_DEPENDENCY_DISK_FLOOR is set there and never passed into a
+# sandbox. Not CHRONICLE_DEPENDENCY_BASE, which the gate jobs get inside the sandbox, where HOME is the
+# 1 GiB tmpfs below: keyed on it, the check stopped the quality suite's own run of this script (2 Dec).
+check_intake_disk() {
+  [[ -z "${CHRONICLE_DEPENDENCY_DISK_FLOOR:-}" ]] || python3 "$root/scripts/dependency-gate-runner.py" --check-disk
+}
+
 # Build an image from a Dockerfile in scripts/sandbox, tagged by the hash of its inputs (the Dockerfile,
 # the OS-package helpers it mounts from the os-packages context, the build arguments) so an edited
 # Dockerfile, helper or moved pin always rebuilds.
@@ -109,6 +117,7 @@ build() { # build <name> <dockerfile> [--build-arg NAME=VALUE]...
   if ! docker image inspect "$tag" >/dev/null 2>&1; then
     # Command substitution does not inherit set -e: a failed build must stop here, not leave a tag
     # that `docker run` then tries to pull.
+    check_intake_disk || return 1
     docker build --quiet "$@" --build-context "os-packages=$root/selfhost/os-packages" \
       -t "$tag" -f "$dockerfile" "$root/scripts/sandbox" >/dev/null ||
       { echo "deps-sandbox: could not build $tag from ${dockerfile#"$root"/}" >&2; return 1; }
@@ -229,6 +238,7 @@ user_id=1000
 status=0
 platform_args=()
 [[ -z "$platform" ]] || platform_args=(--platform "$platform")
+check_intake_disk
 docker run --rm --init ${platform_args[@]+"${platform_args[@]}"} "${network_args[@]}" \
   --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 "${user[@]}" \
   --tmpfs /tmp:rw,exec,size=4g --tmpfs "$home:rw,exec,size=1g,uid=${user_id},gid=${user_id}" \

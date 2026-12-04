@@ -31,6 +31,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -184,20 +185,49 @@ esac
 exit 0
 """
 
-    def test_a_failed_image_build_stops_the_sandbox_before_any_run(self):
+    # What the gate runner puts in the environment of the processes it starts. The tests below set only the ones
+    # they are about, whatever environment runs them (the gate's security step runs this suite with
+    # CHRONICLE_DEPENDENCY_BASE set).
+    INTAKE = ('CHRONICLE_DEPENDENCY_BASE', runner.DISK_FLOOR_ENV, 'CHRONICLE_IMAGE_GATE_SOURCE')
+
+    def run_sandbox(self, **extra: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """deps-sandbox.sh --image gate with the failing docker first on PATH and the runner's disk check seeing 1 GiB
+        free (sitecustomize, as in the sandbox, whose HOME is a 1 GiB tmpfs)."""
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as folder:
             base = Path(folder)
             (base / 'docker').write_text(self.FAILING_DOCKER)
             (base / 'docker').chmod(0o755)
             (base / 'source').mkdir()
-            env = dict(os.environ, PATH=f'{base}{os.pathsep}{os.environ["PATH"]}', FAKE_DOCKER_LOG=str(base / 'docker.log'))
+            (base / 'sitecustomize.py').write_text('import shutil\nfrom types import SimpleNamespace\n'
+                                                   'shutil.disk_usage = lambda path: SimpleNamespace(free=1024**3)\n')
+            env = {key: value for key, value in os.environ.items() if key not in self.INTAKE}
+            env.update(PATH=f'{base}{os.pathsep}{os.environ["PATH"]}', FAKE_DOCKER_LOG=str(base / 'docker.log'),
+                       PYTHONPATH=str(base), **extra)
             result = subprocess.run(['bash', str(ROOT / 'scripts/deps-sandbox.sh'), '--image', 'gate', str(base / 'source'),
                                      '--', 'true'], capture_output=True, text=True, env=env, timeout=120, check=False)
             calls = (base / 'docker.log').read_text().splitlines()
+        return result, calls
+
+    def test_a_failed_image_build_stops_the_sandbox_before_any_run(self):
+        result, calls = self.run_sandbox()
         self.assertNotEqual(0, result.returncode)
         self.assertIn('build failed: snapshot unreachable', result.stderr)
         self.assertIn('could not build', result.stderr)
         self.assertFalse([call for call in calls if call.startswith(('run', 'network', 'create'))], calls)
+
+    def test_the_gate_jobs_environment_does_not_check_the_disk(self):
+        """The security step runs this suite in the sandbox with CHRONICLE_DEPENDENCY_BASE set. On 2 Dec the disk
+        check keyed on it measured the sandbox's 1 GiB HOME and stopped the test above before the build ran."""
+        result, calls = self.run_sandbox(CHRONICLE_DEPENDENCY_BASE='b' * 40)
+        self.assertNotIn('below 30 GiB', result.stderr)
+        self.assertIn('build failed: snapshot unreachable', result.stderr)
+        self.assertTrue([call for call in calls if call.startswith('build')], calls)
+
+    def test_an_intake_host_step_stops_at_the_disk_floor_before_building(self):
+        result, calls = self.run_sandbox(**{runner.DISK_FLOOR_ENV: '1'})
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('below 30 GiB', result.stderr)
+        self.assertFalse([call for call in calls if call.startswith(('build', 'run', 'network', 'create'))], calls)
 
 
 @unittest.skipUnless(DOCKER, 'needs a running Docker daemon')
@@ -225,11 +255,14 @@ security_jobs=(probe)
 '''
 
     def test_a_dependency_in_the_security_step_reaches_no_credential(self):
+        self.enterContext(mock.patch.object(runner, 'require_disk_space'))
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
             base = Path(directory)
             endpoint = runner.docker_host()
             trusted = base / 'trusted'  # a runner checkout whose local-ci.sh is the probe
-            for name in ('scripts/deps-sandbox.sh', 'scripts/sandbox/Dockerfile.deps', 'scripts/sandbox/Dockerfile.gate',
+            # deps-sandbox.sh runs the runner's --check-disk in host steps (the disk floor, runner.DISK_FLOOR_ENV)
+            for name in ('scripts/deps-sandbox.sh', 'scripts/dependency-gate-runner.py',
+                         'scripts/sandbox/Dockerfile.deps', 'scripts/sandbox/Dockerfile.gate',
                          'scripts/sandbox/Dockerfile.jdk', 'scripts/sandbox/egress-proxy.py',
                          'scripts/sandbox/egress-allowlist.txt', 'scripts/sandbox/egress-allowlist-browsers.txt',
                          'docker/Dockerfile.backend',
@@ -276,6 +309,8 @@ security_jobs=(probe)
                                   CHRONICLE_RELEASE_SIGNING_KEY=str(home / '.config/chronicle/release-signing-key'),
                                   DOCKER_HOST=endpoint, ROBUST_FETCH_DIR=str(library))
                 env = runner.host_env(work, 'b' * 40)
+                # The disk floor is tested in test_dependency_gate_runner.py.
+                env.pop(runner.DISK_FLOOR_ENV)
                 command = runner.sandbox(trusted, work / 'sandbox', ['bash', 'scripts/local-ci.sh', 'probe'],
                                          'registries', {'CHRONICLE_LOCAL_CI_REPORT_DIR': '/reports'},
                                          (f'{reports}:/reports',))

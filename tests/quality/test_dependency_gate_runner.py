@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('dependency_gate_runner', ROOT / 'scripts/dependency-gate-runner.py')
@@ -87,6 +88,40 @@ def repo_with_commit(base: Path, name: str = 'repo') -> tuple[Path, str]:
     git(repo, 'commit', '-q', '-m', 'one')
     git(repo, 'tag', 'v1')
     return repo, git(repo, 'rev-parse', 'HEAD')
+
+
+class DiskFloorTests(unittest.TestCase):
+    def test_disk_check_accepts_exactly_30_gib_and_refuses_one_byte_less(self):
+        with mock.patch.object(shutil, 'disk_usage') as usage:
+            usage.return_value.free = 30 * 1024**3
+            self.assertEqual(0, runner.main(['--check-disk']))
+            usage.return_value.free -= 1
+            with self.assertRaisesRegex(SystemExit, 'below 30 GiB'):
+                runner.main(['--check-disk'])
+
+    def test_low_disk_stops_snapshot_before_copy(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(shutil, 'disk_usage') as usage:
+            usage.return_value.free = 0
+            target = Path(directory) / 'snapshot'
+            with self.assertRaisesRegex(SystemExit, 'below 30 GiB'):
+                runner.snapshot(Path(directory), target)
+            self.assertFalse(target.exists())
+
+    def test_disk_loss_between_commands_stops_before_the_next_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            step = runner.Step('images', [['first'], ['second']], {})
+            with mock.patch.object(shutil, 'disk_usage') as usage, mock.patch.object(runner, 'run') as run:
+                usage.return_value.free = 30 * 1024**3
+
+                def consume_space(*args):
+                    usage.return_value.free -= 1
+                    return 0
+
+                run.side_effect = consume_space
+                with self.assertRaisesRegex(SystemExit, 'below 30 GiB'):
+                    runner.run_steps([step], work, work, work)
+                self.assertEqual([['first']], [call.args[0] for call in run.call_args_list])
 
 
 class PushGuardTests(unittest.TestCase):
@@ -224,6 +259,9 @@ def robust_fetch_stub(base: Path) -> Path:
 
 
 class GateStepTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(runner, 'require_disk_space'))
+
     def steps(self, paths: list[str], tree: Path = ROOT) -> dict[str, runner.Step]:
         with tempfile.TemporaryDirectory() as directory, Environment(
                 DOCKER_HOST='unix:///nonexistent.sock', ROBUST_FETCH_DIR=str(robust_fetch_stub(Path(directory))),
@@ -448,6 +486,31 @@ class GateStepTests(unittest.TestCase):
         self.assertEqual([], seen['home'])
         self.assertEqual(['cliPluginsExtraDirs'], seen['docker'])
 
+    def test_the_disk_floor_is_checked_on_the_host_and_never_inside_the_sandbox(self):
+        """The 30 GiB floor protects the workstation's volume, so only the runner's host steps check it.
+
+        The gate jobs' CHRONICLE_DEPENDENCY_BASE is passed into the sandbox, where HOME is deps-sandbox.sh's 1 GiB
+        tmpfs. Keyed on it, the check ran inside the security step whenever the quality suite ran deps-sandbox.sh,
+        and on 2 Dec stopped its failed-image-build test with '1073741824 bytes free'. The marker the scripts key on
+        is in every host step's environment and in no sandboxed command's --env."""
+        steps = self.steps(['chronicle-web/bun.lock', 'toolchain-manifest.yaml'])
+        for name, step in steps.items():
+            if name != 'github':  # deps-freshness.sh's GitHub lookups build nothing
+                self.assertEqual('1', step.env.get(runner.DISK_FLOOR_ENV), name)
+            for command in step.commands:
+                passed = [command[i + 1] for i, arg in enumerate(command[:-1]) if arg == '--env']
+                self.assertFalse([value for value in passed if value.startswith(runner.DISK_FLOOR_ENV + '=')], name)
+        for path in ('scripts/deps-sandbox.sh', 'scripts/deps-regenerate.py', 'scripts/os-package-pins.py',
+                     'scripts/local-ci.sh'):
+            lines = (ROOT / path).read_text().splitlines()
+            checks = [index for index, line in enumerate(lines) if '--check-disk' in line]
+            self.assertTrue(checks, path)
+            for index in checks:
+                guard = '\n'.join(lines[max(0, index - 2):index + 1])
+                self.assertIn(runner.DISK_FLOOR_ENV, guard, f'{path}:{index + 1}')
+                for variable in ('CHRONICLE_DEPENDENCY_BASE', 'CHRONICLE_IMAGE_GATE_SOURCE'):
+                    self.assertNotIn(variable, guard, f'{path}:{index + 1}')
+
 
 def commit_all_files(repo: Path, message: str = 'c') -> str:
     git(repo, 'add', '-A')
@@ -581,6 +644,8 @@ class GateFlowTests(unittest.TestCase):
     """gate_branch end to end on a throwaway checkout, with stand-in gate scripts in that checkout."""
 
     def setUp(self):
+        # These fixture gates never launch builds and must also run on small CI volumes.
+        self.enterContext(mock.patch.object(runner, 'require_disk_space'))
         self.directory = tempfile.TemporaryDirectory()
         self.base_dir = Path(self.directory.name)
         self.root = self.base_dir / 'root'

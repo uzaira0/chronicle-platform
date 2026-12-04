@@ -214,8 +214,8 @@
   "rule": "python_lang_os_command_injection",
   "file": "scripts/os-package-pins.py",
   "above": [
-   "image = amd64_reference(reference)",
-   "if subprocess.run(['docker', 'image', 'inspect', image], capture_output=True, check=False).returncode:"
+   "subprocess.run([sys.executable, str(Path(__file__).with_name('dependency-gate-runner.py')), '--check-disk'],",
+   "check=True)"
   ],
   "statement": [
    "pulled = subprocess.run(['docker', 'pull', '--quiet', image], capture_output=True, text=True, check=False)"

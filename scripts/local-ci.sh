@@ -1412,6 +1412,9 @@ job_image_gate() {
     tag="chronicle-image-gate-$component:${revision:0:16}"
     extra=()
     [[ "$component" != caddy ]] || extra=(--build-context "chronicle-selfhost-frontend:release=docker-image://chronicle-image-gate-frontend:${revision:0:16}")
+    if [[ -n "${CHRONICLE_DEPENDENCY_DISK_FLOOR:-}" ]]; then  # the gate runner's image step (its DISK_FLOOR_ENV)
+      python3 "$ROOT_DIR/scripts/dependency-gate-runner.py" --check-disk || return 1
+    fi
     log "image-gate: build $component"
     if ! selfhost_python -c 'from chronicle_ops.images import SOURCE_IMAGES; import sys
 next(image for image in SOURCE_IMAGES if image.component == sys.argv[3]).archive(sys.argv[1], sys.argv[2], sys.stdout.buffer)' \

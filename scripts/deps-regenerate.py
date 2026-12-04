@@ -246,6 +246,8 @@ def sandbox(root: Path, scratch: Path, subdir: str, command: list[str], outputs:
     """Run command in the sandbox over a copy of root/subdir and take back only outputs (relative to subdir)."""
     target = root / subdir if subdir else root
     copy = scratch / (subdir.replace('/', '_') or 'root')
+    if os.environ.get('CHRONICLE_DEPENDENCY_DISK_FLOOR'):  # the gate runner's host steps (its DISK_FLOOR_ENV)
+        subprocess.run([sys.executable, str(SANDBOX.with_name('dependency-gate-runner.py')), '--check-disk'], check=True)
     copy_tree(target, copy)
     ok = run_sandbox(copy, command, image, network, mounts)
     return take_back(copy, target, outputs, changed, root) and ok
