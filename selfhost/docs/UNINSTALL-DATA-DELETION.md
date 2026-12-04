@@ -25,7 +25,10 @@ action occurs; they are not a promise that every installation receives every cat
 | Retention and deletion evidence | Deletion operations and `deletion_tombstones` retain scope, operation identifiers, request time, status, completion/proof information and replay fences. | Authorized deletion services and operators verifying deletion status. Retained tombstones/continuity evidence prevent deleted data from silently returning after restore. |
 
 The current `ClientIpRecord` boundary withholds participant client addresses and stores
-staff addresses as keyed references. Historical raw or unkeyed values are withheld by
+staff addresses as keyed references. A rate-limited (429) request's backend log line names its
+client by a reference keyed with a random key that exists only in that server process's memory,
+so the reference cannot be tested against an address once the process exits, and the same
+address gets a different reference after a restart. Historical raw or unkeyed values are withheld by
 `V1__fresh_schema.sql`; an `ip_address` column name does not mean raw IP
 storage. Review the actual configured log sinks separately. Backup retention, exports,
 pending deletion requests and off-host copies follow the controls described below.

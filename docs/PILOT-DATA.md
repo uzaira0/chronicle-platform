@@ -38,10 +38,16 @@ All datasets include `study_id` (study UUID) and `participant_id` (researcher-as
 | UsageEvents | `app_package_name`: Android package; `application_label`: app label; `activity_class`: activity class when allowed; `interaction_type`: readable event label; `event_type`: numeric Chronicle/Android usage event code; `event_timestamp`: event time; `timezone`: captured IANA zone; `username`: selected user label on UsageStats events (`Study participant` or `Someone else`; rows from releases before 2026-10-29 say `Target child` or `Other`), empty before a selection, when identification is not consented, and on supplemental Device Lifecycle events; `uploaded_at`: server receipt time; `client_event_id`: phone-assigned retry identity. |
 | AppUsageSurvey | `survey_date`: the answered survey day; `app_package_name` and `application_label`: the app asked about; `event_timestamp`: start of the answered block (the start of the day for the daily survey), not a usage event time; `timezone`: study time zone of the survey day; `users`: the selected answers as a PostgreSQL array string, for example `{"Parent alone","I don't know"}`; `submission_date`: server receipt instant shared by the submitted batch, not a calendar date; `answer_lag_seconds`: seconds from the end of the survey day to `submission_date`. |
 | BatteryTelemetry | `sample_id`: phone-assigned retry identity; `sample_timestamp`: capture time; `timezone`: phone IANA zone; `level_percent`: 0–100; `charging_state`: UNKNOWN, CHARGING, DISCHARGING, NOT_CHARGING or FULL; `plug_type`: UNPLUGGED, AC, USB, WIRELESS or DOCK; `health`: UNKNOWN, GOOD, OVERHEAT, DEAD, OVER_VOLTAGE, UNSPECIFIED_FAILURE or COLD; `temperature_deci_c`: tenths of a degree Celsius; `voltage_millivolts`: millivolts; `uploaded_at`: server receipt time; `low_power_mode`: empty for Android pilot samples; `random_device_id`: authenticated enrolled app instance; `device_type`: Android or Ios; `producer_version`: collector build recorded with the sample at capture. Historic source metadata and versions that older collectors did not record are empty, never inferred from the current app or enrollment version. |
-| SensorAvailability | `random_device_id`: enrolled app instance; `available_sensors`: every modeled sensor type the device has, checked whether or not any sensor module is enabled (a modeled type missing from the list is one the device lacks); `reported_at`: latest server receipt time. The schema also has `screen_width_pixels`, `screen_height_pixels`, `screen_density_dpi`, `display_rotation` and `interaction_pointer_capture_capability`; the pilot app leaves these empty. The `sensor_availability` module toggle decides whether the report is sent. There is one latest snapshot per participant/device, rather than one row per refresh. |
+| SensorAvailability | `random_device_id`: enrolled app instance; `available_sensors`: every modeled sensor type the device has, checked whether or not any sensor module is enabled (a modeled type missing from the list is one the device lacks); `reported_at`: latest server receipt time. The schema also has `screen_width_pixels`, `screen_height_pixels`, `screen_density_dpi` (Android's density bucket), `screen_xdpi` and `screen_ydpi` (exact physical pixels per inch along each axis, nullable reals), `display_rotation` and `interaction_pointer_capture_capability`. From Android 95 the app fills the screen fields (width, height, density, `screen_xdpi`, `screen_ydpi` and rotation), read from the default display in its current rotation when the report is sent; `interaction_pointer_capture_capability` stays empty. Reports from Android 94 and earlier leave all of them empty. Each value is stored and exported as sent. The `sensor_availability` module toggle decides whether the report is sent. There is one latest snapshot per participant/device, rather than one row per refresh. |
 | UploadDiagnostics | `random_device_id`: enrolled app instance; `event_id`: diagnostic retry identity; `diagnostic_day`: phone-local occurrence day; `module_family`: affected collection family; `issue_code`: closed failure category; `occurrence_count`: equivalent failures at one observation time; `first_occurred_at` and `last_occurred_at`: that instant (always equal); `http_status`: response code when available; `error_type`: redacted exception class when available; `uploaded_at`: server receipt time; `capture_hold_reason`: closed reason for a reported Android capture hold when available. Credentials, URLs, exception messages and stack traces are excluded. |
 
 ### Held Android captures
+
+The study **Overview** shows an alert while any device has reported set-aside
+rows (the quarantined issue codes, such as a sample the server refused): the
+number of devices and, for each device and reason, the summed row count over
+every retained day and the latest report. The counts are reported counts, like
+the history below.
 
 Open the participant's **Android diagnostics history** and filter for
 `SAMPLE_QUARANTINED`. A reported hold gives an observation-time count. Earlier
@@ -101,27 +107,34 @@ Uploads commit directly to `ios_screen_time_usage`; acknowledged rows are ready 
 export without a buffer-drain delay. Webhook data-submission notifications use the
 same `IOSScreenTime` data type.
 
-The export is a dictionary of app and web-domain usage, with these columns:
+The export is a dictionary of app, web-domain, category and whole-phone usage, with these columns:
 
 | Columns | Meaning |
 | --- | --- |
 | `study_id`, `participant_id` | Study UUID and researcher-assigned participant ID. |
 | `random_device_id` | Enrolled app instance; windows from different devices stay separate. |
 | `record_id` | Phone-assigned capture record UUID. |
-| `row_kind` | `application` (app name or bundle ID, no web domain) or `webDomain` (domain present, including an empty label from Apple; no app labels). |
+| `row_kind` | `application` (app name or bundle ID, no web domain), `webDomain` (domain present, including an empty label from Apple; no app labels), `categoryHour` (one Apple category's hour: only `category_name`) or `deviceHour` (the whole phone's hour: no labels). The last two come from app versions that send record schema 2 to a server that stores it. |
 | `captured_at` | Actual capture instant, retained without rounding. |
 | `observation_start`, `observation_end` | Absolute bounds of the measured window, normally an hour. |
 | `timezone` | Device IANA zone; repeated DST hours remain distinct absolute windows. |
-| `app_name`, `bundle_identifier`, `web_domain`, `category_name` | Optional app label, bundle ID, web domain and category label. |
-| `duration_seconds` | Cumulative usage in seconds for this app/domain in this window. |
+| `app_name`, `bundle_identifier`, `web_domain`, `category_name` | Optional app label, bundle ID, web domain and category label. Newer app versions send `app_name` only when Apple gives a display name different from the bundle ID. |
+| `duration_seconds` | Cumulative usage in seconds for this app/domain/category, or the whole phone, in this window. An app row with 0 seconds is kept when the app sent notifications or was picked up. |
 | `notification_count`, `pickup_count` | Optional cumulative counts; missing counts remain absent. |
+| `first_pickup_at` | `deviceHour` only: first pickup of the phone in the window (Apple's `firstPickup`). |
+| `longest_activity_start`, `longest_activity_end` | `deviceHour` only: the longest stretch of continuous use in the window. |
+| `pickups_without_app_count` | `deviceHour` only: cumulative pickups in the window that opened no app. |
+| `screen_time_updated_at` | When Apple last updated the Screen Time data the capture read (record schema 2 rows). |
+| `device_model` | `iPhone`, `iPad` or another model name of the capturing device (record schema 2 rows). |
 | `uploaded_at` | Server receipt instant; used for upload compliance. |
 
 The database keeps captures; export keeps exactly the newest capture for each
 participant/device/window and app/domain/category identity. A later capture
 of the same window replaces its earlier total in the export: do not sum raw
 captures as additional minutes. Different apps and web domains have separate rows;
-the server refuses a row whose labels contradict its row kind. Date bounds select
+the server refuses a row whose labels contradict its row kind. Do not add `categoryHour`
+or `deviceHour` rows to the app and web-domain rows of the same hour: they are totals of
+the same usage, not more of it. Date bounds select
 `observation_start`, lower inclusive and upper exclusive. Optional scalar values export as empty strings in CSV and JSON,
 matching the other dedicated collection datasets. `capture_labels_hash` is an
 internal index column and is never exported.
