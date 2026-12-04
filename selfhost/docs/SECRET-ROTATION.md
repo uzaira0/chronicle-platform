@@ -76,13 +76,28 @@ study plus a synthetic participant in `ENROLLED` state. Run
 invalidates the previous reusable value
 immediately and does not broaden it beyond the exact reviewer bootstrap endpoint.
 
-## Internal dashboard CA
+## Dashboard CA
 
-`tls/internal-ca.key` signs the generated internal dashboard certificate, which also serves
-the pool listener when `POOL_LISTENER_TLS=true`. No `rotate-secret` command covers it.
-cert-init creates a CA only when both `tls/internal-ca.crt` and `tls/internal-ca.key` are
-absent, and refuses to start once the CA is within 30 days of expiry. To replace it after a
-suspected key exposure, or before that refusal:
+`tls/dashboard-ca.key` signs the dashboard listener's certificate `tls/dashboard-cert.pem`,
+and researcher machines trust `tls/dashboard-ca.crt`. The CA carries a critical name
+constraint listing exactly the dashboard's names (`localhost`, `127.0.0.1`, `::1`, plus
+`INTERNAL_BIND`, `INTERNAL_CERT_SANS` and the `DASHBOARD_BASE_URL` host) and `pathlen:0`, so
+it cannot vouch for any other site. Nothing else trusts it, so when those names change
+cert-init replaces the CA and its leaf on the next `./chronicle up`, `update` or `setup`, and
+keeps the old pair as `dashboard-ca.{crt,key}.replaced`; trust the new CA on researcher
+machines. After a suspected key exposure, replace it the way the recipe below replaces the pool
+listener CA, with `dashboard-ca.crt`, `dashboard-ca.key`, `dashboard-cert.pem` and
+`dashboard-key.pem` as the four files. An operator-supplied `dashboard-cert.pem` is not signed
+by this CA; renew it with its issuer.
+
+## Pool listener CA
+
+`tls/internal-ca.key` signs `tls/internal-cert.pem`, which the pool listener serves when
+`POOL_LISTENER_TLS=true`; the load balancer trusts `tls/internal-ca.crt`. Through 2026.12.3 the
+same pair also served the dashboard. No `rotate-secret` command covers it. cert-init creates
+this CA only when both `tls/internal-ca.crt` and `tls/internal-ca.key` are absent, never
+replaces it on its own, and refuses to start once it is within 30 days of expiry. To replace
+it after a suspected key exposure, or before that refusal:
 
 Run from the active release's `selfhost/` directory. Resolve the mounted state directory
 through the launcher; updates can leave it outside this release:
@@ -92,7 +107,7 @@ through the launcher; updates can leave it outside this release:
   set -euo pipefail
   state_dir="$(bash -c 'source ./chronicle; need_env; printf "%s" "$STATE_ROOT"')" || exit 1
   TLS_DIR="$state_dir/tls"
-  ca_archive="$(mktemp -d "$TLS_DIR/retired-dashboard-ca.XXXXXX")" || exit 1
+  ca_archive="$(mktemp -d "$TLS_DIR/retired-pool-ca.XXXXXX")" || exit 1
   ./chronicle compose stop web || exit 1
   mv -- "$TLS_DIR/internal-ca.crt" "$TLS_DIR/internal-ca.key" \
     "$TLS_DIR/internal-cert.pem" "$TLS_DIR/internal-key.pem" "$ca_archive/" || exit 1
@@ -104,8 +119,8 @@ The archive directory is mode `0700` inside `tls/`, which the startup readabilit
 leaves owner-only. Destroy the old key when your incident procedure allows; nothing deletes
 it for you. cert-init issues a new CA and a leaf with the same SANs.
 Resolve the state directory again as above for subsequent commands (the block's variables
-are local to its subshell). Replace the trusted CA using `$TLS_DIR/internal-ca.crt` on researcher machines and, with
-`POOL_LISTENER_TLS=true`, on the load balancer; remove trust in the old CA there. Then run
+are local to its subshell). With `POOL_LISTENER_TLS=true`, replace the CA the load balancer
+trusts with `$TLS_DIR/internal-ca.crt` and remove trust in the old one there. Then run
 `./chronicle verify`.
 
 An operator-supplied `internal-cert.pem` is not signed by this CA; renew it with its issuer.

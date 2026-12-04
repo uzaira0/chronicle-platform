@@ -86,7 +86,9 @@ esac
         state = self.host.parent / 'relocated state'
         state.mkdir()
         settings.write_text(set_env_values(settings.read_text(), {'CHRONICLE_STATE_DIR': str(state)}, require_existing=True))
-        self.assertIn(f'the LB must trust {state}/tls/internal-ca.crt.', self.run_setup(rerun=True).stdout)
+        rerun = self.run_setup(rerun=True).stdout
+        self.assertIn(f'the LB must trust {state}/tls/internal-ca.crt.', rerun)
+        self.assertIn(f'Researcher browsers trust {state}/tls/dashboard-ca.crt', rerun)
         output = self.setup_output('OWN_TLS', rerun=True)
         self.assertIn(f'Put cert.pem and key.pem in {state}/tls before starting.', output)
 
@@ -145,10 +147,11 @@ esac
                                             **{key: value(settings, key) for key in ('DOMAIN', 'INTERNAL_BIND', 'INTERNAL_CERT_SANS',
                                                                                      'HTTP_BIND', 'POOL_LISTENER_TLS', 'DASHBOARD_BASE_URL')})
                 self.assertEqual(0, initialized.returncode, initialized.stdout + initialized.stderr)
-                names = run(['openssl', 'x509', '-noout', '-ext', 'subjectAltName', '-in', str(tls / 'internal-cert.pem')],
-                            capture=True, timeout=10).stdout
-                for san in filter(None, sans.split(',')):
-                    self.assertIn(san.replace('IP:', 'IP Address:'), names)
+                for leaf in ('internal-cert.pem', 'dashboard-cert.pem'):
+                    names = run(['openssl', 'x509', '-noout', '-ext', 'subjectAltName', '-in', str(tls / leaf)],
+                                capture=True, timeout=10).stdout
+                    for san in filter(None, sans.split(',')):
+                        self.assertIn(san.replace('IP:', 'IP Address:'), names)
                 self.assertNotIn('', sans.split(',') if sans else [])
 
     def test_published_pins_reach_the_image_inventory_without_a_source_checkout(self):

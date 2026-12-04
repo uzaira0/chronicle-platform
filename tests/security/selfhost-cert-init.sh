@@ -62,7 +62,109 @@ openssl verify -CAfile "$TLS/internal-ca.crt" -verify_hostname dashboard.mgmt.ex
 [[ $(sha256sum "$TLS/internal-ca.crt") == "$anchor" ]] || fail 'pool SAN renewal replaced the trust anchor'
 echo 'PASS: a TLS pool listener address is added to the generated leaf under the same CA'
 
-# Dashboard CA rotation (SECRET-ROTATION.md): move the CA pair and its leaf aside, rerun cert-init.
+# The dashboard listener has its own CA, the one researchers trust. It can sign only for the
+# dashboard's names: not the pool listener's, not `web`, not any other site.
+constraints() { # <CA>: the names it permits, one per line
+  openssl x509 -noout -text -in "$1" | sed -n '/X509v3 Name Constraints/,/Signature Algorithm/p' | grep -E '^ +(DNS|IP):' | sed 's/^ *//'
+}
+sign_leaf() { # <CA certificate> <CA key> <SAN> <out>: a leaf for SAN signed with that CA key
+  openssl req -new -newkey rsa:2048 -nodes -keyout "$4.key" -subj /CN=chronicle-dashboard -out "$4.csr" >/dev/null 2>&1
+  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' \
+    "$3" >"$4.ext"
+  openssl x509 -req -in "$4.csr" -CA "$1" -CAkey "$2" -set_serial "0x$(openssl rand -hex 8)" \
+    -days 90 -sha256 -extfile "$4.ext" -out "$4" >/dev/null 2>&1
+}
+DASH="$RUN_DIR/dashboard-tls"
+mkdir "$DASH"
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$DASH" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal POOL_LISTENER_TLS=true \
+  bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'fresh dashboard pair failed'; }
+pair_matches "$DASH/dashboard-cert.pem" "$DASH/dashboard-key.pem" || fail 'generated dashboard pair does not match'
+[[ "$(mode "$DASH/dashboard-key.pem")" == 640 && "$(mode "$DASH/dashboard-ca.key")" == 600 ]] || fail 'unexpected dashboard key modes'
+[[ -z "$(find "$DASH" -name '.dashboard-*')" ]] || fail 'dashboard generation left temporary files'
+ca_text=$(openssl x509 -noout -text -in "$DASH/dashboard-ca.crt")
+grep -Fq 'X509v3 Name Constraints: critical' <<<"$ca_text" || fail 'dashboard CA has no critical name constraint'
+grep -Fq 'CA:TRUE, pathlen:0' <<<"$ca_text" || fail 'dashboard CA may delegate (no pathlen:0)'
+[[ "$(constraints "$DASH/dashboard-ca.crt" | tr '\n' ' ')" == \
+  'DNS:localhost IP:127.0.0.1/255.255.255.255 IP:0:0:0:0:0:0:0:1/FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF ' ]] ||
+  { constraints "$DASH/dashboard-ca.crt" >&2; fail 'dashboard CA permits other names than the dashboard'\''s'; }
+openssl verify -CAfile "$DASH/dashboard-ca.crt" -verify_hostname localhost "$DASH/dashboard-cert.pem" >/dev/null ||
+  fail 'dashboard leaf does not verify against the dashboard CA'
+! openssl verify -CAfile "$DASH/internal-ca.crt" "$DASH/dashboard-cert.pem" >/dev/null 2>&1 || fail 'the pool listener CA vouches for the dashboard'
+! openssl verify -CAfile "$DASH/dashboard-ca.crt" "$DASH/internal-cert.pem" >/dev/null 2>&1 || fail 'the dashboard CA vouches for the pool listener'
+sign_leaf "$DASH/dashboard-ca.crt" "$DASH/dashboard-ca.key" DNS:localhost,IP:::1 "$RUN_DIR/localhost.pem"
+openssl verify -CAfile "$DASH/dashboard-ca.crt" "$RUN_DIR/localhost.pem" >/dev/null || fail 'a localhost leaf from the dashboard CA key does not verify'
+for outside in DNS:example.com DNS:web IP:192.0.2.1; do
+  sign_leaf "$DASH/dashboard-ca.crt" "$DASH/dashboard-ca.key" "$outside" "$RUN_DIR/outside.pem"
+  ! openssl verify -CAfile "$DASH/dashboard-ca.crt" "$RUN_DIR/outside.pem" >"$RUN_DIR/verify" 2>&1 || fail "the dashboard CA vouches for $outside"
+  grep -Eiq 'subtree|name constraint' "$RUN_DIR/verify" || { cat "$RUN_DIR/verify" >&2; fail "$outside refused for another reason than the name constraint"; }
+done
+dashboard_ca_digest=$(sha256sum <"$DASH/dashboard-ca.crt")
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$DASH" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal POOL_LISTENER_TLS=true \
+  bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'a rerun refused the dashboard pair'; }
+[[ $(sha256sum <"$DASH/dashboard-ca.crt") == "$dashboard_ca_digest" ]] || fail 'a rerun with unchanged names replaced the dashboard CA'
+echo 'PASS: the dashboard CA permits only localhost, 127.0.0.1 and ::1, and refuses example.com, web and 192.0.2.1'
+
+# A dashboard name change replaces the dashboard CA and its leaf in every mode, behind a load
+# balancer too, and leaves the pool listener's CA alone.
+pool_ca_digest=$(sha256sum <"$DASH/internal-ca.crt")
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$DASH" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal POOL_LISTENER_TLS=true \
+  INTERNAL_BIND=100.64.25.1 INTERNAL_CERT_SANS=DNS:dashboard.mgmt.example.org \
+  bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'dashboard name change failed'; }
+openssl verify -CAfile "$DASH/dashboard-ca.crt" -verify_hostname dashboard.mgmt.example.org "$DASH/dashboard-cert.pem" >/dev/null ||
+  fail 'dashboard name change did not renew the dashboard leaf'
+openssl verify -CAfile "$DASH/dashboard-ca.crt" -verify_ip 100.64.25.1 "$DASH/dashboard-cert.pem" >/dev/null ||
+  fail 'dashboard name change did not cover the internal bind address'
+[[ $(sha256sum <"$DASH/dashboard-ca.crt.replaced") == "$dashboard_ca_digest" ]] || fail 'replaced dashboard CA was not archived'
+[[ "$(mode "$DASH/dashboard-ca.key.replaced")" == 600 ]] || fail 'archived dashboard CA key is readable by others'
+grep -Fxq 'DNS:dashboard.mgmt.example.org' <<<"$(constraints "$DASH/dashboard-ca.crt")" || fail 'new dashboard CA does not permit the new name'
+[[ $(sha256sum <"$DASH/internal-ca.crt") == "$pool_ca_digest" ]] || fail 'a dashboard name change replaced the pool listener CA'
+echo 'PASS: a dashboard name change replaces the dashboard CA with one limited to the new names, and keeps the pool listener CA'
+
+# Upgrade behind a load balancer from the layout of 2026.12.3 and earlier: one unconstrained CA and one leaf
+# that served both listeners. The load balancer's CA and the pool leaf stay byte for byte; the
+# dashboard gets its own constrained CA and leaf.
+UPGRADE="$RUN_DIR/upgrade-tls"
+mkdir "$UPGRADE"
+openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes -keyout "$UPGRADE/internal-ca.key" -out "$UPGRADE/internal-ca.crt" \
+  -subj '/CN=Chronicle dashboard CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'subjectKeyIdentifier=hash' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' >/dev/null 2>&1
+chmod 600 "$UPGRADE/internal-ca.key"
+sign_leaf "$UPGRADE/internal-ca.crt" "$UPGRADE/internal-ca.key" DNS:localhost,DNS:web,IP:127.0.0.1,IP:::1,IP:10.20.0.5 "$UPGRADE/internal-cert.pem"
+mv "$UPGRADE/internal-cert.pem.key" "$UPGRADE/internal-key.pem"
+mv "$UPGRADE/internal-cert.pem.csr" "$UPGRADE/internal-cert.pem.ext" "$RUN_DIR/"
+before=$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key internal-cert.pem internal-key.pem)
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$UPGRADE" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal POOL_LISTENER_TLS=true HTTP_BIND=10.20.0.5 \
+  bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'behind-proxy upgrade failed'; }
+[[ "$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key internal-cert.pem internal-key.pem)" == "$before" ]] ||
+  fail 'the upgrade changed the CA or leaf the load balancer relies on'
+grep -Fq 'X509v3 Name Constraints: critical' <<<"$(openssl x509 -noout -text -in "$UPGRADE/dashboard-ca.crt")" ||
+  fail 'the upgrade did not create a constrained dashboard CA'
+openssl verify -CAfile "$UPGRADE/dashboard-ca.crt" -verify_hostname localhost "$UPGRADE/dashboard-cert.pem" >/dev/null ||
+  fail 'the upgraded dashboard leaf does not verify against the dashboard CA'
+! openssl verify -CAfile "$UPGRADE/internal-ca.crt" "$UPGRADE/dashboard-cert.pem" >/dev/null 2>&1 ||
+  fail 'the upgraded dashboard leaf verifies against the load balancer CA'
+# What the topology test's HAProxy checks: ssl verify required ca-file <internal-ca.crt> verifyhost localhost.
+openssl verify -CAfile "$UPGRADE/internal-ca.crt" -verify_hostname localhost "$UPGRADE/internal-cert.pem" >/dev/null ||
+  fail 'the load balancer can no longer verify the pool listener'
+echo 'PASS: a behind-proxy upgrade keeps the load balancer CA and pool leaf byte for byte and adds a constrained dashboard CA'
+
+# An operator's own certificate in internal-cert.pem (any subject but the generated one) keeps
+# serving researchers: it is copied to the dashboard's files once.
+CARRY="$RUN_DIR/carry-tls"
+mkdir "$CARRY"
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj /CN=management.example.org \
+  -addext 'subjectAltName=DNS:management.example.org' \
+  -keyout "$CARRY/internal-key.pem" -out "$CARRY/internal-cert.pem" >/dev/null 2>&1
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$CARRY" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal \
+  DASHBOARD_BASE_URL=https://management.example.org:8443 \
+  bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'operator certificate carry-over failed'; }
+if ! cmp -s "$CARRY/internal-cert.pem" "$CARRY/dashboard-cert.pem" || ! cmp -s "$CARRY/internal-key.pem" "$CARRY/dashboard-key.pem"; then
+  fail 'the operator certificate does not serve the dashboard'
+fi
+[[ "$(mode "$CARRY/dashboard-key.pem")" == 640 ]] || fail 'carried operator key mode is not 0640'
+echo 'PASS: an operator certificate in internal-cert.pem keeps serving the dashboard'
+
+# Pool listener CA rotation (SECRET-ROTATION.md): move the CA pair and its leaf aside, rerun cert-init.
 mkdir "$RUN_DIR/retired-ca"
 mv "$TLS/internal-ca.crt" "$TLS/internal-ca.key" "$TLS/internal-cert.pem" "$TLS/internal-key.pem" "$RUN_DIR/retired-ca/"
 cert_init behind-proxy || { cat "$RUN_DIR/output" >&2; fail 'cert-init did not recreate a moved-aside CA'; }
@@ -73,7 +175,7 @@ openssl verify -CAfile "$TLS/internal-ca.crt" "$TLS/internal-cert.pem" >/dev/nul
 openssl verify -CAfile "$RUN_DIR/retired-ca/internal-ca.crt" "$TLS/internal-cert.pem" >/dev/null 2>&1 \
   && fail 'new leaf still verifies against the retired CA'
 anchor=$(sha256sum "$TLS/internal-ca.crt")
-echo 'PASS: moving the dashboard CA aside issues a new CA and a leaf only it signs'
+echo 'PASS: moving the pool listener CA aside issues a new CA and a leaf only it signs'
 
 # A nonempty but truncated certificate (an interrupted older write) is not accepted.
 good_key=$(<"$TLS/internal-key.pem")
@@ -163,22 +265,22 @@ env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXP
 openssl verify -CAfile "$TLS/monitoring.crt" -verify_ip 192.168.25.1 "$TLS/monitoring.crt" >/dev/null || fail "changed Grafana binding did not renew its certificate"
 echo 'PASS: PostgreSQL/backend/Grafana service TLS material generated and validated'
 
-# Institutional leaves only need the configured management identity.
+# Institutional dashboard leaves only need the configured management identity.
 TLS="$RUN_DIR/operator-tls"
 mkdir "$TLS"
 cert_init behind-proxy || { cat "$RUN_DIR/output" >&2; fail 'operator fixture CA generation failed'; }
 openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj /CN=management.example.org \
   -addext 'subjectAltName=DNS:management.example.org' \
-  -keyout "$TLS/internal-key.pem" -out "$TLS/internal-cert.pem" >/dev/null 2>&1
-operator_digest=$(sha256sum "$TLS/internal-cert.pem")
+  -keyout "$TLS/dashboard-key.pem" -out "$TLS/dashboard-cert.pem" >/dev/null 2>&1
+operator_digest=$(sha256sum "$TLS/dashboard-cert.pem")
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal \
   DASHBOARD_BASE_URL=https://management.example.org:8443 \
   bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 ||
   { cat "$RUN_DIR/output" >&2; fail 'valid management-only operator certificate refused'; }
-[[ $(sha256sum "$TLS/internal-cert.pem") == "$operator_digest" ]] || fail 'operator management certificate replaced'
+[[ $(sha256sum "$TLS/dashboard-cert.pem") == "$operator_digest" ]] || fail 'operator management certificate replaced'
 selected_anchor=$(selfhost_python -c \
   'from chronicle_ops.common import dashboard_ca; import sys; print(dashboard_ca(sys.argv[1]))' "$TLS")
-[[ "$selected_anchor" == "$TLS/internal-cert.pem" ]] || fail 'unrelated retained CA selected for the operator certificate'
+[[ "$selected_anchor" == "$TLS/dashboard-cert.pem" ]] || fail 'unrelated retained CA selected for the operator certificate'
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal \
   DASHBOARD_BASE_URL=https://wrong.example.org \
   bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 && fail 'operator certificate accepted for wrong management identity'

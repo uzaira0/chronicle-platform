@@ -85,7 +85,7 @@ writes a mode-`0600` receipt; details are in [SECRET-ROTATION.md](SECRET-ROTATIO
 | `.env` file or host account | all of: `dashboard`, `jwt --revoke-sessions`, `internal-web`, `metrics`, `postgres`, `postgres-app`, `grafana` (if monitoring is on), `reviewer` (if enabled), then `tde`; replace and revoke `CHRONICLE_ALERT_WEBHOOK_URL` at its receiver (see SECRET-ROTATION.md), then replace the internal dashboard CA (row below) |
 | Backups or the keyring copy | `./chronicle rotate-secret tde`, then destroy the exposed copies |
 | Play Console reviewer credential | `./chronicle rotate-secret reviewer` |
-| `tls/` directory or internal dashboard CA key | Replace the CA as in [SECRET-ROTATION.md](SECRET-ROTATION.md#internal-dashboard-ca) |
+| `tls/` directory, dashboard CA key or pool listener CA key | Replace the CAs as in [SECRET-ROTATION.md](SECRET-ROTATION.md#dashboard-ca) and [SECRET-ROTATION.md](SECRET-ROTATION.md#pool-listener-ca) |
 
 Per-device mobile API keys are revoked when a participant is withdrawn from the dashboard.
 Also revoke VPN/SSH access for any person or key involved, and rotate any host, backup or

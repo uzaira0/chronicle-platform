@@ -998,7 +998,7 @@ def probe_certificate_check(public_trust: str = "", database_authenticated: bool
         bin_dir.mkdir()
         tls_dir.mkdir()
         metrics_dir.mkdir()
-        (tls_dir / "internal-cert.pem").write_text("fixture certificate", encoding="utf-8")
+        (tls_dir / "dashboard-cert.pem").write_text("fixture certificate", encoding="utf-8")
         public_ca = tls_dir / ("local-ca.crt" if public_trust == "local" else "public-ca.crt")
         public_ca.write_text("fixture public CA")
         external_log = run_root / "external-check.log"
@@ -1123,7 +1123,7 @@ exit 1
             "PROBE_TEST_DB_AUTH": str(database_authenticated).lower(),
             "PROBE_TEST_LOGS_DELIVERED": str(logs_delivered).lower(),
             "PROBE_TEST_PUBLIC_CA": str(public_ca) if public_trust else "",
-            "PROBE_TEST_INTERNAL_CA": str(tls_dir / "internal-cert.pem"),
+            "PROBE_TEST_INTERNAL_CA": str(tls_dir / "dashboard-cert.pem"),
             "PUBLIC_CA_FILE": str(public_ca) if public_trust == "private" else "",
             "COMPOSE_FILE_SELECTION": "overlays/mode-local-https.yml" if public_trust == "local" else "",
             "BACKUP_SCHEDULE": "@weekly" if public_trust == "local" else "",
@@ -1177,7 +1177,7 @@ exit 1
             assert external_log.read_text(encoding="utf-8") == "checked\n"
             arguments = external_args.read_text(encoding="utf-8")
             assert "public-origin.example.test" not in arguments
-            assert "-connect web:8081 -servername management.example.test -verify_hostname management.example.test -partial_chain -CAfile " + str(tls_dir / "internal-cert.pem") in arguments
+            assert "-connect web:8081 -servername management.example.test -verify_hostname management.example.test -partial_chain -CAfile " + str(tls_dir / "dashboard-cert.pem") in arguments
         finally:
             process.terminate()
             try:

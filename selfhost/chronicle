@@ -1182,7 +1182,9 @@ setup_guidance() {
   printf '\n%sWrote .env%s (%s, mode 600)\n\n' "$GRN" "$RST" "$credential_message"
   if [[ "$exposure" == internal ]]; then
     printf '%sDashboard login:%s %s\n' "$BLD" "$RST" $"use the shared dashboard password you just chose."
-    printf '  Only its bcrypt hash is stored, so the cleartext cannot be recovered here.\n\n'
+    printf '  Only its bcrypt hash is stored, so the cleartext cannot be recovered here.\n'
+    printf '  Researcher browsers trust %s/tls/dashboard-ca.crt, which ./chronicle up creates.\n' "$STATE_ROOT"
+    printf '  It can sign only for the dashboard'"'"'s own names.\n\n'
   fi
   if [[ "$monitoring_enabled" == true ]]; then
     printf '%sMonitoring:%s Grafana will listen on https://%s:%s with %s metrics and %s sanitized logs.\n' \

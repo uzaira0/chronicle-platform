@@ -100,6 +100,8 @@ openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 
 cat leaf.pem ca.pem > cert.pem
 cp cert.pem internal-cert.pem
 cp key.pem internal-key.pem
+cp cert.pem dashboard-cert.pem
+cp key.pem dashboard-key.pem
 serial="$(openssl x509 -in leaf.pem -noout -serial | cut -d= -f2)"
 printf 'V\t991231235959Z\t\t%s\tunknown\t/CN=chronicle.example.org\n' "$serial" > index.txt
 chmod 0644 ./*

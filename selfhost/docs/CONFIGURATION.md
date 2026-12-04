@@ -24,9 +24,10 @@ when the LB exposes HTTP and redirects it to the canonical HTTPS origin.
 The private researcher ACL defaults to loopback plus the selected Compose gateway, so host
 access and SSH tunnels work through Docker's translated TCP peer. Supply approved VPN/researcher CIDRs
 and `DASHBOARD_BASE_URL` for remote access. Setup derives its certificate SAN and browser
-Origin entry, preserving extra saved SANs/origins. New generated pairs use
-`tls/internal-ca.crt`; retain this trust anchor for post-reset recovery. Operator pairs
-only need to cover the management identity. A deliberately excluded management host can
+Origin entry, preserving extra saved SANs/origins. Generated dashboard pairs come from
+`tls/dashboard-ca.crt`, the CA researcher machines trust, and the pool listener's from
+`tls/internal-ca.crt`, the CA the load balancer trusts; retain both for post-reset recovery.
+Operator dashboard pairs (`tls/dashboard-cert.pem`) only need to cover the management identity. A deliberately excluded management host can
 establish intentional source denial; complete dashboard sign-in from an allowed researcher
 browser. A loopback dashboard must remain accessible from the operator host, and verification
 fails on a 403 there. Existing operational answers survive a setup rerun.

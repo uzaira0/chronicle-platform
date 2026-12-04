@@ -121,9 +121,9 @@ http://{$DOMAIN} {
 # ---------------------------------------------------------------------------
 :8081 {
 	# A bare :PORT block reached by IP: Caddy's internal CA has no name to issue for here,
-	# so this one uses the self-signed pair cert-init generates (with the right IP SANs).
-	# Replace both files to use a real certificate.
-	tls /etc/caddy/certs/internal-cert.pem /etc/caddy/certs/internal-key.pem
+	# so this one uses the pair cert-init generates from ./tls/dashboard-ca.crt (with the right
+	# IP SANs). Replace both files to use a real certificate.
+	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem
 
 	import chronicle_common
 	# The dashboard reads the root here (same origin) and puts it in each invitation link;

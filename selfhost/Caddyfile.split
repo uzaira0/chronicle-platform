@@ -77,9 +77,9 @@ import snippets.caddy
 # ---------------------------------------------------------------------------
 :8081 {
 	# TLS so the dashboard password is never sent in the clear. `./chronicle up` generates
-	# this self-signed pair (with the right IP SANs) if it is absent; replace both files
-	# to use a real certificate. Browsers warn until the cert is trusted.
-	tls /etc/caddy/certs/internal-cert.pem /etc/caddy/certs/internal-key.pem
+	# this pair (with the right IP SANs) from ./tls/dashboard-ca.crt if it is absent; replace
+	# both files to use a real certificate. Browsers warn until that CA is trusted.
+	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem
 
 	import chronicle_common
 

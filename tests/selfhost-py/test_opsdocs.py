@@ -249,7 +249,7 @@ fi
 '''
         (self.host / 'service-fixture').write_text(script)
         (self.host / 'service-fixture').chmod(0o755)
-        guide = (ROOT / 'selfhost/docs/SECRET-ROTATION.md').read_text().split('## Internal dashboard CA\n', 1)[1].split('\n## ', 1)[0]
+        guide = (ROOT / 'selfhost/docs/SECRET-ROTATION.md').read_text().split('## Pool listener CA\n', 1)[1].split('\n## ', 1)[0]
         self.assertIn('```bash\n', guide, 'CA replacement needs a runnable recipe')
         recipe = guide.split('```bash\n', 1)[1].split('```', 1)[0]
         recipe = recipe.replace('./chronicle up', './service-fixture up')

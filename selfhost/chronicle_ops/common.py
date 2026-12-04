@@ -206,8 +206,9 @@ def release_operation_lock(descriptor):
 
 
 def dashboard_ca(tls):
+    """The file that authenticates the dashboard listener: its CA, or an operator's own leaf that CA did not sign."""
     tls = Path(tls)
-    anchor, certificate = tls / "internal-ca.crt", tls / "internal-cert.pem"
+    anchor, certificate = tls / "dashboard-ca.crt", tls / "dashboard-cert.pem"
     if anchor.is_file() and run(["openssl", "verify", "-no_check_time", "-CAfile", str(anchor),
                                 str(certificate)], quiet=True, timeout=10).returncode == 0:
         return anchor

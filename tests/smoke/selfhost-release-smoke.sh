@@ -372,7 +372,7 @@ verify_with_dashboard_password() {
   local canary_directory
   canary_directory=$(mktemp -d "$RUN_DIR/mobile-canary.XXXXXX")
   cat "$RUN_DIR/proxy-fixture/ca.crt" \
-    "$BUNDLE/tls/$( [[ -f "$BUNDLE/tls/internal-ca.crt" ]] && printf internal-ca.crt || printf internal-cert.pem )" \
+    "$BUNDLE/tls/dashboard-ca.crt" \
     >"$canary_directory/ca.crt"
   printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" \
     --public "https://$SMOKE_PUBLIC_HOST" --management "https://127.0.0.1:$internal_port" \
@@ -419,7 +419,7 @@ printf 'Verified 65,536 partition-safe ID generation ranges.\n'
 
 printf 'Enrolling a real Android client and writing every upload type on the fresh installation.\n'
 cat "$RUN_DIR/proxy-fixture/ca.crt" \
-  "${BUNDLE}/tls/$( [[ -f "$BUNDLE/tls/internal-ca.crt" ]] && printf internal-ca.crt || printf internal-cert.pem )" \
+  "${BUNDLE}/tls/dashboard-ca.crt" \
   >"$RUN_DIR/client-ca.crt"
 printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" \
   --public "https://$SMOKE_PUBLIC_HOST" --management "https://127.0.0.1:$internal_port" \
@@ -771,7 +771,7 @@ printf 'Checking dashboard response headers on the internal listener.\n'
 dashboard_user="$(sed -n 's/^DASHBOARD_USER=//p' .env | sed -n 1p)"
 curl_internal() { # curl_internal <path> [curl args...]
   local path="$1"; shift
-  # A 2026.10.3 install keeps its own internal certificate and has no internal-ca.crt.
+  # client-candidate-ca.crt holds the dashboard CA (tls/dashboard-ca.crt).
   bounded_curl -s --cacert "$RUN_DIR/client-candidate-ca.crt" "$@" "https://127.0.0.1:${internal_port}${path}"
 }
 shell_headers="$(curl_internal /chronicle/ -u "${dashboard_user}:${SMOKE_PASSWORD}" -D - -o /dev/null)"
@@ -870,7 +870,7 @@ verify_with_dashboard_password >/dev/null
 credential_rotation_consumers=pass
 
 printf 'Renewing expiring service certificates and proving every consumer adopts them.\n'
-ca_before="$(sha256sum "$BUNDLE/tls/internal-ca.crt")"
+ca_before="$(sha256sum "$BUNDLE/tls/internal-ca.crt" "$BUNDLE/tls/dashboard-ca.crt")"
 # Short-lived leaves in place of the generated ones: cert-init renews within 30 days of expiry.
 expiring_leaf='openssl req -x509 -newkey rsa:2048 -sha256 -days 10 -nodes -keyout "$1/$2.key" -out "$1/$2.crt" -subj "/CN=$2" -addext "subjectAltName=$3" 2>/dev/null'
 docker compose run --rm --no-deps --entrypoint /bin/bash cert-init -ceu "
@@ -878,8 +878,11 @@ docker compose run --rm --no-deps --entrypoint /bin/bash cert-init -ceu "
   set -- /backend-tls backend DNS:backend,DNS:localhost,IP:127.0.0.1; $expiring_leaf
   openssl x509 -req -in <(openssl req -new -newkey rsa:2048 -nodes -keyout /tls/internal-key.pem -subj /CN=chronicle-dashboard 2>/dev/null) \\
     -CA /tls/internal-ca.crt -CAkey /tls/internal-ca.key -CAcreateserial -days 10 -sha256 \\
-    -extfile <(printf 'subjectAltName=DNS:localhost,DNS:web,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\nsubjectKeyIdentifier=hash\\nauthorityKeyIdentifier=keyid,issuer\\n') -out /tls/internal-cert.pem 2>/dev/null" >/dev/null
-renewed_leaves=(cert-init:/postgres-tls/postgres.crt cert-init:/backend-tls/backend.crt cert-init:/tls/internal-cert.pem)
+    -extfile <(printf 'subjectAltName=DNS:localhost,DNS:web,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\nsubjectKeyIdentifier=hash\\nauthorityKeyIdentifier=keyid,issuer\\n') -out /tls/internal-cert.pem 2>/dev/null
+  openssl x509 -req -in <(openssl req -new -newkey rsa:2048 -nodes -keyout /tls/dashboard-key.pem -subj /CN=chronicle-dashboard 2>/dev/null) \\
+    -CA /tls/dashboard-ca.crt -CAkey /tls/dashboard-ca.key -set_serial 0x\$(openssl rand -hex 16) -days 10 -sha256 \\
+    -extfile <(printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\nsubjectKeyIdentifier=hash\\nauthorityKeyIdentifier=keyid,issuer\\n') -out /tls/dashboard-cert.pem 2>/dev/null" >/dev/null
+renewed_leaves=(cert-init:/postgres-tls/postgres.crt cert-init:/backend-tls/backend.crt cert-init:/tls/internal-cert.pem cert-init:/tls/dashboard-cert.pem)
 if [[ "$MONITORING" == true ]]; then
   docker compose run --rm --no-deps --entrypoint /bin/bash monitoring-cert-init -ceu "
     set -- /monitoring-tls monitoring DNS:grafana,DNS:localhost,IP:127.0.0.1; $expiring_leaf" >/dev/null
@@ -912,7 +915,8 @@ for leaf in "${renewed_leaves[@]}"; do
   docker compose run --rm --no-deps --entrypoint /bin/bash "${leaf%%:*}" -ceu 'openssl x509 -checkend $((700 * 86400)) -noout -in "$1"' \
     leaf "${leaf#*:}" >/dev/null || fail "${leaf#*:} was not renewed"
 done
-[[ "$(sha256sum "$BUNDLE/tls/internal-ca.crt")" == "$ca_before" ]] || fail "certificate renewal replaced the dashboard CA"
+[[ "$(sha256sum "$BUNDLE/tls/internal-ca.crt" "$BUNDLE/tls/dashboard-ca.crt")" == "$ca_before" ]] ||
+  fail "certificate renewal replaced the pool listener or dashboard CA"
 for service in postgres backend web db-backup; do
   started="$(docker inspect --format '{{.State.StartedAt}}' "$(service_container "$service")")"
   [[ "$started" > "$renewal_started" ]] || fail "$service was not recreated with the renewed certificate after a failed start"

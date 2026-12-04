@@ -138,12 +138,33 @@ if [[ "$TLS_MODE" == own-tls ]]; then
   fi
 fi
 
-# ------------------------------------------------------- the internal dashboard listener
-# The internal listener runs TLS so the dashboard password never crosses the wire in clear.
-# Caddy's own `tls internal` cannot serve it: the site block is a bare :PORT reached by IP,
-# so the local CA has no name to issue for and the handshake fails outright. A self-signed
-# certificate with explicit IP SANs does work.
-prepare_dashboard_pair() (
+# The researcher-facing management identity: the DASHBOARD_BASE_URL host, else INTERNAL_BIND.
+management_san() {
+  local host="${DASHBOARD_BASE_URL:-$INTERNAL_BIND}"
+  host="${host#https://}"
+  host="${host%%/*}"
+  if [[ "$host" == '['* ]]; then
+    host="${host#'['}"
+    host="${host%%']'*}"
+  elif [[ -n "${DASHBOARD_BASE_URL:-}" ]]; then
+    host="${host%%:*}"
+  fi
+  if [[ "$host" != *:* && ! "$host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'DNS:%s' "$host"
+  else
+    printf 'IP:%s' "$host"
+  fi
+}
+
+# ------------------------------------------------------------------ the pool listener
+# ./tls/internal-ca.{crt,key} and ./tls/internal-{cert,key}.pem. Behind a proxy with
+# POOL_LISTENER_TLS=true the pool listener serves this leaf and the load balancer verifies it
+# against ./tls/internal-ca.crt (setup tells the operator so). Through 2026.12.3 the dashboard
+# listener served it too; it now has its own pair below. This CA has no name constraint, and
+# cert-init keeps it as long as it is valid, so the load balancer's trust never changes under it.
+# Caddy's own `tls internal` cannot serve these listeners: the site blocks are bare :PORTs
+# reached by IP, so the local CA has no name to issue for. A certificate with IP SANs does work.
+prepare_pool_pair() (
   [[ "$DASHBOARD_EXPOSURE" == internal ]] || exit 0
 
   CRT="$TLS_DIR/internal-cert.pem"
@@ -151,17 +172,16 @@ prepare_dashboard_pair() (
   CA_CRT="$TLS_DIR/internal-ca.crt"
   CA_KEY="$TLS_DIR/internal-ca.key"
 
-  dashboard_ca_can_sign() {
+  pool_ca_can_sign() {
     valid_pair "$CA_CRT" "$CA_KEY" && valid_now "$CA_CRT" &&
       openssl x509 -checkend $((30 * 86400)) -noout -in "$CA_CRT" >/dev/null 2>&1
   }
 
-  # The participant-facing DOMAIN is deliberately NOT in this certificate. The public listener
-  # owns that name through either Caddy's local CA or the operator's real certificate. Loading a
-  # second self-signed certificate for the same name lets Caddy select the dashboard certificate
-  # on the public listener and breaks the documented CA trust path for Android. The private
-  # dashboard defaults to localhost/INTERNAL_BIND; an operator who needs another management-only
-  # name can add it explicitly through INTERNAL_CERT_SANS.
+  # The participant-facing DOMAIN is deliberately NOT in this certificate or the dashboard's. The
+  # public listener owns that name through either Caddy's local CA or the operator's real
+  # certificate. Loading a second self-signed certificate for the same name lets Caddy select it
+  # on the public listener and breaks the documented CA trust path for Android. These names are
+  # the ones this leaf has always carried, so an existing pool leaf stays as it is.
   SAN="DNS:localhost,DNS:web,IP:127.0.0.1,IP:::1"
   [[ "$INTERNAL_BIND" != 127.0.0.1 && "$INTERNAL_BIND" != 0.0.0.0 ]] && SAN="${SAN},IP:${INTERNAL_BIND}"
   # With POOL_LISTENER_TLS the load balancer reaches the pool listener by HTTP_BIND.
@@ -169,17 +189,7 @@ prepare_dashboard_pair() (
   [[ "${POOL_LISTENER_TLS:-true}" == true && "${HTTP_BIND:-127.0.0.1}" != 0.0.0.0 ]] && POOL_SAN="IP:${HTTP_BIND:-127.0.0.1}"
   EXTRA_SANS="${POOL_SAN}${INTERNAL_CERT_SANS:+${POOL_SAN:+,}$INTERNAL_CERT_SANS}"
   [[ -n "$EXTRA_SANS" ]] && SAN="${SAN},${EXTRA_SANS}"
-  management_host="${DASHBOARD_BASE_URL:-$INTERNAL_BIND}"
-  management_host="${management_host#https://}"
-  management_host="${management_host%%/*}"
-  if [[ "$management_host" == '['* ]]; then
-    management_host="${management_host#'['}"
-    management_host="${management_host%%']'*}"
-  elif [[ -n "${DASHBOARD_BASE_URL:-}" ]]; then
-    management_host="${management_host%%:*}"
-  fi
-  REQUIRED_SAN="DNS:$management_host"
-  [[ "$management_host" != *:* && ! "$management_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || REQUIRED_SAN="IP:$management_host"
+  REQUIRED_SAN="$(management_san)"
   SAN="${SAN},${REQUIRED_SAN}"
 
   # Idempotent, so replacing these two files with a real certificate survives every `up`.
@@ -209,11 +219,11 @@ prepare_dashboard_pair() (
           echo "  warn ./tls/internal-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
         protect "$CRT" 644
         protect "$KEY" 640
-        echo "  ok   internal dashboard certificate already present (./tls/internal-cert.pem)"
+        echo "  ok   pool listener certificate already present (./tls/internal-cert.pem)"
         exit 0
       fi
-      if [[ -s "$CA_CRT" && "$local_sans_match" == true ]] && ! dashboard_ca_can_sign; then
-        echo '  warn dashboard CA signing is unavailable; check the host clock, CA dates and signing key. Existing dashboard pair preserved; dashboard clients still enforce TLS validity.' >&2
+      if [[ -s "$CA_CRT" && "$local_sans_match" == true ]] && ! pool_ca_can_sign; then
+        echo '  warn pool listener CA signing is unavailable; check the host clock, CA dates and signing key. Existing pool listener pair preserved; its clients still enforce TLS validity.' >&2
         protect "$CRT" 644
         protect "$KEY" 640
         exit 0
@@ -235,7 +245,7 @@ prepare_dashboard_pair() (
   trap 'rm -f "$TMP_KEY" "$TMP_CRT" "$TMP_CSR" "$TMP_EXT" "$TMP_CA_KEY" "$TMP_CA_CRT"' EXIT
   if [[ ! -e "$CA_CRT" && ! -L "$CA_CRT" && ! -e "$CA_KEY" && ! -L "$CA_KEY" ]]; then
     openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
-      -keyout "$TMP_CA_KEY" -out "$TMP_CA_CRT" -subj '/CN=Chronicle dashboard CA' \
+      -keyout "$TMP_CA_KEY" -out "$TMP_CA_CRT" -subj '/CN=Chronicle pool listener CA' \
       -addext 'basicConstraints=critical,CA:TRUE' \
       -addext 'subjectKeyIdentifier=hash' \
       -addext 'keyUsage=critical,keyCertSign,cRLSign' >/dev/null 2>&1
@@ -245,8 +255,8 @@ prepare_dashboard_pair() (
     mv -f "$TMP_CA_KEY" "$CA_KEY"
     mv -f "$TMP_CA_CRT" "$CA_CRT"
   fi
-  if ! dashboard_ca_can_sign; then
-    echo 'FATAL: check the host clock and dashboard CA validity and signing key before replacing the dashboard certificate' >&2
+  if ! pool_ca_can_sign; then
+    echo 'FATAL: check the host clock and pool listener CA validity and signing key before replacing the pool listener certificate' >&2
     exit 1
   fi
   printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
@@ -254,7 +264,7 @@ prepare_dashboard_pair() (
       -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
     openssl x509 -req -in "$TMP_CSR" -CA "$CA_CRT" -CAkey "$CA_KEY" -CAcreateserial \
       -days 825 -sha256 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
-    echo 'FATAL: could not generate the internal dashboard certificate' >&2; exit 1;
+    echo 'FATAL: could not generate the pool listener certificate' >&2; exit 1;
   }
 
   protect "$TMP_CRT" 644
@@ -264,16 +274,228 @@ prepare_dashboard_pair() (
   if [[ -n "$preserve_as" ]]; then
     ln -f "$CRT" "$CRT.$preserve_as"
     ln -f "$KEY" "$KEY.$preserve_as"
-    echo "  warn previous internal certificate and key archived as *.$preserve_as"
+    echo "  warn previous pool listener certificate and key archived as *.$preserve_as"
   fi
   mv -f "$TMP_KEY" "$KEY"
   mv -f "$TMP_CRT" "$CRT"
 
-  echo "  ok   generated a CA-signed certificate for the dashboard (./tls/internal-cert.pem)"
+  echo "  ok   generated a CA-signed certificate for the pool listener (./tls/internal-cert.pem)"
   echo "       SANs: ${SAN}"
-  echo "       Browsers will warn until you trust it; replace both files to use a real cert."
 )
 
-# A dashboard error must be reported before replacing service certificates in use.
+# ------------------------------------------------------------- the dashboard listener
+# ./tls/dashboard-ca.{crt,key} and ./tls/dashboard-{cert,key}.pem. The dashboard listener runs
+# TLS so the dashboard password never crosses the wire in clear, and researchers trust
+# ./tls/dashboard-ca.crt in their browsers. That CA can sign only for the dashboard's names: a
+# critical name constraint with one permitted subtree per name (a DNS subtree also covers the
+# names under it, RFC 5280 4.2.1.10) and pathlen:0, so it cannot delegate. Only researchers trust
+# it, so cert-init replaces it, with its leaf, whenever those names change.
+prepare_dashboard_pair() (
+  [[ "$DASHBOARD_EXPOSURE" == internal ]] || exit 0
+
+  CRT="$TLS_DIR/dashboard-cert.pem"
+  KEY="$TLS_DIR/dashboard-key.pem"
+  CA_CRT="$TLS_DIR/dashboard-ca.crt"
+  CA_KEY="$TLS_DIR/dashboard-ca.key"
+  GENERATED='subject=CN=chronicle-dashboard'
+  OURS='subject=CN=Chronicle dashboard CA'
+
+  subject_of() { openssl x509 -noout -subject -nameopt RFC2253 -in "$1" 2>/dev/null; }
+  dashboard_ca_can_sign() {
+    valid_pair "$CA_CRT" "$CA_KEY" && valid_now "$CA_CRT" &&
+      openssl x509 -checkend $((30 * 86400)) -noout -in "$CA_CRT" >/dev/null 2>&1
+  }
+
+  # The names researchers and the host tools use. Not DOMAIN (see prepare_pool_pair), and not the
+  # Compose name `web`: nothing checks that name on this listener (the web healthcheck does not
+  # verify, the operational probe checks the management name).
+  SAN="DNS:localhost,IP:127.0.0.1,IP:::1"
+  [[ "$INTERNAL_BIND" != 127.0.0.1 && "$INTERNAL_BIND" != 0.0.0.0 ]] && SAN="${SAN},IP:${INTERNAL_BIND}"
+  [[ -n "$INTERNAL_CERT_SANS" ]] && SAN="${SAN},${INTERNAL_CERT_SANS}"
+  REQUIRED_SAN="$(management_san)"
+  SAN="${SAN},${REQUIRED_SAN}"
+
+  NAME_CONSTRAINTS=critical
+  IFS=, read -r -a identities <<<"$SAN"
+  for identity in "${identities[@]}"; do
+    case "$identity" in
+      'DNS:*.'*) identity="DNS:${identity#DNS:\*.}" ;;
+      IP:*:*) identity="$identity/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" ;;
+      IP:*) identity="$identity/255.255.255.255" ;;
+    esac
+    [[ ",$NAME_CONSTRAINTS," == *",permitted;$identity,"* ]] || NAME_CONSTRAINTS+=",permitted;$identity"
+  done
+  new_dashboard_ca() { # <key> <certificate>
+    openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+      -keyout "$1" -out "$2" -subj '/CN=Chronicle dashboard CA' \
+      -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+      -addext 'subjectKeyIdentifier=hash' \
+      -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+      -addext "nameConstraints=$NAME_CONSTRAINTS" >/dev/null 2>&1 && valid_pair "$2" "$1"
+  }
+  constraints_of() { # <certificate>: its basic and name constraints, as this openssl prints them
+    local line keep=false
+    while IFS= read -r line; do
+      case "$line" in
+        *'X509v3 Basic Constraints'* | *'X509v3 Name Constraints'*) keep=true ;;
+        '                '*) ;;
+        *) keep=false ;;
+      esac
+      [[ "$keep" == false ]] || printf '%s\n' "$line"
+    done < <(openssl x509 -noout -text -in "$1" 2>/dev/null)
+  }
+  # Compared with a throwaway CA made now by the same openssl, which prints each address the
+  # way it prints the existing CA's.
+  dashboard_ca_limited() {
+    local probe expected=''
+    probe="$(mktemp "$TLS_DIR/.dashboard-ca-probe.XXXXXX")"
+    new_dashboard_ca "$probe" "$probe.crt" && expected="$(constraints_of "$probe.crt")"
+    rm -f "$probe" "$probe.crt"
+    [[ -n "$expected" && "$(constraints_of "$CA_CRT")" == "$expected" ]]
+  }
+  ca_reviewed=false replace_ca=false
+  review_dashboard_ca() { # sets replace_ca for a CA cert-init made that is not limited to SAN
+    [[ "$ca_reviewed" == false ]] || return 0
+    ca_reviewed=true
+    [[ -e "$CA_CRT" || -L "$CA_CRT" ]] || return 0
+    dashboard_ca_limited && return 0
+    if [[ -L "$CA_CRT" || -L "$CA_KEY" ]] || ! valid_pair "$CA_CRT" "$CA_KEY" || [[ "$(subject_of "$CA_CRT")" != "$OURS" ]]; then
+      echo "  warn ./tls/dashboard-ca.crt is not limited to this dashboard's names ($SAN); do not trust it on a workstation." >&2
+      echo '       cert-init replaces only a CA it generated whose key is in ./tls. Replace this one as in' >&2
+      echo '       docs/SECRET-ROTATION.md (Dashboard CA).' >&2
+    else
+      replace_ca=true
+    fi
+  }
+  leaf_from_ca() { [[ ! -e "$CA_CRT" ]] || openssl verify -CAfile "$CA_CRT" "$CRT" >/dev/null 2>&1; }
+
+  # Through 2026.12.3 the dashboard served ./tls/internal-cert.pem. An operator's own certificate
+  # there (any subject but the generated one) also becomes the dashboard's, so researchers keep it.
+  if [[ ! -e "$CRT" && ! -e "$KEY" && -s "$TLS_DIR/internal-cert.pem" && -s "$TLS_DIR/internal-key.pem" ]] &&
+      valid_pair "$TLS_DIR/internal-cert.pem" "$TLS_DIR/internal-key.pem" &&
+      [[ "$(subject_of "$TLS_DIR/internal-cert.pem")" != "$GENERATED" ]]; then
+    cp "$TLS_DIR/internal-key.pem" "$KEY.carried"
+    cp "$TLS_DIR/internal-cert.pem" "$CRT.carried"
+    protect "$KEY.carried" 640
+    protect "$CRT.carried" 644
+    mv -f "$KEY.carried" "$KEY"
+    mv -f "$CRT.carried" "$CRT"
+    echo "  ok   your own ./tls/internal-cert.pem now also serves the dashboard, as ./tls/dashboard-cert.pem"
+  fi
+
+  # Idempotent, so replacing these two files with a real certificate survives every `up`.
+  preserve_as=""
+  if [[ -s "$CRT" && -s "$KEY" ]]; then
+    # Close a copied key to others first, so a key moved aside below is not left readable.
+    chmod go-rwx "$KEY"
+    if valid_pair "$CRT" "$KEY"; then
+      # The generated pair lasts 825 days and nothing else renews it: replace it in its last 30
+      # days. An operator's own certificate (any other subject) is theirs to renew; only warn.
+      if valid_now "$CRT" && openssl x509 -checkend $((30 * 86400)) -noout -in "$CRT" >/dev/null 2>&1; then
+        expiring=false
+      else
+        expiring=true
+      fi
+      local_sans_match=false
+      covers_sans "$CRT" "$SAN" && local_sans_match=true
+      operator_leaf=false
+      [[ "$(subject_of "$CRT")" == "$GENERATED" ]] || operator_leaf=true
+      if [[ "$local_sans_match" == false && "$operator_leaf" == true ]]; then
+        covers_sans "$CRT" "$REQUIRED_SAN" || {
+          echo "FATAL: operator dashboard certificate does not cover management identity: $REQUIRED_SAN" >&2
+          exit 1
+        }
+      fi
+      # A generated leaf is kept while it is current, names SAN and comes from a CA that stays.
+      keep_leaf=$operator_leaf
+      if [[ "$operator_leaf" == false ]]; then
+        review_dashboard_ca
+        [[ "$expiring" == false && "$local_sans_match" == true && "$replace_ca" == false ]] && leaf_from_ca &&
+          keep_leaf=true
+      fi
+      if [[ "$keep_leaf" == true ]]; then
+        [[ "$expiring" == false ]] ||
+          echo "  warn ./tls/dashboard-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
+        protect "$CRT" 644
+        protect "$KEY" 640
+        echo "  ok   dashboard certificate already present (./tls/dashboard-cert.pem)"
+        exit 0
+      fi
+      if [[ -s "$CA_CRT" && "$local_sans_match" == true && "$replace_ca" == false ]] && ! dashboard_ca_can_sign; then
+        echo '  warn dashboard CA signing is unavailable; check the host clock, CA dates and signing key. Existing dashboard pair preserved; dashboard clients still enforce TLS validity.' >&2
+        protect "$CRT" 644
+        protect "$KEY" 640
+        exit 0
+      fi
+      preserve_as=expired
+      [[ "$replace_ca" == false ]] || preserve_as=replaced
+    else
+      preserve_as=invalid
+    fi
+  fi
+  review_dashboard_ca
+
+  # Generate beside the final names and rename only a complete, matching set, so an
+  # interruption or a full disk never leaves files that the checks above would have to reject.
+  TMP_KEY="$(mktemp "$TLS_DIR/.dashboard-key.XXXXXX")"
+  TMP_CRT="$(mktemp "$TLS_DIR/.dashboard-cert.XXXXXX")"
+  TMP_CSR="$TMP_CRT.csr"
+  TMP_EXT="$TMP_CRT.ext"
+  TMP_CA_KEY="$TMP_KEY.ca"
+  TMP_CA_CRT="$TMP_CRT.ca"
+  trap 'rm -f "$TMP_KEY" "$TMP_CRT" "$TMP_CSR" "$TMP_EXT" "$TMP_CA_KEY" "$TMP_CA_CRT"' EXIT
+  signer_crt="$CA_CRT" signer_key="$CA_KEY" new_ca=false
+  if [[ "$replace_ca" == true || ( ! -e "$CA_CRT" && ! -L "$CA_CRT" && ! -e "$CA_KEY" && ! -L "$CA_KEY" ) ]]; then
+    new_dashboard_ca "$TMP_CA_KEY" "$TMP_CA_CRT" || {
+      echo 'FATAL: could not generate the dashboard CA' >&2; exit 1;
+    }
+    signer_crt="$TMP_CA_CRT" signer_key="$TMP_CA_KEY" new_ca=true
+  elif ! dashboard_ca_can_sign; then
+    echo 'FATAL: check the host clock and dashboard CA validity and signing key before replacing the dashboard certificate' >&2
+    exit 1
+  fi
+  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
+  { openssl req -new -newkey rsa:2048 -sha256 -nodes -keyout "$TMP_KEY" -out "$TMP_CSR" \
+      -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
+    openssl x509 -req -in "$TMP_CSR" -CA "$signer_crt" -CAkey "$signer_key" -set_serial "0x$(openssl rand -hex 16)" \
+      -days 825 -sha256 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
+    echo 'FATAL: could not generate the dashboard certificate' >&2; exit 1;
+  }
+  # Every name in the leaf must be one the CA may sign for.
+  if ! verdict="$(openssl verify -CAfile "$signer_crt" "$TMP_CRT" 2>&1)"; then
+    echo "FATAL: a dashboard certificate for $SAN does not verify against its CA:" >&2
+    while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$verdict" >&2
+    exit 1
+  fi
+
+  protect "$TMP_CRT" 644
+  protect "$TMP_KEY" 640
+  if [[ "$new_ca" == true ]]; then
+    protect "$TMP_CA_CRT" 644
+    protect "$TMP_CA_KEY" 600
+    if [[ "$replace_ca" == true ]]; then
+      ln -f "$CA_CRT" "$CA_CRT.replaced"
+      ln -f "$CA_KEY" "$CA_KEY.replaced"
+    fi
+    mv -f "$TMP_CA_KEY" "$CA_KEY"
+    mv -f "$TMP_CA_CRT" "$CA_CRT"
+  fi
+  if [[ -n "$preserve_as" ]]; then
+    ln -f "$CRT" "$CRT.$preserve_as"
+    ln -f "$KEY" "$KEY.$preserve_as"
+    echo "  warn previous dashboard certificate and key archived as *.$preserve_as"
+  fi
+  mv -f "$TMP_KEY" "$KEY"
+  mv -f "$TMP_CRT" "$CRT"
+
+  [[ "$replace_ca" == false ]] ||
+    echo "  ok   replaced ./tls/dashboard-ca.crt with a CA limited to the names below (the old one is dashboard-ca.crt.replaced); trust the new one on researcher machines"
+  echo "  ok   generated a CA-signed certificate for the dashboard (./tls/dashboard-cert.pem)"
+  echo "       SANs: ${SAN}"
+  echo "       Browsers will warn until you trust ./tls/dashboard-ca.crt; replace dashboard-cert.pem and dashboard-key.pem to use a real cert."
+)
+
+# A pool listener or dashboard error must be reported before replacing service certificates in use.
+prepare_pool_pair
 prepare_dashboard_pair
 prepare_service_certificates

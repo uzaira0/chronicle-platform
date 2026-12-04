@@ -567,11 +567,15 @@ image over stdin, atomically updates `.env`, recreates the backend and edge, and
 Researchers enter this shared dashboard password in the application login form.
 
 3. TLS on the internal listener protects dashboard password entry and session cookies. The `cert-init` service
-generates a leaf certificate with the requested SANs using the stable dashboard CA
-`tls/internal-ca.crt`. Trust that CA on researcher machines; keep its private key private.
+generates the dashboard's leaf `tls/dashboard-cert.pem` with the requested SANs from the
+dashboard CA `tls/dashboard-ca.crt`. Trust that CA on researcher machines; keep its private
+key private. It can sign only for the dashboard's own names (a critical name constraint and
+`pathlen:0`), so trusting it vouches for no other site. The pool listener has its own CA,
+`tls/internal-ca.crt`, which only the load balancer trusts.
 Keep the dashboard trust certificate with the installation recovery material.
 Setup derives SANs and allowed browser origins from `DASHBOARD_BASE_URL`; extra identities
-can be listed in `INTERNAL_CERT_SANS`. Generated leaves renew on SAN changes or within
+can be listed in `INTERNAL_CERT_SANS`. A dashboard SAN change replaces the dashboard CA and
+its leaf ([SECRET-ROTATION.md](docs/SECRET-ROTATION.md#dashboard-ca)). Generated leaves renew within
 30 days of expiry, and `up` reloads certificate consumers when fingerprints differ from
 the last successful startup. Failed startup leaves that renewal pending for the next retry.
 An operator certificate must cover the configured management identity; it is retained and must be renewed

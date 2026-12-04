@@ -43,7 +43,7 @@ service's user and capabilities are listed under [Service privileges](#service-p
 | Port in use | `./chronicle check` prints `PORT=N is already in use`; `ss -ltnp 'sport = :N'` names the holder | Stop the holder, or change that `*_PORT` in `.env`, then `./chronicle check && ./chronicle up`. |
 | Wrong bind address | `./chronicle check` prints `*_BIND=... is not an address on this host` | Set that `*_BIND` in `.env` to one of the listed addresses, then `./chronicle check && ./chronicle up`. |
 | Expired certificate (own TLS) | `openssl x509 -noout -enddate -in "$TLS_DIR/cert.pem"` | Replace the pair in the configured state directory, run `cert-init`, restart `web`, and verify the served certificate below. |
-| Expired certificate (internal listener) | `openssl x509 -noout -enddate -in "$TLS_DIR/internal-cert.pem"` | Remove `$TLS_DIR/internal-cert.pem` and `$TLS_DIR/internal-key.pem`, then `./chronicle up` regenerates them. |
+| Expired certificate (internal listener) | `openssl x509 -noout -enddate -in "$TLS_DIR/dashboard-cert.pem"` | Remove `$TLS_DIR/dashboard-cert.pem` and `$TLS_DIR/dashboard-key.pem`, then `./chronicle up` regenerates them. |
 | Disk full | `df -h`; `./chronicle doctor` | Free or add space (never delete volumes), then `./chronicle up`. Postgres does not restart by itself after a failed start. |
 | Migration failed (first install) | `./chronicle logs migrate` shows the first Flyway error | Correct the cause it names and run `./chronicle up`. For replacement, follow [upgrade and rollback](UPGRADE-ROLLBACK.md). |
 | Upload rejected, clock skew | `timedatectl` shows `System clock synchronized: no` | `sudo timedatectl set-ntp true`; signed requests allow 30 s of skew. |

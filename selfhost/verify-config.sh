@@ -374,6 +374,7 @@ if grep -Fq 'SAN="${SAN},DNS:${DOMAIN}"' cert-init.sh; then
   fail "internal dashboard certificate claims the participant-facing DOMAIN"
   printf '       That certificate can shadow the local-CA/public certificate on Caddy\047s HTTPS listener.\n'
 elif ! grep -Fq 'SAN="DNS:localhost,DNS:web,IP:127.0.0.1,IP:::1"' cert-init.sh ||
+     ! grep -Fq 'SAN="DNS:localhost,IP:127.0.0.1,IP:::1"' cert-init.sh ||
      ! grep -Fq 'INTERNAL_CERT_SANS' cert-init.sh; then
   fail "internal dashboard certificate SAN ownership is incomplete"
 else

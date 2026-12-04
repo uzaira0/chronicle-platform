@@ -586,9 +586,9 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
     def test_dashboard_trust_tracks_the_certificate_issuer_for_both_probes(self):
         with tempfile.TemporaryDirectory() as folder:
             tls = Path(folder) / 'tls'; tls.mkdir()
-            (tls / 'internal-ca.crt').write_text('fixture anchor')
+            (tls / 'dashboard-ca.crt').write_text('fixture anchor')
             settings = {'DASHBOARD_BASE_URL': 'https://dashboard.example.org'}
-            for verifies, expected in ((0, 'internal-ca.crt'), (1, 'internal-cert.pem')):
+            for verifies, expected in ((0, 'dashboard-ca.crt'), (1, 'dashboard-cert.pem')):
                 with patch.object(common, 'run', return_value=SimpleNamespace(returncode=verifies)) as openssl, \
                      patch.object(verify, 'run', return_value=SimpleNamespace(returncode=0, stdout='204')) as curl, \
                      patch.object(verify, 'read_env', return_value=settings), \
@@ -596,7 +596,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                      patch.dict(os.environ, CHRONICLE_OPS_STATE=folder):
                     verify.curl(settings['DASHBOARD_BASE_URL'] + '/health')
                     self.assertIn(str(tls / expected), curl.call_args.args[0])
-                    self.assertIn(str(tls / 'internal-cert.pem'), openssl.call_args.args[0])
+                    self.assertIn(str(tls / 'dashboard-cert.pem'), openssl.call_args.args[0])
         # probe.sh's use of dashboard_ca runs in tests/security/selfhost-monitoring.py probe_certificate_check.
 
     def test_monitoring_healthcheck_uses_its_mounted_certificate(self):

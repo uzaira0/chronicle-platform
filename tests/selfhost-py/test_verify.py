@@ -303,7 +303,7 @@ class VerifyCredentialsTests(unittest.TestCase):
             state.bind, state.denied = bind, denied
             with self.subTest(mode=mode), patch.dict(os.environ, environment, clear=True), \
                  patch("chronicle_ops.verify.read_env", return_value=settings), \
-                 patch("chronicle_ops.verify.dashboard_ca", return_value=Path("/tls/internal-cert.pem")), \
+                 patch("chronicle_ops.verify.dashboard_ca", return_value=Path("/tls/dashboard-cert.pem")), \
                  patch("chronicle_ops.verify.run", side_effect=partial(self.credential_command, state)), patch("chronicle_ops.verify.compose", side_effect=database), \
                  patch("chronicle_ops.verify.verify_backup", return_value=0), \
                  patch("chronicle_ops.verify.verify_database_privileges", return_value=(0, "Privileges verified")), \
@@ -623,7 +623,7 @@ class VerifyTransportTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         if tls is not None:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(tls / 'internal-cert.pem', tls / 'internal-key.pem')
+            context.load_cert_chain(tls / 'dashboard-cert.pem', tls / 'dashboard-key.pem')
             server.socket = context.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -666,7 +666,7 @@ class VerifyTransportTests(unittest.TestCase):
                                CURL_HOME=str(home), XDG_CONFIG_HOME=str(home))
             for trusted, expected in ((deployed, (0, '204')), (foreign, None)):
                 (state / 'tls').mkdir(exist_ok=True)
-                for name in ('internal-ca.crt', 'internal-cert.pem'):
+                for name in ('dashboard-ca.crt', 'dashboard-cert.pem'):
                     shutil.copyfile(trusted / name, state / 'tls' / name)
                 with self.subTest(trusted=trusted.parent.name), patch.dict(os.environ, environment, clear=True), \
                         patch('chronicle_ops.verify.Path.cwd', return_value=state):

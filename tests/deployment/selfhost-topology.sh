@@ -195,7 +195,7 @@ docker compose up -d --wait --wait-timeout "${START_WAIT_TIMEOUT_SECONDS:-3600}"
 install -m 644 tls/internal-ca.crt "$TOPOLOGY_FIXTURE/lb/pool-ca.crt"
 clients up -d lb
 sleep 3
-cp tls/internal-ca.crt "$TOPOLOGY_FIXTURE/client/dashboard-ca.crt"
+cp tls/dashboard-ca.crt "$TOPOLOGY_FIXTURE/client/dashboard-ca.crt"
 cat "$RUN/pki/ca.crt" "$TOPOLOGY_FIXTURE/client/dashboard-ca.crt" >"$TOPOLOGY_FIXTURE/client/client-ca.crt"
 chmod 644 "$TOPOLOGY_FIXTURE/client/client-ca.crt"
 public=https://$TOPOLOGY_PUBLIC_HOST:$TOPOLOGY_PUBLIC_PORT
