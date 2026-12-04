@@ -8,6 +8,48 @@ the next unused version on or after that day (2026.12.2 and 2026.12.3 were both 
 checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
 follows, and `./chronicle update` would refuse it.
 
+## [2026.12.4]
+
+Server release, updated in place from 2026.12.3 or any release 2026.12.3 updates from, with
+`./chronicle update`. Two database migrations (V9, V10) run during the update; no operator step.
+Android participants get the sensor, consent and upload fixes with Android app version 95 (Play
+internal track, 2 December 2026); iPhone participants with the iPhone app build 202612021058.
+
+### Fixed
+
+- Sensor uploads: a reading with a negative zero (-0.0) on any axis made the server refuse its whole
+  batch, because the stored value read back as 0.0 and the receipt check compared them as different.
+  While 2026.12.2 and 2026.12.3 ran, 22-36% of gyroscope time had holes. The server now compares
+  stored floats numerically and, when it refuses rows, names each one and the reason.
+- Devices learn the server's release from a new `X-Chronicle-Server-Release` response header. Android
+  95 re-sends, once per release, the rows an earlier server refused and the device set aside, so those
+  readings reach the server after this update.
+- iPhone Screen Time: the server accepts record schema 2 (device and category hour totals, V9). The
+  iPhone app no longer holds those totals back.
+- iPhone Screen Time: rows a schema-1 server stored without their device model and data-updated time
+  are completed when the iPhone re-sends them, instead of being dropped as duplicates or stored a
+  second time. Stored values, times and zones are never changed; the re-send gets the usual receipt.
+- Enrollment: a code that another attempt already used gets its own 401 code, so the app can say so.
+- Rate limiting: 429 log lines name a per-run client reference and the User-Agent.
+- Study settings: the step counter no longer says "Not available on this build of the Play Store
+  app". Android 95 from Play collects it, so its participants can enroll while it is on.
+
+### Added
+
+- Sensor availability stores and exports exact screen pixels per inch (`screen_xdpi`,
+  `screen_ydpi`, V10). Android 95 fills these and the screen size fields again.
+- Study dashboard: an alert lists each device that set upload rows aside, with count, reason and
+  latest time.
+
+### Changed
+
+- Dashboard certificate: the internal dashboard listener now has its own CA, `tls/dashboard-ca.crt`,
+  which can sign only the dashboard's own names. Trust that file on researcher machines so the browser
+  shows no certificate warning and offers to save the password. The load balancer keeps trusting
+  `tls/internal-ca.crt` for the pool listener unchanged. The update creates the new CA itself.
+- Release names: several releases may be cut on one day; a name may not be dated before the cut and
+  must be newer than every published release.
+
 ## [2026.12.3]
 
 Server fix, updated in place from 2026.12.2 or any release 2026.12.2 updates from, with
