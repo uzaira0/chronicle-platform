@@ -61,6 +61,7 @@ state.json). One line per branch on stdout.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import datetime as dt
 import functools
@@ -253,7 +254,17 @@ def save_state(state: dict) -> None:
 
 
 def is_ancestor(cwd: Path, ancestor: str, descendant: str) -> bool:
-    return run(['git', 'merge-base', '--is-ancestor', ancestor, descendant], cwd) == 0
+    """git merge-base --is-ancestor: 0 yes, 1 no, anything else (128) a commit git cannot find there, which is
+    no answer. Read as 'no', it skipped every root candidate of a pass as not containing the trusted base."""
+    code = run(['git', 'merge-base', '--is-ancestor', ancestor, descendant], cwd)
+    if code > 1:
+        raise SystemExit(f'dependency-gate: cannot compare {ancestor} with {descendant} in {cwd}: not a commit there '
+                         f'(git merge-base exit {code})')
+    return code == 0
+
+
+def is_commit(cwd: Path, ref: str) -> bool:
+    return out(['git', 'cat-file', '-t', ref], cwd, check=False) == 'commit'
 
 
 def trusted_base(root: Path, state: dict, remote_tip: str) -> str:
@@ -265,12 +276,27 @@ def trusted_base(root: Path, state: dict, remote_tip: str) -> str:
     recorded = state.get('trusted_base')
     if remote_tip == recorded or is_ancestor(root, remote_tip, 'HEAD'):
         return remote_tip
+    if recorded and not is_commit(root, recorded):
+        raise SystemExit(f'dependency-gate: the recorded trusted {BASE} {recorded} is not a commit in {root}, and '
+                         f'{BASE} ({remote_tip[:12]}) is not contained in this checkout; review {BASE}, then run '
+                         f'--trust-base {remote_tip} or move this checkout to a reviewed commit that contains it')
     if recorded:
         print(f'dependency-gate: {BASE} is at {remote_tip[:12]}, which this runner did not push and this '
               f'checkout does not contain; gating against the trusted {recorded[:12]}', file=sys.stderr)
         return recorded
     raise SystemExit(f'dependency-gate: {BASE} ({remote_tip[:12]}) is neither recorded nor contained in this '
                      f'checkout; review it, then run --trust-base {remote_tip}')
+
+
+def current_base(root: Path, remote_tip: str, dry_run: bool) -> str:
+    """trusted_base, recorded when it moved: a deps/auto this checkout contains replaces an older record, which
+    otherwise stays at the last commit the runner pushed (9f5de14f, 9 Nov, while people moved deps/auto and this
+    checkout to 2 Dec) and would be the fallback the next time deps/auto moves past this checkout."""
+    state = load_state()
+    base = trusted_base(root, state, remote_tip)
+    if base != state.get('trusted_base') and not dry_run:
+        trust_base(root, base)
+    return base
 
 
 def fingerprint(root: Path, base: str) -> str:
@@ -848,6 +874,10 @@ def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: 
                 push(tree / path, out(['git', '-C', path, 'rev-parse', 'HEAD'], tree), push_url(root, path), work)
             head = out(['git', 'rev-parse', 'HEAD'], tree)
             push(tree, head, push_url(root, ''), work)
+            # head may be a regeneration commit made in the clone. The rest of this pass gates against it, so this
+            # checkout takes it as the remote now has it (the next pass's fetch of deps/auto sets the same ref).
+            run(['git', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', str(tree),
+                 f'+HEAD:refs/remotes/origin/{BASE}'], root, log, check=True)
             recorded = load_state()
             recorded['trusted_base'] = head
             save_state(recorded)
@@ -986,10 +1016,11 @@ def main(argv: list[str]) -> int:
         return 0
     root = args.root.resolve()
     if args.sync_release:
-        require_disk_space()
         if args.candidate or args.init_base or args.trust_base:
             parser.error('--sync-release cannot be combined with a candidate or base-management command')
-        return sync_release_base(root, args.dry_run)
+        with reported_stop():
+            require_disk_space()
+            return sync_release_base(root, args.dry_run)
     if args.init_base:
         return init_base(root, args.init_base)
     if args.trust_base:
@@ -1008,31 +1039,49 @@ def main(argv: list[str]) -> int:
         print(f'dependency-gate: candidate {"passed" if failed == [] else "failed"}, '
               f'{time.monotonic() - started:.0f}s')
         return 0 if failed == [] else 1
+    with reported_stop():
+        return gate_pass(root, work, args.branch, args.dry_run, started)
+
+
+@contextlib.contextmanager
+def reported_stop():
+    """A scheduled pass that stops says why on stdout too. launchd writes stdout to launchd.out.log, beside each
+    pass's start and end lines, and stderr to launchd.err.log: from 2 Dec the out log showed the passes that
+    stopped at the release-sync check ending with exit 1 and no reason."""
+    try:
+        yield
+    except SystemExit as stop:
+        if isinstance(stop.code, str):
+            print(stop.code, flush=True)
+        raise
+
+
+def gate_pass(root: Path, work: Path, only: str | None, dry_run: bool, started: float) -> int:
+    """Gate every renovate/* branch of both repositories that should be gated, against the trusted deps/auto."""
     heads = {repo: remote_heads(cwd, 'origin') for repo, cwd in ((ROOT_REPO, root), (WEB_REPO, root / WEB_PATH))}
     for repo, branches in heads.items():
         if BASE not in branches:
-            print(f'dependency-gate: {repo} has no {BASE}; create it with --init-base REF', file=sys.stderr)
-            return 1
+            raise SystemExit(f'dependency-gate: {repo} has no {BASE}; create it with --init-base REF')
     run(['git', 'fetch', '--quiet', 'origin', f'+refs/heads/{BASE}:refs/remotes/origin/{BASE}'], root, check=True)
+    base = current_base(root, heads[ROOT_REPO][BASE], dry_run)
     state = load_state()
-    base = trusted_base(root, state, heads[ROOT_REPO][BASE])
     current = fingerprint(root, base)
     results = []
     for repo, branches in heads.items():
         for branch, sha in sorted(branches.items()):
-            if branch == BASE or (args.branch and branch != args.branch):
+            if branch == BASE or (only and branch != only):
                 continue
             key = f'{repo}@{sha}'
             if not should_gate(gate_status(repo, sha), state['candidates'].get(key), current):
                 continue
             try:
-                failed = gate_branch(root, work, repo, branch, sha, base, args.dry_run)
+                failed = gate_branch(root, work, repo, branch, sha, base, dry_run)
             finally:
                 cleanup(work)
             if failed is None:
                 continue
             results.append(not failed)
-            if not args.dry_run:
+            if not dry_run:
                 state = record_result(key, failed, current)
                 if not failed:
                     base = state['trusted_base']

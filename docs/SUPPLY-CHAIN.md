@@ -115,6 +115,7 @@ Intake compares root `deps/auto` with the selected release tip and web `deps/aut
 tip's `chronicle-web` gitlink. It checks both histories before advancing either branch. A branch
 that already contains its target keeps its commits. A branch behind its target fast-forwards.
 If either history has diverged, intake logs the tips and counts and stops before Renovate.
+The reason a pass stops is in `launchd.out.log`, beside its start and end lines, and in `launchd.err.log`.
 Reconcile the diverged branch on a task branch, test it, and fast-forward its `deps/auto`.
 Deploy reviewed gate script changes to the checkout named by launchd.
 
@@ -200,10 +201,12 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
   `deps/auto` itself is not trusted, since Renovate's token can write to it: the runner gates
   against the last `deps/auto` it pushed (state in
   `~/Library/Application Support/chronicle-dependency-gate/state.json`) or a `deps/auto` the
-  runner's own checkout already contains, so anything that reached `deps/auto` another way is gated
-  along with the candidate. A failed candidate is gated again only when it could now pass: always
-  for an age failure (the wait runs out) or an indeterminate lookup, otherwise when the trusted
-  base or this checkout's gate inputs changed, at most three times per fingerprint.
+  runner's own checkout already contains (which then becomes the record), so anything that reached
+  `deps/auto` another way is gated along with the candidate. A record that is not a commit in the
+  checkout stops the pass with the `--trust-base` command to run. A failed candidate is gated again
+  only when it could now pass: always for an age failure (the wait runs out) or an indeterminate
+  lookup, otherwise when the trusted base or this checkout's gate inputs changed, at most three
+  times per fingerprint.
 
   It pushes only `refs/heads/deps/auto` with an explicit refspec to a URL it validated against
   `https://github.com/uzaira0/*-dev.git`, from a bare repository of its own with no system or global

@@ -23,10 +23,17 @@ fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 printf 'dependency-intake: %s start\n' "$stamp"
+# Every pass ends with its end line, also one that stops at the disk or release-sync check (set -e).
+# shellcheck disable=SC2329 # invoked by the EXIT trap below
+log_end() {
+  local rc=$?
+  printf 'dependency-intake: %s end, exit %s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$rc"
+}
+trap log_end EXIT
+# Checks the 30 GiB disk floor first, then the release branch; a stop says why in both launchd logs.
 python3 "$root/scripts/dependency-gate-runner.py" --root "$root" --sync-release
 status=0
 bash "$root/scripts/renovate-run.sh" --log "$log_dir/renovate-$stamp.log" || status=$?
 # A failed Renovate run still leaves earlier branches to gate.
 python3 "$root/scripts/dependency-gate-runner.py" --root "$root" || status=$?
-printf 'dependency-intake: %s end, exit %s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$status"
 exit "$status"

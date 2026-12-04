@@ -5,7 +5,9 @@ The push guard is checked on the exact command the runner would execute; image s
 checkout's real Dockerfiles and chronicle_ops.images inventory; changed-path expansion on a throwaway
 repository with a real submodule.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -25,9 +27,13 @@ spec.loader.exec_module(runner)
 SHA = 'a' * 40
 
 
+# The fixture repositories' commits; the gate sandbox has no Git identity of its own.
+IDENTITY = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't',
+            'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+
+
 def git(cwd: Path, *args: str) -> str:
-    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid', GIT_COMMITTER_NAME='t',
-               GIT_COMMITTER_EMAIL='t@example.invalid', GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+    env = dict(os.environ, **IDENTITY, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
     return subprocess.run(['git', '-c', 'protocol.file.allow=always', *args], cwd=cwd, env=env, check=True,
                           capture_output=True, text=True).stdout.strip()
 
@@ -123,6 +129,31 @@ class DiskFloorTests(unittest.TestCase):
                     runner.run_steps([step], work, work, work)
                 self.assertEqual([['first']], [call.args[0] for call in run.call_args_list])
 
+    def test_scheduled_intake_stops_before_renovate_on_low_disk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            shutil.copy(ROOT / 'scripts/dependency-intake.sh', scripts)
+            (scripts / 'renovate-run.sh').write_text('touch "$HOME/renovate-started"\n')
+            (root / 'sitecustomize.py').write_text(
+                'import shutil\nfrom types import SimpleNamespace\n'
+                'shutil.disk_usage = lambda path: SimpleNamespace(free=1024)\n')
+            # Exercise the real startup checks (the sync check measures the disk before any git command), while
+            # keeping the full gate inert even if the check is missing.
+            (scripts / 'dependency-gate-runner.py').write_text(
+                "import runpy, sys\nif '--check-disk' in sys.argv or '--sync-release' in sys.argv:\n"
+                f"    runpy.run_path({str(ROOT / 'scripts/dependency-gate-runner.py')!r}, run_name='__main__')\n")
+            result = subprocess.run(['bash', str(scripts / 'dependency-intake.sh')],
+                                    env=dict(os.environ, HOME=directory, PYTHONPATH=directory,
+                                             CHRONICLE_DEPENDENCY_INTAKE_LOCKED='1'),
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(1, result.returncode)
+            self.assertIn('below 30 GiB', result.stderr)
+            # launchd.out.log: the reason sits between the pass's start and end lines.
+            self.assertRegex(result.stdout, r'start\n.*below 30 GiB\n.*end, exit 1\n$')
+            self.assertFalse((root / 'renovate-started').exists())
+
 
 class ReleaseBaseTests(unittest.TestCase):
     def setUp(self):
@@ -189,12 +220,15 @@ class ReleaseBaseTests(unittest.TestCase):
     def test_divergence_reports_both_tips_and_counts_and_changes_neither(self):
         release = self.advance(self.release)
         intake = self.advance(runner.BASE)
-        with self.assertRaises(SystemExit) as raised:
+        with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()) as printed:
             self.sync()
         for detail in (self.release, runner.BASE, release, intake, 'ahead=1', 'behind=1'):
             self.assertIn(detail, str(raised.exception))
         self.assertEqual(intake, git(self.remote, 'rev-parse', runner.BASE))
         self.assertEqual(release, git(self.remote, 'rev-parse', self.release))
+        # launchd.out.log holds each pass's start and end lines; from 2 Dec the reason the pass stopped went only
+        # to launchd.err.log, so the out log showed a day's pass ending with exit 1 and nothing between.
+        self.assertIn(str(raised.exception), printed.getvalue())
 
     def test_discovers_highest_numeric_release_ignoring_unrelated_refs(self):
         self.override.unlink()
@@ -275,9 +309,11 @@ class ReleaseBaseTests(unittest.TestCase):
             "import sys\nraise SystemExit(1 if '--sync-release' in sys.argv else 0)\n")
         (scripts / 'renovate-run.sh').write_text('touch "$HOME/renovate-started"\n')
         rc = subprocess.run(['bash', str(scripts / 'dependency-intake.sh')], check=False, capture_output=True,
-                            env=dict(os.environ, HOME=str(self.root), CHRONICLE_DEPENDENCY_INTAKE_LOCKED='1'))
+                            text=True, env=dict(os.environ, HOME=str(self.root), CHRONICLE_DEPENDENCY_INTAKE_LOCKED='1'))
         self.assertEqual(1, rc.returncode)
         self.assertFalse((self.root / 'renovate-started').exists())
+        # The pass still logs its end, so a watcher of launchd.out.log sees the failed run finish.
+        self.assertRegex(rc.stdout, r'dependency-intake: \d{8}T\d{6}Z end, exit 1\n$')
 
 
 class PushGuardTests(unittest.TestCase):
@@ -785,6 +821,40 @@ class StateTests(unittest.TestCase):
             self.assertEqual(first, runner.trusted_base(root, {'trusted_base': first}, foreign))
             with self.assertRaises(SystemExit):
                 runner.trusted_base(root, {}, foreign)
+            # A record this checkout does not hold (a commit made in a candidate clone, or lost) gates nothing:
+            # every comparison with it fails. Say so, with the command that records a reviewed base.
+            missing = 'f' * 40
+            with self.assertRaisesRegex(SystemExit, f'{missing}.*not a commit.*--trust-base {foreign}'):
+                runner.trusted_base(root, {'trusted_base': missing}, foreign)
+
+    def test_an_unknown_commit_stops_the_comparison_instead_of_reading_as_unrelated(self):
+        """git merge-base --is-ancestor exits 1 for 'no' and 128 for a commit it cannot find. Read as 'no', the
+        128 of the 9 Nov pass marked two candidates as not containing the trusted base and skipped them: the
+        base, 9f5de14f, had been committed in the candidate clone and was not in this checkout."""
+        with tempfile.TemporaryDirectory() as directory:
+            root, first = repo_with_commit(Path(directory))
+            (root / 'file').write_text('y\n')
+            second = commit_all_files(root)
+            self.assertTrue(runner.is_ancestor(root, first, second))
+            self.assertFalse(runner.is_ancestor(root, second, first))
+            missing = 'f' * 40
+            with self.assertRaisesRegex(SystemExit, f'{missing}.*not a commit'):
+                runner.is_ancestor(root, missing, second)
+
+    def test_a_deps_auto_this_checkout_contains_becomes_the_record(self):
+        """The record stayed at 9f5de14f (9 Nov) while people moved deps/auto and this checkout to 2e345484 (2 Dec).
+        Once deps/auto moves past this checkout again, an old record makes every candidate's diff take in three
+        weeks of gate script changes, and every candidate fails 'protected'."""
+        with tempfile.TemporaryDirectory() as directory, Environment(
+                CHRONICLE_DEPENDENCY_GATE_STATE=str(Path(directory) / 'state.json')):
+            root, first = repo_with_commit(Path(directory))
+            (root / 'file').write_text('y\n')
+            second = commit_all_files(root)
+            runner.trust_base(root, first)
+            self.assertEqual(second, runner.current_base(root, second, dry_run=True))
+            self.assertEqual(first, runner.load_state()['trusted_base'])  # a dry run records nothing
+            self.assertEqual(second, runner.current_base(root, second, dry_run=False))
+            self.assertEqual(second, runner.load_state()['trusted_base'])
 
 
 FAKE_GH = """#!/usr/bin/env python3
@@ -891,6 +961,27 @@ class GateFlowTests(unittest.TestCase):
         self.assertEqual(1, len(posts))
         self.assertIn('state=success', posts[0])
         self.assertEqual(self.candidate, runner.load_state()['trusted_base'])
+
+    def test_the_pass_can_gate_against_the_commit_it_just_pushed(self):
+        """The regeneration commit is made in the candidate clone. On 9 Nov the runner pushed one (9f5de14f) and
+        recorded it as the trusted base; the pass's next root candidates could not be compared with it and the next
+        web candidate stopped the pass at `git checkout --detach 9f5de14f`, because this checkout did not hold it."""
+        runner.gate_steps = lambda *args: []
+        (self.root / 'scripts/deps-regenerate.py').write_text(
+            'import sys\nfrom pathlib import Path\n'
+            'tree = Path(sys.argv[sys.argv.index("--root") + 1])\n'
+            '(tree / "pins.lock").write_text("a==2 --hash=sha256:00\\n")\n')
+        with FakeGit(self.base_dir) as fake, Environment(FAKE_GH_LOG=str(self.base_dir / 'gh.jsonl'), **IDENTITY):
+            (fake.bin / 'gh').write_text(FAKE_GH)
+            (fake.bin / 'gh').chmod(0o755)
+            failed = runner.gate_branch(self.root, self.work, runner.ROOT_REPO, 'renovate/a', self.candidate,
+                                        self.base, False, local=True)
+        self.assertEqual([], failed)
+        head = fake.pushes()[0]['argv'][-1].split(':')[0]
+        self.assertNotEqual(self.candidate, head)  # the regeneration commit, made in the clone
+        self.assertEqual(head, runner.load_state()['trusted_base'])
+        self.assertEqual('commit', git(self.root, 'cat-file', '-t', head))
+        self.assertTrue(runner.is_ancestor(self.root, self.candidate, head))
 
 
 class ChangedPathTests(unittest.TestCase):
