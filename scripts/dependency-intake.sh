@@ -23,6 +23,7 @@ fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 printf 'dependency-intake: %s start\n' "$stamp"
+python3 "$root/scripts/dependency-gate-runner.py" --root "$root" --sync-release
 status=0
 bash "$root/scripts/renovate-run.sh" --log "$log_dir/renovate-$stamp.log" || status=$?
 # A failed Renovate run still leaves earlier branches to gate.

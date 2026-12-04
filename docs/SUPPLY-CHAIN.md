@@ -107,6 +107,17 @@ advisory cannot be excepted.
 
 ## How updates flow
 
+At startup, intake selects the highest numbered `rel/YYYY.MM.N` branch on the private root
+remote and logs its name. To select a specific branch, put its name in
+`scripts/dependency-release-branch` in the launchd checkout. An empty or absent file enables discovery.
+
+Intake compares root `deps/auto` with the selected release tip and web `deps/auto` with that
+tip's `chronicle-web` gitlink. It checks both histories before advancing either branch. A branch
+that already contains its target keeps its commits. A branch behind its target fast-forwards.
+If either history has diverged, intake logs the tips and counts and stops before Renovate.
+Reconcile the diverged branch on a task branch, test it, and fast-forward its `deps/auto`.
+Deploy reviewed gate script changes to the checkout named by launchd.
+
 ```
 Renovate (scripts/renovate-run.sh)  ->  renovate/* branches against deps/auto
 gate runner (scripts/dependency-gate-runner.py)  ->  fast-forwards deps/auto with the ones that pass

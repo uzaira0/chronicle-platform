@@ -134,8 +134,9 @@ def run(args: list[str], cwd: Path, log: Path | None = None, env: dict | None = 
     return result.returncode
 
 
-def out(args: list[str], cwd: Path, check: bool = True) -> str:
-    env = with_git_safety(None) if args[0] == 'git' else None
+def out(args: list[str], cwd: Path, check: bool = True, *, env: dict | None = None) -> str:
+    if args[0] == 'git':
+        env = with_git_safety(env)
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if check and result.returncode:
         raise SystemExit(f'dependency-gate: {shlex.join(args)} failed ({result.returncode}): {result.stderr.strip()}')
@@ -870,6 +871,70 @@ def init_base(root: Path, ref: str) -> int:
     return trust_base(root, commit)
 
 
+def release_branch(root: Path, bare: Path, url: str, env: dict) -> str:
+    override = root / 'scripts/dependency-release-branch'
+    branch = override.read_text().strip() if override.is_file() else ''
+    if branch:
+        if branch == BASE or run(['git', 'check-ref-format', f'refs/heads/{branch}'], bare):
+            raise SystemExit(f'dependency-gate: invalid release branch {branch!r}')
+        return branch
+
+    heads = out(['git', 'ls-remote', '--heads', url, 'refs/heads/rel/*'], bare, env=env)
+    releases = {}
+    for line in heads.splitlines():
+        ref = line.split('\t')[1].removeprefix('refs/heads/')
+        match = re.fullmatch(r'rel/([0-9]{4})\.(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)', ref)
+        if match:
+            releases[tuple(map(int, match.groups()))] = ref
+    if not releases:
+        raise SystemExit(f'dependency-gate: no versioned release branch on {url}')
+    return releases[max(releases)]
+
+
+def compare_intake(bare: Path, url: str, target: str, label: str, env: dict) -> tuple[str, int, int]:
+    run(['git', 'fetch', '--quiet', '--atomic', '--no-tags', '--no-recurse-submodules', url,
+         f'refs/heads/{BASE}:refs/intake/base', f'{target}:refs/intake/release'], bare, env=env, check=True)
+    base_tip = out(['git', 'rev-parse', 'refs/intake/base'], bare)
+    release_tip = out(['git', 'rev-parse', 'refs/intake/release^{commit}'], bare)
+    ahead, behind = map(int, out(['git', 'rev-list', '--left-right', '--count',
+                                  f'{base_tip}...{release_tip}'], bare).split())
+    summary = f'{url} {BASE}={base_tip} {label}={release_tip} ahead={ahead} behind={behind}'
+    if ahead and behind:
+        raise SystemExit(f'dependency-gate: diverged; reconcile intake before continuing: {summary}')
+    print(f'dependency-gate: {summary}', flush=True)
+    return release_tip, ahead, behind
+
+
+def sync_release_base(root: Path, dry_run: bool) -> int:
+    work = work_dir()
+    env = push_env(work)
+    bare = push_repository(root, work, env)
+    url = push_url(root, '')
+    release = release_branch(root, bare, url, env)
+    print(f'dependency-gate: selected release branch {release}', flush=True)
+    release_tip, ahead, behind = compare_intake(bare, url, f'refs/heads/{release}', release, env)
+    entry = out(['git', 'ls-tree', release_tip, '--', WEB_PATH], bare)
+    link = re.fullmatch(r'160000 commit ([0-9a-f]{40})\t' + re.escape(WEB_PATH), entry)
+    if not link:
+        raise SystemExit(f'dependency-gate: missing {WEB_PATH} gitlink at {release_tip}')
+    if not (root / WEB_PATH / '.git').exists():
+        raise SystemExit(f'dependency-gate: missing {WEB_PATH} checkout at {root}')
+    web_bare = push_repository(root / WEB_PATH, work, env)
+    web_url = f'https://github.com/{WEB_REPO}.git'
+    pin, _, web_behind = compare_intake(web_bare, web_url, link[1], f'{release}:{WEB_PATH}', env)
+
+    # Check both histories before advancing either. Interrupted fast-forwards converge on the next run.
+    if dry_run:
+        return 0
+    if web_behind:
+        run(push_command(web_url, pin, web_bare), web_bare, env=env, check=True)
+    if behind:
+        run(push_command(url, release_tip, bare), bare, env=env, check=True)
+    if not ahead and load_state().get('trusted_base') != release_tip:
+        trust_base(bare, release_tip)
+    return 0
+
+
 def trust_base(root: Path, ref: str) -> int:
     commit = out(['git', 'rev-parse', f'{ref}^{{commit}}'], root)
     state = load_state()
@@ -905,6 +970,7 @@ def record_result(key: str, failed: list[str], current: str) -> dict:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--sync-release', action='store_true', help='fast-forward intake to its release branch or stop on divergence')
     parser.add_argument('--check-disk', action='store_true', help='check the 30 GiB intake disk floor and exit')
     parser.add_argument('--branch', help='gate only this renovate/* branch')
     parser.add_argument('--dry-run', action='store_true', help='gate, but post no status, push or record nothing')
@@ -919,6 +985,11 @@ def main(argv: list[str]) -> int:
         require_disk_space()
         return 0
     root = args.root.resolve()
+    if args.sync_release:
+        require_disk_space()
+        if args.candidate or args.init_base or args.trust_base:
+            parser.error('--sync-release cannot be combined with a candidate or base-management command')
+        return sync_release_base(root, args.dry_run)
     if args.init_base:
         return init_base(root, args.init_base)
     if args.trust_base:

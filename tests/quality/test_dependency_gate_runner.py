@@ -124,6 +124,162 @@ class DiskFloorTests(unittest.TestCase):
                 self.assertEqual([['first']], [call.args[0] for call in run.call_args_list])
 
 
+class ReleaseBaseTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(runner, 'require_disk_space'))
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root, self.start = repo_with_commit(directory)
+        self.web, self.web_start = repo_with_commit(self.root, runner.WEB_PATH)
+        self.web_remote = directory / 'web.git'
+        git(directory, 'clone', '--bare', str(self.web), str(self.web_remote))
+        git(self.web_remote, 'update-ref', f'refs/heads/{runner.BASE}', self.web_start)
+        git(self.root, 'update-index', '--add', '--cacheinfo', '160000', self.web_start, runner.WEB_PATH)
+        git(self.root, 'commit', '-m', 'pin web')
+        self.start = git(self.root, 'rev-parse', 'HEAD')
+        self.remote = directory / 'remote.git'
+        git(directory, 'clone', '--bare', str(self.root), str(self.remote))
+        self.release = 'rel/test'
+        (self.root / 'scripts').mkdir()
+        self.override = self.root / 'scripts/dependency-release-branch'
+        self.override.write_text(self.release + '\n')
+        self.set_ref(runner.BASE, self.start)
+        self.set_ref(self.release, self.start)
+        self.enterContext(Environment(CHRONICLE_DEPENDENCY_GATE_WORK=str(directory / 'work'),
+                                      CHRONICLE_DEPENDENCY_GATE_STATE=str(directory / 'state.json')))
+        # Exercise the production fetch and guarded push against this fixture's bare remote.
+        config = directory / 'isolated.gitconfig'
+        git(directory, 'config', '--file', str(config), f'url.{self.remote}.insteadOf', runner.push_url(self.root, ''))
+        git(directory, 'config', '--file', str(config), f'url.{self.web_remote}.insteadOf',
+            f'https://github.com/{runner.WEB_REPO}.git')
+        self.enterContext(mock.patch.object(runner, 'push_env', return_value=dict(
+            os.environ, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(config))))
+
+    def set_ref(self, name, sha):
+        git(self.root, 'push', str(self.remote), f'{sha}:refs/heads/{name}')
+
+    def advance(self, name):
+        git(self.root, 'checkout', '--detach', self.start)
+        git(self.root, 'commit', '--allow-empty', '-m', name)
+        tip = git(self.root, 'rev-parse', 'HEAD')
+        self.set_ref(name, tip)
+        return tip
+
+    def sync(self):
+        return runner.main(['--root', str(self.root), '--sync-release'])
+
+    def test_release_ahead_fast_forwards_and_records_the_trusted_commit(self):
+        release = self.advance(self.release)
+        self.assertEqual(0, self.sync())
+        self.assertEqual(release, git(self.remote, 'rev-parse', runner.BASE))
+        self.assertEqual(release, runner.load_state()['trusted_base'])
+
+    def test_equal_tips_and_intake_ahead_do_not_push(self):
+        with mock.patch.object(runner, 'push_command', side_effect=AssertionError('unexpected push')):
+            self.assertEqual(0, self.sync())
+            intake = self.advance(runner.BASE)
+            self.assertEqual(0, self.sync())
+        self.assertEqual(intake, git(self.remote, 'rev-parse', runner.BASE))
+
+    def test_sync_dry_run_leaves_a_behind_branch_and_trust_record_untouched(self):
+        self.advance(self.release)
+        self.assertEqual(0, runner.main(['--root', str(self.root), '--sync-release', '--dry-run']))
+        self.assertEqual(self.start, git(self.remote, 'rev-parse', runner.BASE))
+        self.assertNotIn('trusted_base', runner.load_state())
+
+    def test_divergence_reports_both_tips_and_counts_and_changes_neither(self):
+        release = self.advance(self.release)
+        intake = self.advance(runner.BASE)
+        with self.assertRaises(SystemExit) as raised:
+            self.sync()
+        for detail in (self.release, runner.BASE, release, intake, 'ahead=1', 'behind=1'):
+            self.assertIn(detail, str(raised.exception))
+        self.assertEqual(intake, git(self.remote, 'rev-parse', runner.BASE))
+        self.assertEqual(release, git(self.remote, 'rev-parse', self.release))
+
+    def test_discovers_highest_numeric_release_ignoring_unrelated_refs(self):
+        self.override.unlink()
+        chosen = 'rel/2026.12.10'
+        for branch in ('rel/2025.12.99', 'rel/2026.11.99', 'rel/2026.12.9',
+                       'rel/9999.13.1', 'rel/9999.2.1', 'rel/9999.12.1-rc1'):
+            self.advance(branch)
+        tip = self.advance(chosen)
+        with mock.patch.object(runner, 'out', wraps=runner.out) as commands:
+            self.assertEqual(0, self.sync())
+        self.assertEqual(1, sum('ls-remote' in call.args[0] for call in commands.call_args_list))
+        self.assertEqual(tip, git(self.remote, 'rev-parse', runner.BASE))
+
+    def test_override_wins_over_newer_advertised_release(self):
+        self.advance('rel/2027.01.1')
+        expected = self.advance(self.release)
+        self.assertEqual(0, self.sync())
+        self.assertEqual(expected, git(self.remote, 'rev-parse', runner.BASE))
+
+    def test_blank_override_and_no_valid_release_stops(self):
+        self.override.write_text('')
+        with self.assertRaisesRegex(SystemExit, 'no .*release'):
+            self.sync()
+
+    def test_highest_release_diverges_even_when_lower_release_is_aligned(self):
+        self.override.write_text('')
+        self.set_ref('rel/2026.11.1', self.start)
+        self.advance('rel/2026.12.1')
+        intake = self.advance(runner.BASE)
+        with self.assertRaisesRegex(SystemExit, 'diverged.*rel/2026.12.1'):
+            self.sync()
+        self.assertEqual(intake, git(self.remote, 'rev-parse', runner.BASE))
+
+    def pin_new_web(self):
+        git(self.web, 'commit', '--allow-empty', '-m', 'new web')
+        pin = git(self.web, 'rev-parse', 'HEAD')
+        git(self.web, 'push', str(self.web_remote), f'{pin}:refs/heads/released-web')
+        git(self.root, 'update-index', '--cacheinfo', '160000', pin, runner.WEB_PATH)
+        git(self.root, 'commit', '-m', 'update web pin')
+        self.set_ref(self.release, git(self.root, 'rev-parse', 'HEAD'))
+        return pin
+
+    def test_web_fast_forwards_to_gitlink_and_dry_run_preserves_both_refs(self):
+        pin = self.pin_new_web()
+        self.assertEqual(0, runner.main(['--root', str(self.root), '--sync-release', '--dry-run']))
+        self.assertEqual(self.web_start, git(self.web_remote, 'rev-parse', runner.BASE))
+        self.assertEqual(self.start, git(self.remote, 'rev-parse', runner.BASE))
+        self.assertEqual(0, self.sync())
+        self.assertEqual(pin, git(self.web_remote, 'rev-parse', runner.BASE))
+        self.assertEqual(git(self.remote, 'rev-parse', self.release), git(self.remote, 'rev-parse', runner.BASE))
+
+    def test_divergent_web_aborts_before_root_fast_forward(self):
+        pin = self.pin_new_web()
+        git(self.web, 'checkout', '--detach', self.web_start)
+        git(self.web, 'commit', '--allow-empty', '-m', 'different web')
+        ahead = git(self.web, 'rev-parse', 'HEAD')
+        git(self.web, 'push', str(self.web_remote), f'{ahead}:refs/heads/{runner.BASE}')
+        with self.assertRaises(SystemExit) as raised:
+            self.sync()
+        for detail in (runner.WEB_PATH, ahead, pin, 'ahead=1', 'behind=1'):
+            self.assertIn(detail, str(raised.exception))
+        self.assertEqual(self.start, git(self.remote, 'rev-parse', runner.BASE))
+        self.assertEqual(ahead, git(self.web_remote, 'rev-parse', runner.BASE))
+        self.assertNotIn('trusted_base', runner.load_state())
+
+    def test_web_ahead_keeps_its_intake_head(self):
+        git(self.web, 'commit', '--allow-empty', '-m', 'web intake')
+        tip = git(self.web, 'rev-parse', 'HEAD')
+        git(self.web, 'push', str(self.web_remote), f'{tip}:refs/heads/{runner.BASE}')
+        with mock.patch.object(runner, 'push_command', side_effect=AssertionError('unexpected push')):
+            self.assertEqual(0, self.sync())
+        self.assertEqual(tip, git(self.web_remote, 'rev-parse', runner.BASE))
+
+    def test_startup_stops_before_renovate_when_sync_fails(self):
+        scripts = self.root / 'scripts'
+        shutil.copy(ROOT / 'scripts/dependency-intake.sh', scripts)
+        (scripts / 'dependency-gate-runner.py').write_text(
+            "import sys\nraise SystemExit(1 if '--sync-release' in sys.argv else 0)\n")
+        (scripts / 'renovate-run.sh').write_text('touch "$HOME/renovate-started"\n')
+        rc = subprocess.run(['bash', str(scripts / 'dependency-intake.sh')], check=False, capture_output=True,
+                            env=dict(os.environ, HOME=str(self.root), CHRONICLE_DEPENDENCY_INTAKE_LOCKED='1'))
+        self.assertEqual(1, rc.returncode)
+        self.assertFalse((self.root / 'renovate-started').exists())
+
+
 class PushGuardTests(unittest.TestCase):
     ALLOWED = 'https://github.com/uzaira0/chronicle-platform-dev.git'
 

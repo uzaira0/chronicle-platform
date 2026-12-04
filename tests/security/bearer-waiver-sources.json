@@ -382,8 +382,8 @@
   "rule": "python_lang_os_command_injection",
   "file": "scripts/dependency-gate-runner.py",
   "above": [
-   "def out(args: list[str], cwd: Path, check: bool = True) -> str:",
-   "env = with_git_safety(None) if args[0] == 'git' else None"
+   "if args[0] == 'git':",
+   "env = with_git_safety(env)"
   ],
   "statement": [
    "result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, check=False)"
