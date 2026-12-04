@@ -464,6 +464,23 @@ vulnerabilities:
       fourth user in the 18.6.1-4 images, is not in this base).
       Rechecked 2026-11-26: Red Hat's security data lists RHEL 9 expat as affected, no fixed build; the
       upgrade to 2.5.0-9.el9_9.8 does not change which files link libexpat (the base's ELF files).
+  - id: CVE-2026-137992
+    purls:
+      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"
+    expired_at: 2026-12-19
+    owner: uzaira0
+    rechecked: 2026-12-04
+    statement: >-
+      Postgres and backup images: expat 2.5.0-9.el9_9.8. The advisory (public 2026-11-27) is a denial of service
+      through duplicate XML attribute declarations. Red Hat rates it Important and lists RHEL 9 expat as affected
+      with no fixed build on 2026-12-04; RHSA-2026:106940 covers only Red Hat Hardened Images. The 2026.12.4 cut's
+      image scan found it after deni's gate run. Reachability is the same as CVE-2026-76641 above, rechecked
+      2026-12-04 on both 2026.12.4 images by listing every ELF file that names libexpat.so.1: xmlwf,
+      dbus-broker-launch and Python 3.9's pyexpat module only. Neither image starts xmlwf or dbus-broker (postgres
+      runs /entrypoint.sh then postgres, whose XML functions use libxml2; backup runs /init.sh, go-cron and
+      backup.sh). The backup image's Python (backup.sh, selfcheck.py, chronicle_ops) parses no XML; the one parser
+      call, plistlib.loads in chronicle_ops/verify.py:342, is inside its sys.platform == "darwin" branch and reads
+      diskutil output on macOS hosts. No untrusted XML reaches libexpat. Drop when RHEL ships a fixed expat.
 # Newest-vendor-image findings reviewed 2026-10-06; exact package/binary scopes.
   - id: CVE-2026-14456
     purls:
