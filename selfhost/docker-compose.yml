@@ -685,6 +685,9 @@ services:
       LOG_DIR: /var/log/chronicle
       AUDIT_LOG_DIR: /var/log/chronicle
       LOG_FORMAT: json
+      # Named on every response in X-Chronicle-Server-Release (ServerReleaseHeaderFilter). A release writes its
+      # version here, as for config-guard; phones send the rows a server refused by name once more per new release.
+      RELEASE_VERSION: ${RELEASE_VERSION:-development}
     volumes:
       # The image ships an EMPTY /server/config. These templates + the entrypoint below
       # are what actually give the backend its database connection; without them it has

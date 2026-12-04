@@ -102,11 +102,12 @@ for v in $COMPOSE_PASSED; do
   # LOG_DIR is read by chronicle-server/src/main/resources/log4j2.xml
   # (${env:LOG_DIR:-/var/log/chronicle}), which is inside the image and not visible here.
   # LOG_FORMAT is read directly by log4j2.xml and does not pass through a rendered config
-  # template. CHRONICLE_RECORD_STAFF_IP is read directly by ClientIpRecord.
+  # template. CHRONICLE_RECORD_STAFF_IP is read directly by ClientIpRecord. RELEASE_VERSION is read
+  # directly by ServerReleaseHeaderFilter (SecurityFilterRegistrationsPod).
   case "$v" in
     CHRONICLE_SERVER_*|CHRONICLE_SECURITY_*|CHRONICLE_RECORD_STAFF_IP|\
     CHRONICLE_SESSION_IDLE_MINUTES|CHRONICLE_TRUSTED_PROXY_CIDRS|\
-    POSTGRES_HOST|POSTGRES_PORT|LOG_DIR|LOG_FORMAT) continue ;;
+    POSTGRES_HOST|POSTGRES_PORT|LOG_DIR|LOG_FORMAT|RELEASE_VERSION) continue ;;
   esac
   if ! grep -q "\${$v}" config/*.template 2>/dev/null && ! grep -q "\${$v:" backend-entrypoint.sh 2>/dev/null; then
     fail "docker-compose.yml passes $v to the backend but nothing consumes it"

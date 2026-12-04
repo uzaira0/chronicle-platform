@@ -768,6 +768,8 @@ class BackupProvenanceTests(unittest.TestCase):
         guard = yaml.safe_load(builder['pin_release_version'](
             (SELFHOST / 'docker-compose.yml').read_text(), '2026.11.12', files['docker-compose.yml']))
         self.assertEqual('2026.11.12', guard['services']['config-guard']['environment']['RELEASE_VERSION'])
+        # The backend names the same release in X-Chronicle-Server-Release; phones resend refused rows per release.
+        self.assertEqual('2026.11.12', guard['services']['backend']['environment']['RELEASE_VERSION'])
 
 
 class BundleInventoryTests(unittest.TestCase):

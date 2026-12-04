@@ -495,10 +495,11 @@ def copy_bundle_inputs(bundle, args, tracked_paths, *, source_root=ROOT):
 RELEASE_VERSION_LINE = re.compile(r'(?m)^( +)RELEASE_VERSION: \$\{RELEASE_VERSION:-development\}$')
 # Every Compose file that reads RELEASE_VERSION, and how often. A source checkout reads it from .env
 # (development builds local tags); a release writes its own version in place, so .env cannot turn
-# off what keys on it: guard-config.sh's digest-pin rule (config-guard), render-config.sh's monitoring
-# image check (monitoring-config), the version every dump records (db-backup) and the probe's label.
+# off what keys on it: guard-config.sh's digest-pin rule (config-guard), the release the backend names in
+# X-Chronicle-Server-Release, render-config.sh's monitoring image check (monitoring-config), the version every
+# dump records (db-backup) and the probe's label.
 RELEASE_VERSION_FILES = {
-    'docker-compose.yml': 1,
+    'docker-compose.yml': 2,
     'overlays/backups.yml': 1,
     'overlays/monitoring.yml': 2,
 }
