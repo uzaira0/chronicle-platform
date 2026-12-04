@@ -17,11 +17,11 @@ chronicle-server/src/main/resources/messages_es.properties	error.enrollment.apiK
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.apiKeyStudyScope	0daecf2b34653003
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.cancelAfterEnrollment	3583f5fb47546960
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.cancelled	7d2a4b734e7aba1d
+chronicle-server/src/main/resources/messages_es.properties	error.enrollment.codeAlreadyUsed	b4fb9ef7f740af03
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.collectionHalted	55cf3677e2bcaa9b
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.configurationMissing	09800bb72b4be8d5
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.configurationUnavailable	923fe54dbe56c3c3
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.credentialInvalid	e3ae2904d0ef37c8
-chronicle-server/src/main/resources/messages_es.properties	error.enrollment.credentialOrDigestInvalid	1ea91d49c23ce093
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.deviceNotBound	3b01e8104acebf23
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.notEnrolled	e72362328c35ffa3
 chronicle-server/src/main/resources/messages_es.properties	error.enrollment.participantNotRegistered	735aacb070f1bc56
@@ -1502,7 +1502,7 @@ chronicle-web/src/modern/i18n/es/translation.json	writes.conflict	404945b38972ac
 chronicle-web/src/modern/i18n/es/translation.json	writes.reload_discard	426c27c48e133dd1
 chronicle-web/src/modern/i18n/es/translation.json	yes	85a39ab345d672ff
 chronicle-web/src/modern/i18n/es/translation.json	yesterday	9523d9fbe79bcf3e
-chronicle/app/src/amazon/res/values-es/strings.xml	platform_privacy_policy_full	13eef98d86272a6d
+chronicle/app/src/amazon/res/values-es/strings.xml	platform_privacy_policy_full	06995cdd08cddf02
 chronicle/app/src/debug/res/values-es/strings.xml	app_name	bf8b94bf6b353eb6
 chronicle/app/src/googleServices/res/values-es/consent_copy.xml	consent_activity_recognition_collects[0]	7d660bcefd810a16
 chronicle/app/src/googleServices/res/values-es/consent_copy.xml	consent_activity_recognition_collects[1]	3a6a15f80595f924
@@ -1622,7 +1622,7 @@ chronicle/app/src/main/res/values-es/consent_copy.xml	consent_connectivity_state
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_connectivity_state_privacy_class	2b1676bbd49a5968
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_collects[0]	f0827daec3d11111
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_collects[1]	fc68f5e7dbe1ab52
-chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_collects_1	c4a7390bc2fcea16
+chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_collects_1	e900ba8f5d139ce0
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_collects_2	ad7fec0ba90274b2
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_label	da9eebb2b065d513
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_device_lifecycle_not_collects[0]	215bf7e8a9a58dd8
@@ -1663,8 +1663,8 @@ chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_colle
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects[4]	93fcc3e841579927
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects[5]	21ff47618eff8589
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_1	999d3e64df302073
-chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_2	3cbfe8c844b8854b
-chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_3	75a0d00ce0e57c9c
+chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_2	65ec88363db7297c
+chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_3	73dc494a4fea854c
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_4	8d1c4dd4608c0f31
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_5	4b2b823f4de7a177
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_collects_6	34ac051a7f103918
@@ -1692,8 +1692,6 @@ chronicle/app/src/main/res/values-es/strings.xml	action_identify_after_reboot	04
 chronicle/app/src/main/res/values-es/strings.xml	action_start_collection	e808e64bba683fbe
 chronicle/app/src/main/res/values-es/strings.xml	allow	e213c161d5cefa52
 chronicle/app/src/main/res/values-es/strings.xml	app_name	619aad1b467af62e
-chronicle/app/src/main/res/values-es/strings.xml	background_access_granted	44d178c5014b96fc
-chronicle/app/src/main/res/values-es/strings.xml	background_access_missing	df2c56b23f2eb233
 chronicle/app/src/main/res/values-es/strings.xml	background_data_restricted	9ced820cf4c45400
 chronicle/app/src/main/res/values-es/strings.xml	background_data_restricted_header	1d2462b87514b908
 chronicle/app/src/main/res/values-es/strings.xml	battery_optimization_exemption	1a64623ce761f1fd
@@ -1732,6 +1730,8 @@ chronicle/app/src/main/res/values-es/strings.xml	data_sharing_title	79cc9575cb10
 chronicle/app/src/main/res/values-es/strings.xml	data_sharing_usage_section	2f21233bf3dfb617
 chronicle/app/src/main/res/values-es/strings.xml	device_enroll_failure	76198914cb3020a5
 chronicle/app/src/main/res/values-es/strings.xml	device_enroll_success	ca3066337c50820f
+chronicle/app/src/main/res/values-es/strings.xml	device_user_explanation	b1ce6a46fff870a1
+chronicle/app/src/main/res/values-es/strings.xml	device_user_heading	ad40594aaf5dfe9c
 chronicle/app/src/main/res/values-es/strings.xml	disable_battery_optimization_dialog	fb83389da147c41a
 chronicle/app/src/main/res/values-es/strings.xml	disable_hibernation_exemption_dialog	012ab8a70a74f883
 chronicle/app/src/main/res/values-es/strings.xml	disclosure_agree	2826dee7d797275c
@@ -1914,10 +1914,9 @@ chronicle/app/src/main/res/values-es/strings.xml	notification_permissions_requir
 chronicle/app/src/main/res/values-es/strings.xml	notification_rationale_body	2f118fa6e3fdb85b
 chronicle/app/src/main/res/values-es/strings.xml	notification_rationale_not_now	a0e63d7c7125d29a
 chronicle/app/src/main/res/values-es/strings.xml	notification_rationale_title	6a9dfaebbd125c77
-chronicle/app/src/main/res/values-es/strings.xml	oem_background_guidance_body	b74f7000473293d6
+chronicle/app/src/main/res/values-es/strings.xml	oem_background_guidance_body	86d5cbaea7c59be3
 chronicle/app/src/main/res/values-es/strings.xml	oem_background_guidance_open_settings	ca381c1e76e681b6
 chronicle/app/src/main/res/values-es/strings.xml	oem_background_guidance_title	8395e5f723841d2d
-chronicle/app/src/main/res/values-es/strings.xml	oem_background_needs_review	ac7b86e1a80c114d
 chronicle/app/src/main/res/values-es/strings.xml	oem_background_vendor_huawei	bd9d11cb9e4be03b
 chronicle/app/src/main/res/values-es/strings.xml	oem_background_vendor_oppo	44bf463c0d2f521a
 chronicle/app/src/main/res/values-es/strings.xml	oem_background_vendor_samsung	285075a02b267924
@@ -1964,7 +1963,7 @@ chronicle/app/src/main/res/values-es/strings.xml	participation_status_not_enroll
 chronicle/app/src/main/res/values-es/strings.xml	participation_status_paused	4d9eb087e03ea5af
 chronicle/app/src/main/res/values-es/strings.xml	participation_status_withdrawal_pending	7d0995f542196ff2
 chronicle/app/src/main/res/values-es/strings.xml	platform_policy_title	432bd1e0ff31fea8
-chronicle/app/src/main/res/values-es/strings.xml	platform_privacy_policy_full	c515b1dec7eabaa5
+chronicle/app/src/main/res/values-es/strings.xml	platform_privacy_policy_full	a257a8c60e1ee740
 chronicle/app/src/main/res/values-es/strings.xml	prompt_participant_id	1270aa80561bd2e7
 chronicle/app/src/main/res/values-es/strings.xml	prompt_study_id	102d1a2e43ac70bf
 chronicle/app/src/main/res/values-es/strings.xml	recovery_body	98bf15837fb27395
@@ -2019,6 +2018,7 @@ chronicle/app/src/main/res/values-es/strings.xml	server_upload_history_failed	d0
 chronicle/app/src/main/res/values-es/strings.xml	server_upload_stat_line	d96941285be4bb4a
 chronicle/app/src/main/res/values-es/strings.xml	server_url_hint	22f5ebc3ad3ff763
 chronicle/app/src/main/res/values-es/strings.xml	settings	74a883a037bc227f
+chronicle/app/src/main/res/values-es/strings.xml	settings_access_allowed_cd	c9d37281705a3d73
 chronicle/app/src/main/res/values-es/strings.xml	settings_active_privacy_policy	553842effbd6679c
 chronicle/app/src/main/res/values-es/strings.xml	settings_control_needs_enrollment	7e532a94aa563ce4
 chronicle/app/src/main/res/values-es/strings.xml	settings_control_storage_paused	dbbc197dedd1fdbe
@@ -2030,6 +2030,7 @@ chronicle/app/src/main/res/values-es/strings.xml	settings_identify_device_user	a
 chronicle/app/src/main/res/values-es/strings.xml	settings_notification_access_needs_module	44d6d2072110e841
 chronicle/app/src/main/res/values-es/strings.xml	settings_notifications_body	ffe79b57b5e2afad
 chronicle/app/src/main/res/values-es/strings.xml	settings_notifications_title	04571ecc5c663e0f
+chronicle/app/src/main/res/values-es/strings.xml	settings_oem_access_unverified	998494fd98a3d40e
 chronicle/app/src/main/res/values-es/strings.xml	settings_open_notification_settings	c6885c8ebcb22d11
 chronicle/app/src/main/res/values-es/strings.xml	settings_open_source_licenses	c9f6d0ff74eb7ba5
 chronicle/app/src/main/res/values-es/strings.xml	settings_pause_uploads	3dedfe09eeb4e7dc
@@ -2068,6 +2069,9 @@ chronicle/app/src/main/res/values-es/strings.xml	upload_queue_failed	1e8e7eabe2f
 chronicle/app/src/main/res/values-es/strings.xml	upload_queued	2008ae538e0d5c65
 chronicle/app/src/main/res/values-es/strings.xml	upload_stats_daily	a61b50f73f5eebae
 chronicle/app/src/main/res/values-es/strings.xml	upload_stats_daily_research	08d2fd1f50e7f3ff
+chronicle/app/src/main/res/values-es/strings.xml	uploads_access_granted_now	a258b32e2b936449
+chronicle/app/src/main/res/values-es/strings.xml	uploads_access_missing_now	c5ed1710d1564cdc
+chronicle/app/src/main/res/values-es/strings.xml	uploads_access_not_requested_now	6a27fb3bc3575597
 chronicle/app/src/main/res/values-es/strings.xml	uploads_breakdown	d46e05a06167b087
 chronicle/app/src/main/res/values-es/strings.xml	uploads_counts	d575e40b4b967ce0
 chronicle/app/src/main/res/values-es/strings.xml	uploads_counts_research	997fe7a2322f01be
@@ -2076,6 +2080,7 @@ chronicle/app/src/main/res/values-es/strings.xml	uploads_held_captures	9fcabf6e5
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history	42246a0701356406
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history_no_recent	c237ae47095fc179
 chronicle/app/src/main/res/values-es/strings.xml	uploads_history_research	f23c45f18b37b099
+chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_access_line	2c0dbaaf2228147e
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_app_anr	afac7d6bf594a297
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_app_crash	7b7045ecf5255b37
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_app_crash_native	656e6ef79a0fe053
@@ -2116,7 +2121,7 @@ chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_local_shutdown_dr
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_local_write_failed	a72f7cdbd7a652b5
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_module_policy_erased	61147659b04dce74
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_noncanonical	3f3e5667fe3dbbda
-chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_sample_quarantined	5f60e251ce9d6e5b
+chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_sample_quarantined	7d2e2d77b5ffea44
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_setup_incomplete	eb1e0d95fffa7424
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_source_device_missing	bdf10e9f60d7ea12
 chronicle/app/src/main/res/values-es/strings.xml	uploads_issue_timeout	09e34e4ad5db7439
@@ -2130,9 +2135,9 @@ chronicle/app/src/main/res/values-es/strings.xml	uploads_pending_sensors	9c1b6f1
 chronicle/app/src/main/res/values-es/strings.xml	uploads_remaining	05e2a1fc897e0d58
 chronicle/app/src/main/res/values-es/strings.xml	uploads_restricted_breakdown	49793bfa677b83e7
 chronicle/app/src/main/res/values-es/strings.xml	uploads_today	ba987a83155a5c23
-chronicle/app/src/main/res/values-es/strings.xml	usage_access_disclosure_body	4175a57b2e2d1474
+chronicle/app/src/main/res/values-es/strings.xml	usage_access_disclosure_body	530ccc70f7ed34c9
 chronicle/app/src/main/res/values-es/strings.xml	usage_access_disclosure_title	4586f2fe160732ff
-chronicle/app/src/main/res/values-es/strings.xml	usage_settings_permission	d68e41908551137f
+chronicle/app/src/main/res/values-es/strings.xml	usage_settings_permission	2bc9237f77d5c1d0
 chronicle/app/src/main/res/values-es/strings.xml	user_identification_unavailable	1844a6545b9afd27
 chronicle/app/src/main/res/values-es/strings.xml	user_save_failed	6a590d5f4b4fb4ba
 chronicle/app/src/main/res/values-es/strings.xml	user_set_toast	94297c170853c24c
@@ -2140,7 +2145,7 @@ chronicle/app/src/main/res/values-es/strings.xml	user_someone_else_label	3233cb0
 chronicle/app/src/main/res/values-es/strings.xml	user_study_participant_label	940eb7e0e7834d3a
 chronicle/app/src/main/res/values-es/strings.xml	user_unassigned_label	4895f73177ab5d67
 chronicle/app/src/main/res/values-es/strings.xml	work_scheduling_unavailable	6b24f7250ba32158
-chronicle/app/src/research/res/values-es/platform_policy.xml	platform_privacy_policy_full	011c10728c427894
+chronicle/app/src/research/res/values-es/platform_policy.xml	platform_privacy_policy_full	da1d6f96d12d7bc2
 chronicle/app/src/research/res/values-es/strings.xml	accessibility_disclosure_body	665523a95f8215c6
 chronicle/app/src/research/res/values-es/strings.xml	accessibility_disclosure_title	dd4261a96e357147
 chronicle/app/src/research/res/values-es/strings.xml	interaction_accessibility_service_description	9da7d6c6c35fb19f
