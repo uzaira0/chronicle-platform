@@ -545,6 +545,13 @@ class ParserTests(unittest.TestCase):
         self.assertEqual({'npm:left-pad=1.3.0'}, unknown)
 
 
+class ShippedExceptionsTests(unittest.TestCase):
+    def test_current_exceptions_meet_the_gate_policy(self):
+        rows = gate.load_toml(ROOT / 'dependency-exceptions.toml', 'exception')
+        today = gate.dt.datetime.now(gate.dt.UTC).date()
+        self.assertEqual([], gate.exception_problems(rows, today))
+
+
 class PolicyNumberTests(unittest.TestCase):
     """check-dependency-age.py owns the waits; every other copy of a number must say the same."""
 
