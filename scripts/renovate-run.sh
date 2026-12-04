@@ -49,7 +49,7 @@ done
 [[ -z "$base_branch" || -n "$dry_run" ]] || { echo 'renovate-run: --base-branch is for dry runs only' >&2; exit 2; }
 state="${CHRONICLE_RENOVATE_HOME:-$HOME/Library/Application Support/chronicle-renovate}"
 log_dir="${CHRONICLE_RENOVATE_LOG_DIR:-$HOME/Library/Logs/chronicle-dependency-intake}"
-repositories="${CHRONICLE_RENOVATE_REPOSITORIES:-uzaira0/methodic-dev uzaira0/chronicle-web-dev}"
+repositories="${CHRONICLE_RENOVATE_REPOSITORIES:-uzaira0/chronicle-platform-dev uzaira0/chronicle-web-dev}"
 # Renovate's package and repository caches persist in this Docker volume between runs.
 umask 077
 mkdir -p "$state" "$log_dir"

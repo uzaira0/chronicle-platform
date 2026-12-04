@@ -90,11 +90,12 @@ def repo_with_commit(base: Path, name: str = 'repo') -> tuple[Path, str]:
 
 
 class PushGuardTests(unittest.TestCase):
-    ALLOWED = 'https://github.com/uzaira0/methodic-dev.git'
+    ALLOWED = 'https://github.com/uzaira0/chronicle-platform-dev.git'
 
     def test_refuses_public_and_upstream_repositories(self):
-        for url in ('https://github.com/uzaira0/chronicle-platform.git', 'https://github.com/methodic-labs/chronicle-web.git',
-                    'git@github.com:uzaira0/methodic-dev.git', 'https://github.com/uzaira0/methodic-dev.git.evil'):
+        for url in ('https://github.com/uzaira0/methodic.git', 'https://github.com/uzaira0/chronicle-platform.git',
+                    'https://github.com/methodic-labs/chronicle-web.git', 'git@github.com:uzaira0/chronicle-platform-dev.git',
+                    'https://github.com/uzaira0/chronicle-platform-dev.git.evil'):
             with self.subTest(url=url), self.assertRaises(SystemExit):
                 runner.push_command(url, SHA, Path('/x.git'))
 
@@ -663,7 +664,7 @@ class GateFlowTests(unittest.TestCase):
         self.assertEqual(['check-dependency-age.py-candidate', 'deps-regenerate.py-candidate'], self.ran())
         pushes = fake.pushes()
         self.assertEqual(1, len(pushes), pushes)
-        self.assertEqual(['https://github.com/uzaira0/methodic-dev.git', f'{self.candidate}:refs/heads/deps/auto'],
+        self.assertEqual(['https://github.com/uzaira0/chronicle-platform-dev.git', f'{self.candidate}:refs/heads/deps/auto'],
                          pushes[0]['argv'][-2:])
         posts = [json.loads(line) for line in (self.base_dir / 'gh.jsonl').read_text().splitlines()]
         self.assertEqual(1, len(posts))

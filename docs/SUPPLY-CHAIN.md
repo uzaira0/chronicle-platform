@@ -114,7 +114,7 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
 ```
 
 - **Renovate** runs self-hosted from a digest-pinned image, once per repository (the root
-  `uzaira0/methodic-dev` and `uzaira0/chronicle-web-dev`). Renovate can only commit to the repository
+  `uzaira0/chronicle-platform-dev` and `uzaira0/chronicle-web-dev`). Renovate can only commit to the repository
   it runs on, and `cloneSubmodules` only clones, so chronicle-web's `package.json` and `bun.lock` get
   their own run. This checkout's `renovate.json` is passed as the global config with
   `requireConfig: ignored`, so a stale `renovate.json` on another branch never applies. Renovate holds

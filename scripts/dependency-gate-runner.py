@@ -77,7 +77,7 @@ from pathlib import Path
 
 GATE_CONTEXT = 'chronicle/dependency-gate'
 BASE = 'deps/auto'
-ROOT_REPO = 'uzaira0/methodic-dev'
+ROOT_REPO = 'uzaira0/chronicle-platform-dev'
 WEB_REPO = 'uzaira0/chronicle-web-dev'
 WEB_PATH = 'chronicle-web'
 SKIP_SUBMODULES = {'chronicle-ios'}  # nothing Renovate updates lives there and the module may be absent
