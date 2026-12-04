@@ -353,11 +353,41 @@ if lines:
 ' "$release" "$public_repo" <<<"$1"
 }
 
+# A cut must be newer than every published release: `./chronicle update` installs only a version above
+# the one a server runs (release.py require_upgrade), so an older or equal name would never reach a
+# server. Versions compare as release.py parse_version compares them. Drafts do not count.
+# $1: GitHub's release list.
+require_newer_than_published() {
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/selfhost" python3 -c '
+import json, sys
+from chronicle_ops.release import parse_version
+release, repository = sys.argv[1:]
+rows = [row for page in json.load(sys.stdin) for row in page if isinstance(row, dict)]
+published = []
+for row in rows:
+    if row.get("draft"):
+        continue
+    tag = str(row.get("tag_name", "")).removeprefix("v")
+    try:
+        published.append((parse_version(tag, "published release"), tag))
+    except ValueError:
+        continue
+name = release.removeprefix("v")
+if published:
+    newest_key, newest = max(published)
+    if parse_version(name, "release") <= newest_key:
+        print(f"error: {name} is not newer than {newest}, the newest release {repository} has published.",
+              "./chronicle update would never offer it. Cut a later version. Nothing was built or pushed.", sep="\n", file=sys.stderr)
+        sys.exit(1)
+' "$release" "$public_repo" <<<"$1"
+}
+
 # A cut starts only on a tag no release has and when every published release is recorded.
 # $1: GitHub's release list.
 require_cut_allowed() {
   local allowed=0
   require_unused_release_tag "$1" || allowed=1
+  require_newer_than_published "$1" || allowed=1
   require_recorded_publications "$1" 'nothing was built or pushed' || allowed=1
   return "$allowed"
 }
@@ -371,18 +401,20 @@ if [[ -z "$dry_run" ]]; then
     echo 'error: GHCR_TOKEN is unset; export a dedicated token with only write:packages' >&2
     exit 1
   }
-  # A release is named for the day it is cut and published: YYYY.M.D, one bundle per calendar day
-  # (CHANGELOG.md). On 2026-11-12 the release prepared since 2026-11-06 was still called by that
-  # date. A cut under a calendar version of this year or a neighbouring one that is not today's date
-  # stops here, before anything is read, built or pushed. --dry-run and --promote take any name: a
-  # rehearsal runs nothing, and a promotion also records a release published on an earlier day.
-  # A version that is not such a date (a test's 9999.1.1) is not a release name.
-  if [[ "$release" =~ ^v?([0-9]{4})\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
+  # A release name is a calendar version YYYY.M.D that is never older than the day of the cut, so a
+  # published release never carries a stale date (on 2026-11-12 the release prepared since 11-06 was
+  # still called 2026.11.6). Several releases may go out on one day: each takes the next unused
+  # version on or after today (2 Dec 2026: 2026.12.2, 2026.12.3, 2026.12.4). The version must also be
+  # newer than every published release (require_newer_than_published), so `./chronicle update`
+  # offers it. A version that is not such a date (a test's 9999.1.1) is not a release name.
+  if [[ "$release" =~ ^v?([0-9]{4})\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
     today=$(date +%Y.%-m.%-d)
-    if (( 10#${BASH_REMATCH[1]} >= ${today%%.*} - 1 && 10#${BASH_REMATCH[1]} <= ${today%%.*} + 1 )) &&
-       [[ "${release#v}" != "$today" ]]; then
-      printf 'error: a release is named for the day it is cut and published; today is %s, not %s.\n' "$today" "${release#v}" >&2
-      printf 'Rename it first: the CHANGELOG.md heading and each version cut-off in docs, comments and tests.\n' >&2
+    IFS=. read -r today_year today_month today_day <<<"$today"
+    named=$(( 10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]} ))
+    if (( 10#${BASH_REMATCH[1]} >= today_year - 1 && 10#${BASH_REMATCH[1]} <= today_year + 1 )) &&
+       (( named < today_year * 10000 + today_month * 100 + today_day )); then
+      printf 'error: %s is dated before today (%s); a release is never named for an earlier day.\n' "${release#v}" "$today" >&2
+      printf 'Use %s or a later unused version, and rename the CHANGELOG.md heading to it.\n' "$today" >&2
       exit 1
     fi
   fi

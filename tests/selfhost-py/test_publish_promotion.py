@@ -1042,6 +1042,23 @@ class ExistingReleaseTagTests(PromotionFixture):
         self.assertIn('A published release is never cut again or replaced', result.stderr)
         self.assertNotIn('gh release delete', result.stderr)
 
+    def test_a_cut_older_than_the_newest_published_release_is_refused(self):
+        """`./chronicle update` installs only a version above the running one, so a cut not newer than
+        every published release would never reach a server."""
+        for newer in ('9999.1.2', '9999.2.0', '10000.1.1'):
+            with self.subTest(newer):
+                promotion = self.promotion()
+                public = promotion.another_release(newer)
+                result = self.refused(promotion, [public, *promotion.published_rows])
+                self.assertIn(f'error: {VERSION} is not newer than {newer}, the newest release example/chronicle has published.',
+                              result.stderr)
+
+    def test_a_draft_newer_than_the_cut_does_not_count(self):
+        promotion = self.promotion()
+        result = promotion.cut([promotion.another_release('9999.1.2', draft=True), *promotion.published_rows])
+        self.assertNotIn('is not newer than', result.stderr)
+        self.assertIn(VERIFY_SOURCE_REACHED, result.stderr, result.stdout + result.stderr)
+
     def test_a_tag_no_release_has_passes(self):
         promotion = self.promotion()
         result = promotion.cut([promotion.another_release('9999.1.10', draft=True), *promotion.published_rows])
@@ -1050,15 +1067,18 @@ class ExistingReleaseTagTests(PromotionFixture):
 
 
 class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
-    """A release is named for the day it is cut and published: YYYY.M.D, one bundle per calendar day
-    (CHANGELOG.md). On 2026-11-12 the release prepared since 2026-11-06 was still called by that
-    earlier date. A cut under a calendar version of this year or a neighbouring one that is not
-    today's date stops right after the token check, before anything is read, built or pushed.
+    """A release name is a calendar version never older than the day of the cut: on 2026-11-12 the
+    release prepared since 2026-11-06 was still called by that earlier date. Several releases may go
+    out on one day, each under the next unused version on or after today; on 2 Dec 2026 a cut had to
+    wait for another time zone's date because the name had to equal the cutting machine's date. A
+    cut under an earlier date stops right after the token check, before anything is read, built or
+    pushed.
 
     Each cut here has a token that is none and a signing key path that does not exist, so a cut that
     passes the name check stops at the next line of the script, the missing signing key."""
 
     NO_KEY = 'release signing key is missing'
+    STALE = 'a release is never named for an earlier day'
 
     @staticmethod
     def name(day):
@@ -1069,31 +1089,36 @@ class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
         return subprocess.run([modern_bash(), str(ROOT / 'scripts/publish-images.sh'), *arguments],
                               capture_output=True, text=True, timeout=120, env=env)
 
-    def test_a_cut_under_another_days_date_is_refused(self):
+    def test_a_cut_under_an_earlier_date_is_refused(self):
         today = datetime.date.today()
-        for label, day in (('yesterday', today - datetime.timedelta(days=1)), ('six days ago', today - datetime.timedelta(days=6)),
-                           ('tomorrow', today + datetime.timedelta(days=1))):
+        for label, day in (('yesterday', today - datetime.timedelta(days=1)), ('six days ago', today - datetime.timedelta(days=6))):
             with self.subTest(label):
                 cut = self.run_script(self.name(day))
                 if datetime.date.today() != today:
                     self.skipTest('the date changed while the test ran')
                 self.assertEqual(1, cut.returncode, cut.stdout + cut.stderr)
-                self.assertIn(f'today is {self.name(today)}, not {self.name(day)}', cut.stderr)
+                self.assertIn(f'error: {self.name(day)} is dated before today ({self.name(today)})', cut.stderr)
+                self.assertIn(self.STALE, cut.stderr)
                 self.assertNotIn(self.NO_KEY, cut.stderr)
 
-    def test_a_cut_under_todays_date_passes_the_name_check(self):
+    def test_todays_date_and_later_dates_pass_the_name_check(self):
+        """A second and third release on one day take the next versions: the same day, tomorrow's and
+        the day after's date are all release names today."""
         today = datetime.date.today()
-        cut = self.run_script(self.name(today))
-        if datetime.date.today() != today:
-            self.skipTest('the date changed while the test ran')
-        self.assertEqual(1, cut.returncode, cut.stdout + cut.stderr)
-        self.assertIn(self.NO_KEY, cut.stderr)
-        self.assertNotIn('named for the day', cut.stderr)
+        for label, day in (('today', today), ('tomorrow', today + datetime.timedelta(days=1)),
+                           ('the day after', today + datetime.timedelta(days=2))):
+            with self.subTest(label):
+                cut = self.run_script(self.name(day))
+                if datetime.date.today() != today:
+                    self.skipTest('the date changed while the test ran')
+                self.assertEqual(1, cut.returncode, cut.stdout + cut.stderr)
+                self.assertIn(self.NO_KEY, cut.stderr)
+                self.assertNotIn(self.STALE, cut.stderr)
 
     def test_a_version_that_is_not_a_date_near_today_is_not_a_release_name(self):
         cut = self.run_script(VERSION)
         self.assertIn(self.NO_KEY, cut.stderr)
-        self.assertNotIn('named for the day', cut.stderr)
+        self.assertNotIn(self.STALE, cut.stderr)
 
     def test_a_rehearsal_takes_any_name(self):
         """tests/security/selfhost-release-bundle.sh rehearses under the newest CHANGELOG heading on

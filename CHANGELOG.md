@@ -2,8 +2,11 @@
 
 Release headings use the bundle version: `YYYY.M.D` with no leading zeros (`2026.9.14`),
 matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chronicle update`.
-One bundle per calendar day: a same-day suffix such as `-2` is a semver prerelease and
-would sort below the day's release, so `./chronicle update` would refuse it.
+A release is never named for a day before it is cut, and several can go out on one day: each takes
+the next unused version on or after that day (2026.12.2 and 2026.12.3 were both cut on
+2 December 2026). Each must be newer than every published release, which `scripts/publish-images.sh`
+checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
+follows, and `./chronicle update` would refuse it.
 
 ## [2026.12.3]
 
