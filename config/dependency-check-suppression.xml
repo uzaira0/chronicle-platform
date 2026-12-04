@@ -87,7 +87,7 @@
         <cve>CVE-2022-40152</cve>
     </suppress>
 
-    <suppress until="2026-12-04Z">
+    <suppress until="2026-12-28Z">
         <notes><![CDATA[
             Hazelcast 5.7.0 bundles jackson-databind 2.21.2 and 3.1.2 under
             com.hazelcast.shaded.com.fasterxml.jackson.databind (812 classes) and
@@ -97,8 +97,8 @@
             Jar SHA-256: 241ec66cea8491787f68c3336f069ac463877af50bdb7676cd9d538f1940dc33.
             Covers every databind advisory on these two unreachable bundled copies until the review date.
             Exact package/version pairs exclude Chronicle's direct jackson-databind 2.22.3.
-            Carried by com.hazelcast:hazelcast:5.7.0. Owner: uzaira0. Rechecked 2026-11-06: Hazelcast
-            OSS 5.7.0 is still the newest release on Maven Central.
+            Carried by com.hazelcast:hazelcast:5.7.0. Owner: uzaira0. Rechecked 2026-12-04: Hazelcast
+            OSS 5.7.0 is still the newest release on Maven Central and the pinned jar keeps the SHA-256 above.
         ]]></notes>
         <packageUrl regex="true">^pkg:maven/(com\.fasterxml\.jackson\.core/jackson-databind@2\.21\.2|tools\.jackson\.core/jackson-databind@3\.1\.2)$</packageUrl>
         <vulnerabilityName regex="true">.*</vulnerabilityName>

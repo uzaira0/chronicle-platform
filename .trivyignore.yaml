@@ -264,98 +264,94 @@ vulnerabilities:
   - id: CVE-2026-89407
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-22
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-core 2.21.2 and 3.1.2 shaded (relocated to com.hazelcast.shaded) inside Hazelcast
-      5.7.0, the newest Hazelcast OSS release (regular-expression backtracking, denial of service
-      only). Reachable only through JSON that Hazelcast itself parses: Chronicle stores no
-      HazelcastJsonValue, the Hazelcast REST API is off, and the member port is not published
-      outside the compose network. Chronicle's own jackson-core is 2.22.3. Drop when Hazelcast
-      ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest release on Maven Central (maven-metadata.xml).
+      The shaded jackson-core regular-expression advisory remains in Hazelcast 5.7.0.
+      Chronicle stores no HazelcastJsonValue, does not enable Hazelcast's REST API, and
+      binds its member to loopback port 5710. Maven Central still lists 5.7.0 as the
+      newest OSS release. Recheck when Hazelcast ships a patched shade or these JSON
+      inputs change.
   - id: CVE-2026-89425
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-24
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      Same shaded jackson-core in Hazelcast 5.7.0 (unbounded buffer growth on a malformed token,
-      denial of service only); same reachability as CVE-2026-89407.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest release on Maven Central (maven-metadata.xml).
+      The malformed-token buffer-growth advisory affects shaded jackson-core in Hazelcast
+      5.7.0. Chronicle has no HazelcastJsonValue caller, the REST API is not enabled, and
+      the member binds to 127.0.0.1:5710. Maven Central has no newer OSS release. Recheck
+      on a patched shade or a new JSON input.
   - id: CVE-2026-68494
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-24
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      Same shaded jackson-core in Hazelcast 5.7.0 (incomplete fix in the async JSON parser, denial
-      of service only). Bytecode scan of the 5.7.0 jar: no class outside the shaded jackson
-      packages calls createNonBlocking*.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest release on Maven Central (maven-metadata.xml).
+      The async JSON parser advisory affects Hazelcast 5.7.0's shaded jackson-core. A
+      current class-constant scan finds no createNonBlocking reference outside the shaded
+      Jackson classes. Maven Central still lists Hazelcast 5.7.0 as the newest OSS
+      release. Remove when a release patches the shade; recheck if a nonblocking JSON
+      caller is added.
   - id: CVE-2026-54512
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-25
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-databind 2.21.2 and 3.1.2 shaded inside Hazelcast 5.7.0 (deserialization). Bytecode scan
-      of the 5.7.0 jar: no class outside the shaded jackson packages references the shaded
-      databind; Hazelcast metadata uses jackson-core and Jet JSON uses jackson-jr. Chronicle's
-      own databind is 2.22.3. Drop when Hazelcast ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest open-source release.
+      Hazelcast 5.7.0 includes shaded jackson-databind 2.21.2 and 3.1.2. The current JAR's
+      classes outside shaded Jackson contain no reference to either shaded databind
+      package, so Chronicle's Hazelcast path does not invoke this deserialization code.
+      Maven Central still has no newer OSS release. Recheck on a patched shade or a new
+      databind caller.
   - id: CVE-2026-54513
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-25
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-databind 2.21.2 and 3.1.2 shaded inside Hazelcast 5.7.0 (deserialization). Bytecode scan
-      of the 5.7.0 jar: no class outside the shaded jackson packages references the shaded
-      databind; Hazelcast metadata uses jackson-core and Jet JSON uses jackson-jr. Chronicle's
-      own databind is 2.22.3. Drop when Hazelcast ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest open-source release.
+      This deserialization advisory remains in Hazelcast 5.7.0's shaded jackson-databind
+      2.21.2 and 3.1.2. A current scan of every non-Jackson class in the JAR finds no
+      reference to those databind packages. Hazelcast 5.7.0 remains Maven Central's newest
+      OSS release. Recheck when Hazelcast patches the shade or adds a databind caller.
   - id: CVE-2026-68497
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-26
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-databind 2.21.2 and 3.1.2 shaded inside Hazelcast 5.7.0 (unbounded numeric parsing of XML datatypes). Bytecode scan
-      of the 5.7.0 jar: no class outside the shaded jackson packages references the shaded
-      databind; Hazelcast metadata uses jackson-core and Jet JSON uses jackson-jr. Chronicle's
-      own databind is 2.22.3. Drop when Hazelcast ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest open-source release.
+      The XML-datatype numeric-parsing advisory is in Hazelcast 5.7.0's shaded jackson-
+      databind. Neither shaded databind package is referenced by a class outside shaded
+      Jackson in the current JAR. No newer Hazelcast OSS release exists on Maven Central.
+      Recheck when the shade or its callers change.
   - id: CVE-2026-91776
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-26
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-databind 2.21.2 and 3.1.2 shaded inside Hazelcast 5.7.0 (type-id cache growth). Bytecode scan
-      of the 5.7.0 jar: no class outside the shaded jackson packages references the shaded
-      databind; Hazelcast metadata uses jackson-core and Jet JSON uses jackson-jr. Chronicle's
-      own databind is 2.22.3. Drop when Hazelcast ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest open-source release.
+      The type-id cache-growth advisory affects the databind shades in Hazelcast 5.7.0.
+      Current class-constant inspection finds no reference to either shaded databind
+      package outside Jackson itself. Maven Central still offers no newer OSS release.
+      Recheck on a patched shade or a new databind caller.
   - id: CVE-2026-91777
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-04
+    expired_at: 2026-12-26
     owner: uzaira0
-    rechecked: 2026-11-06
+    rechecked: 2026-12-02
     statement: >-
-      jackson-databind 2.21.2 and 3.1.2 shaded inside Hazelcast 5.7.0 (quadratic forward-reference completion). Bytecode scan
-      of the 5.7.0 jar: no class outside the shaded jackson packages references the shaded
-      databind; Hazelcast metadata uses jackson-core and Jet JSON uses jackson-jr. Chronicle's
-      own databind is 2.22.3. Drop when Hazelcast ships a patched shade.
-      Rechecked 2026-11-06: Hazelcast OSS 5.7.0 is still the newest open-source release.
+      The quadratic forward-reference advisory remains in Hazelcast 5.7.0's shaded
+      databind. No non-Jackson class in the current JAR refers to either databind shade.
+      Maven Central lists no newer Hazelcast OSS release. Recheck when a new release
+      patches the shade or a databind caller is introduced.
   - id: CVE-2026-12064
     purls:
       - "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7?arch=amd64&distro=debian-13.7"
