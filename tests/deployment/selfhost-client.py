@@ -51,6 +51,8 @@ DEVICE_HEADER = 'X-Chronicle-Random-Device-Id'
 DASHBOARD_API = '/chronicle/api/web'
 ENROLLMENT_CODE_HEADER = 'X-Chronicle-Enrollment-Code'
 MANIFEST_HEADER = 'X-Chronicle-Manifest-Digest'
+# Android 95 sends the rows a server refused by name once more for each new release it reads here.
+SERVER_RELEASE_HEADER = 'X-Chronicle-Server-Release'
 TABLES = {'usage': 'chronicle_usage_events', 'sensors': 'android_sensor_data',
           'battery': 'battery_telemetry', 'connectivity-state': 'connectivity_state_events',
           'app-network-usage': 'app_network_usage', 'device-settings': 'device_settings',
@@ -498,8 +500,15 @@ def benchmark_device_inventory(public, management, ca, password, count, destinat
             'TEST_PARTICIPANT_ID': first['participant_id'], 'TEST_RANDOM_DEVICE_ID': first['random_device_id']}
 
 
+def require_release(response_headers, expected, route):
+    """The release the server names on the phone's replies, as the bundle's manifest names it."""
+    named = response_headers.get(SERVER_RELEASE_HEADER.lower())
+    if named != expected:
+        raise RuntimeError(f'{route} named server release {named!r}, expected {expected!r}')
+
+
 def exercise(public, management, ca, password, *, transport_recipe=None, enrollment_credentials=None, seed_only=False,
-             mobile_canary=None):
+             mobile_canary=None, server_release=None):
     browser, browser_headers = dashboard_client(management, ca, password)
     phone = client(ca)
     now = datetime.now(timezone.utc)
@@ -540,8 +549,13 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
                       'manifestDigest': preview['manifestDigest']}
     acknowledgment_recipe = {'url': enrollment + CANARY_ROUTES['collection_ack'], 'body': acknowledgment, 'headers': dict(headers)}
     request(phone, acknowledgment_recipe['url'], 'POST', acknowledgment, headers)
+    if server_release is not None:
+        named = {}
+        request(phone, enrollment + '/status', headers=headers, response_headers=named)
+        require_release(named, server_release, 'status poll')
     assert_oversize_rejected(enrollment + "/android/sensors", headers, ca)
-    sensor_batch = upload_batches(phone, enrollment, headers, study, participant, now.isoformat(), bool(transport_recipe))
+    sensor_batch = upload_batches(phone, enrollment, headers, study, participant, now.isoformat(), bool(transport_recipe),
+                                  server_release=server_release)
     if mobile_canary:
         path = Path(mobile_canary)
         with path.open('x') as output:
@@ -557,9 +571,9 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
                                                                    'headers': headers}, 'download': download,
                                                          'browser': {'url': base + '/settings/type/DataCollection', 'headers': download['headers']}}))
             Path(transport_recipe).chmod(0o600)
-    records = {'study': study, 'participant': participant, 'tables': list(TABLES.values())}
+    records = {'study': study, 'participant': participant, 'tables': list(TABLES.values()), 'counts': dict(TABLE_ROWS)}
     if transport_recipe:
-        records['counts'] = dict(dict.fromkeys(TABLES.values(), 1), **{TABLES['usage']: LARGE_EXPORT_ROWS})
+        records['counts'][TABLES['usage']] = LARGE_EXPORT_ROWS
     return records
 
 
@@ -580,7 +594,18 @@ def assert_oversize_rejected(url, headers, ca=None):
         connection.close()
 
 
-def upload_batches(phone, enrollment, headers, study, participant, now, large_export=False):
+UPLOAD_PATHS = {'availability': '/sensors/availability', 'sensors-receipt': '/sensors/receipt'}
+# android_sensor_data holds the buffered sample of 'sensors' and the exact-receipt sample of 'sensors-receipt'.
+TABLE_ROWS = dict(dict.fromkeys(TABLES.values(), 1), **{TABLES['sensors']: 2})
+
+
+def receipt_sensor_sample(sample):
+    """A flat phone's reading: -0.0 on two axes. PostgreSQL JSONB keeps -0.0 as 0, and the exact receipt refused the
+    sample as conflicting with itself through 2026.12.3; the release must accept it and its identical retry."""
+    return dict(sample, id=str(uuid.uuid4()), x=-0.0, y=9.81, z=-0.0, values=[-0.0, 9.81, -0.0])
+
+
+def upload_batches(phone, enrollment, headers, study, participant, now, large_export=False, server_release=None):
     payloads = batches(study, participant, now)
     if large_export:
         # Random-looking printable text avoids turning the streaming test into a tiny gzip.
@@ -588,13 +613,21 @@ def upload_batches(phone, enrollment, headers, study, participant, now, large_ex
                                   applicationLabel=secrets.token_hex(LARGE_EXPORT_LABEL_BYTES // 2))
                              for _ in range(LARGE_EXPORT_ROWS)]
     payloads['availability'] = {'availableSensors': ['accelerometer']}
+    payloads['sensors-receipt'] = [receipt_sensor_sample(payloads['sensors'][0])]
     for kind, batch in payloads.items():
-        path = '/android' + ('' if kind == 'usage' else '/sensors/availability' if kind == 'availability' else '/' + kind)
-        first = request(phone, enrollment + path, 'POST', batch, headers, padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors' else 0)
-        request(phone, enrollment + path, 'POST', batch, headers)
-        if kind in ('upload-diagnostics', 'battery'):
-            if first.get('acceptedIds') != [batch[0]['id']] or first.get('discardedIds') or first.get('heldIds'):
-                raise RuntimeError(f'{kind} upload receipt mismatch')
+        path = '/android' + ('' if kind == 'usage' else UPLOAD_PATHS.get(kind, '/' + kind))
+        named, renamed = {}, {}
+        first = request(phone, enrollment + path, 'POST', batch, headers, padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors' else 0,
+                        response_headers=named)
+        retry = request(phone, enrollment + path, 'POST', batch, headers, response_headers=renamed)
+        if server_release is not None:
+            for reply in (named, renamed):
+                require_release(reply, server_release, f'{kind} upload')
+        if kind in ('upload-diagnostics', 'battery', 'sensors-receipt'):
+            # The exact receipts (battery, sensors) confirm the identical retry too: it is the same stored row.
+            for receipt in (first, retry) if kind != 'upload-diagnostics' else (first,):
+                if receipt.get('acceptedIds') != [batch[0]['id']] or receipt.get('discardedIds') or receipt.get('heldIds'):
+                    raise RuntimeError(f'{kind} upload receipt mismatch')
         elif kind == 'usage':
             if sorted(first.get('acceptedIds') or []) != sorted(event['clientEventId'] for event in batch):
                 raise RuntimeError(f"usage upload receipt accepted {len(first.get('acceptedIds') or [])} of {len(batch)} rows")
@@ -693,6 +726,7 @@ def upload_row_counts(records, query):
 
 
 def assert_persisted(records, query):
+    # A receipt without counts comes from an upload that wrote one row per table; this client always records counts.
     expected = records.get('counts', dict.fromkeys(records['tables'], 1))
     if upload_row_counts(records, query) != expected:
         raise RuntimeError('persisted upload table counts differ from the recorded receipt')
@@ -738,6 +772,8 @@ def parse_args():
     parser.add_argument('--ipv4', action='store_true')
     parser.add_argument('--transport-recipe', help='Private synthetic transfer recipe; never upload as an artifact')
     parser.add_argument('--mobile-canary', help='Private verification recipe for this synthetic participant')
+    parser.add_argument('--server-release', help='Require this release in X-Chronicle-Server-Release on the status '
+                                                 'poll and every upload reply')
     parser.add_argument('--transport-replay', action='store_true')
     parser.add_argument('--idle-failure', action='store_true')
     parser.add_argument('--browser-burst', action='store_true')
@@ -841,7 +877,8 @@ def main():
     else:
         records = exercise(args.public, args.management, args.ca, sys.stdin.readline().rstrip('\n'),
                            transport_recipe=args.transport_recipe, enrollment_credentials=args.enrollment_credentials,
-                           seed_only=args.seed_only, mobile_canary=args.mobile_canary)
+                           seed_only=args.seed_only, mobile_canary=args.mobile_canary,
+                           server_release=args.server_release)
         Path(args.records).write_text(json.dumps(records))
     print('PASS real enrollment, upload contracts and receipts' if args.assert_db else 'PASS dashboard session, enrollment and uploads')
 

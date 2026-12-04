@@ -418,13 +418,17 @@ id_range_state="$({
 printf 'Verified 65,536 partition-safe ID generation ranges.\n'
 
 printf 'Enrolling a real Android client and writing every upload type on the fresh installation.\n'
+# selfhost-client.py also sends a sensor sample with -0.0 through the exact-receipt route and requires that the
+# first upload and its identical retry are accepted; assert_upload_rows then counts both sensor rows.
+# --server-release: the status poll and every upload reply must name this bundle's release in
+# X-Chronicle-Server-Release, which Android 95 reads to send refused rows once more per new release.
 cat "$RUN_DIR/proxy-fixture/ca.crt" \
   "${BUNDLE}/tls/dashboard-ca.crt" \
   >"$RUN_DIR/client-ca.crt"
 printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" \
   --public "https://$SMOKE_PUBLIC_HOST" --management "https://127.0.0.1:$internal_port" \
   --ca "$RUN_DIR/client-ca.crt" --resolve-public "127.0.0.1:$proxy_port" --records "$RUN_DIR/client.json" \
-  --seed-only
+  --seed-only --server-release "$RELEASE_VERSION"
 assert_upload_rows() {
   python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" --assert-db --project "$PROJECT" --records "$RUN_DIR/client.json"
 }

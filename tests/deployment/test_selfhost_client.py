@@ -449,3 +449,49 @@ class MobileEdgeTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(ValueError):
                 RouteProbe('/fixture', (status,), 'reachable')
             RouteProbe('/fixture', (status,), 'refused', kind=ProbeKind.DENIED)
+
+
+class UploadBatchTests(unittest.TestCase):
+    """The release smoke's uploads: one sensor sample with -0.0 goes through the exact-receipt route, twice."""
+    def uploads(self, refuse_receipt_retry=False, server_release=None, named=None, unnamed_route=None):
+        sent = []
+
+        def answer(opener, url, method='GET', body=None, headers=None, response_headers=None, **_):
+            sent.append((url, json.dumps(body)))
+            if response_headers is not None and named is not None and not url.endswith(unnamed_route or '\0'):
+                response_headers['x-chronicle-server-release'] = named
+            if url.endswith('/android'):
+                return {'acceptedIds': [event['clientEventId'] for event in body]}
+            if url.endswith(('/battery', '/upload-diagnostics', '/sensors/receipt')):
+                refused = refuse_receipt_retry and url.endswith('/receipt') and len([u for u, _ in sent if u == url]) == 2
+                return {'acceptedIds': [] if refused else [body[0]['id']], 'discardedIds': [], 'heldIds': []}
+            return 1
+
+        study, participant = str(uuid.uuid4()), 'smoke-' + uuid.uuid4().hex
+        with patch.object(client, 'request', answer), patch.object(client, 'UPLOAD_RETRY_INTERVAL_SECONDS', 0):
+            client.upload_batches(None, 'https://public/enrollment', {}, study, participant, '2026-12-02T12:00:00+00:00',
+                                  server_release=server_release)
+        return sent
+
+    def test_a_negative_zero_sample_goes_through_the_receipt_route_and_its_retry(self):
+        receipts = [body for url, body in self.uploads() if url == 'https://public/enrollment/android/sensors/receipt']
+        self.assertEqual(2, len(receipts))
+        sample = json.loads(receipts[0])[0]
+        self.assertEqual('-0.0', json.dumps(sample['x']))
+        self.assertEqual(['-0.0', '9.81', '-0.0'], [json.dumps(value) for value in sample['values']])
+        self.assertEqual(receipts[0], receipts[1])
+        self.assertEqual(2, client.TABLE_ROWS['android_sensor_data'])
+
+    def test_a_refused_receipt_retry_fails_the_smoke(self):
+        with self.assertRaisesRegex(RuntimeError, 'sensors-receipt upload receipt mismatch'):
+            self.uploads(refuse_receipt_retry=True)
+
+    def test_every_upload_reply_must_name_the_bundles_release(self):
+        """Android 95 sends refused rows once more per new X-Chronicle-Server-Release; the smoke requires it."""
+        self.assertEqual(len(self.uploads()), len(self.uploads(server_release='2026.12.4', named='2026.12.4')))
+        with self.assertRaisesRegex(RuntimeError, "upload named server release None, expected '2026.12.4'"):
+            self.uploads(server_release='2026.12.4')
+        with self.assertRaisesRegex(RuntimeError, "upload named server release '2026.12.3', expected '2026.12.4'"):
+            self.uploads(server_release='2026.12.4', named='2026.12.3')
+        with self.assertRaisesRegex(RuntimeError, "battery upload named server release None"):
+            self.uploads(server_release='2026.12.4', named='2026.12.4', unnamed_route='/battery')
