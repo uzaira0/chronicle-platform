@@ -76,13 +76,18 @@ vulnerabilities:
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libssl3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
     expired_at: 2026-12-21
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-04
     statement: >-
       OpenSSL QUIC frame queueing. Grafana serves HTTPS with its Go server; curl
       links OpenSSL only as the loopback health probe client over HTTP. No
       process uses OpenSSL QUIC. Remove when OpenSSL 3.5.10-r0 clears the age gate.
+      Rechecked 2026-12-04: Alpine dropped 3.5.9-r1 from the v3.24 index, so a
+      grafana build without a cached layer keeps the base image's 3.5.9-r0
+      (os-packages/apk-install-aged.sh); the same reachability holds for it.
   - id: CVE-2026-107494
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
@@ -147,16 +152,20 @@ vulnerabilities:
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libssl3@3.5.9-r1?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
     expired_at: 2026-12-10
     owner: uzaira0
-    rechecked: 2026-12-01
+    rechecked: 2026-12-04
     statement: >-
       Grafana serves HTTPS with its Go server. The server and the bundled
       Prometheus and VictoriaLogs plugin executables are statically linked.
       In the release image curl links OpenSSL through libcurl and acts as a
       client for the loopback health probe. No configured process serves
       QUIC through OpenSSL. Upgrade both packages to 3.5.9-r2 once the age
-      gate passes on 2026-12-08.
+      gate passes on 2026-12-08. Rechecked 2026-12-04: Alpine dropped 3.5.9-r1
+      from the v3.24 index, so a grafana build without a cached layer keeps the
+      base image's 3.5.9-r0 (os-packages/apk-install-aged.sh); same reachability.
   - id: CVE-2026-137181
     paths:
       - "usr/share/grafana/bin/grafana"
