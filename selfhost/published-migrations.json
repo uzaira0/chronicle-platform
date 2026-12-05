@@ -37,5 +37,16 @@
     "V6__order_screen_time_captures_by_source.sql": "697e1457b66514e5f10475e52252e7331fcd6c55524432ea9e6c147460a298f2",
     "V7__capture_clock_dispute.sql": "1cbeff444a26168123ede4aa0fd4aed9b872cee6027be9a541b9cbeecb660b8d",
     "V8__fill_blank_usage_event_zones.sql": "5ed520d28f7bdf819248510ac2476d257f019b5ca9a4e416acf96376e4c1a42b"
+  },
+  "2026.12.4": {
+    "V10__sensor_availability_screen_dpi.sql": "bfecf52f01c9f45d70890ecee3477e7ce14ff9ad76c918c41856cb75bf66a2a1",
+    "V1__fresh_schema.sql": "d9b81d2232d186d290902e80f4bb23a629271c9499b006e5a87287521bd9525c",
+    "V3__preserve_screen_time_revisions.sql": "58053cb576c5cbc33fb378faf6b0d898d9d67eecb21f45a71ed344ab5c890ee6",
+    "V4__order_upload_buffer_by_admission.sql": "90eb3a379dc229a03c61e269262c1b3e0cf39634ac61bce9982b875b59a52755",
+    "V5__report_android_capture_hold_reasons.sql": "a36e2b0ab0931d5ea2f29e36e4a008100e7b44143d08519dd946cc84749633af",
+    "V6__order_screen_time_captures_by_source.sql": "697e1457b66514e5f10475e52252e7331fcd6c55524432ea9e6c147460a298f2",
+    "V7__capture_clock_dispute.sql": "1cbeff444a26168123ede4aa0fd4aed9b872cee6027be9a541b9cbeecb660b8d",
+    "V8__fill_blank_usage_event_zones.sql": "5ed520d28f7bdf819248510ac2476d257f019b5ca9a4e416acf96376e4c1a42b",
+    "V9__screen_time_hour_totals.sql": "993bc760e19d84bd8870c71b23e7c4c3f5294cd8070763b2371da82cc2b29d3b"
   }
 }
