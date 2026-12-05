@@ -70,10 +70,6 @@ RATE_LIMIT_MOBILE_WINDOW=1s
 RATE_LIMIT_RETRY_SLEEP=0
 DASHBOARD_USER=researcher
 POSTGRES_PASSWORD=fixture-postgres-secret-not-for-production
-MOBILE_SIGNING_ENABLED=false
-MOBILE_SIGNING_REQUIRED=false
-MOBILE_SIGNING_SECRET=
-MOBILE_SIGNING_SECRET_PREVIOUS=
 JWT_SECRET=fixture-jwt-secret-not-for-production
 METRICS_PASSWORD=fixture-metrics-secret-not-for-production
 CHRONICLE_INTERNAL_WEB_SECRET=fixture-internal-secret-not-for-production
@@ -91,7 +87,7 @@ cat >"${COMMAND_DIR}/curl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-for secret_name in DASHBOARD_PASSWORD POSTGRES_PASSWORD MOBILE_SIGNING_SECRET JWT_SECRET \
+for secret_name in DASHBOARD_PASSWORD POSTGRES_PASSWORD JWT_SECRET \
   METRICS_PASSWORD CHRONICLE_INTERNAL_WEB_SECRET GRAFANA_ADMIN_PASSWORD; do
   [[ -z "${!secret_name+x}" ]] || {
     echo "deployment secret ${secret_name} reached curl environment" >&2
@@ -276,7 +272,7 @@ cat >"${COMMAND_DIR}/docker" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-for secret_name in DASHBOARD_PASSWORD POSTGRES_PASSWORD MOBILE_SIGNING_SECRET JWT_SECRET \
+for secret_name in DASHBOARD_PASSWORD POSTGRES_PASSWORD JWT_SECRET \
   METRICS_PASSWORD CHRONICLE_INTERNAL_WEB_SECRET GRAFANA_ADMIN_PASSWORD; do
   [[ -z "${!secret_name+x}" ]] || {
     echo "deployment secret ${secret_name} reached Docker environment" >&2

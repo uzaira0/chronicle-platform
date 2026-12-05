@@ -777,8 +777,7 @@ Play install) installs only after the old app is removed, which deletes data not
 uploaded; the participant then enrolls again.
 
 From the dashboard, issue a one-time enrollment link for the participant; the app
-exchanges it once and stores the returned per-device API key. Setup generates no
-deployment-wide mobile signing key. Details are in
+exchanges it once and stores the returned per-device API key. Details are in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mobile-apps).
 
 Mobile apps and TLS trust. The apps validate the server certificate against the device
@@ -882,7 +881,6 @@ the credential, so it mints no invitation and leaves the outstanding reviewer co
 - Secret rotation and crash recovery:
   [docs/SECRET-ROTATION.md](docs/SECRET-ROTATION.md); guarded dashboard, JWT, internal,
   reviewer, metrics, PostgreSQL, Grafana and TDE procedures with automatic rollback.
-  Phones use per-device credentials; deployment-wide mobile signing-key rotation is unsupported.
 - Supported deployment combinations:
   [docs/DEPLOYMENT-COMPATIBILITY.md](docs/DEPLOYMENT-COMPATIBILITY.md).
 - Participant/study deletion and complete uninstall:

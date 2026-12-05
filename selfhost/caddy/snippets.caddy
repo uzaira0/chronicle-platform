@@ -293,13 +293,8 @@
 	handle /chronicle/api/web/* {
 		uri replace /chronicle/api/web/ /chronicle/v3/ 1
 
-		# Rewritten, the path now starts with "/chronicle/v3/study/", which is one of
-		# MobileApiSignatureFilter.MOBILE_API_PREFIXES -- so without this marker the filter
-		# demands a mobile HMAC signature from a browser and every dashboard call fails.
-		# This is what production injects via chronicle-web-internal-header. The value must
-		# equal the backend's CHRONICLE_INTERNAL_WEB_SECRET, which is why both read the same
-		# .env variable. The filter compares it in constant time and never accepts a
-		# guessable literal in its place (CWE-290).
+		# The backend checks this marker after the rewrite and separately validates the
+		# browser credential. Use the same CHRONICLE_INTERNAL_WEB_SECRET on both sides.
 		#
 		# Set, not added: a client-supplied X-Chronicle-Internal-Web is overwritten here, so
 		# it can never reach the backend from outside.

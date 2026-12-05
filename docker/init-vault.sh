@@ -368,14 +368,6 @@ if [ -n "${SMTP_HOST:-}" ] || [ "$PROMPT_SECRETS" = "true" ]; then
     log_ok "SMTP credentials stored"
 fi
 
-# Mobile signing secret (optional)
-if [ -n "${MOBILE_SIGNING_SECRET:-}" ]; then
-    MOBILE_APP_KEY_VALUE="${MOBILE_APP_KEY:-}"
-    vault_kv_put_pairs "${VAULT_MOUNT_PATH}/chronicle/mobile" \
-        signing-secret "$MOBILE_SIGNING_SECRET" app-key "$MOBILE_APP_KEY_VALUE"
-    log_ok "Mobile secrets stored"
-fi
-
 # ══════════════════════════════════════════════════════════════════════════════
 log_step 7 "Create chronicle-server policy and AppRole"
 # ══════════════════════════════════════════════════════════════════════════════

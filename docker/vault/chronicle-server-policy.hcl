@@ -6,7 +6,6 @@
 #   jwt       — JWT signing key
 #   smtp      — Email service credentials
 #   hazelcast — Cluster authentication passwords
-#   mobile    — Mobile app signing secret and API key
 #   twilio    — SMS provider credentials
 #   crowdsec  — WAF bouncer API key
 #   grafana   — Monitoring dashboard admin password

@@ -678,8 +678,7 @@ services:
       INTERNAL_PORT: ${INTERNAL_PORT:-8081}
       DASHBOARD_ORIGINS: ${DASHBOARD_ORIGINS:-}
       # CHRONICLE_INTERNAL_WEB_SECRET (from CHRONICLE_SECRETS_DIR) is the other half of the
-      # marker Caddy stamps on rewritten dashboard requests. Same value, or
-      # MobileApiSignatureFilter rejects every dashboard call.
+      # marker Caddy stamps on rewritten dashboard requests.
       # Consumed by log4j2.xml's logDir/auditDir properties. Set explicitly rather than
       # left to the config's defaults so the mount below and the appenders cannot drift.
       LOG_DIR: /var/log/chronicle
@@ -789,8 +788,8 @@ services:
       CHRONICLE_PUBLIC_BASE_URL: "${CHRONICLE_PUBLIC_BASE_URL:-https://${DOMAIN}}"
       DASHBOARD_ALLOWED_IPS: ${DASHBOARD_ALLOWED_IPS:-172.28.0.1/32 127.0.0.1/32 ::1/128}
       # CHRONICLE_INTERNAL_WEB_SECRET is stamped onto dashboard API requests after they are rewritten
-      # into the /chronicle/v3 namespace, so MobileApiSignatureFilter treats them as researcher-console
-      # traffic rather than an unsigned mobile upload; it is the backend's copy, byte for byte. Caddy
+      # into the /chronicle/v3 namespace. The backend checks the marker before treating them as
+      # researcher-console requests. Caddy
       # substitutes {$CHRONICLE_INTERNAL_WEB_SECRET} when it adapts the Caddyfile, so the entrypoint
       # above reads it from secrets-init's file into Caddy's process environment only: `docker
       # inspect web` shows no credential.

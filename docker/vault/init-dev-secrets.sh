@@ -44,11 +44,6 @@ vault kv put secret/chronicle/hazelcast \
     server-password="dev-hazelcast-server-pw" \
     client-password="dev-hazelcast-client-pw"
 
-echo "Seeding chronicle/mobile..."
-vault kv put secret/chronicle/mobile \
-    signing-secret="dev-mobile-signing-secret-base64" \
-    app-key="dev-mobile-app-key-hex-string"
-
 echo "Seeding chronicle/twilio..."
 vault kv put secret/chronicle/twilio \
     sid="AC-dev-twilio-sid" \

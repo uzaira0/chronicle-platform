@@ -82,15 +82,8 @@ fi
 : "${CHRONICLE_REVIEWER_ACCESS_SECRET:=}"
 : "${CHRONICLE_REVIEWER_STUDY_ID:=}"
 : "${CHRONICLE_REVIEWER_PARTICIPANT_ID:=}"
-# X-Chronicle-Internal-Web marks researcher-console traffic so MobileApiSignatureFilter lets
-# it through without a mobile HMAC signature. This stack genuinely needs it: Caddy rewrites
-# /chronicle/api/web/* to /chronicle/v3/*, which puts dashboard calls squarely inside the
-# filter's MOBILE_API_PREFIXES ("/chronicle/v3/study/"), so an unmarked dashboard request is
-# rejected as an unsigned upload.
-#
-# It is therefore a SHARED value, not a per-boot one: Caddy stamps it and the backend
-# compares it (in constant time). Production-style self-hosting refuses the historical
-# guessable literal "true" (CWE-290).
+# Caddy stamps researcher-console requests with the same internal-web secret the backend
+# checks after the proxy rewrites /chronicle/api/web/* to /chronicle/v3/*.
 
 # CORS allowlist for config/cors.yaml.template. Every host an operator opens the dashboard
 # on has to be here: CorsValidationFilter rejects an unlisted Origin, and the failure is

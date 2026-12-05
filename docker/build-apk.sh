@@ -7,7 +7,7 @@
 #   build_type:   release
 #
 # The workflow always builds the Android gitlink committed by CHRONICLE_WORKFLOW_REF. Public
-# Play/Amazon builds accept no deployment host or shared HMAC input. A bare TLS hostname is
+# Play/Amazon builds accept no deployment host. A bare TLS hostname is
 # accepted only for the explicitly controlled research flavor.
 
 set -euo pipefail

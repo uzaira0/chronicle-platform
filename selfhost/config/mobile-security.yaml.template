@@ -1,12 +1,5 @@
 # Rendered by ../backend-entrypoint.sh at container start.
 # Public clients authenticate with enrollment-issued per-device API keys.
-enabled: false
-signing-secret: ""
-previous-signing-secret: ""
-signing-required: false
-max-request-age-minutes: 5
-clock-skew-seconds: 30
-nonce-ttl-minutes: 10
 internal-web-secret: "${CHRONICLE_INTERNAL_WEB_SECRET}"
 # Canonical researcher-operated HTTPS root used in the signed consent handoff. Never derive
 # this from request Host/X-Forwarded-* headers, which are caller-controlled at this boundary.

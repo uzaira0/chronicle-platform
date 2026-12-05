@@ -121,7 +121,7 @@ done
 # health router intentionally omits AppSec). The exact FreeMarker marker is an
 # in-band CrowdSec rule and must be rejected before the unsigned request can
 # reach Chronicle. An internal-web header supplied by a client must not bypass
-# mobile HMAC authentication.
+# mobile request handling.
 mobile_probe_path=/chronicle/v4/study/00000000-0000-0000-8000-00000000000b/participant/hetzner-s5/enroll
 waf_code=$(curl --silent --output /dev/null --write-out '%{http_code}' --http1.1 \
   --haproxy-protocol --resolve "$domain:$bind_port:127.0.0.1" \

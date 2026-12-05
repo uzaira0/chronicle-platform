@@ -176,10 +176,6 @@ spec:
               value: noreply@example.com
             - name: SMTP_ENABLED
               value: "false"
-            - name: MOBILE_SIGNING_ENABLED
-              value: "false"
-            - name: MOBILE_SIGNING_REQUIRED
-              value: "false"
             - name: VAULT_ADDR
               value: https://openbao.openbao.svc.cluster.local:8200
             - name: VAULT_ENABLED
@@ -224,8 +220,6 @@ spec:
                 secretKeyRef:
                   name: chronicle-app-secrets
                   key: HAZELCAST_CLIENT_PASSWORD
-            - name: MOBILE_SIGNING_SECRET
-              value: ""
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -274,18 +268,6 @@ spec:
             - |
               set -eu
               umask 077
-              case "$MOBILE_SIGNING_ENABLED" in true|false) ;; *) echo "FATAL: MOBILE_SIGNING_ENABLED must be exactly true or false" >&2; exit 1 ;; esac
-              case "$MOBILE_SIGNING_REQUIRED" in true|false) ;; *) echo "FATAL: MOBILE_SIGNING_REQUIRED must be exactly true or false" >&2; exit 1 ;; esac
-              if [ "$MOBILE_SIGNING_ENABLED" != "$MOBILE_SIGNING_REQUIRED" ]; then
-                echo "FATAL: MOBILE_SIGNING_ENABLED and MOBILE_SIGNING_REQUIRED must either both be true or both be false" >&2
-                exit 1
-              fi
-              if [ "$MOBILE_SIGNING_ENABLED" = "false" ]; then
-                [ -z "$MOBILE_SIGNING_SECRET" ] || { echo "FATAL: MOBILE_SIGNING_SECRET must stay blank unless controlled legacy compatibility is enabled" >&2; exit 1; }
-              else
-                case "$MOBILE_SIGNING_SECRET" in ''|*CHANGE_ME*) echo "FATAL: controlled legacy compatibility requires a generated 32+ character MOBILE_SIGNING_SECRET" >&2; exit 1 ;; esac
-                [ "${#MOBILE_SIGNING_SECRET}" -ge 32 ] || { echo "FATAL: controlled legacy compatibility requires a generated 32+ character MOBILE_SIGNING_SECRET" >&2; exit 1; }
-              fi
               if [ "$CHRONICLE_SECURITY_COOKIE_SECURE" != "true" ]; then
                 echo "FATAL: production requires secure cookies" >&2
                 exit 1

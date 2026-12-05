@@ -1,6 +1,6 @@
 import http from 'k6/http';
 import { check } from 'k6';
-import { prepareEnrollment, enrollInvitedDevice, signedMobileHeaders, uploadAcknowledged } from '../load/mobile-client.js';
+import { prepareEnrollment, enrollInvitedDevice, uploadAcknowledged } from '../load/mobile-client.js';
 
 /**
  * Shared helpers for Chronicle k6 performance tests.
@@ -117,7 +117,7 @@ function uploadAndroid(studyId, participantId, sourceRandomDeviceId, rows, suffi
   const url = `${BASE_URL}/chronicle/v4/study/${encodeURIComponent(studyId)}/participant/${encodeURIComponent(participantId)}/android${suffix}`;
   const data = rows;
   const payload = JSON.stringify(data);
-  const res = http.post(url, payload, { headers: signedMobileHeaders(url, payload, enrollment.headers, __ENV.MOBILE_SIGNING_SECRET),
+  const res = http.post(url, payload, { headers: enrollment.headers,
     tags: Object.assign({ name }, tags) });
   const accepted = check(res, { 'upload: every sample acknowledged': response => uploadAcknowledged(response, data, !suffix) });
   if (!accepted) throw new Error('upload did not acknowledge every generated sample');
@@ -133,11 +133,10 @@ export function uploadAndroidSensorData(studyId, participantId, device, samples,
 }
 
 export function enrollDevice(studyId, participantId, device, deviceInfo) {
-  if (!__ENV.MOBILE_SIGNING_SECRET) throw new Error('MOBILE_SIGNING_SECRET is required for signed performance uploads');
   const study = `${STUDY_LIST_URL}/${encodeURIComponent(studyId)}`;
   const mobile = `${BASE_URL}/chronicle/v4/study/${encodeURIComponent(studyId)}/participant/${encodeURIComponent(participantId)}`;
   const fixture = prepareEnrollment(study, mobile, participantId, device, authHeaders(), deviceInfo);
-  const enrolled = enrollInvitedDevice(fixture, __ENV.MOBILE_SIGNING_SECRET);
+  const enrolled = enrollInvitedDevice(fixture);
   devices.set(deviceKey(studyId, participantId, device), enrolled);
   return enrolled.response;
 }

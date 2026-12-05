@@ -1,14 +1,16 @@
 rules:
-  - id: chronicle-mobile-security-template-no-shell-defaults
+  - id: chronicle-no-shared-mobile-signing
     languages:
       - generic
     severity: ERROR
     message: >
-      envsubst does not expand shell default expressions like ${VAR:-false}.
-      Use compose-provided environment defaults and plain ${VAR} placeholders so
-      mobile signing booleans render to real YAML values.
-    pattern-regex: '\$\{MOBILE_SIGNING_(ENABLED|REQUIRED):-'
+      Mobile requests use enrollment-issued device credentials. Remove the shared signing setting.
+    pattern-regex: '(?m)\bMOBILE_SIGNING_[A-Z_]+\b|@param:JsonProperty\("(?:previous-)?signing-secret"\)|^enabled:|^\s*(?:"?(?:previous-)?signing-secret"?|"?(?:signing-required|max-request-age-minutes|clock-skew-seconds|nonce-ttl-minutes)"?):'
     paths:
       include:
-        - docker/mobile-security.yaml.template
-        - docker/docker-compose*.yml
+        - '**/MobileApiSecurityConfig.kt'
+        - '**/mobile-security.yaml'
+        - '**/mobile-security.yaml.template'
+        - /docker/docker-compose*.yml
+        - /k8s/base/backend.yaml
+        - /selfhost/docker-compose.yml

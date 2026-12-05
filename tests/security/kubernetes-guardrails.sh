@@ -109,21 +109,6 @@ if strategy.get("type") != "Recreate" or "rollingUpdate" in strategy:
 pod_spec = backend["spec"]["template"]["spec"]
 container = next(item for item in pod_spec["containers"] if item.get("name") == "backend")
 environment = {item["name"]: item.get("value") for item in container.get("env", [])}
-expected_mobile_environment = {
-    "MOBILE_SIGNING_ENABLED": "false",
-    "MOBILE_SIGNING_REQUIRED": "false",
-    "MOBILE_SIGNING_SECRET": "",
-}
-for name, expected in expected_mobile_environment.items():
-    if environment.get(name) != expected:
-        raise SystemExit(f"Backend {name} must use the public-client default {expected!r}")
-startup = "\n".join(container.get("command", []))
-if "must either both be true or both be false" not in startup:
-    raise SystemExit("Backend startup must validate the controlled-legacy flags atomically")
-if "must stay blank unless controlled legacy compatibility is enabled" not in startup:
-    raise SystemExit("Backend startup must reject a legacy key while compatibility is disabled")
-if "production requires mobile signing enabled and required" in startup:
-    raise SystemExit("Backend startup still forces controlled legacy HMAC on")
 expected_export_environment = {
     "CHRONICLE_EXPORT_DIR": "/var/lib/chronicle/exports",
     "CHRONICLE_EXPORT_MAX_ROWS": "1000000",
@@ -205,7 +190,7 @@ fi
 
 if ! search_q 'URLRewrite' "$K8S_DIR/base/gateway.yaml" ||
    ! search_q 'X-Chronicle-Internal-Web' "$K8S_DIR/base/gateway.yaml"; then
-  fail "Gateway route must strip web API prefix and remove mobile HMAC-bypass header"
+  fail "Gateway route must strip web API prefix and remove the internal-web header"
 fi
 if ! search_q 'replacePrefixMatch:[[:space:]]*/chronicle/v3/' "$K8S_DIR/base/gateway.yaml" ||
    ! search_q 'name:[[:space:]]*X-Chronicle-Internal-Web' "$K8S_DIR/base/gateway.yaml" ||

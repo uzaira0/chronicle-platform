@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for secret_name in POSTGRES_PASSWORD MOBILE_SIGNING_SECRET JWT_SECRET METRICS_PASSWORD \
+for secret_name in POSTGRES_PASSWORD JWT_SECRET METRICS_PASSWORD \
     CHRONICLE_INTERNAL_WEB_SECRET DASHBOARD_PASSWORD_HASH; do
   [[ -z "${!secret_name+x}" ]] || {
     echo "deployment secret reached docker environment: ${secret_name}" >&2

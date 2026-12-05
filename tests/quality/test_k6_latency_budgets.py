@@ -74,7 +74,7 @@ class K6Inspect:
     def thresholds(self, script, mode):
         env = dict(os.environ, AUTH_TOKEN='synthetic', JWT_TOKEN='synthetic', API_KEY='synthetic',
                    STUDY_ID='00000000-0000-0000-0000-000000000001', PARTICIPANT_ID='synthetic',
-                   TEST_RANDOM_DEVICE_ID='synthetic', MOBILE_SIGNING_SECRET='synthetic',
+                   TEST_RANDOM_DEVICE_ID='synthetic',
                    DEVICE_FIXTURES_FILE=str(self.devices), BASE_URL='http://127.0.0.1:9')
         env.pop('K6_LATENCY_BUDGETS', None)
         if mode is not None:

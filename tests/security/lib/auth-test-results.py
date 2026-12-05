@@ -9,7 +9,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 REQUIRED_CLASSES = (
-    "MobileApiSignatureFilterTest", "SecurityRouteAuthorizationTest", "RateLimitFilterTest",
+    "MobileApiRequestFilterTest", "SecurityRouteAuthorizationTest", "RateLimitFilterTest",
     "ExceptionLoggingTest", "HardeningLiveChainTest",
 )
 

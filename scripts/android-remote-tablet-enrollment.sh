@@ -13,7 +13,6 @@ APK_PATH="${CHRONICLE_ANDROID_APK:-}"
 ACCESS_CODE_FILE="${CHRONICLE_ENROLLMENT_ACCESS_CODE_FILE:-}"
 HOST_HEADER="${CHRONICLE_REMOTE_HOST_HEADER:-}"
 RUN_ADB=0
-RUN_HMAC_SMOKE=0
 SKIP_SERVER_CHECKS=0
 EMIT_ENV_FILE=""
 
@@ -41,7 +40,6 @@ Options:
   --serial SERIAL        adb serial for --run-adb
   --apk PATH             APK to install for --run-adb, or command to print
   --host-header HOST     Curl-only Host header for edge diagnostics
-  --hmac-smoke           Run tests/security/test-hmac-enforcement.sh against URL
   --skip-server-checks   Do not curl health/study endpoints
   --emit-env FILE        Write CHRONICLE_* values for follow-up scripts
   --run-adb              Execute adb install/grant/enrollment commands now
@@ -63,7 +61,6 @@ while [[ $# -gt 0 ]]; do
     --apk) APK_PATH="${2:?missing --apk value}"; shift 2 ;;
     --access-code-file) ACCESS_CODE_FILE="${2:?missing --access-code-file value}"; shift 2 ;;
     --host-header) HOST_HEADER="${2:?missing --host-header value}"; shift 2 ;;
-    --hmac-smoke) RUN_HMAC_SMOKE=1; shift ;;
     --skip-server-checks) SKIP_SERVER_CHECKS=1; shift ;;
     --emit-env) EMIT_ENV_FILE="${2:?missing --emit-env value}"; shift 2 ;;
     --run-adb) RUN_ADB=1; shift ;;
@@ -184,15 +181,6 @@ encoded_study_id="$(urlencode "$STUDY_ID")"
 encoded_participant_id="$(urlencode "$PARTICIPANT_ID")"
 encoded_access_code="$(urlencode "$ACCESS_CODE")"
 enrollment_uri="${SERVER_URL}/chronicle/enroll?studyId=${encoded_study_id}&participantId=${encoded_participant_id}#accessCode=${encoded_access_code}"
-
-if [[ "$RUN_HMAC_SMOKE" == "1" ]]; then
-  BASE_URL="$SERVER_URL" \
-    HOST_HEADER="$HOST_HEADER" \
-    TEST_STUDY_ID="$STUDY_ID" \
-    TEST_PARTICIPANT_ID="$PARTICIPANT_ID" \
-    TEST_RANDOM_DEVICE_ID="remote-tablet-preflight" \
-    "$ROOT_DIR/tests/security/test-hmac-enforcement.sh"
-fi
 
 if [[ -n "$EMIT_ENV_FILE" ]]; then
   umask 077

@@ -89,9 +89,9 @@ consent before generating uploads. They share the invitation fixture with the ra
 Use an explicitly configured disposable `STUDY_ID` with usage events and the generated
 accelerometer, gyroscope, light and proximity sensors enabled. Set `JWT_TOKEN` for the
 researcher control plane, `BASE_URL` for the public mobile origin, `MANAGEMENT_URL` for
-the researcher origin when separate, and `MOBILE_SIGNING_SECRET` for HMAC headers.
-Uploads authenticate with each enrolled device's API key, carry fresh signed request
-identities, and must acknowledge every generated sample. Sample timestamps follow consent.
+the researcher origin when separate.
+Uploads authenticate with each enrolled device's API key. The server must acknowledge
+every generated sample. Sample timestamps follow consent.
 
 The baseline is 25 simultaneous phones. Run `tests/performance/load.js`
 for 50 VUs and `tests/performance/stress.js` with `MAX_VUS=125` for five times that peak.

@@ -915,11 +915,11 @@ def test_missing_asset_cache() -> None:
 def test_failure_selectors(rules: dict) -> None:
     enrollment_query = rules["enrollment-failures"]["data"][0]["model"]["expr"]
     endpoint_pattern = re.search(r'endpoint=~"([^"]+)"', enrollment_query)[1]
-    classifier = (ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/configuration/MobileApiSignatureFilter.kt").read_text()
+    classifier = (ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/configuration/MobileApiRequestFilter.kt").read_text()
     metric_endpoint = re.search(r'ENROLLMENT_METRIC_ENDPOINT = "([^"]+)"', classifier)[1]
     assert re.fullmatch(endpoint_pattern, metric_endpoint)
     filter_source = (ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/observability/ApiMetricsFilter.kt").read_text()
-    assert "MobileApiSignatureFilter.enrollmentMetricEndpoint(request)" in filter_source
+    assert "MobileApiRequestFilter.enrollmentMetricEndpoint(request)" in filter_source
     deletion = rules["deletion-failures"]["data"][0]["model"]["expr"]
     assert 'chronicle_data_deletion_operations_total{outcome="failed"}' in deletion
     dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/application.json").read_text())

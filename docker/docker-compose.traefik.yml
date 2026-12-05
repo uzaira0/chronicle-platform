@@ -89,7 +89,7 @@ services:
       - /tmp:noexec,nosuid,nodev,size=64m
     environment:
       CROWDSEC_BOUNCER_API_KEY: ${CROWDSEC_BOUNCER_API_KEY:?Set CROWDSEC_BOUNCER_API_KEY in the untracked production env file}
-      # Same secret the backend expects for the internal-web signing bypass.
+      # Same secret the backend expects for the internal-web marker.
       # Injected below on the /chronicle/api/web file-provider middleware.
       CHRONICLE_INTERNAL_WEB_SECRET: ${CHRONICLE_INTERNAL_WEB_SECRET:?Set CHRONICLE_INTERNAL_WEB_SECRET in the untracked production env file}
     ports:
@@ -131,7 +131,7 @@ services:
         sed "s|\$${CROWDSEC_BOUNCER_API_KEY}|$$CROWDSEC_BOUNCER_API_KEY|g" \
           /etc/traefik/crowdsec-waf.yml.template > "$$tmp"
         mv "$$tmp" /etc/traefik/dynamic/crowdsec-waf.yml
-        # Render the file-provider internal-web signing-bypass middleware with the
+        # Render the file-provider internal-web header middleware with the
         # proxy-injected secret (CWE-290 hardening). Empty secret => legacy "true"
         # so existing deployments keep working until the operator sets it.
         if [ ! -s /etc/traefik/internal-web-header.yml.template ]; then
@@ -139,7 +139,7 @@ services:
           exit 1
         fi
         if [ -z "$${CHRONICLE_INTERNAL_WEB_SECRET}" ]; then
-          echo "CHRONICLE_INTERNAL_WEB_SECRET is required; refusing to enable a guessable browser signing bypass" >&2
+          echo "CHRONICLE_INTERNAL_WEB_SECRET is required; refusing to use a guessable marker" >&2
           exit 1
         fi
         internal_web_value="$${CHRONICLE_INTERNAL_WEB_SECRET}"
@@ -871,11 +871,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@example.com}
       SMTP_ENABLED: ${SMTP_ENABLED:-false}
-      # Public clients use enrollment-issued per-device API keys. The shared HMAC is an
-      # atomic, controlled-legacy opt-in and therefore defaults false/false/blank.
-      # Proxy-injected secret authenticating the X-Chronicle-Internal-Web signing
-      # bypass (CWE-290 hardening). Must match the value Traefik injects on
-      # /chronicle/api/web (see the traefik service + web router below).
+      # The backend and Traefik share the marker used on /chronicle/api/web.
       CHRONICLE_INTERNAL_WEB_SECRET: ${CHRONICLE_INTERNAL_WEB_SECRET:?Set CHRONICLE_INTERNAL_WEB_SECRET in the untracked production env file}
       # Hazelcast cluster authentication
       HAZELCAST_SERVER_PASSWORD: ${HAZELCAST_SERVER_PASSWORD:?Set HAZELCAST_SERVER_PASSWORD in .env}
@@ -1049,7 +1045,7 @@ services:
       # Native mobile apps make direct HTTP requests, not browser cross-origin requests.
       # Only allow the app's own domain to prevent browser-based CSRF attacks.
       - "traefik.http.middlewares.chronicle-mobile-cors.headers.accessControlAllowMethods=GET,POST,OPTIONS"
-      - "traefik.http.middlewares.chronicle-mobile-cors.headers.accessControlAllowHeaders=X-Chronicle-App-Key,X-Api-Key,X-Chronicle-Device-Id,Content-Type,Accept,X-Chronicle-Signature,X-Chronicle-Timestamp,X-Chronicle-Nonce"
+      - "traefik.http.middlewares.chronicle-mobile-cors.headers.accessControlAllowHeaders=X-Chronicle-App-Key,X-Api-Key,X-Chronicle-Device-Id,Content-Type,Accept"
       - "traefik.http.middlewares.chronicle-mobile-cors.headers.accessControlAllowOriginList=https://${DOMAIN}"
       - "traefik.http.middlewares.chronicle-mobile-cors.headers.accessControlMaxAge=86400"
 
@@ -1061,11 +1057,7 @@ services:
       - "traefik.http.middlewares.chronicle-mobile-headers.headers.stsSeconds=31536000"
       - "traefik.http.middlewares.chronicle-mobile-headers.headers.stsIncludeSubdomains=true"
       - "traefik.http.middlewares.chronicle-mobile-headers.headers.stsPreload=true"
-      # Strip the internal-web HMAC-bypass header from ALL participant-device traffic.
-      # X-Chronicle-Internal-Web is legitimately stamped only by the intranet web->backend
-      # router (local-apps.yml); a participant device must never carry it. Without this an
-      # on-path/intranet attacker could send it on /chronicle/v4/study/... and bypass mobile
-      # request signing. Empty value => Traefik removes the inbound header before forwarding.
+      # Strip the internal-web marker from participant-device traffic before forwarding.
       - "traefik.http.middlewares.chronicle-mobile-headers.headers.customRequestHeaders.X-Chronicle-Internal-Web="
 
       # ===========================================
@@ -1088,7 +1080,7 @@ services:
       # Compose must escape '$' so Traefik receives the ${1} capture reference.
       - "traefik.http.middlewares.chronicle-web-strip.replacepathregex.regex=^/chronicle/api/web/?(.*)"
       - "traefik.http.middlewares.chronicle-web-strip.replacepathregex.replacement=/chronicle/v3/$${1}"
-      # Authenticate the internal-web signing bypass with a proxy-injected secret
+      # Authenticate the internal-web marker with a proxy-injected secret
       # instead of the guessable literal "true" (CWE-290).
       - "traefik.http.middlewares.chronicle-web-internal-header.headers.customrequestheaders.X-Chronicle-Internal-Web=${CHRONICLE_INTERNAL_WEB_SECRET:?Set CHRONICLE_INTERNAL_WEB_SECRET in the untracked production env file}"
 

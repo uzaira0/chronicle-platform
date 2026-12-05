@@ -273,7 +273,7 @@ keep the default `false` and size the node so backup jobs schedule without
 pausing monitoring.
 
 For RHEL 9, start from `inventory/operator.example.ini`. Keep secrets outside inventory. Do not put Vault/OpenBao
-tokens, database passwords, mobile signing secrets, kubeconfigs, private SSH key
+tokens, database passwords, kubeconfigs, private SSH key
 material, operator ticket exports, or cloud credentials in Ansible variables committed to git.
 
 Standards alignment:

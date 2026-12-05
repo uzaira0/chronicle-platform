@@ -78,8 +78,6 @@ blocked at the edge and authorized independently by the backend.
   credentials, real inventory values, or production evidence.
 - The Play reviewer secret is server-side configuration submitted only in the
   `X-Chronicle-Reviewer-Secret` header to the exact reviewer endpoint.
-- `MOBILE_SIGNING_SECRET` is a server-side compatibility mechanism for controlled legacy
-  research clients. It is not part of the generally distributed app contract.
 - Keep hostnames, addresses, operator accounts, exact compliance results, and incident
   evidence in the operator's private system of record.
 
