@@ -377,7 +377,8 @@ class VerifyMessagesTests(unittest.TestCase):
                                     (None, 'wait for the rate-limit window'), ('garbage', 'wait for the rate-limit window')):
             def curl(url, *args, **kwargs):
                 # Answers like curl itself: -D - prints the response headers, then the -w format.
-                limited = url.endswith(('/settings/type/DataCollection', '/participant/reviewer/enroll', '/mobile/reviewer-enrollment'))
+                limited = url.endswith(('/settings/collection/android', '/settings/collection/ios',
+                                        '/participant/reviewer/enroll', '/mobile/reviewer-enrollment'))
                 code = '429' if limited else '404'
                 headers = f'HTTP/1.1 {code}\r\n' + (f'Retry-After: {retry_after}\r\n' if limited and retry_after else '') + '\r\n'
                 fmt = args[args.index('-w') + 1] if '-w' in args else ''
@@ -390,7 +391,7 @@ class VerifyMessagesTests(unittest.TestCase):
                 verify_mobile_bootstrap({}, 'https://fixture.invalid', lambda ok, message, **_: reports.append((ok, message)))
                 probes = [(ok, message) for ok, message in reports
                           if any(subject in message for subject in ('collection settings', 'one-time code', 'reviewer route'))]
-                self.assertEqual(3, len(probes), reports)
+                self.assertEqual(4, len(probes), reports)
                 for ok, message in probes:
                     self.assertFalse(ok, message)
                     self.assertIn('rate limited', message)
@@ -743,11 +744,32 @@ class OperatorProbeTests(unittest.TestCase):
             fmt = args[args.index('-w') + 1] if '-w' in args else ''
             if 'url_effective' in fmt:
                 return 0, '200|https://estudio.example.cl/chronicle/reviewer|128'
-            return 0, '502' if url.endswith('/settings/type/DataCollection') else '401'
+            return 0, '502' if url.endswith('/settings/collection/android') else '401'
         reports = []
         with patch('chronicle_ops.verify.curl', curl), patch('sys.stdout', io.StringIO()):
             verify_mobile_bootstrap({}, 'https://estudio.example.cl', lambda ok, message, **_: reports.append((ok, message)))
-        self.assertIn((False, 'public collection settings returned a server error (502)'), reports)
+        self.assertIn((False, 'public Android collection settings returned a server error (502)'), reports)
+
+    def test_each_platforms_public_collection_settings_route_is_probed_without_a_credential(self):
+        # The per-platform sources release serves a device's settings only at settings/collection/{android,ios}; the
+        # researcher route settings/type/DataCollection needs a session, so a probe of it fails every verification
+        # (V11 rollback drill, 2026-12-04: the plain update to the V11 build rolled back on this probe's 401).
+        from chronicle_ops.verify import verify_mobile_bootstrap
+        asked = []
+        def curl(url, *args, **_kwargs):
+            asked.append(url)
+            fmt = args[args.index('-w') + 1] if '-w' in args else ''
+            if 'url_effective' in fmt:
+                return 0, '200|https://estudio.example.cl/chronicle/reviewer|128'
+            return 0, '404' if url.endswith(('/settings/collection/android', '/settings/collection/ios')) else '401'
+        reports = []
+        with patch('chronicle_ops.verify.curl', curl), patch('sys.stdout', io.StringIO()):
+            verify_mobile_bootstrap({}, 'https://estudio.example.cl', lambda ok, message, **_: reports.append((ok, message)))
+        self.assertIn((True, 'public Android collection settings are reachable (404)'), reports)
+        self.assertIn((True, 'public iOS collection settings are reachable (404)'), reports)
+        self.assertFalse([url for url in asked if '/settings/type/' in url], asked)
+        refused = [(ok, message) for ok, message in reports if 'collection settings' in message and not ok]
+        self.assertEqual([], refused)
 
     def test_behind_proxy_http_must_redirect_to_the_canonical_https_health_url(self):
         from chronicle_ops.env_migration import DeploymentMode

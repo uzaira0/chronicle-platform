@@ -638,10 +638,13 @@ def verify_internal_surface(settings, dashboard_password, report, probe):
 
 def verify_mobile_bootstrap(settings, pub, report):
     print(f"\n{BLD}Public mobile bootstrap{RST}")
-    settings_path = "/chronicle/v3/study/00000000-0000-0000-0000-000000000000/settings/type/DataCollection"
+    # A device reads its platform's collection settings without a credential (MobileApiSignatureFilter
+    # PUBLIC_SETTINGS_PATHS); settings/type/DataCollection is the researcher's route and needs a session.
+    settings_paths = {label: f"/chronicle/v3/study/00000000-0000-0000-0000-000000000000/settings/collection/{platform}"
+                      for platform, label in (("android", "Android"), ("ios", "iOS"))}
     enrollment_path = "/chronicle/v4/study/00000000-0000-0000-0000-000000000000/participant/reviewer/enroll"
     reviewer_path = "/chronicle/v4/mobile/reviewer-enrollment"
-    settings_code, settings_retry = anonymous_request(pub + settings_path)
+    settings_probes = {label: anonymous_request(pub + path) for label, path in settings_paths.items()}
     device = {"@class": "com.openlattice.chronicle.sources.AndroidDevice",
               **dict.fromkeys(("device", "model", "codename", "brand", "product", "randomDeviceId"), "selfhost-verifier"),
               "osVersion": "1", "sdkVersion": "1"}
@@ -653,16 +656,18 @@ def verify_mobile_bootstrap(settings, pub, report):
     parts = page.split("|")
     page_ok = len(parts) == 3 and parts[:2] == ["200", pub + "/chronicle/reviewer"] and parts[2].isdigit() and int(parts[2]) > 0
     report(page_ok, f"/reviewer reaches the anonymous Chronicle page ({pub}/chronicle/reviewer)" if page_ok else f"/reviewer did not reach a nonempty anonymous Chronicle page ({page})")
-    reachable = settings_code.startswith("2") or settings_code in ("400", "404", "409", "422")
-    if settings_code in ("000", "401", "403"):
-        reason = "public collection settings are unavailable without a global app secret"
-    elif settings_code.startswith("5"):
-        reason = "public collection settings returned a server error"
-    elif settings_code == "429":
-        reason = "public collection settings were rate limited, so reachability is unproven; " + rerun_action(settings_retry)
-    else:
-        reason = "public collection settings are reachable" if reachable else "public collection settings returned an unexpected status"
-    report(reachable, f"{reason} ({settings_code})")
+    for label, (settings_code, settings_retry) in settings_probes.items():
+        subject = f"public {label} collection settings"
+        reachable = settings_code.startswith("2") or settings_code in ("400", "404", "409", "422")
+        if settings_code in ("000", "401", "403"):
+            reason = f"{subject} are refused without a credential"
+        elif settings_code.startswith("5"):
+            reason = f"{subject} returned a server error"
+        elif settings_code == "429":
+            reason = f"{subject} were rate limited, so reachability is unproven; " + rerun_action(settings_retry)
+        else:
+            reason = f"{subject} are reachable" if reachable else f"{subject} returned an unexpected status"
+        report(reachable, f"{reason} ({settings_code})")
     report_refusal(report, "enrollment without a one-time code", enrollment_code, enrollment_retry, ("401", "403"),
                    "is refused", "was not refused")
     report_refusal(report, "exact reviewer route", reviewer_code, reviewer_retry, ("401", "403", "404"),
