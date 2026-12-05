@@ -22,7 +22,7 @@ import android.content.Context
 class BadModuleMissingInvariant(
     private val dep: String,
 ) : DataCollectionModule {
-    override val id: CollectionModuleId = CollectionModuleId.USAGE_EVENTS
+    override val id: AndroidCollectionSource = AndroidCollectionSource.USAGE_EVENTS
     override val privacyClass: CollectionPrivacyClass = CollectionPrivacyClass.PHYSICAL_TELEMETRY
 
     override fun status(): CollectionModuleStatus = CollectionModuleStatus.IDLE
@@ -33,27 +33,30 @@ class BadModuleMissingInvariant(
 // Identity-derived properties need no init guard, whether stored or computed.
 // ok: chronicle-collection-module-must-assert-privacy-invariant
 class SafeModuleDerivedPrivacy : DataCollectionModule {
-    override val id = CollectionModuleId.USAGE_EVENTS
+    override val id = AndroidCollectionSource.USAGE_EVENTS
     override val privacyClass: CollectionPrivacyClass = id.privacyClass
 }
 
 // ok: chronicle-collection-module-must-assert-privacy-invariant
-abstract class SafePullModule(final override val id: CollectionModuleId) : DataCollectionModule {
+abstract class SafePullModule(final override val id: AndroidCollectionSource) : DataCollectionModule {
     final override val privacyClass get() = id.privacyClass
 }
 
 // ---------------------------------------------------------------------------
-// A coded default that enables a privacy-sensitive module.
+// A coded default that enables a privacy-sensitive source.
 // PHYSICAL_TELEMETRY / LOCAL_PARTICIPANT_LABEL must never be enabled by a default.
-fun badDefaults(): CollectionModuleSetting {
+fun badDefaults(): AndroidSourceSetting {
     // ruleid: chronicle-collection-no-sensitive-default-enabled
-    return CollectionDefaults.moduleSetting(CollectionModuleId.HARDWARE_SENSORS, enabled = true)
+    return AndroidSourceSetting(true, sensorPolicy = AndroidSensorSetting())
 }
 
-fun badDefaultLiteral(): CollectionModuleSetting {
+fun badDefaultLiteral(): AndroidSourceSetting {
     // ruleid: chronicle-collection-no-sensitive-default-enabled
-    return CollectionModuleSetting(enabled = true, collectionCadence = 1, uploadCadence = 2)
+    return AndroidSourceSetting(enabled = true, collectionCadence = CollectionCadence(900))
 }
+
+// ok: chronicle-collection-no-sensitive-default-enabled
+fun safeDefault(): AndroidSourceSetting = AndroidSourceSetting.defaultFor(AndroidCollectionSource.SENSOR_LIGHT)
 
 // ---------------------------------------------------------------------------
 // A collection module emitting a new Firebase analytics event.

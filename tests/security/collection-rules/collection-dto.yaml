@@ -1,7 +1,7 @@
 # Chronicle collection DTO secret-redaction guardrail.
 #
 # The shared collection DTOs in chronicle-models
-# (AndroidDataCollectionSetting, CollectionModuleSetting,
+# (CollectionSettings and its android/ios sections, AndroidSourceSetting, IosSourceSetting,
 # and the policy/cadence DTOs) hold NO secret material. A diagnostics
 # DTO must contain no `apiKey`, `MOBILE_SIGNING_SECRET`, raw `participantId`, or raw
 # request bodies — participant references are redacted into `redactedParticipantRef`.

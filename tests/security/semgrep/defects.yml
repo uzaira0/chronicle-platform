@@ -242,10 +242,10 @@ rules:
     - '**/src/modern/routes/**'
     - src/modern/routes/**
   pattern-either:
-  - pattern: $ENTRY.acknowledgedModules.includes(...)
-  - pattern: $ENTRY.acknowledgedModules.some(...)
-  - pattern: $ENTRY.acknowledgedModules.indexOf(...)
-  - pattern: $ENTRY.acknowledgedModules.find(...)
+  - pattern: $ENTRY.acknowledgedSources.includes(...)
+  - pattern: $ENTRY.acknowledgedSources.some(...)
+  - pattern: $ENTRY.acknowledgedSources.indexOf(...)
+  - pattern: $ENTRY.acknowledgedSources.find(...)
 - id: receiver-throwing-helper
   languages:
   - kotlin

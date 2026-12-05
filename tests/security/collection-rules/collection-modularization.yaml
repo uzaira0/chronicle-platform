@@ -81,25 +81,24 @@ rules:
       category: security
       confidence: HIGH
 
-  # --- Resolver defaults never implicitly enable a privacy-sensitive module.
+  # --- Resolver defaults never implicitly enable a privacy-sensitive source.
   # PHYSICAL_TELEMETRY and LOCAL_PARTICIPANT_LABEL
-  # (per-sensor modules / USER_IDENTIFICATION) are never enabled implicitly. A
-  # `CollectionDefaults.moduleSetting(..., enabled = true)` or `CollectionModuleSetting(
-  # enabled = true, ...)` literal in default/safe-default code is a violation — only an
-  # explicit server setting or user preference may flip them, never a coded default.
+  # (android_sensor_* / android_user_identification) are never enabled implicitly. Defaults
+  # come from AndroidSourceSetting.defaultFor(source), which reads the ontology's defaultEnabled;
+  # an `AndroidSourceSetting(enabled = true, ...)` literal in collection code is a violation —
+  # only an explicit server setting or user preference may flip a source on, never a coded default.
   - id: chronicle-collection-no-sensitive-default-enabled
     languages: [kotlin]
     severity: ERROR
     message: >
-      A coded default must not enable a privacy-sensitive module. Resolver/defaults
-      code must derive `enabled` from the privacy class (false for PHYSICAL_TELEMETRY
-      / LOCAL_PARTICIPANT_LABEL) — only an explicit server setting / preference flips
-      it.
+      A coded default must not enable a privacy-sensitive source. Resolver/defaults
+      code must take `enabled` from AndroidSourceSetting.defaultFor(source), which follows
+      the ontology (false for PHYSICAL_TELEMETRY / LOCAL_PARTICIPANT_LABEL) — only an
+      explicit server setting / preference flips it.
     patterns:
       - pattern-either:
-          - pattern: CollectionDefaults.moduleSetting($ANY, enabled = true)
-          - pattern: CollectionDefaults.moduleSetting($ANY, true)
-          - pattern: CollectionModuleSetting(enabled = true, ...)
+          - pattern: AndroidSourceSetting(enabled = true, ...)
+          - pattern: AndroidSourceSetting(true, ...)
     metadata:
       cwe: CWE-1188
       category: security

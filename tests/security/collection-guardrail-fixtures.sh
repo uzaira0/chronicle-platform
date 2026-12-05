@@ -57,7 +57,7 @@ trap 'rm -rf "$TMP_RULES"' EXIT
 # rule-id -> fixture file (relative to FIX_DIR)
 ast_fixture() {
   case "$1" in
-    collection-module-id-no-raw-string)             echo "astgrep/collection/other/RawModuleIdFixture.kt" ;;
+    collection-source-id-no-raw-string)             echo "astgrep/collection/other/RawSourceIdFixture.kt" ;;
     collection-queue-insert-only-in-sink)           echo "astgrep/collection/other/DirectQueueInsertFixture.kt" ;;
     collection-sensor-insert-only-in-sink)          echo "astgrep/collection/other/DirectSensorInsertFixture.kt" ;;
     collection-hardware-service-only-via-manager)   echo "astgrep/collection/other/DirectServiceStartFixture.kt" ;;
@@ -69,7 +69,7 @@ ast_fixture() {
   esac
 }
 
-for rule in collection-module-id-no-raw-string \
+for rule in collection-source-id-no-raw-string \
             collection-queue-insert-only-in-sink \
             collection-sensor-insert-only-in-sink \
             collection-hardware-service-only-via-manager \

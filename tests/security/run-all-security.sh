@@ -645,8 +645,6 @@ run_deploy_guardrails() {
       "selfhost-backup-readiness.txt" "" -- "$ROOT_DIR/tests/security/selfhost-backup-readiness.sh"
     run_security_step "deploy.selfhost-setup-secrets" "Deploy: self-host setup secret-custody contract" "guardrail" \
       "selfhost-setup-secrets.txt" "" -- "$ROOT_DIR/tests/security/selfhost-setup-secrets.sh"
-    run_security_step "deploy.mobile-secret-flow" "Deploy: age-sealed mobile secret custody contract" "guardrail" \
-      "mobile-secret-flow.txt" "" -- "$ROOT_DIR/tests/security/mobile-secret-flow.sh"
     run_security_step "deploy.selfhost-verify-secrets" "Deploy: self-host verify secret-custody contract" "guardrail" \
       "selfhost-verify-secrets.txt" "" -- "$ROOT_DIR/tests/security/selfhost-verify-secrets.sh"
     run_security_step "deploy.selfhost-secret-rotation" "Deploy: self-host secret rotation and rollback contract" "guardrail" \
@@ -721,9 +719,9 @@ run_security_layer_upload() {
     # Exported for this layer only; the race script reads STUDY_ID.
     local STUDY_ID="${TEST_STUDY_ID:-}"
     export STUDY_ID
-    run_security_step "upload.races" "Upload: enrollment, nonce, deletion and settings races" "guardrail" \
+    run_security_step "upload.races" "Upload: enrollment, deletion and settings races" "guardrail" \
       "race-conditions.txt" "race-summary.json" -- k6_run_trusting_fixture_ca \
-      "BASE_URL MANAGEMENT_URL STUDY_ID TEST_RANDOM_DEVICE_ID AUTH_TOKEN MOBILE_SIGNING_SECRET UPLOAD_CONNECT_TO" -- \
+      "BASE_URL MANAGEMENT_URL STUDY_ID TEST_RANDOM_DEVICE_ID AUTH_TOKEN UPLOAD_CONNECT_TO" -- \
       --summary-export "$REPORT_DIR/race-summary.json" "$ROOT_DIR/tests/security/k6-race-conditions.js"
 }
 
@@ -749,7 +747,7 @@ run_security_layer_collection() {
       "collection-semgrep-dto.log" "collection-semgrep-dto.sarif" -- \
       run_collection_semgrep_dto
 
-    for rule in collection-module-id-no-raw-string \
+    for rule in collection-source-id-no-raw-string \
                 collection-queue-insert-only-in-sink \
                 collection-sensor-insert-only-in-sink \
                 collection-hardware-service-only-via-manager \

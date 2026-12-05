@@ -112,7 +112,7 @@ class RouteAuthorizationProbesTest(unittest.TestCase):
 
     def test_only_an_anonymous_form_download_may_be_redirected(self):
         routes = [{"method": "POST", "path": "/study/{studyId}/data", "auth": "AUTHENTICATED", "operation": "StudyController.download"}]
-        form = lambda _method, _path: {"headers": {}, "query": [], "form": {"dataType": "UsageEvents"}}
+        form = lambda _method, _path: {"headers": {}, "query": [], "form": {"dataType": "AndroidUsageEvents"}}
         json_body = lambda _method, _path: {"headers": {}, "query": [], "json": {}}
         for target, request, accepted in (("/chronicle/login", form, True), ("/login", form, True),
                                           ("/chronicle/v3/study/study-b/data", form, False), ("/chronicle/login", json_body, False)):

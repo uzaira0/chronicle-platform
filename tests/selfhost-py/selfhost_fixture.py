@@ -239,7 +239,8 @@ def mobile_canary_fixture(directory, public):
     from chronicle_ops.receipts import write_json
     credential = 'synthetic-' + uuid.uuid4().hex
     base = public + '/chronicle/v4/study/' + str(uuid.uuid4()) + '/participant/smoke-' + uuid.uuid4().hex
-    requests = {name: dict(url=base + suffix, body=[{'synthetic': True}], headers={API_KEY_HEADER: credential})
+    requests = {name: dict(url=base + suffix, body=[{'id': str(uuid.uuid4()), 'synthetic': True}],
+                           headers={API_KEY_HEADER: credential})
                 for name, suffix in CANARY_ROUTES.items()}
     path = Path(directory) / 'mobile-canary.json'
     write_json(path, dict(requests, credential=credential))

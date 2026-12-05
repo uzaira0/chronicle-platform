@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import contracts from '../../generated/domain-contracts/chronicle-domain-contracts.json';
 import { isBackendApiPath } from '../../chronicle-web/scripts/backend-api-path';
 
@@ -14,7 +14,7 @@ let forcedStatus: number | undefined;
 let operationIdFor: () => string = () => 'synthetic-operation';
 const environment = {
   AUTH_TOKEN: 'synthetic-researcher', JWT_TOKEN: 'synthetic-researcher', STUDY_ID: '00000000-0000-0000-0000-000000000001',
-  TEST_RANDOM_DEVICE_ID: '00000000-0000-0000-0000-000000000002', MOBILE_SIGNING_SECRET: 'synthetic-signing-key',
+  TEST_RANDOM_DEVICE_ID: '00000000-0000-0000-0000-000000000002',
   MAX_VUS: '1', DEVICE_FIXTURES_FILE: 'synthetic-devices.json',
 };
 const mobileHeaders = await Bun.file(new URL('../../chronicle-web/e2e/dsl/mobile-headers.json', import.meta.url)).text();
@@ -32,14 +32,17 @@ function respond(method: string, url: string, body?: string, options?: { headers
   let payload: unknown = {};
   if (path.endsWith('/form-access-codes')) payload = { accessCode: 'synthetic-invitation' };
   if (path.endsWith('/enrollment-preview')) payload = { manifestDigest: 'synthetic-digest', manifest: {
-    collectionSettings: { modules: Object.fromEntries(contracts.contracts.activeDefaultEnabledCollectionModuleIds.map((id) => [id, { enabled: true }])) },
+    collectionSettings: { platform: 'android', version: 3, settingsVersion: 1,
+      sources: Object.fromEntries(contracts.contracts.defaultEnabledAndroidCollectionSources.map((id) => [id, { enabled: true }])) },
     settingsVersion: 1, participantPolicy: { version: 'fixture-policy' },
   } };
   if (path.endsWith('/enroll')) payload = { apiKey: headers[headerNames.proposedApiKey] };
   if (path.endsWith('/android') && method === 'post') payload = {
     acceptedIds: JSON.parse(body ?? '[]').map((event: { clientEventId: string }) => event.clientEventId), discardedIds: [], settingsVersion: 1,
   };
-  if (path.endsWith('/android/sensors') && method === 'post') payload = JSON.parse(body ?? '[]').length;
+  if (path.endsWith('/android/sensors/receipt') && method === 'post') payload = {
+    acceptedIds: JSON.parse(body ?? '[]').map((sample: { id: string }) => sample.id), discardedIds: [], settingsVersion: 1,
+  };
   if (method === 'delete' && path.endsWith('/participants')) payload = [operationIdFor()];
   return { status: forcedStatus ?? (path === '/health' ? 204 : documented ? 200 : 404),
     headers: { Etag: '"1"' }, timings: { duration: 1 }, json: () => payload };
@@ -59,8 +62,6 @@ mock.module('k6/metrics', () => ({ Counter: class { constructor(private name: st
 mock.module('k6/data', () => ({ SharedArray: class { constructor(_name: string, read: () => unknown[]) { return read(); } } }));
 mock.module('k6/crypto', () => ({ randomBytes: (length: number) => Uint8Array.from(randomBytes(length)).buffer, default: {
   randomBytes: (length: number) => Uint8Array.from(randomBytes(length)).buffer,
-  sha256: (data: string, encoding: 'hex') => createHash('sha256').update(data).digest(encoding),
-  hmac: (_algorithm: string, key: string, data: string, encoding: 'base64') => createHmac('sha256', key).update(data).digest(encoding),
 } }));
 
 const probe = await import('./k6-race-conditions.js');
@@ -106,7 +107,7 @@ test('the compact load summary keeps the upload median and the sensor tail the t
   expect(metrics).toMatchObject({ upload_p50: 10, upload_p95: 20, upload_p99: 30, sensor_p95: 40, sensor_p99: 50 });
   expect(JSON.parse(result.stdout)).toEqual(JSON.parse(result['load-test-results.json']));
 });
-test('performance writes invite, bind a device key, acknowledge consent and sign real uploads', () => {
+test('performance writes invite, bind a device key, acknowledge consent and authenticate uploads', () => {
   requests.length = 0;
   perf.enrollDevice(environment.STUDY_ID, 'perf-participant', environment.TEST_RANDOM_DEVICE_ID,
     perf.generateAndroidDevice(environment.TEST_RANDOM_DEVICE_ID));
@@ -124,33 +125,14 @@ test('performance writes invite, bind a device key, acknowledge consent and sign
   expect(uploaded?.headers[headerNames.apiKey]).toBe(key);
   expect(uploaded?.headers.Authorization).toBeUndefined();
   expect(JSON.parse(acknowledged?.body ?? '{}').disclosureVersion).toBe('fixture-policy');
-  for (const request of requests.filter(({ headers }) => headers[headerNames.signature])) {
-    const canonical = ['POST', request.path, request.headers[headerNames.timestamp], request.headers[headerNames.nonce],
-      createHash('sha256').update(request.body ?? '').digest('hex')].join('|');
-    expect(request.headers[headerNames.signature]).toBe(createHmac('sha256', environment.MOBILE_SIGNING_SECRET).update(canonical).digest('base64'));
-  }
-  expect(uploaded?.headers[headerNames.signature]).toBeDefined();
   const events = JSON.parse(uploaded?.body ?? '[]');
   expect(events[0].studyId).toBe(environment.STUDY_ID);
   expect(events[0].participantId).toBe('perf-participant');
   expect(events[0]['@class']).toBe('com.openlattice.chronicle.android.ChronicleUsageEvent');
   expect(new Set(events.map((event: { clientEventId: string }) => event.clientEventId)).size).toBe(2);
 });
-test('signed race setup reaches a registered mobile route without bypassing nonce verification', () => {
-  requests.length = 0;
+test('the web fixture uses the same enrollment headers as server probes', () => {
   expect(headerNames).toEqual(uploadProbe.mobileHeaders);
-  const fixture = probe.setup();
-  probe.nonce(fixture);
-  const signed = requests.filter(({ headers }) => headers[headerNames.signature]);
-  expect(signed.length).toBeGreaterThan(0);
-  for (const request of signed) {
-    expect(new Headers(request.headers).get('Authorization')).toBe(`Bearer ${environment.AUTH_TOKEN}`);
-    expect(request.headers[probe.RANDOM_DEVICE_ID_HEADER]).toBe(environment.TEST_RANDOM_DEVICE_ID);
-    expect(request.headers[probe.API_KEY_HEADER]).toBeUndefined();
-  }
-  const enrolled = requests.find(({ headers }) => headers[headerNames.proposedApiKey]);
-  const secret = enrolled?.headers[headerNames.proposedApiKey].split('_').at(-1);
-  for (const request of signed) expect(request.headers[headerNames.nonce].replaceAll('-', '')).not.toBe(secret);
 });
 
 const rate = await import('../load/k6-rate-limit-validation.js');
@@ -174,23 +156,6 @@ test('the preview proxy recognizes every registered versioned API route', () => 
 const dos = await import('../load/k6-dos-patterns.js');
 test('DoS assertions gate k6 exit status', () => {
   expect(dos.options.thresholds.checks).toContain('rate==1');
-});
-
-test.each([200, 404])('the signed race probe rejects a server that only returns %s', (status) => {
-  const fixture = probe.setup();
-  forcedStatus = status;
-  checks.length = 0;
-  counters.clear();
-  try {
-    const scenario = probe.options.scenarios.nonce;
-    for (let index = 0; index < scenario.vus; index++) probe.nonce(fixture);
-    const threshold = probe.options.thresholds.nonce_accepted[0];
-    const expectedCount = Number(threshold.split('==')[1]);
-    expect(counters.get('nonce_accepted') ?? 0).not.toBe(expectedCount);
-    if (status === 404) expect(checks).toContain(false);
-  } finally {
-    forcedStatus = undefined;
-  }
 });
 
 test('the enrollment race is the first enrollment of its participant', () => {

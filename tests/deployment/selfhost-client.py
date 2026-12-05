@@ -60,15 +60,19 @@ TABLES = {'usage': 'chronicle_usage_events', 'sensors': 'android_sensor_data',
           'interaction': 'interaction_events', 'audio-activity': 'app_audio_activity',
           'audio-content': 'app_audio_content', 'notification-activity': 'notification_activity',
           'sleep': 'sleep_events', 'activity-recognition': 'activity_recognition_events', 'health-connect': 'health_metrics'}
-# Every active Android module that is on by default must be listed: enrollment acknowledges
-# exactly the effective enabled set, and unlisted defaults (device_lifecycle, questionnaire) count.
-# Sensor modules cover every sensor tests/load/mobile-client.js generates; the server refuses a batch naming an
-# unconsented sensor.
-MODULES = ('usage_events', 'device_lifecycle', 'questionnaire', 'sensor_accelerometer', 'sensor_gyroscope', 'sensor_light',
-           'sensor_proximity', 'battery_telemetry', 'connectivity_state',
-           'app_network_usage', 'device_settings', 'upload_telemetry', 'sensor_availability',
-           'interaction_events', 'audio_activity', 'audio_content', 'notification_activity',
-           'sleep', 'activity_recognition', 'health_connect')
+# Every active Android source that is on by default must be listed: enrollment acknowledges
+# exactly the effective enabled set, and unlisted defaults (android_device_lifecycle, android_questionnaire) count.
+# Sensor sources cover every sensor tests/load/mobile-client.js generates; the server refuses a batch naming an
+# unconsented sensor. The synthetic phone reports the research flavour, which collects every source listed here.
+SOURCES = ('android_usage_events', 'android_device_lifecycle', 'android_questionnaire', 'android_sensor_accelerometer',
+           'android_sensor_gyroscope', 'android_sensor_light', 'android_sensor_proximity', 'android_battery',
+           'android_connectivity', 'android_app_network_usage', 'android_device_settings', 'android_upload_diagnostics',
+           'android_sensor_availability', 'android_accessibility_interaction', 'android_audio_activity',
+           'android_audio_content', 'android_notification_activity', 'android_sleep_segments',
+           'android_activity_recognition', 'android_health_connect')
+DEVICE_FLAVOUR = 'research'
+# One request record per iOS source, from the shared payload fixtures chronicle-models tests deserialize.
+IOS_FIXTURES = Path(__file__).resolve().parents[2] / 'chronicle-models/fixtures/payloads'
 
 
 def tls_context(ca):
@@ -284,13 +288,14 @@ def create_study(browser, browser_headers, api, now, organization_ids=()):
 
 
 def configure_study(browser, browser_headers, api, study, public, now):
-    """Enable every listed module and publish the participant policy, each edit conditional on the last revision."""
+    """Enable every listed source and publish the participant policy, each edit conditional on the last revision."""
     base = api + '/study/' + study
     revision = {}
     request(browser, base, headers=browser_headers, response_headers=revision)
-    setting = {'@class': 'com.openlattice.chronicle.collection.AndroidDataCollectionSetting', 'version': 2,
-               'modules': {module: {'enabled': True, 'required': False} for module in MODULES}}
-    setting['modules']['health_connect']['healthConnectRecordTypes'] = ['steps']
+    setting = {'@class': 'com.openlattice.chronicle.collection.CollectionSettings', 'version': 3,
+               'android': {'sources': {source: {'enabled': True, 'required': False} for source in SOURCES}},
+               'ios': {'sources': {}}}
+    setting['android']['sources']['android_health_connect']['healthConnectRecordTypes'] = ['steps']
     request(browser, base + '/settings/type/DataCollection', 'PATCH', setting,
             {**browser_headers, 'If-Match': revision['etag']}, response_headers=revision)
     fields = ('responsibleInstitution', 'serverOperator', 'researchContact', 'purpose', 'expectedDuration', 'procedures',
@@ -391,9 +396,7 @@ def api_fixture_study(api, token, public, participant):
         'ApiKeyController.createApiKey': key_body,
         'StudyV4Controller.uploadAndroidUsageEventDataV4': payloads['usage'],
         'StudyV4Controller.uploadBatteryTelemetryV4': payloads['battery'],
-        'StudyV4Controller.uploadIosBatteryTelemetry': payloads['battery'],
         'StudyV4Controller.uploadConnectivityStateEventsV4': payloads['connectivity-state'],
-        'StudyV4Controller.uploadIosConnectivityStateEvents': payloads['connectivity-state'],
         'StudyV4Controller.uploadAppNetworkUsageV4': payloads['app-network-usage'],
         'StudyV4Controller.uploadDeviceSettingsV4': payloads['device-settings'],
         'StudyV4Controller.uploadInteractionEventsV4': payloads['interaction'],
@@ -403,12 +406,17 @@ def api_fixture_study(api, token, public, participant):
         'StudyV4Controller.uploadSleepEventsV4': payloads['sleep'],
         'StudyV4Controller.uploadActivityRecognitionEventsV4': payloads['activity-recognition'],
         'StudyV4Controller.uploadHealthMetricsV4': payloads['health-connect'],
-        'StudyV4Controller.uploadIosHealthMetrics': payloads['health-connect'],
+        **{f'StudyV4Controller.uploadIos{name}V4': json.loads((IOS_FIXTURES / family / 'valid.json').read_text())
+           for name, family in (('ScreenState', 'ios-screen-state'), ('MotionActivity', 'ios-motion-activity'),
+                                ('Pedometer', 'ios-pedometer'), ('Battery', 'ios-battery'),
+                                ('NetworkPath', 'ios-network-path'), ('SoundClassification', 'ios-sound-classification'),
+                                ('UserIdentification', 'ios-user-identification'))},
         'StudyV4Controller.reportAndroidSensorAvailabilityV4': {'availableSensors': ['accelerometer']},
-        'StudyV4Controller.uploadAndroidSensorDataV4': payloads['sensors'],
         'StudyV4Controller.uploadAndroidSensorDataReceiptV4': payloads['sensors'],
         'StudyV4Controller.uploadDiagnosticsV4': payloads['upload-diagnostics'],
         'StudyV4Controller.reportCollectionAcknowledgmentV4': acknowledgment,
+        'StudyV4Controller.reportCollectionAcknowledgmentIosV4': {
+            'build': 'research', 'acknowledgedSources': ['ios_screen_time'], 'acknowledgedAt': now.isoformat()},
         'StudyV4Controller.uploadScreenTimeDataV4': {
             'schemaVersion': 1, 'randomDeviceId': native_headers[DEVICE_HEADER], 'studyId': study, 'participantId': participant,
             'generatedAt': now.isoformat(), 'records': [{'id': str(uuid.uuid4()), 'rowKind': 'application',
@@ -432,9 +440,9 @@ def api_fixture_study(api, token, public, participant):
         if operation_name in body_by_operation:
             entry['body'] = body_by_operation[operation_name]
         if operation_name == 'StudyController.getParticipantsData':
-            entry['query'] = {'dataType': 'UsageEvents', 'participantId': [participant]}
+            entry['query'] = {'dataType': 'AndroidUsageEvents', 'participantId': [participant]}
         if operation_name == 'StudyController.postParticipantsData':
-            entry['body'] = {'dataType': 'UsageEvents', 'participantId': [participant], 'responseType': 'csv'}
+            entry['body'] = {'dataType': 'AndroidUsageEvents', 'participantId': [participant], 'responseType': 'csv'}
         context['operations'][method + ' ' + path] = entry
     return context
 
@@ -449,7 +457,7 @@ def enroll_probe_device(opener, device_opener, researcher_headers, api, study, p
     enrollment = f'{endpoint.scheme}://{endpoint.netloc}/chronicle/v4/study/{study}/participant/{participant}'
     source_device = str(uuid.uuid4())
     headers = {DEVICE_HEADER: source_device, ENROLLMENT_CODE_HEADER: invitation['accessCode']}
-    preview = request(device_opener, enrollment + '/enrollment-preview', headers=headers)
+    preview = request(device_opener, enrollment + '/enrollment-preview?platform=android', headers=headers)
     proposed = uuid.uuid4().hex
     headers.update({MANIFEST_HEADER: preview['manifestDigest'], 'X-Chronicle-Enrollment-Attempt-Id': str(uuid.uuid4()),
                     'X-Chronicle-Proposed-Api-Key': 'ck_' + proposed[:8] + '_' + proposed})
@@ -460,7 +468,7 @@ def enroll_probe_device(opener, device_opener, researcher_headers, api, study, p
     if enrolled != replay or not enrolled.get('apiKey'):
         raise RuntimeError('fixture enrollment did not replay the same device credential')
     native_headers = {DEVICE_HEADER: source_device, API_KEY_HEADER: enrolled['apiKey']}
-    acknowledgment = {'acknowledgedModules': list(MODULES), 'acknowledgedAt': now.isoformat(),
+    acknowledgment = {'flavour': DEVICE_FLAVOUR, 'acknowledgedSources': list(SOURCES), 'acknowledgedAt': now.isoformat(),
                       'settingsVersion': preview['manifest']['settingsVersion'], 'disclosureVersion': policy['version'],
                       'manifestDigest': preview['manifestDigest']}
     request(device_opener, enrollment + '/android/collection-ack', 'POST', acknowledgment, native_headers)
@@ -523,7 +531,7 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
     device = str(uuid.uuid4())
     enrollment = public + '/chronicle/v4/study/' + study + '/participant/' + participant
     headers = {DEVICE_HEADER: device, ENROLLMENT_CODE_HEADER: invitation['accessCode']}
-    preview = request(phone, enrollment + '/enrollment-preview', headers=headers)
+    preview = request(phone, enrollment + '/enrollment-preview?platform=android', headers=headers)
     if preview['manifest']['serverOrigin'].rstrip('/') != public:
         raise RuntimeError('manifest used the wrong canonical origin')
     proposed = uuid.uuid4().hex
@@ -544,7 +552,7 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
             json.dump({'API_KEY': enrolled['apiKey'], 'TEST_STUDY_ID': study,
                        'TEST_PARTICIPANT_ID': participant, 'TEST_RANDOM_DEVICE_ID': device}, output)
     manifest = preview['manifest']
-    acknowledgment = {'acknowledgedModules': list(MODULES), 'acknowledgedAt': now.isoformat(),
+    acknowledgment = {'flavour': DEVICE_FLAVOUR, 'acknowledgedSources': list(SOURCES), 'acknowledgedAt': now.isoformat(),
                       'settingsVersion': manifest['settingsVersion'], 'disclosureVersion': policy['version'],
                       'manifestDigest': preview['manifestDigest']}
     acknowledgment_recipe = {'url': enrollment + CANARY_ROUTES['collection_ack'], 'body': acknowledgment, 'headers': dict(headers)}
@@ -553,7 +561,7 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
         named = {}
         request(phone, enrollment + '/status', headers=headers, response_headers=named)
         require_release(named, server_release, 'status poll')
-    assert_oversize_rejected(enrollment + "/android/sensors", headers, ca)
+    assert_oversize_rejected(enrollment + "/android/sensors/receipt", headers, ca)
     sensor_batch = upload_batches(phone, enrollment, headers, study, participant, now.isoformat(), bool(transport_recipe),
                                   server_release=server_release)
     if mobile_canary:
@@ -595,8 +603,8 @@ def assert_oversize_rejected(url, headers, ca=None):
 
 
 UPLOAD_PATHS = {'availability': '/sensors/availability', 'sensors-receipt': '/sensors/receipt'}
-# android_sensor_data holds the buffered sample of 'sensors' and the exact-receipt sample of 'sensors-receipt'.
-TABLE_ROWS = dict(dict.fromkeys(TABLES.values(), 1), **{TABLES['sensors']: 2})
+# Sensor samples upload only through the exact-receipt route, so android_sensor_data holds one row like every table.
+TABLE_ROWS = dict.fromkeys(TABLES.values(), 1)
 
 
 def receipt_sensor_sample(sample):
@@ -613,12 +621,12 @@ def upload_batches(phone, enrollment, headers, study, participant, now, large_ex
                                   applicationLabel=secrets.token_hex(LARGE_EXPORT_LABEL_BYTES // 2))
                              for _ in range(LARGE_EXPORT_ROWS)]
     payloads['availability'] = {'availableSensors': ['accelerometer']}
-    payloads['sensors-receipt'] = [receipt_sensor_sample(payloads['sensors'][0])]
+    payloads['sensors-receipt'] = [receipt_sensor_sample(payloads.pop('sensors')[0])]
     for kind, batch in payloads.items():
         path = '/android' + ('' if kind == 'usage' else UPLOAD_PATHS.get(kind, '/' + kind))
         named, renamed = {}, {}
-        first = request(phone, enrollment + path, 'POST', batch, headers, padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors' else 0,
-                        response_headers=named)
+        first = request(phone, enrollment + path, 'POST', batch, headers,
+                        padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors-receipt' else 0, response_headers=named)
         retry = request(phone, enrollment + path, 'POST', batch, headers, response_headers=renamed)
         if server_release is not None:
             for reply in (named, renamed):
@@ -634,13 +642,13 @@ def upload_batches(phone, enrollment, headers, study, participant, now, large_ex
         elif first != 1:
             raise RuntimeError(f'{kind} upload did not acknowledge one row')
         time.sleep(UPLOAD_RETRY_INTERVAL_SECONDS)
-    return payloads['sensors']
+    return payloads['sensors-receipt']
 
 
 def usage_export(opener, base, headers, participant):
     """The synchronous streamed CSV export of one participant's usage events: (request, body, data rows)."""
     download = urllib.request.Request(base + '/participants/data?' + urlencode(
-        {'dataType': 'UsageEvents', 'participantId': participant, 'responseType': 'csv'}), headers=headers)
+        {'dataType': 'AndroidUsageEvents', 'participantId': participant, 'responseType': 'csv'}), headers=headers)
     with opener.open(download, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         if response.status != 200 or not response.headers.get('Content-Type', '').startswith('text/csv'):
             raise RuntimeError('participant export did not answer a CSV download')

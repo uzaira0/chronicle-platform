@@ -123,9 +123,9 @@ for attempt in $(seq 1 60); do
   sleep 2
 done
 
-# Explicitly disable every generated collection module except one simple required module.
-# That keeps the CI consent path deterministic when the module catalog grows: the participant
-# reviews the study disclosure and one module choice instead of silently inheriting new defaults.
+# Explicitly disable every generated collection source (both platforms) except the profile's required
+# Android sources. That keeps the CI consent path deterministic when the source catalog grows: the participant
+# reviews the study disclosure and the profile's choices instead of silently inheriting new defaults.
 STUDY_PAYLOAD="$(python3 - "$ROOT_DIR/generated/domain-contracts/chronicle-domain-contracts.json" \
   "${TEST_MODULE_PROFILE:-battery_only}" <<'PY'
 from datetime import datetime, timezone
@@ -133,27 +133,30 @@ import json
 import sys
 
 with open(sys.argv[1], "r", encoding="utf-8") as handle:
-    active_modules = json.load(handle)["contracts"]["activeCollectionModuleIds"]
+    contracts = json.load(handle)["contracts"]
+active_android = contracts["activeAndroidCollectionSources"]
+active_ios = contracts["activeIosCollectionSources"]
 profile = sys.argv[2]
 enabled_by_profile = {
-    "battery_only": {"battery_telemetry", "upload_telemetry"},
+    "battery_only": {"android_battery", "android_upload_diagnostics"},
     "minimal_core": {
-        "usage_events",
-        "device_lifecycle",
-        "user_identification",
-        "battery_telemetry",
-        "upload_telemetry",
+        "android_usage_events",
+        "android_device_lifecycle",
+        "android_user_identification",
+        "android_battery",
+        "android_upload_diagnostics",
     },
 }
 if profile not in enabled_by_profile:
     raise SystemExit(f"unsupported TEST_MODULE_PROFILE: {profile}")
-enabled_modules = enabled_by_profile[profile]
-missing = enabled_modules.difference(active_modules)
+enabled_sources = enabled_by_profile[profile]
+missing = enabled_sources.difference(active_android)
 if missing:
-    raise SystemExit(f"active collection contract is missing profile modules: {sorted(missing)}")
-modules = {module_id: {"enabled": False} for module_id in active_modules}
-for module_id in enabled_modules:
-    modules[module_id] = {"enabled": True, "required": True}
+    raise SystemExit(f"active collection contract is missing profile sources: {sorted(missing)}")
+android_sources = {source_id: {"enabled": False} for source_id in active_android}
+for source_id in enabled_sources:
+    android_sources[source_id] = {"enabled": True, "required": True}
+ios_sources = {source_id: {"enabled": False} for source_id in active_ios}
 payload = {
     "title": "Maestro CI Test Study" if profile == "battery_only" else "Chronicle Minimal Core Test",
     "description": "Synthetic automated enrollment test",
@@ -161,10 +164,11 @@ payload = {
     "modules": {"CHRONICLE_DATA_COLLECTION": {}},
     "settings": {
         "DataCollection": {
-            "@class": "com.openlattice.chronicle.collection.AndroidDataCollectionSetting",
-            "modules": modules,
+            "@class": "com.openlattice.chronicle.collection.CollectionSettings",
+            "android": {"sources": android_sources},
+            "ios": {"sources": ios_sources},
             "settingsVersion": 1,
-            "version": 2,
+            "version": 3,
         },
         "ParticipantPolicy": {
             "@class": "com.openlattice.chronicle.study.StudyParticipantPolicy",

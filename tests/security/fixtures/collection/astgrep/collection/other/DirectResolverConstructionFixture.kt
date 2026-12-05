@@ -3,5 +3,5 @@
 // directly, bypassing CollectionLoopCoordinator.resolveCollectableSettings (and thus the
 // per-device hardware gate + per-sensor authority). The rule must FIRE on the construction.
 package fixtures
-fun bad(source: LegacySensorSettingSource, fetched: AndroidDataCollectionSetting) =
+fun bad(source: LegacySensorSettingSource, fetched: AndroidCollectionSettings) =
     CollectionSettingsResolver(source).resolveAll(generalized = fetched) // VIOLATION: bypasses the coordinator gate

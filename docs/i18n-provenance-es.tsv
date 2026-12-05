@@ -56,6 +56,7 @@ android-play	chronicle/app/src/main/res/values/strings.xml	reminder_browser_unav
 android-play	chronicle/app/src/main/res/values/strings.xml	reminder_form_unavailable	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	notif_access_missing	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	orientation_title_format	drafted in BAND wording	
+android-play	chronicle/app/src/main/res/values/strings.xml	orientation_action_title	drafted for the large-text consent screen and back-translated as “Choose data”	needs-review
 android-play	chronicle/app/src/main/res/values/strings.xml	orientation_none	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	ds_policy_changed	BAND text corrected by review audit	
 android-play	chronicle/app/src/main/res/values/strings.xml	ds_capability_failed	drafted in BAND wording	
@@ -323,8 +324,6 @@ web	chronicle-web/src/modern/i18n/en/translation.json	participants.block_process
 web	chronicle-web/src/modern/i18n/en/translation.json	participants.unblock_processing_note	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	participants.response_contract_invalid_tags	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	participants.collection_stopped	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	participants.declined_required	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	participants.awaiting_review	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	bulk_downloads.options_failed	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	bulk_downloads.downloaded_tud	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	bulk_downloads.downloaded_questionnaire	drafted in BAND wording	
@@ -363,14 +362,8 @@ web	chronicle-web/src/modern/i18n/en/translation.json	study_form.app_usage_frequ
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.app_usage_frequency_HOURLY	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.pending_enrollment	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.mode_enabled_hint	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.play_store_title	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.play_store_description	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.play_store_confirm	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.hc_description	BAND text corrected by review audit	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.collection_number_min	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.collection_number_range	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.duty_active_exceeds_period	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	study_form.create_description	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.settings_failed	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.withdrawal_mode	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.time_zone	drafted in BAND wording	
@@ -418,9 +411,6 @@ web	chronicle-web/src/modern/i18n/en/translation.json	questionnaire_builder.move
 web	chronicle-web/src/modern/i18n/en/translation.json	questionnaire_builder.move_question_down	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.cycle_active	BAND text corrected by review audit	
 web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.cycle_suffix	BAND text corrected by review audit	
-web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.consent_note	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	modules_panel.play_store_notice	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	modules_panel.set_under_after	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	activity_cell.idle	BAND text corrected by review audit	
 web	chronicle-web/src/modern/i18n/en/translation.json	session.locked	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	session.sign_out_failed	drafted in BAND wording	
@@ -434,10 +424,6 @@ web	chronicle-web/src/modern/i18n/en/translation.json	participant_access.error_r
 web	chronicle-web/src/modern/i18n/en/translation.json	participant_access.storage_failed	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	participant_access.unavailable_title	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	participant_access.processing_blocked	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	catalog.module.upload_telemetry	BAND text corrected by review audit	
-web	chronicle-web/src/modern/i18n/en/translation.json	catalog.module.health_connect	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	catalog.module_description.sensor_accelerometer	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	catalog.module_description.sensor_rotation_vector	BAND text corrected by review audit	
 android-play	chronicle/app/src/main/res/values/strings.xml	uploads_issue_disabled	drafted, audit 2	
 android-play	chronicle/app/src/main/res/values/strings.xml	uploads_issue_noncanonical	drafted, audit 2	
 android-play	chronicle/app/src/main/res/values/strings.xml	uploads_issue_setup_incomplete	drafted, audit 2	
@@ -575,8 +561,6 @@ web	chronicle-web/src/modern/i18n/en/translation.json	catalog.upload_issue.colle
 web	chronicle-web/src/modern/i18n/en/translation.json	catalog.upload_issue.unrecognized_issue	drafted, audit 2	
 web	chronicle-web/src/modern/i18n/en/translation.json	participants.selected_count_one	drafted, audit 2	
 web	chronicle-web/src/modern/i18n/en/translation.json	participants.show_more_one	drafted, audit 2	
-web	chronicle-web/src/modern/i18n/en/translation.json	modules_panel.required_count_one	drafted, audit 2	
-web	chronicle-web/src/modern/i18n/en/translation.json	modules_panel.not_collected_one	drafted, audit 2	
 web	chronicle-web/src/modern/i18n/en/translation.json	study_form.group_summary_one	drafted, audit 2	
 web	chronicle-web/src/modern/i18n/en/translation.json	app_usage_survey.instructions.note_optional	drafted, audit 2 (corrects BAND text)	
 web	chronicle-web/src/modern/i18n/en/translation.json	participant_dashboard.description	drafted, audit 2 (corrects BAND text)	
@@ -598,7 +582,6 @@ android-play	chronicle/app/src/main/res/values/strings.xml	enrollment_server_inc
 android-play	chronicle/app/src/main/res/values/strings.xml	enrollment_server_certificate_untrusted	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	server_health_uploads_failing	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	participant_access.server_ca_unavailable	drafted in BAND wording	
-web	chronicle-web/src/modern/i18n/en/translation.json	catalog.data_type.iosscreentime	drafted in BAND wording (Apple Spanish name Tiempo en pantalla)	
 android-play	chronicle/app/src/main/res/values/strings.xml	disclosure_function_sensor_availability	drafted in BAND wording	BAND review: accuracy fix 2026-10-31
 android-play	chronicle/app/src/main/res/values/strings.xml	platform_privacy_policy_full	drafted in BAND wording	BAND review: accuracy fix 2026-10-31
 android-play	chronicle/app/src/main/res/values/strings.xml	interactivity_monitoring_notification_message	BAND text corrected by review audit	
@@ -650,3 +633,220 @@ android-debug	chronicle/app/src/debug/res/values/strings.xml	app_name	copied fro
 android-play	chronicle/app/src/main/res/values/strings.xml	platform_privacy_policy_full	2026-12-02 additions (the usage event names Android hides, screen size, pixel density and rotation) drafted in BAND wording by the Android fixes lane	consent/legal: BAND review
 android-research-flavor	chronicle/app/src/research/res/values/platform_policy.xml	platform_privacy_policy_full	2026-12-02 additions (the usage event names Android hides, the sensor list, screen size, pixel density and rotation) drafted in BAND wording by the Android fixes lane	consent/legal: BAND review
 android-amazon	chronicle/app/src/amazon/res/values/strings.xml	platform_privacy_policy_full	2026-12-02 addition (the usage event names Android hides) drafted in BAND wording by the Android fixes lane	consent/legal: BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.source_on_platform	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.platform_list	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_android_open	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_android_amazon	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_android_research	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_ios_app_store	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_ios_research	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.build_only	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.reads	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.permission	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.permission_none	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.collected_by	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.device_dependent	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.technical_details	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.api	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.export_type	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.no_export	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.section_title	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	collection_sources.section_count	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.sources_legend	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.sources_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.public_build_title	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.public_build_description	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.public_build_confirm	reused BAND Spanish of study_form.play_store_confirm, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.mode_required_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.always_on_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.interval_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.features_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.create_description	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.edit_description	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.collection_number_min	BAND Spanish of study_form.collection_number_min kept; only the placeholder renamed, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.collection_number_range	BAND Spanish of study_form.collection_number_range kept; only the placeholder renamed, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.pedometer_bin	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.sound_window	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.sound_period	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.identification_threshold	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.keep_running_with_location	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_form.keep_running_with_location_hint	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.title	reused BAND Spanish of modules_panel.title, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.loading	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.error	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.active_count	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.required_count	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.required_count_one	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.not_collected	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.not_collected_one	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.all_enabled	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.hc_scope	reused BAND Spanish of modules_panel.hc_scope, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.hc_none	reused BAND Spanish of modules_panel.hc_none, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.all_sources	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.grouped_by	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.set_under_before	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.set_under_link	reused BAND Spanish of modules_panel.set_under_link, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.set_under_after	reused BAND Spanish of modules_panel.set_under_after, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.interval	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.threshold	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.keep_running_on	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sources_panel.keep_running_off	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.bin	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.sound_window	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	sensors_card.consent_note	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_details.android_sources_on	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_details.ios_sources_on	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_details.capability_data_collection	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.col_phone_app	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.col_unavailable	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.sources_enabled	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.sources_disabled	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.sources_added_disabled	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.sources_removed	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.sources_reconfigured	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	settings_audit.consent_description	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_modal.other_exports	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_modal.no_types	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	participants.declined_required	BAND Spanish of participants.declined_required kept; only the placeholder renamed, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	participants.awaiting_review	BAND Spanish of participants.awaiting_review kept; only the placeholder renamed, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_title_one	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_title	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_body	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_entry_one	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_entry	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_entry_source	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_more	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	study_layout.quarantine_open	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_usage_events	reused BAND Spanish of catalog.module.usage_events, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_usage_events_activity_class	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_device_lifecycle	reused BAND Spanish of catalog.module.device_lifecycle, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_user_identification	reused BAND Spanish of catalog.module.user_identification, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_upload_diagnostics	reused BAND Spanish of catalog.module.upload_telemetry, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_availability	reused BAND Spanish of catalog.module.sensor_availability, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_questionnaire	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_accessibility_interaction	reused BAND Spanish of catalog.module.interaction_events, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_audio_activity	reused BAND Spanish of catalog.module.audio_activity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_audio_content	reused BAND Spanish of catalog.module.audio_content, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_notification_activity	reused BAND Spanish of catalog.module.notification_activity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sleep_segments	reused BAND Spanish of catalog.module.sleep, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_activity_recognition	reused BAND Spanish of catalog.module.activity_recognition, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_health_connect	reused BAND Spanish of catalog.module.health_connect, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_connectivity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_app_network_usage	reused BAND Spanish of catalog.module.app_network_usage, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_device_settings	reused BAND Spanish of catalog.module.device_settings, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_accelerometer	reused BAND Spanish of catalog.module.sensor_accelerometer, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_light	reused BAND Spanish of catalog.module.sensor_light, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_proximity	reused BAND Spanish of catalog.module.sensor_proximity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_screen_orientation	reused BAND Spanish of catalog.module.sensor_screen_orientation, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_step_counter	reused BAND Spanish of catalog.module.sensor_step_counter, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_gyroscope	reused BAND Spanish of catalog.module.sensor_gyroscope, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_magnetometer	reused BAND Spanish of catalog.module.sensor_magnetometer, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_gravity	reused BAND Spanish of catalog.module.sensor_gravity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_linear_acceleration	reused BAND Spanish of catalog.module.sensor_linear_acceleration, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_rotation_vector	reused BAND Spanish of catalog.module.sensor_rotation_vector, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_significant_motion	reused BAND Spanish of catalog.module.sensor_significant_motion, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.android_sensor_tilt_detector	reused BAND Spanish of catalog.module.sensor_tilt_detector, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_screen_time	drafted in BAND wording (Apple Spanish name Tiempo en pantalla), per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_screen_state	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_motion_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_pedometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_network_path	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_sound_classification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source.ios_user_identification	reused BAND Spanish of catalog.module.user_identification, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_usage_events	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_usage_events_activity_class	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_device_lifecycle	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_upload_diagnostics	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_availability	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_questionnaire	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_accessibility_interaction	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_audio_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_audio_content	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_notification_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sleep_segments	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_activity_recognition	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_health_connect	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_connectivity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_app_network_usage	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_device_settings	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_accelerometer	reused BAND Spanish of catalog.module_description.sensor_accelerometer, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_light	reused BAND Spanish of catalog.module_description.sensor_light, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_proximity	reused BAND Spanish of catalog.module_description.sensor_proximity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_screen_orientation	reused BAND Spanish of catalog.module_description.sensor_screen_orientation, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_step_counter	reused BAND Spanish of catalog.module_description.sensor_step_counter, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_gyroscope	reused BAND Spanish of catalog.module_description.sensor_gyroscope, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_magnetometer	reused BAND Spanish of catalog.module_description.sensor_magnetometer, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_gravity	reused BAND Spanish of catalog.module_description.sensor_gravity, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_linear_acceleration	reused BAND Spanish of catalog.module_description.sensor_linear_acceleration, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_rotation_vector	reused BAND Spanish of catalog.module_description.sensor_rotation_vector, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_significant_motion	reused BAND Spanish of catalog.module_description.sensor_significant_motion, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.android_sensor_tilt_detector	reused BAND Spanish of catalog.module_description.sensor_tilt_detector, per-platform sources lane 2026-12-03	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_screen_time	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_screen_state	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_motion_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_pedometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_network_path	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_sound_classification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_records.ios_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_usage_events	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_usage_events_activity_class	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_device_lifecycle	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_upload_diagnostics	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_availability	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_questionnaire	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_accessibility_interaction	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_audio_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_audio_content	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_notification_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sleep_segments	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_activity_recognition	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_health_connect	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_connectivity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_app_network_usage	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_device_settings	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_accelerometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_light	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_proximity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_screen_orientation	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_step_counter	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_gyroscope	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_magnetometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_gravity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_linear_acceleration	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_rotation_vector	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_significant_motion	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.android_sensor_tilt_detector	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_screen_time	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_screen_state	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_motion_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_pedometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_battery	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_network_path	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_sound_classification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_feature.ios_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_usage_events	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_usage_events_activity_class	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_questionnaire	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_accessibility_interaction	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_audio_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_audio_content	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_notification_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_sleep_segments	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_activity_recognition	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_health_connect	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_app_network_usage	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.android_sensor_step_counter	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_screen_time	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_screen_state	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_motion_activity	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_pedometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_sound_classification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review

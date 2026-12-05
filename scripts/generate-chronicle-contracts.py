@@ -7,16 +7,24 @@ import argparse
 import difflib
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "ontology" / "chronicle.linkml.yaml"
 OPENAPI_PATH = ROOT / "chronicle-api" / "chronicle.yaml"
-OPEN_MODULE_REGISTRY = ROOT / "chronicle/app/src/open/assets/approved-module-registry.json"
+# Each Android flavour with a registry file gets it written from the ontology; research ships no allowlist.
+ANDROID_FLAVOUR_REGISTRIES = {flavour: ROOT / f"chronicle/app/src/{flavour}/assets/approved-module-registry.json"
+                              for flavour in ("amazon", "open")}
+ANDROID_REGISTRY_KEYS = ("fields", "permissions", "retention", "destinations", "upload", "deletion")
+SOURCE_ID_RULE = ROOT / "tests/security/ast-grep/collection-source-id-no-raw-string.yml"
+COLLECTION_PLATFORMS = {"android": "AndroidCollectionSource", "ios": "IosCollectionSource"}
+# Upload paths under /participant/{participantId}/<platform>/ that belong to no single source.
+NON_SOURCE_DEVICE_PATHS = {"/collection-ack"}
 FORM_WINDOW_FIXTURE = ROOT / "ontology" / "participant-form-windows.json"
 PAYLOAD_FIXTURE_REGISTRY = ROOT / "chronicle-models/fixtures/payloads/registry.json"
 WEB_BACKEND_GOLDENS = tuple(sorted((ROOT / "chronicle-web/src/modern/test/golden").glob("backend-*.json")))
@@ -31,6 +39,10 @@ RESTORE_CHECKPOINT_PARTS = {
     "RESTORE_CONTINUITY_CONTRACT_VERSION": ROOT / "selfhost/restore-continuity.version",
 }
 FRESH_SCHEMA_PATH = ROOT / "chronicle-server/src/main/resources/db/migration/V1__fresh_schema.sql"
+# V11's collection rewrite functions. A rollback restore compares a checkpoint taken after V11 with a backup from
+# before it, whose schema has none of them, so restore-checkpoint-verify.sql carries session-local copies.
+COLLECTION_REWRITE_MIGRATION = ROOT / "chronicle-server/src/main/resources/db/migration/V11__per_platform_collection_sources.sql"
+COLLECTION_REWRITE_FUNCTION = re.compile(r"^CREATE FUNCTION public\.(chronicle_collection_\w+_v3)\(.*?^\$\$;$", re.S | re.M)
 RESTORE_RECEIPT_VERSION_PREFIX = "    CONSTRAINT restore_continuity_reconciliations_contract_version_check CHECK ((contract_version = "
 OUTPUTS = {
     ROOT / "docs" / "generated" / "chronicle-contracts.md": "markdown",
@@ -54,8 +66,9 @@ UPLOAD_LIMIT_ADAPTERS = {
 }
 RHIZOME_TEMPLATE = ROOT / "selfhost/config/rhizome.yaml.template"
 JETTY_TEMPLATE = ROOT / "selfhost/config/jetty.yaml.template"
-INPUTS = (SCHEMA_PATH, RHIZOME_TEMPLATE, JETTY_TEMPLATE, OPEN_MODULE_REGISTRY, OPENAPI_PATH, FORM_WINDOW_FIXTURE, PAYLOAD_FIXTURE_REGISTRY, WEB_DAY_FIXTURE, STRING_LENGTH_CASES, *WEB_BACKEND_GOLDENS,
-          *RESTORE_CHECKPOINT_TEMPLATES, *RESTORE_CHECKPOINT_PARTS.values(), *UPLOAD_LIMIT_ADAPTERS, FRESH_SCHEMA_PATH)
+INPUTS = (SCHEMA_PATH, RHIZOME_TEMPLATE, JETTY_TEMPLATE, OPENAPI_PATH, FORM_WINDOW_FIXTURE, PAYLOAD_FIXTURE_REGISTRY, WEB_DAY_FIXTURE, STRING_LENGTH_CASES, *WEB_BACKEND_GOLDENS,
+          *RESTORE_CHECKPOINT_TEMPLATES, *RESTORE_CHECKPOINT_PARTS.values(), *UPLOAD_LIMIT_ADAPTERS, FRESH_SCHEMA_PATH,
+          COLLECTION_REWRITE_MIGRATION)
 
 
 TS_EXPORT_NAMES = {
@@ -77,7 +90,14 @@ TS_EXPORT_NAMES = {
     "ConsentTrigger": "CONSENT_TRIGGERS",
     "CollectionPrivacyClass": "COLLECTION_PRIVACY_CLASSES",
     "WithdrawalMode": "WITHDRAWAL_MODE_VALUES",
-    "CollectionModuleId": "COLLECTION_MODULE_IDS",
+    "CollectionPlatform": "COLLECTION_PLATFORMS",
+    "AndroidFlavour": "ANDROID_FLAVOURS",
+    "IosBuild": "IOS_BUILDS",
+    "CollectionSourceOption": "COLLECTION_SOURCE_OPTIONS",
+    "IosHealthKitQuantityType": "IOS_HEALTHKIT_QUANTITY_TYPES",
+    "HealthConnectRecordType": "HEALTH_CONNECT_RECORD_TYPES",
+    "AndroidCollectionSource": "ANDROID_COLLECTION_SOURCES",
+    "IosCollectionSource": "IOS_COLLECTION_SOURCES",
     "AndroidSensorType": "ANDROID_SENSOR_TYPES",
     "StudyFeature": "STUDY_FEATURES",
 }
@@ -131,23 +151,38 @@ def browser_download_fields(schema: dict) -> dict[str, str]:
 
 
 COLLECTION_DEFAULT_INTS = ("COLLECTION_DEFAULT_SENSOR_RATE_HZ", "COLLECTION_DEFAULT_SENSOR_DUTY_ACTIVE_SECONDS",
-                           "COLLECTION_DEFAULT_SENSOR_DUTY_PERIOD_SECONDS", "COLLECTION_DEFAULT_INTERVAL_SECONDS")
+                           "COLLECTION_DEFAULT_SENSOR_DUTY_PERIOD_SECONDS", "COLLECTION_DEFAULT_INTERVAL_SECONDS",
+                           "COLLECTION_DEFAULT_IOS_PEDOMETER_BIN_SECONDS", "COLLECTION_DEFAULT_IOS_SOUND_WINDOW_SECONDS",
+                           "COLLECTION_DEFAULT_IOS_SOUND_PERIOD_SECONDS",
+                           "COLLECTION_DEFAULT_IOS_USER_IDENTIFICATION_THRESHOLD_MINUTES")
+# OpenAPI (schema, property) whose `default` each constant owns.
+COLLECTION_DEFAULT_SPEC_FIELDS = {
+    "COLLECTION_DEFAULT_SENSOR_RATE_HZ": ("AndroidSensorSetting", "samplingRateHz"),
+    "COLLECTION_DEFAULT_SENSOR_DUTY_ACTIVE_SECONDS": ("AndroidSensorSetting", "dutyCycleActiveSeconds"),
+    "COLLECTION_DEFAULT_SENSOR_DUTY_PERIOD_SECONDS": ("AndroidSensorSetting", "dutyCyclePeriodSeconds"),
+    "COLLECTION_DEFAULT_IOS_PEDOMETER_BIN_SECONDS": ("IosPedometerPolicy", "binSeconds"),
+    "COLLECTION_DEFAULT_IOS_SOUND_WINDOW_SECONDS": ("IosSoundClassificationPolicy", "windowSeconds"),
+    "COLLECTION_DEFAULT_IOS_SOUND_PERIOD_SECONDS": ("IosSoundClassificationPolicy", "periodSeconds"),
+    "COLLECTION_DEFAULT_IOS_USER_IDENTIFICATION_THRESHOLD_MINUTES": ("IosUserIdentificationPolicy", "thresholdMinutes"),
+    "COLLECTION_DEFAULT_IOS_KEEP_RUNNING_WITH_LOCATION": ("IosSourceSetting", "keepRunningWithLocation"),
+}
+COLLECTION_DEFAULT_BOOLS = ("COLLECTION_DEFAULT_IOS_KEEP_RUNNING_WITH_LOCATION",)
 
 
 def collection_defaults(schema: dict) -> dict[str, Any]:
     """The defaults a study inherits when it names none; one owner for Kotlin, the web and the spec."""
     values = {name: schema["constants"][name]["value"] for name in
-              (*COLLECTION_DEFAULT_INTS, "STUDY_DEFAULT_WITHDRAWAL_MODE")}
+              (*COLLECTION_DEFAULT_INTS, *COLLECTION_DEFAULT_BOOLS, "STUDY_DEFAULT_WITHDRAWAL_MODE")}
     if any(type(values[name]) is not int or values[name] <= 0 for name in COLLECTION_DEFAULT_INTS):
         raise ValueError("Collection defaults must be positive integers")
+    if any(type(values[name]) is not bool for name in COLLECTION_DEFAULT_BOOLS):
+        raise ValueError(f"{COLLECTION_DEFAULT_BOOLS} must be booleans")
     if values["STUDY_DEFAULT_WITHDRAWAL_MODE"] not in dict(enum_values(schema, "WithdrawalMode")):
         raise ValueError("STUDY_DEFAULT_WITHDRAWAL_MODE must be a WithdrawalMode")
-    spec = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))["components"]["schemas"]["AndroidSensorSetting"]["properties"]
-    for field, name in (("samplingRateHz", "COLLECTION_DEFAULT_SENSOR_RATE_HZ"),
-                        ("dutyCycleActiveSeconds", "COLLECTION_DEFAULT_SENSOR_DUTY_ACTIVE_SECONDS"),
-                        ("dutyCyclePeriodSeconds", "COLLECTION_DEFAULT_SENSOR_DUTY_PERIOD_SECONDS")):
-        if spec[field].get("default") != values[name]:
-            raise ValueError(f"OpenAPI AndroidSensorSetting.{field} default must match {name}")
+    spec = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))["components"]["schemas"]
+    for name, (component, field) in COLLECTION_DEFAULT_SPEC_FIELDS.items():
+        if spec[component]["properties"][field].get("default") != values[name]:
+            raise ValueError(f"OpenAPI {component}.{field} default must match {name}")
     return values
 
 
@@ -160,6 +195,13 @@ def collection_default_outputs(schema: dict) -> dict[Path, str]:
         f"    public const val SENSOR_DUTY_ACTIVE_SECONDS: Int = {values['COLLECTION_DEFAULT_SENSOR_DUTY_ACTIVE_SECONDS']}",
         f"    public const val SENSOR_DUTY_PERIOD_SECONDS: Int = {values['COLLECTION_DEFAULT_SENSOR_DUTY_PERIOD_SECONDS']}",
         f"    public const val INTERVAL_SECONDS: Long = {values['COLLECTION_DEFAULT_INTERVAL_SECONDS']}L",
+        f"    public const val IOS_PEDOMETER_BIN_SECONDS: Int = {values['COLLECTION_DEFAULT_IOS_PEDOMETER_BIN_SECONDS']}",
+        f"    public const val IOS_SOUND_WINDOW_SECONDS: Int = {values['COLLECTION_DEFAULT_IOS_SOUND_WINDOW_SECONDS']}",
+        f"    public const val IOS_SOUND_PERIOD_SECONDS: Int = {values['COLLECTION_DEFAULT_IOS_SOUND_PERIOD_SECONDS']}",
+        f"    public const val IOS_USER_IDENTIFICATION_THRESHOLD_MINUTES: Int = "
+        f"{values['COLLECTION_DEFAULT_IOS_USER_IDENTIFICATION_THRESHOLD_MINUTES']}",
+        f"    public const val IOS_KEEP_RUNNING_WITH_LOCATION: Boolean = "
+        f"{str(values['COLLECTION_DEFAULT_IOS_KEEP_RUNNING_WITH_LOCATION']).lower()}",
         f"    public val WITHDRAWAL_MODE: WithdrawalMode = WithdrawalMode.{values['STUDY_DEFAULT_WITHDRAWAL_MODE']}",
         "}", ""]
     return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/CollectionDefaultValues.kt": "\n".join(lines)}
@@ -373,128 +415,112 @@ def render_typescript_enums(schema: dict) -> list[str]:
     return lines
 
 
-def render_typescript_modules(contract: dict) -> list[str]:
-    lines = []
-    lines.append("export const COLLECTION_MODULE_ID = {")
-    lines.extend(f"  {module['id']}: {ts_string(module['id'])}," for module in contract["collectionModules"])
-    lines.extend(["} as const satisfies Record<string, CollectionModuleId>;", ""])
+SOURCE_CONTRACT_FIELDS = (
+    ("id", "string"), ("enumName", "string"), ("platform", "CollectionPlatform"), ("description", "string"),
+    ("api", "string"), ("uploadPath", "string | null"), ("requestSchema", "string | null"), ("table", "string | null"),
+    ("rows", "string | null"), ("exportType", "ParticipantDataType | null"), ("privacyClass", "CollectionPrivacyClass"),
+    ("consentGated", "boolean"), ("defaultEnabled", "boolean"), ("intervalGated", "boolean"), ("active", "boolean"),
+    ("deviceDependent", "boolean"), ("permission", "string"), ("options", "readonly CollectionSourceOption[]"),
+)
+PLATFORM_TS = {"android": ("Android", "ANDROID", "flavours", "AndroidFlavour"), "ios": ("Ios", "IOS", "builds", "IosBuild")}
 
-    lines.extend(
-        [
-            "export type CollectionModuleContract = {",
-            "  readonly enumName: string;",
-            "  readonly id: CollectionModuleId;",
-            "  readonly privacyClass: CollectionPrivacyClass;",
-            "  readonly active: boolean;",
-            "  readonly consentGated: boolean;",
-            "  readonly defaultEnabledOverride: boolean | null;",
-            "  readonly defaultEnabled: boolean;",
-            "  readonly androidSensorModule: boolean;",
-            "  readonly activeDefaultEnabled: boolean;",
-            "  readonly intervalGated: boolean;",
-            "  readonly playStoreBuild: boolean;",
-            "};",
-            "",
-            "export const COLLECTION_MODULE_CONTRACTS = [",
-        ]
-    )
-    for module in contract["collectionModules"]:
-        lines.extend(
-            [
-                "  {",
-                f"    enumName: {ts_string(module['enumName'])},",
-                f"    id: {ts_string(module['id'])},",
-                f"    privacyClass: {ts_string(module['privacyClass'])},",
-                f"    active: {str(module['active']).lower()},",
-                f"    consentGated: {str(module['consentGated']).lower()},",
-                "    defaultEnabledOverride: "
-                + ("null" if module["defaultEnabledOverride"] is None else str(module["defaultEnabledOverride"]).lower())
-                + ",",
-                f"    defaultEnabled: {str(module['defaultEnabled']).lower()},",
-                f"    androidSensorModule: {str(module['androidSensorModule']).lower()},",
-                f"    activeDefaultEnabled: {str(module['activeDefaultEnabled']).lower()},",
-                f"    intervalGated: {str(module['intervalGated']).lower()},",
-                f"    playStoreBuild: {str(module['playStoreBuild']).lower()},",
-                "  },",
-            ]
-        )
-    lines.extend(["] as const satisfies readonly CollectionModuleContract[];", ""])
+
+def ts_value(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(ts_value(item) for item in value) + "]"
+    return ts_string(str(value))
+
+
+def render_typescript_sources(contract: dict) -> list[str]:
+    # The fields every platform's source carries are declared once; each platform adds its own.
+    lines = ["export type CollectionSourceContract<Source extends string> = {"]
+    for field, type_name in SOURCE_CONTRACT_FIELDS:
+        lines.append(f"  readonly {field}: {'Source' if field == 'id' else type_name};")
+    lines += ["};", ""]
+    for platform, (prefix, upper, membership, membership_type) in PLATFORM_TS.items():
+        sources = contract[f"{platform}CollectionSources"]
+        lines.append(f"export const {upper}_COLLECTION_SOURCE = {{")
+        lines.extend(f"  {source['enumName']}: {ts_string(source['id'])}," for source in sources)
+        lines.extend([f"}} as const satisfies Record<string, {prefix}CollectionSource>;", ""])
+        lines.append(f"export type {prefix}CollectionSourceContract = CollectionSourceContract<{prefix}CollectionSource> & {{")
+        lines.append(f"  readonly {membership}: readonly {membership_type}[];")
+        if platform == "android":
+            lines += ["  readonly androidSensorType: AndroidSensorType | null;", "  readonly sensorDisplayOrder: number | null;"]
+        lines += ["};", "", f"export const {upper}_COLLECTION_SOURCE_CONTRACTS = ["]
+        for source in sources:
+            lines.append("  {")
+            for field, _ in SOURCE_CONTRACT_FIELDS:
+                lines.append(f"    {field}: {ts_value(source[field])},")
+            lines.append(f"    {membership}: {ts_value(source[membership])},")
+            if platform == "android":
+                lines.append(f"    androidSensorType: {ts_value(source['androidSensorType'])},")
+                lines.append(f"    sensorDisplayOrder: {ts_value(source['sensorDisplayOrder'])},")
+            lines.append("  },")
+        lines.extend([f"] as const satisfies readonly {prefix}CollectionSourceContract[];", ""])
     return lines
 
 
 def render_typescript_sensors(contract: dict) -> list[str]:
-    lines = []
-    lines.extend(
-        [
-            "export type AndroidSensorMapping = {",
-            "  readonly androidSensorType: AndroidSensorType;",
-            "  readonly collectionModuleId: CollectionModuleId;",
-            "  readonly collectionModuleEnum: string;",
-            "  readonly active: boolean;",
-            "  readonly displayOrder: number;",
-            "};",
-            "",
-            "export const ANDROID_SENSOR_MAPPINGS = [",
-        ]
-    )
+    lines = [
+        "export type AndroidSensorMapping = {",
+        "  readonly androidSensorType: AndroidSensorType;",
+        "  readonly collectionSource: AndroidCollectionSource;",
+        "  readonly collectionSourceEnum: string;",
+        "  readonly active: boolean;",
+        "  readonly displayOrder: number;",
+        "};",
+        "",
+        "export const ANDROID_SENSOR_MAPPINGS = [",
+    ]
     for mapping in contract["androidSensorMappings"]:
-        lines.extend(
-            [
-                "  {",
-                f"    androidSensorType: {ts_string(mapping['androidSensorType'])},",
-                f"    collectionModuleId: {ts_string(mapping['collectionModuleId'])},",
-                f"    collectionModuleEnum: {ts_string(mapping['collectionModuleEnum'])},",
-                f"    active: {str(mapping['active']).lower()},",
-                f"    displayOrder: {mapping['displayOrder']},",
-                "  },",
-            ]
-        )
-    lines.extend(
-        [
-            "] as const satisfies readonly AndroidSensorMapping[];",
-            "",
-        ]
-    )
+        lines.extend([
+            "  {",
+            f"    androidSensorType: {ts_string(mapping['androidSensorType'])},",
+            f"    collectionSource: {ts_string(mapping['collectionSource'])},",
+            f"    collectionSourceEnum: {ts_string(mapping['collectionSourceEnum'])},",
+            f"    active: {str(mapping['active']).lower()},",
+            f"    displayOrder: {mapping['displayOrder']},",
+            "  },",
+        ])
+    lines.extend(["] as const satisfies readonly AndroidSensorMapping[];", ""])
     return lines
+
+
+SOURCE_SUBSETS = (("active", "Active"), ("consentGated", "ConsentGated"), ("defaultEnabled", "DefaultEnabled"),
+                  ("intervalGated", "IntervalGated"), ("deviceDependent", "DeviceDependent"))
 
 
 def render_typescript_subsets(contract: dict) -> list[str]:
     lines = []
-    for export_name, type_name, values in [
-        ("ACTIVE_COLLECTION_MODULE_IDS", "ActiveCollectionModuleId", contract["activeCollectionModuleIds"]),
-        (
-            "ACTIVE_DEFAULT_ENABLED_COLLECTION_MODULE_IDS",
-            "ActiveDefaultEnabledCollectionModuleId",
-            contract["activeDefaultEnabledCollectionModuleIds"],
-        ),
-        ("INACTIVE_COLLECTION_MODULE_IDS", "InactiveCollectionModuleId", contract["inactiveCollectionModuleIds"]),
-        ("ANDROID_SENSOR_MODULE_IDS", "AndroidSensorModuleId", contract["androidSensorModuleIds"]),
-        ("CONSENT_GATED_COLLECTION_MODULE_IDS", "ConsentGatedCollectionModuleId", contract["consentGatedCollectionModuleIds"]),
-        (
-            "INTERVAL_GATED_COLLECTION_MODULE_IDS",
-            "IntervalGatedCollectionModuleId",
-            contract["intervalGatedCollectionModuleIds"],
-        ),
-        (
-            "PLAY_STORE_BUILD_COLLECTION_MODULE_IDS",
-            "PlayStoreBuildCollectionModuleId",
-            contract["playStoreBuildCollectionModuleIds"],
-        ),
-    ]:
-        lines.append(f"export const {export_name} = [")
-        for value in values:
-            lines.append(f"  {ts_string(value)},")
-        lines.append("] as const;")
-        lines.append(f"export type {type_name} = (typeof {export_name})[number];")
-        lines.append("")
-
+    for platform, (prefix, upper, membership, membership_type) in PLATFORM_TS.items():
+        for key, label in SOURCE_SUBSETS:
+            snake = re.sub(r"(?<!^)(?=[A-Z])", "_", label).upper()
+            export_name = f"{snake}_{upper}_COLLECTION_SOURCES"
+            lines.append(f"export const {export_name} = [")
+            lines.extend(f"  {ts_string(value)}," for value in contract[f"{key}{prefix}CollectionSources"])
+            lines += ["] as const;", f"export type {label}{prefix}CollectionSource = (typeof {export_name})[number];", ""]
+        groups = contract[f"{platform}{membership.capitalize()}Sources"]
+        lines.append(f"export const {upper}_{membership.upper()}_SOURCES = {{")
+        for group, values in groups.items():
+            lines.append(f"  {group}: [{', '.join(ts_string(value) for value in values)}],")
+        lines += [f"}} as const satisfies Record<{membership_type}, readonly {prefix}CollectionSource[]>;", ""]
+    options = contract["collectionSourceOptions"]
+    lines.append("export const COLLECTION_SOURCE_OPTION_PLATFORMS = {")
+    lines.extend(f"  {option}: {ts_string(platform)}," for option, platform in options.items())
+    lines += ["} as const satisfies Record<CollectionSourceOption, CollectionPlatform>;", ""]
     return lines
 
 
 def render_typescript(schema: dict) -> str:
     contract = domain_contract(schema)["contracts"]
     lines = ["", f"export const {UPLOAD_LIMIT_FIELD} = {upload_limit_bytes(schema)} as const;", "",
-             *render_typescript_enums(schema), *render_typescript_modules(contract),
+             *render_typescript_enums(schema), *render_typescript_sources(contract),
              *render_typescript_sensors(contract), *render_typescript_subsets(contract)]
     for name in synchronous_export_limits(schema):
         lines.append(f"export const {name} = {schema['constants'][name]['value']} as const;")
@@ -513,7 +539,8 @@ def render_typescript(schema: dict) -> str:
     lines += [f"  {code}: {ts_string(category)}," for code, category in categories.items()]
     lines.append("} as const;")
     for name, value in collection_defaults(schema).items():
-        lines.append(f"export const {name} = {value if type(value) is int else ts_string(value)} as const;")
+        rendered = str(value).lower() if type(value) is bool else value if type(value) is int else ts_string(value)
+        lines.append(f"export const {name} = {rendered} as const;")
     lines.append(f"export const SESSION_IDLE_WINDOW_MS_FIELD = {ts_string(schema['constants']['SESSION_IDLE_WINDOW_MS_FIELD']['value'])} as const;")
     locked_fields = enrollment_locked_fields(schema)
     lines += ["export const ENROLLMENT_LOCKED_SETTING_FIELDS = {",
@@ -573,6 +600,24 @@ def render_markdown(schema: dict) -> str:
             lines.append(f"| `{value}` | {description} |")
         lines.append("")
 
+    sources = all_collection_sources(schema)
+    lines += ["## Collection sources", "",
+              "One platform API each. Shared Android uploads and tables name each source's part in the Rows column.", ""]
+    for platform, title in (("android", "Android"), ("ios", "iOS")):
+        membership, _ = SOURCE_MEMBERSHIP[platform]
+        lines += [f"### {title}", "",
+                  f"| Source | API | Upload path | Request schema | Table | Rows | Export type | Privacy class | Consent | "
+                  f"Default | {membership.capitalize()} | Options | Permission |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for source in (entry for entry in sources if entry["platform"] == platform):
+            cells = [f"`{source['id']}`" + ("" if source["active"] else " (reserved)"), source["api"],
+                     f"`{source['uploadPath'].split('{participantId}')[-1]}`" if source["uploadPath"] else "none",
+                     source["requestSchema"] or "none", source["table"] or "none", source["rows"] or "",
+                     source["exportType"] or "none", source["privacyClass"], "yes" if source["consentGated"] else "no",
+                     "on" if source["defaultEnabled"] else "off", ", ".join(source[membership]) or "none",
+                     ", ".join(source["options"]) or "none", source["permission"]]
+            lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -586,54 +631,217 @@ def privacy_classes(schema: dict) -> list[dict[str, Any]]:
     ]
 
 
-def collection_modules(schema: dict) -> list[dict[str, Any]]:
-    approved_ids = {module["id"] for module in json.loads(OPEN_MODULE_REGISTRY.read_text())["modules"]}
-    modules = []
-    for value, body in enum_value_bodies(schema, "CollectionModuleId"):
-        default_override = annotation(body, "defaultEnabledOverride")
-        modules.append(
-            {
-                "enumName": annotation(body, "enumName") or value.upper(),
-                "id": value,
-                "privacyClass": annotation(body, "privacyClass"),
-                "active": annotation_bool(body, "active"),
-                "consentGated": annotation_bool(body, "consentGated"),
-                "defaultEnabledOverride": None if default_override is None else default_override.lower() == "true",
-                "defaultEnabled": annotation_bool(body, "defaultEnabled"),
-                "androidSensorModule": annotation_bool(body, "androidSensorModule"),
-                "iosCollected": annotation_bool(body, "iosCollected"),
-                "activeDefaultEnabled": annotation_bool(body, "activeDefaultEnabled"),
-                "intervalGated": annotation_bool(body, "intervalGated"),
-                "playStoreBuild": value in approved_ids,
-            }
-        )
-    return modules
+def annotation_value(body: dict[str, Any], key: str) -> Any:
+    raw = (body.get("annotations") or {}).get(key)
+    return raw.get("value") if isinstance(raw, dict) else raw
 
 
-def android_sensor_mappings(schema: dict) -> list[dict[str, Any]]:
-    mappings = []
-    for value, body in enum_value_bodies(schema, "CollectionModuleId"):
-        sensor_type = annotation(body, "androidSensorType")
-        display_order = annotation_int(body, "sensorDisplayOrder")
-        if sensor_type is None:
-            continue
-        mappings.append(
-            {
-                "androidSensorType": sensor_type,
-                "collectionModuleId": value,
-                "collectionModuleEnum": annotation(body, "enumName") or value.upper(),
-                "active": annotation_bool(body, "active"),
-                "displayOrder": display_order if display_order is not None else len(mappings),
-            }
-        )
+def annotation_list(body: dict[str, Any], key: str) -> list[str]:
+    value = annotation_value(body, key)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"Annotation {key} must be a list of strings: {value!r}")
+    return list(value)
+
+
+SOURCE_REQUIRED = ("api", "privacyClass", "consentGated", "defaultEnabled", "intervalGated", "active", "deviceDependent",
+                   "permission", "options")
+SOURCE_ROW_FIELDS = ("uploadPath", "requestSchema", "table", "exportType")
+SOURCE_MEMBERSHIP = {"android": ("flavours", "AndroidFlavour"), "ios": ("builds", "IosBuild")}
+
+
+def source_enum_name(platform: str, identifier: str) -> str:
+    return identifier.removeprefix(f"{platform}_").upper()
+
+
+def collection_sources(schema: dict, platform: str) -> list[dict[str, Any]]:
+    """One platform's sources from the ontology, in ontology order, with every annotation resolved."""
+    membership, _ = SOURCE_MEMBERSHIP[platform]
+    sources = []
+    for identifier, body in enum_value_bodies(schema, COLLECTION_PLATFORMS[platform]):
+        missing = [key for key in (*SOURCE_REQUIRED, membership) if annotation_value(body, key) is None]
+        if missing:
+            raise ValueError(f"{identifier} lacks annotations {missing}")
+        produces_rows = annotation(body, "producesRows") != "false"
+        source = {
+            "id": identifier,
+            "enumName": source_enum_name(platform, identifier),
+            "platform": platform,
+            "description": str(body.get("description") or ""),
+            "api": annotation(body, "api"),
+            **{field: annotation(body, field) for field in SOURCE_ROW_FIELDS},
+            "rows": annotation(body, "rows"),
+            "producesRows": produces_rows,
+            "privacyClass": annotation(body, "privacyClass"),
+            "consentGated": annotation_bool(body, "consentGated"),
+            "defaultEnabled": annotation_bool(body, "defaultEnabled"),
+            "intervalGated": annotation_bool(body, "intervalGated"),
+            "active": annotation_bool(body, "active"),
+            "deviceDependent": annotation_bool(body, "deviceDependent"),
+            "permission": annotation(body, "permission"),
+            "options": annotation_list(body, "options"),
+            membership: annotation_list(body, membership),
+        }
+        if platform == "android":
+            source["androidSensorType"] = annotation(body, "androidSensorType")
+            source["sensorDisplayOrder"] = annotation_int(body, "sensorDisplayOrder")
+            source["registry"] = annotation_value(body, "registry") or {}
+        sources.append(source)
+    return sources
+
+
+def all_collection_sources(schema: dict) -> list[dict[str, Any]]:
+    sources = [source for platform in COLLECTION_PLATFORMS for source in collection_sources(schema, platform)]
+    validate_collection_sources(schema, sources)
+    return sources
+
+
+def openapi_request_schema(operation: dict[str, Any]) -> str | None:
+    body = (((operation.get("requestBody") or {}).get("content") or {}).get("application/json") or {}).get("schema") or {}
+    reference = body.get("$ref") or (body.get("items") or {}).get("$ref") or ""
+    return reference.removeprefix("#/components/schemas/") or None
+
+
+def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> None:
+    """Every rule the per-platform source contract promises, checked against the ontology and the OpenAPI spec."""
+    problems = []
+    privacy_defaults = {entry["name"]: entry["defaultEnabled"] for entry in privacy_classes(schema)}
+    option_platforms = {value: annotation(body, "platform") for value, body in enum_value_bodies(schema, "CollectionSourceOption")}
+    data_types = dict(enum_value_bodies(schema, "ParticipantDataType"))
+    sensor_types = [value for value, _ in enum_values(schema, "AndroidSensorType")]
+    api = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))
+    for source in sources:
+        identifier, platform = source["id"], source["platform"]
+        membership, membership_enum = SOURCE_MEMBERSHIP[platform]
+        if not re.fullmatch(rf"{platform}_[a-z][a-z0-9_]*", identifier):
+            problems.append(f"{identifier}: an id must start with {platform}_ and be lowercase snake_case")
+        if source["privacyClass"] not in privacy_defaults:
+            problems.append(f"{identifier}: unknown privacy class {source['privacyClass']}")
+        elif source["defaultEnabled"] and not privacy_defaults[source["privacyClass"]]:
+            problems.append(f"{identifier}: {source['privacyClass']} is never enabled implicitly")
+        # A study left at its defaults must ask the App Store iPhone build (the plain Screen Time app) for nothing it
+        # lacks; otherwise that build tells every participant the study also asks for research-version data.
+        if platform == "ios" and source["defaultEnabled"] and "app_store" not in source["builds"]:
+            problems.append(f"{identifier}: a source the App Store build does not collect is off by default")
+        for option in source["options"]:
+            if option_platforms.get(option) != platform:
+                problems.append(f"{identifier}: option {option} is not a {platform} CollectionSourceOption")
+        if ("collectionCadence" in source["options"]) != source["intervalGated"]:
+            problems.append(f"{identifier}: collectionCadence is accepted exactly by interval-gated sources")
+        if ("sensorPolicy" in source["options"]) != bool(source.get("androidSensorType")):
+            problems.append(f"{identifier}: sensorPolicy is accepted exactly by hardware-sensor sources")
+        allowed = {value for value, _ in enum_values(schema, membership_enum)}
+        if not set(source[membership]) <= allowed:
+            problems.append(f"{identifier}: {membership} {source[membership]} outside {membership_enum}")
+        row_fields = [source[field] for field in SOURCE_ROW_FIELDS]
+        if not source["active"]:
+            if any(row_fields) or source[membership] or source["defaultEnabled"] or source["consentGated"]:
+                problems.append(f"{identifier}: a reserved source has no upload, table, export, build or default")
+        elif not source[membership]:
+            problems.append(f"{identifier}: an active source names the {membership} that collect it")
+        elif source["producesRows"] != all(row_fields) or (not source["producesRows"] and any(row_fields)):
+            problems.append(f"{identifier}: uploadPath, requestSchema, table and exportType are all set exactly when "
+                            "the source produces rows")
+        if source["exportType"] and annotation(data_types.get(source["exportType"], {}), "source") != identifier:
+            problems.append(f"{identifier}: ParticipantDataType {source['exportType']} must name it as its source")
+        if source["uploadPath"]:
+            operation = (api["paths"].get(source["uploadPath"]) or {}).get("post")
+            if operation is None:
+                problems.append(f"{identifier}: OpenAPI has no POST {source['uploadPath']}")
+            elif openapi_request_schema(operation) != source["requestSchema"]:
+                problems.append(f"{identifier}: POST {source['uploadPath']} does not take {source['requestSchema']}")
+            if f"/participant/{{participantId}}/{platform}" not in source["uploadPath"]:
+                problems.append(f"{identifier}: upload path is not under /participant/{{participantId}}/{platform}")
+        if platform == "android":
+            registry_flavours = sorted(set(source["flavours"]) & set(ANDROID_FLAVOUR_REGISTRIES))
+            if sorted(source["registry"]) != registry_flavours:
+                problems.append(f"{identifier}: registry entries {sorted(source['registry'])} != flavours {registry_flavours}")
+            for flavour, entry in source["registry"].items():
+                if tuple(entry) != ANDROID_REGISTRY_KEYS:
+                    problems.append(f"{identifier}: {flavour} registry keys must be {ANDROID_REGISTRY_KEYS}")
+            if source["androidSensorType"] and source["androidSensorType"] not in sensor_types:
+                problems.append(f"{identifier}: unknown AndroidSensorType {source['androidSensorType']}")
+    mapped_sensors = [source["androidSensorType"] for source in sources if source.get("androidSensorType")]
+    if sorted(mapped_sensors) != sorted(sensor_types):
+        problems.append("Every AndroidSensorType must map to exactly one Android source")
+    # One endpoint, schema, table and export type per source. Android sources that ride a shared upload or table name
+    # their part of it in `rows`; nothing is ever shared across platforms.
+    for field in ("uploadPath", "requestSchema", "table", "exportType"):
+        owners: dict[str, list[dict[str, Any]]] = {}
+        for source in sources:
+            if source[field]:
+                owners.setdefault(source[field], []).append(source)
+        for value, group in owners.items():
+            if len(group) == 1:
+                continue
+            names = [source["id"] for source in group]
+            if field == "exportType" or len({source["platform"] for source in group}) > 1:
+                problems.append(f"{field} {value} is shared by {names}")
+            elif not all(source["rows"] for source in group) or len({source["rows"] for source in group}) != len(group):
+                problems.append(f"{field} {value} is shared by {names}; each must name its own part in `rows`")
+    for data_type, body in data_types.items():
+        owner = annotation(body, "source")
+        if owner and not any(source["id"] == owner and source["exportType"] == data_type for source in sources):
+            problems.append(f"ParticipantDataType {data_type} names source {owner}, which does not export it")
+    # The device upload paths are exactly the sources' paths plus the consent acknowledgment.
+    source_paths = {source["uploadPath"] for source in sources if source["uploadPath"]}
+    for path, operations in api["paths"].items():
+        match = re.fullmatch(r"/chronicle/v4/study/\{studyId\}/participant/\{participantId\}/(android|ios)(/.*)?", path)
+        if match and "post" in operations and path not in source_paths and (match.group(2) or "") not in NON_SOURCE_DEVICE_PATHS:
+            problems.append(f"POST {path} is a device upload no collection source owns")
+    schemas = api["components"]["schemas"]
+    for enum_name in ("AndroidCollectionSource", "IosCollectionSource", "ParticipantDataType", "CollectionPlatform",
+                      "AndroidFlavour", "IosBuild", "IosHealthKitQuantityType", "HealthConnectRecordType"):
+        if (schemas.get(enum_name) or {}).get("enum") != [value for value, _ in enum_values(schema, enum_name)]:
+            problems.append(f"OpenAPI {enum_name} enum must equal the ontology's values, in order")
+    for platform, setting in (("android", "AndroidSourceSetting"), ("ios", "IosSourceSetting")):
+        expected = {"enabled", "required", "consentEpoch"} | {
+            option for option, owner in option_platforms.items() if owner == platform}
+        if set((schemas.get(setting) or {}).get("properties") or {}) != expected:
+            problems.append(f"OpenAPI {setting} properties must be enabled, required, consentEpoch and the {platform} options")
+    if problems:
+        raise ValueError("Collection source contract:\n  " + "\n  ".join(problems))
+
+
+def android_sensor_mappings(sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    mappings = [{
+        "androidSensorType": source["androidSensorType"],
+        "collectionSource": source["id"],
+        "collectionSourceEnum": source["enumName"],
+        "active": source["active"],
+        "displayOrder": source["sensorDisplayOrder"],
+    } for source in sources if source["platform"] == "android" and source["androidSensorType"]]
+    if any(mapping["displayOrder"] is None for mapping in mappings):
+        raise ValueError("Every Android sensor source needs a sensorDisplayOrder")
     return sorted(mappings, key=lambda entry: entry["displayOrder"])
 
 
-def domain_contract(schema: dict) -> dict[str, Any]:
-    modules = collection_modules(schema)
-    mappings = android_sensor_mappings(schema)
+def public_source(source: dict[str, Any]) -> dict[str, Any]:
+    """The source as other generators read it; Android registry contents live in the flavour files."""
+    return {key: value for key, value in source.items() if key not in ("registry", "producesRows")}
+
+
+def platform_contract(sources: list[dict[str, Any]], platform: str, schema: dict) -> dict[str, Any]:
+    prefix = {"android": "Android", "ios": "Ios"}[platform]
+    membership, membership_enum = SOURCE_MEMBERSHIP[platform]
+    own = [source for source in sources if source["platform"] == platform]
+    active = [source for source in own if source["active"]]
     return {
-        "schemaVersion": "chronicle-domain-contracts/v1",
+        f"{platform}CollectionSources": [public_source(source) for source in own],
+        f"active{prefix}CollectionSources": [source["id"] for source in active],
+        f"consentGated{prefix}CollectionSources": [source["id"] for source in active if source["consentGated"]],
+        f"defaultEnabled{prefix}CollectionSources": [source["id"] for source in active if source["defaultEnabled"]],
+        f"intervalGated{prefix}CollectionSources": [source["id"] for source in active if source["intervalGated"]],
+        f"deviceDependent{prefix}CollectionSources": [source["id"] for source in active if source["deviceDependent"]],
+        f"{platform}{membership.capitalize()}Sources": {
+            group: [source["id"] for source in active if group in source[membership]]
+            for group, _ in enum_values(schema, membership_enum)},
+    }
+
+
+def domain_contract(schema: dict) -> dict[str, Any]:
+    sources = all_collection_sources(schema)
+    return {
+        "schemaVersion": "chronicle-domain-contracts/v2",
         "generatedBy": "scripts/generate-chronicle-contracts.py",
         "manualEdit": False,
         "sourceRepo": "chronicle-platform",
@@ -641,10 +849,6 @@ def domain_contract(schema: dict) -> dict[str, Any]:
             "linkml": {
                 "path": "ontology/chronicle.linkml.yaml",
                 "sha256": source_sha256(),
-            },
-            "openModuleRegistry": {
-                "path": OPEN_MODULE_REGISTRY.relative_to(ROOT).as_posix(),
-                "sha256": hashlib.sha256(OPEN_MODULE_REGISTRY.read_bytes()).hexdigest(),
             },
             "fixtureRegistry": {
                 "path": PAYLOAD_FIXTURE_REGISTRY.relative_to(ROOT).as_posix(),
@@ -654,20 +858,15 @@ def domain_contract(schema: dict) -> dict[str, Any]:
         "contracts": {
             "synchronousExportLimits": synchronous_export_limits(schema),
             "enrollmentLockedSettings": list(enrollment_locked_fields(schema)),
-            "collectionModules": modules,
-            "activeCollectionModuleIds": [module["id"] for module in modules if module["active"]],
-            "activeDefaultEnabledCollectionModuleIds": [
-                module["id"] for module in modules if module["activeDefaultEnabled"]
-            ],
-            "inactiveCollectionModuleIds": [module["id"] for module in modules if not module["active"]],
-            "androidSensorModuleIds": [module["id"] for module in modules if module["androidSensorModule"]],
-            "iosCollectedModuleIds": [module["id"] for module in modules if module["iosCollected"]],
-            "consentGatedCollectionModuleIds": [module["id"] for module in modules if module["consentGated"]],
-            "intervalGatedCollectionModuleIds": [module["id"] for module in modules if module["intervalGated"]],
-            "playStoreBuildCollectionModuleIds": [module["id"] for module in modules if module["playStoreBuild"]],
+            "collectionPlatforms": [value for value, _ in enum_values(schema, "CollectionPlatform")],
+            **platform_contract(sources, "android", schema),
+            **platform_contract(sources, "ios", schema),
+            "collectionSourceOptions": {value: annotation(body, "platform")
+                                        for value, body in enum_value_bodies(schema, "CollectionSourceOption")},
+            "iosHealthKitQuantityTypes": [value for value, _ in enum_values(schema, "IosHealthKitQuantityType")],
             "privacyClasses": privacy_classes(schema),
             "androidSensorTypes": [value for value, _ in enum_values(schema, "AndroidSensorType")],
-            "androidSensorMappings": mappings,
+            "androidSensorMappings": android_sensor_mappings(sources),
             "studyFeatures": [value for value, _ in enum_values(schema, "StudyFeature")],
             "participantDataTypes": [value for value, _ in enum_values(schema, "ParticipantDataType")],
             "participationStatuses": [value for value, _ in enum_values(schema, "ParticipationStatus")],
@@ -680,9 +879,13 @@ def domain_contract(schema: dict) -> dict[str, Any]:
             "fixtureRegistry": json.loads(PAYLOAD_FIXTURE_REGISTRY.read_text()),
         },
         "compatibility": {
-            "unknownCollectionModuleIds": "Consumers that support tolerant settings decode should ignore unknown module ids.",
-            "inactiveCollectionModuleIds": "Inactive ids are decode-compatible and must not be offered as active collection modules.",
-            "generatedConsumers": "Generated consumers must preserve unknown-value handling appropriate to their platform boundary.",
+            "unknownCollectionSources": "Device readers ignore a source id they do not know; a settings write that "
+                                        "names an id outside its platform section, or an option the source does not "
+                                        "accept, is refused.",
+            "inactiveCollectionSources": "Reserved ids name a platform API no collector implements; they are never "
+                                         "offered or enabled.",
+            "generatedConsumers": "Generated consumers must preserve unknown-value handling appropriate to their "
+                                  "platform boundary.",
         },
     }
 
@@ -706,19 +909,241 @@ def expected_outputs(schema: dict) -> dict[Path, str]:
     }
 
 
+MODELS_KOTLIN = ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle"
+
+
+def kdoc(text: str, indent: str = "") -> list[str]:
+    text = " ".join(text.split())
+    if not text:
+        return []
+    if "*/" in text:
+        raise ValueError(f"KDoc text cannot contain */: {text}")
+    words, lines, line = text.split(), [], ""
+    for word in words:
+        if line and len(line) + len(word) + 1 > 104:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    lines.append(line)
+    if len(lines) == 1:
+        return [f"{indent}/** {lines[0]} */"]
+    return [f"{indent}/**", *[f"{indent} * {item}" for item in lines], f"{indent} */"]
+
+
+def kotlin_set(values: list[str], prefix: str) -> str:
+    return "emptySet()" if not values else "setOf(" + ", ".join(f"{prefix}.{value}" for value in values) + ")"
+
+
+def kotlin_nullable_string(value: str | None) -> str:
+    return "null" if value is None else kotlin_string(value)
+
+
+
+def option_constant(option: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", option).upper()
+
+
+def render_source_enum(schema: dict, platform: str, sources: list[dict[str, Any]]) -> str:
+    name = COLLECTION_PLATFORMS[platform]
+    membership, membership_enum = SOURCE_MEMBERSHIP[platform]
+    label = {"android": "Android", "ios": "iOS"}[platform]
+    lines = generated_header("//") + ["", "package com.openlattice.chronicle.collection", "",
+        "import com.fasterxml.jackson.annotation.JsonCreator",
+        "import com.fasterxml.jackson.annotation.JsonValue"]
+    if platform == "android":
+        lines.append("import com.openlattice.chronicle.android.AndroidSensorType")
+    lines += ["import com.openlattice.chronicle.study.ParticipantDataType", "",
+        *kdoc(str(schema["enums"][name].get("description") or "")),
+        f"public enum class {name}(",
+        "    @get:JsonValue override val id: String,",
+        "    override val privacyClass: CollectionPrivacyClass,",
+        "    override val active: Boolean,",
+        "    override val consentGated: Boolean,",
+        "    override val defaultEnabled: Boolean,",
+        "    override val intervalGated: Boolean,",
+        "    override val deviceDependent: Boolean,",
+        "    override val options: Set<CollectionSourceOption>,",
+        "    override val uploadPath: String?,",
+        "    override val requestSchema: String?,",
+        "    override val table: String?,",
+        "    override val exportType: ParticipantDataType?,",
+        f"    /** The {membership} whose {label} app collects this source; empty for a reserved id. */",
+        f"    public val {membership}: Set<{membership_enum}>,"]
+    if platform == "android":
+        lines += ["    /** The hardware sensor this source samples; `null` for every other source. */",
+                  "    public val sensorType: AndroidSensorType?,"]
+    lines.append(") : CollectionSource {")
+    for source in sources:
+        lines += kdoc(f"{source['description']} API: {source['api']}.", "    ")
+        lines += [f"    {source['enumName']}(",
+            f"        id = {kotlin_string(source['id'])},",
+            f"        privacyClass = CollectionPrivacyClass.{source['privacyClass']},",
+            f"        active = {str(source['active']).lower()},",
+            f"        consentGated = {str(source['consentGated']).lower()},",
+            f"        defaultEnabled = {str(source['defaultEnabled']).lower()},",
+            f"        intervalGated = {str(source['intervalGated']).lower()},",
+            f"        deviceDependent = {str(source['deviceDependent']).lower()},",
+            f"        options = {kotlin_set([option_constant(option) for option in source['options']], 'CollectionSourceOption')},",
+            f"        uploadPath = {kotlin_nullable_string(source['uploadPath'])},",
+            f"        requestSchema = {kotlin_nullable_string(source['requestSchema'])},",
+            f"        table = {kotlin_nullable_string(source['table'])},",
+            "        exportType = " + (f"ParticipantDataType.{source['exportType']}" if source["exportType"] else "null") + ",",
+            f"        {membership} = {kotlin_set(source[membership], membership_enum)},"]
+        if platform == "android":
+            lines.append("        sensorType = " + (f"AndroidSensorType.{source['androidSensorType']}"
+                                                    if source["androidSensorType"] else "null") + ",")
+        lines.append("    ),")
+    lines += ["    ;", "",
+        f"    override val platform: CollectionPlatform get() = CollectionPlatform.{platform}", "",
+        "    public companion object {",
+        f"        private val BY_ID: Map<String, {name}> = entries.associateBy {{ it.id }}", "",
+        "        /** Resolves a wire id; `null` for an id this build does not know (device readers ignore it). */",
+        "        @JvmStatic",
+        f"        public fun fromIdOrNull(id: String): {name}? = BY_ID[id]", "",
+        "        @JvmStatic",
+        "        @JsonCreator",
+        f"        public fun fromId(id: String): {name} =",
+        f"            BY_ID[id] ?: throw IllegalArgumentException(\"Unknown {label} collection source: \" + id)", "",
+        "        /** Sources a collector implements, in ontology order. */",
+        "        @JvmStatic",
+        f"        public val activeSources: Set<{name}> = entries.filterTo(LinkedHashSet()) {{ it.active }}"]
+    if platform == "android":
+        lines += ["",
+            "        /** The source that samples [type]. */",
+            "        @JvmStatic",
+            f"        public fun forSensor(type: AndroidSensorType): {name} = entries.single {{ it.sensorType == type }}"]
+    lines += ["    }", "}", ""]
+    return "\n".join(lines)
+
+
+def render_simple_enum(schema: dict, enum_name: str, package: str, *, wire_property: str | None = None,
+                       creator: str = "from",
+                       parameters: tuple[tuple[str, str, Callable[[str, dict], str]], ...] = (),
+                       imports: tuple[str, ...] = (), constant: Callable[[str, dict], str] | None = None) -> str:
+    """A generated Kotlin enum: one constant per ontology value, with optional properties rendered per value."""
+    header = generated_header("//") + ["", f"package com.openlattice.chronicle.{package}", ""]
+    if wire_property:
+        imports = ("com.fasterxml.jackson.annotation.JsonCreator", "com.fasterxml.jackson.annotation.JsonValue", *imports)
+    if imports:
+        header += [f"import {item}" for item in sorted(imports)] + [""]
+    signature = [f"    @get:JsonValue public val {wire_property}: String,"] if wire_property else []
+    signature += [f"    public val {name}: {kotlin_type}," for name, kotlin_type, _ in parameters]
+    lines = header + kdoc(str(schema["enums"][enum_name].get("description") or ""))
+    lines.append(f"public enum class {enum_name}" + ("(\n" + "\n".join(signature) + "\n) {" if signature else " {"))
+    for value, body in enum_value_bodies(schema, enum_name):
+        name = constant(value, body) if constant else (annotation(body, "enumName") or value)
+        arguments = ([kotlin_string(value)] if wire_property else []) + [render(value, body) for _, _, render in parameters]
+        lines += kdoc(str(body.get("description") or ""), "    ")
+        lines.append(f"    {name}" + (f"({', '.join(arguments)})" if arguments else "") + ",")
+    lines.append("    ;")
+    if wire_property:
+        lines += ["", "    public companion object {",
+            f"        private val BY_VALUE: Map<String, {enum_name}> = entries.associateBy {{ it.{wire_property} }}", "",
+            "        @JvmStatic",
+            "        @JsonCreator",
+            f"        public fun {creator}(value: String): {enum_name} =",
+            f"            BY_VALUE[value] ?: throw IllegalArgumentException(\"Unknown {enum_name}: \" + value)",
+            "    }"]
+    lines += ["}", ""]
+    return "\n".join(lines)
+
+
+def collection_source_outputs(schema: dict) -> dict[Path, str]:
+    sources = all_collection_sources(schema)
+    collection = MODELS_KOTLIN / "collection"
+    outputs = {collection / f"{name}.kt": render_source_enum(schema, platform, [s for s in sources if s["platform"] == platform])
+               for platform, name in COLLECTION_PLATFORMS.items()}
+    outputs[collection / "CollectionPlatform.kt"] = render_simple_enum(
+        schema, "CollectionPlatform", "collection", imports=("com.openlattice.chronicle.sources.SourceDeviceType",),
+        parameters=(("sourceDeviceType", "SourceDeviceType",
+                     lambda value, body: f"SourceDeviceType.{annotation(body, 'sourceDeviceType')}"),))
+    outputs[collection / "AndroidFlavour.kt"] = render_simple_enum(schema, "AndroidFlavour", "collection")
+    outputs[collection / "IosBuild.kt"] = render_simple_enum(schema, "IosBuild", "collection")
+    outputs[collection / "CollectionSourceOption.kt"] = render_simple_enum(
+        schema, "CollectionSourceOption", "collection", constant=lambda value, body: option_constant(value),
+        parameters=(("field", "String", lambda value, body: kotlin_string(value)),
+                    ("platform", "CollectionPlatform", lambda value, body: f"CollectionPlatform.{annotation(body, 'platform')}")))
+    outputs[collection / "IosHealthKitQuantityType.kt"] = render_simple_enum(
+        schema, "IosHealthKitQuantityType", "collection", wire_property="identifier", creator="fromIdentifier")
+    outputs[collection / "HealthConnectRecordType.kt"] = render_simple_enum(
+        schema, "HealthConnectRecordType", "collection", wire_property="id", creator="fromId")
+    outputs[collection / "CollectionPrivacyClass.kt"] = render_simple_enum(
+        schema, "CollectionPrivacyClass", "collection",
+        parameters=(("defaultEnabled", "Boolean", lambda value, body: str(annotation_bool(body, "defaultEnabled")).lower()),))
+    outputs[MODELS_KOTLIN / "study/ParticipantDataType.kt"] = render_simple_enum(
+        schema, "ParticipantDataType", "study",
+        parameters=(("sourceId", "String?", lambda value, body: kotlin_nullable_string(annotation(body, "source"))),))
+    outputs.update(android_registry_outputs(sources))
+    outputs[SOURCE_ID_RULE] = render_source_id_rule(sources)
+    return outputs
+
+
+def registry_json(value: Any) -> str:
+    return json.dumps(value, separators=(", ", ": "), ensure_ascii=False)
+
+
+def android_registry_outputs(sources: list[dict[str, Any]]) -> dict[Path, str]:
+    """Each flavour's approved-module registry, which chronicle/app/build.gradle hashes into BuildConfig."""
+    outputs = {}
+    for flavour, path in ANDROID_FLAVOUR_REGISTRIES.items():
+        entries = [source for source in sources if source["platform"] == "android" and flavour in source["registry"]]
+        modules = []
+        for source in entries:
+            entry = source["registry"][flavour]
+            modules.append("    {\n" + ",\n".join(
+                [f"      \"id\": {registry_json(source['id'])}"] +
+                [f"      {registry_json(key)}: {registry_json(entry[key])}" for key in ANDROID_REGISTRY_KEYS]) + "\n    }")
+        outputs[path] = ("{\n  \"schemaVersion\": 1,\n"
+                         f"  \"distribution\": {registry_json(flavour.upper())},\n"
+                         "  \"destinationPolicy\": \"module_declared_destinations_only\",\n"
+                         "  \"modules\": [\n" + ",\n".join(modules) + "\n  ]\n}\n")
+    return outputs
+
+
+def render_source_id_rule(sources: list[dict[str, Any]]) -> str:
+    patterns = "".join(f"    - pattern: '\"{source['id']}\"'\n" for source in sources)
+    return (
+        "# Generated by scripts/generate-chronicle-contracts.py from ontology/chronicle.linkml.yaml. Do not edit by hand.\n"
+        "#\n"
+        "# Collection source ids are AndroidCollectionSource / IosCollectionSource references, not raw string literals.\n"
+        "# Each id is declared once, in the generated enums; wire and diagnostics code uses <Enum>.<CONST>.id. A raw\n"
+        "# literal such as \"android_usage_events\" in collection code duplicates the id namespace and silently drifts\n"
+        "# from the ontology. Test code is excluded: it asserts on the raw wire literals.\n"
+        "id: collection-source-id-no-raw-string\n"
+        "language: Kotlin\n"
+        "note: |\n"
+        "  Blind spots: Only literals in the configured collection paths match; computed strings and copied identifiers "
+        "with other spellings are not resolved.\n"
+        "severity: error\n"
+        "message: >\n"
+        "  Use an AndroidCollectionSource or IosCollectionSource constant, not a raw source-id string literal.\n"
+        "  Source ids are declared once, in the enums generated from the ontology;\n"
+        "  wire/diagnostics code must reference <Enum>.<CONST>.id.\n"
+        "files:\n"
+        "  - \"**/collection/**/*.kt\"\n"
+        "ignores:\n"
+        "  # The generated enums are the single sanctioned declaration of the literals.\n"
+        "  - \"**/AndroidCollectionSource.kt\"\n"
+        "  - \"**/IosCollectionSource.kt\"\n"
+        "  - \"**/src/test*/**\"\n"
+        "  - \"**/src/androidTest*/**\"\n"
+        "rule:\n"
+        "  # Log labels and WorkManager unique names are not wire ids (same exemption as\n"
+        "  # tests/security/contract-drift-diff.py).\n"
+        "  not:\n"
+        "    any:\n"
+        "      - inside: { kind: value_argument, regex: '^label\\s*=', stopBy: end }\n"
+        "      - inside: { kind: property_declaration, regex: '\\bval\\s+label\\s*=', stopBy: end }\n"
+        "      - inside: { kind: property_declaration, regex: 'WORK_NAME', stopBy: end }\n"
+        "  any:\n" + patterns)
+
+
 def consent_policy_outputs(schema: dict) -> dict[Path, str]:
     lines = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
-        "import com.openlattice.chronicle.collection.CollectionModuleId", "",
         "public object CollectionConsentContracts {",
-        "    public val consentGatedModules: Set<CollectionModuleId> = setOf("]
-    lines += [f"        CollectionModuleId.{module['enumName']}," for module in collection_modules(schema) if module['consentGated']]
-    lines += ["    )",
-              "    /** The modules the iPhone app collects; an iOS device reports every other module unavailable. */",
-              "    public val iosCollectedModules: Set<CollectionModuleId> = setOf("]
-    lines += [f"        CollectionModuleId.{module['enumName']}," for module in collection_modules(schema) if module['iosCollected']]
-    lines += ["    )",
-              f"    public const val COLLECTION_ACK_REJECTED_CODE: String = {json.dumps(schema['constants']['COLLECTION_ACK_REJECTED_CODE']['value'])}",
-              "}", ""]
+        f"    public const val COLLECTION_ACK_REJECTED_CODE: String = {json.dumps(schema['constants']['COLLECTION_ACK_REJECTED_CODE']['value'])}",
+        "}", ""]
     headers =generated_header("//") + ["", "package com.openlattice.chronicle.generated", "", "public object ChronicleHeaders {"]
     headers += [f"    public const val {name}: String = {json.dumps(schema['constants'][name]['value'])}"
                 for name in header_fields(schema)]
@@ -738,26 +1163,53 @@ def consent_policy_outputs(schema: dict) -> dict[Path, str]:
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/SessionMetadataFields.kt": "\n".join(metadata)}
 
 
+def collection_rewrite_functions() -> str:
+    """V11's chronicle_collection_*_v3 functions as pg_temp copies (CREATE OR REPLACE, so a pooled session can run the
+    verification twice), in the migration's order, each calling the others' copies."""
+    migration = COLLECTION_REWRITE_MIGRATION.read_text()
+    blocks = [match.group(0) for match in COLLECTION_REWRITE_FUNCTION.finditer(migration)]
+    defined = re.findall(r"^CREATE FUNCTION public\.(chronicle_collection_\w+)\(", migration, re.M)
+    if not blocks or len(blocks) != len(defined):
+        raise ValueError(f"cannot read every collection rewrite function from {COLLECTION_REWRITE_MIGRATION}")
+    sql = "\n\n".join(blocks).replace("CREATE FUNCTION public.", "CREATE OR REPLACE FUNCTION pg_temp.")
+    sql = sql.replace("public.chronicle_collection_", "pg_temp.chronicle_collection_")
+    return f"-- Session copies of {COLLECTION_REWRITE_MIGRATION.name}'s collection rewrite functions.\n" + sql
+
+
 def restore_checkpoint_outputs() -> dict[Path, str]:
     outputs = {}
+    parts = {name: path.read_text().strip() for name, path in RESTORE_CHECKPOINT_PARTS.items()}
+    parts["COLLECTION_REWRITE_FUNCTIONS_SQL"] = collection_rewrite_functions()
     for template in RESTORE_CHECKPOINT_TEMPLATES:
         sql = template.read_text()
-        for name, path in RESTORE_CHECKPOINT_PARTS.items():
-            sql = sql.replace(f"@{name}@", path.read_text().strip())
+        for name, part in parts.items():
+            sql = sql.replace(f"@{name}@", part)
+        for called in set(re.findall(r"pg_temp\.(chronicle_collection_\w+)\(", sql)):
+            if f"CREATE OR REPLACE FUNCTION pg_temp.{called}(" not in sql:
+                raise ValueError(f"{template.name} calls pg_temp.{called} without its copy")
         sql = f"-- Generated from {template.relative_to(ROOT)} by scripts/generate-chronicle-contracts.py.\n" + sql
         outputs[template.with_suffix("")] = sql
         outputs[ROOT / "chronicle-server/src/test/resources" / template.stem] = sql
     return outputs
 
 
-def api_constraint_outputs() -> dict[Path, str]:
+def api_constraint_outputs(schema: dict) -> dict[Path, str]:
     """Generate shared scalar limits from the published request schemas."""
     schemas = yaml.safe_load(OPENAPI_PATH.read_text())["components"]["schemas"]
     rule = schemas["BatterySample"]["properties"]["producerVersion"]
-    if schemas["IosBatterySample"]["properties"]["producerVersion"]["allOf"] != [
-        {"$ref": "#/components/schemas/BatterySample/properties/producerVersion"}
-    ]:
-        raise ValueError("iOS producerVersion must reuse BatterySample's constraint")
+    # Every iOS source record carries the collector version under the one BatterySample constraint.
+    for source in all_collection_sources(schema):
+        record = source["requestSchema"]
+        if source["platform"] != "ios" or not record or record == "ScreenTimeUsageEnvelope":
+            continue
+        if (schemas[record]["properties"].get("producerVersion") or {}).get("allOf") != [
+            {"$ref": "#/components/schemas/BatterySample/properties/producerVersion"}
+        ]:
+            raise ValueError(f"{record}.producerVersion must reuse BatterySample's constraint")
+    app_version = {name: schemas[name]["properties"]["appVersion"]["x-maxLengthUtf16"]
+                   for name in ("AndroidCollectionAcknowledgment", "IosCollectionAcknowledgment")}
+    if len(set(app_version.values())) != 1:
+        raise ValueError(f"Both acknowledgments must bound appVersion alike: {app_version}")
     lines = generated_header("//", OPENAPI_PATH) + ["", "package com.openlattice.chronicle.generated", "",
         "public object ProducerVersionConstraints {",
         f"    public const val MAX_LENGTH: Int = {rule['maxLength']}",
@@ -770,7 +1222,7 @@ def api_constraint_outputs() -> dict[Path, str]:
         "}", ""]
     acknowledgment = generated_header("//", OPENAPI_PATH) + ["", "package com.openlattice.chronicle.generated", "",
         "public object CollectionAcknowledgmentConstraints {",
-        f"    public const val MAX_APP_VERSION_UTF16_LENGTH: Int = {schemas['CollectionAcknowledgment']['properties']['appVersion']['x-maxLengthUtf16']}",
+        f"    public const val MAX_APP_VERSION_UTF16_LENGTH: Int = {app_version['AndroidCollectionAcknowledgment']}",
         "}", ""]
     return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ProducerVersionConstraints.kt": "\n".join(lines),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/UploadDiagnosticConstraints.kt": "\n".join(diagnostic),
@@ -798,7 +1250,7 @@ def all_outputs(schema: dict) -> dict[Path, str]:
         "chronicle-server/src/test/resources/participant-form-windows.json",
         "chronicle-web/src/modern/generated/participant-form-windows.json",
     )}
-    return expected_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs() | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs()
+    return expected_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_source_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs(schema) | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs()
 
 
 def check_outputs(outputs: dict[Path, str]) -> int:

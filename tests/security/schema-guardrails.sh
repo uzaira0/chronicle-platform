@@ -40,9 +40,10 @@ def enum_constants(path):
             out.append(match.group(1))
     return set(out)
 
-def collection_module_ids(path):
+def collection_source_ids(path):
+    """Wire ids of a generated source enum: each entry opens with `CONST(` and names `id = "..."` first."""
     text = path.read_text(encoding="utf-8")
-    return set(re.findall(r'^[ \t]*[A-Z][A-Z0-9_]*\("([a-z0-9_]+)"', text, flags=re.MULTILINE))
+    return set(re.findall(r'^[ \t]*[A-Z][A-Z0-9_]*\(\s*id = "([a-z0-9_]+)"', text, flags=re.MULTILINE))
 
 def string_wire_ids(path):
     text = path.read_text(encoding="utf-8")
@@ -90,9 +91,29 @@ checks = [
         enum_constants(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/CollectionPrivacyClass.kt"),
     ),
     (
-        "CollectionModuleId",
-        schema_values("CollectionModuleId"),
-        collection_module_ids(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/CollectionModuleId.kt"),
+        "AndroidCollectionSource",
+        schema_values("AndroidCollectionSource"),
+        collection_source_ids(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/AndroidCollectionSource.kt"),
+    ),
+    (
+        "IosCollectionSource",
+        schema_values("IosCollectionSource"),
+        collection_source_ids(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/IosCollectionSource.kt"),
+    ),
+    (
+        "CollectionPlatform",
+        schema_values("CollectionPlatform"),
+        enum_constants(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/CollectionPlatform.kt"),
+    ),
+    (
+        "AndroidFlavour",
+        schema_values("AndroidFlavour"),
+        enum_constants(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/AndroidFlavour.kt"),
+    ),
+    (
+        "IosBuild",
+        schema_values("IosBuild"),
+        enum_constants(models_dir / "src/main/kotlin/com/openlattice/chronicle/collection/IosBuild.kt"),
     ),
 ]
 

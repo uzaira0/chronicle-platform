@@ -1,20 +1,16 @@
 {
-  "schemaVersion": "chronicle-domain-contracts/v1",
+  "schemaVersion": "chronicle-domain-contracts/v2",
   "generatedBy": "scripts/generate-chronicle-contracts.py",
   "manualEdit": false,
   "sourceRepo": "chronicle-platform",
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "c174462620b1cbb8ac76684d1305f70cb0675c48987d4b5fe5d51eb8fd0c8acf"
-    },
-    "openModuleRegistry": {
-      "path": "chronicle/app/src/open/assets/approved-module-registry.json",
-      "sha256": "dac22dc317d68f8112415e1788df6e17173130fca96d379fa9970f0d606a0ec1"
+      "sha256": "d60f8c602caf4c3520402253ab6a4a1c89195f347c2f2697754a8cbf05637149"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
-      "sha256": "30b2229fbc02e216df1451dc359d4fb3811c5b2a2e30effc326856720d1bfa0f"
+      "sha256": "8cba03a1c59fee5c023b541ac3349ac30a03f066f4deb77f8b2e1527ec6b8511"
     }
   },
   "contracts": {
@@ -25,637 +21,1390 @@
       "ParticipantPolicy",
       "Withdrawal"
     ],
-    "collectionModules": [
+    "collectionPlatforms": [
+      "android",
+      "ios"
+    ],
+    "androidCollectionSources": [
       {
+        "id": "android_usage_events",
         "enumName": "USAGE_EVENTS",
-        "id": "usage_events",
+        "platform": "android",
+        "description": "Foreground app transitions plus screen-interactive and keyguard events, one row per UsageEvents.Event.",
+        "api": "UsageStatsManager.queryEvents read with UsageEvents.getNextEvent: app transitions and SCREEN_INTERACTIVE, SCREEN_NON_INTERACTIVE, KEYGUARD_SHOWN and KEYGUARD_HIDDEN",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
+        "requestSchema": "ChronicleData",
+        "table": "chronicle_usage_events",
+        "exportType": "AndroidUsageEvents",
+        "rows": "Rows that are not device-lifecycle rows. Their activity_class column belongs to android_usage_events_activity_class and their username column to android_user_identification.",
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": true,
-        "activeDefaultEnabled": true,
         "intervalGated": false,
-        "playStoreBuild": true
-      },
-      {
-        "enumName": "IN_APP_ACTIVITY_CLASS",
-        "id": "in_app_activity_class",
-        "privacyClass": "BEHAVIORAL_METADATA",
         "active": true,
-        "consentGated": true,
-        "defaultEnabledOverride": false,
-        "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
-        "intervalGated": false,
-        "playStoreBuild": true
+        "deviceDependent": false,
+        "permission": "Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings",
+        "options": [],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_usage_events_activity_class",
+        "enumName": "USAGE_EVENTS_ACTIVITY_CLASS",
+        "platform": "android",
+        "description": "The foreground Activity class of each usage event; the phone strips it when this source is off.",
+        "api": "UsageEvents.Event.getClassName on the events android_usage_events reads",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
+        "requestSchema": "ChronicleData",
+        "table": "chronicle_usage_events",
+        "exportType": "AndroidUsageEventsActivityClass",
+        "rows": "The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).",
+        "privacyClass": "BEHAVIORAL_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings",
+        "options": [],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
+      },
+      {
+        "id": "android_device_lifecycle",
         "enumName": "DEVICE_LIFECYCLE",
-        "id": "device_lifecycle",
+        "platform": "android",
+        "description": "Power, battery, low-memory, power-save and network state changes, plus a state snapshot at boot, app open and each sync.",
+        "api": "BroadcastReceiver for Intent.ACTION_POWER_CONNECTED, ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW, ACTION_BATTERY_OKAY, android.net.conn.CONNECTIVITY_CHANGE and PowerManager.ACTION_POWER_SAVE_MODE_CHANGED; ComponentCallbacks2.onTrimMemory; snapshots of the sticky ACTION_BATTERY_CHANGED, ConnectivityManager.getNetworkCapabilities, PowerManager.isPowerSaveMode and ActivityManager.MemoryInfo",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
+        "requestSchema": "ChronicleData",
+        "table": "chronicle_usage_events",
+        "exportType": "AndroidDeviceLifecycle",
+        "rows": "Rows with app_package_name 'android' and a device-lifecycle interaction_type: Battery Charging, Battery Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On, Power Save Mode Off.",
         "privacyClass": "DEVICE_STATE_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": true,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_user_identification",
         "enumName": "USER_IDENTIFICATION",
-        "id": "user_identification",
+        "platform": "android",
+        "description": "Who is using the phone, answered by the participant on the prompt shown after each unlock; the answer labels the usage events that follow.",
+        "api": "BroadcastReceiver for Intent.ACTION_USER_PRESENT posting the identify-user notification",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
+        "requestSchema": "ChronicleData",
+        "table": "chronicle_usage_events",
+        "exportType": "AndroidUserIdentification",
+        "rows": "The username column of android_usage_events rows (ChronicleUsageEvent.user).",
         "privacyClass": "LOCAL_PARTICIPANT_LABEL",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Notifications (the identify-user prompt after each unlock)",
+        "options": [],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "UPLOAD_TELEMETRY",
-        "id": "upload_telemetry",
+        "id": "android_upload_diagnostics",
+        "enumName": "UPLOAD_DIAGNOSTICS",
+        "platform": "android",
+        "description": "Daily counts of upload, queue and capture issues and the app's exit reasons; no participant data.",
+        "api": "ActivityManager.getHistoricalProcessExitReasons (API 30+) and the app's own upload and queue issue counts",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/upload-diagnostics",
+        "requestSchema": "AndroidUploadDiagnosticEvent",
+        "table": "upload_diagnostics",
+        "exportType": "AndroidUploadDiagnostics",
+        "rows": null,
         "privacyClass": "OPERATIONAL_DIAGNOSTICS",
-        "active": true,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": true,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_sensor_availability",
         "enumName": "SENSOR_AVAILABILITY",
-        "id": "sensor_availability",
+        "platform": "android",
+        "description": "Which modeled sensors the phone has, plus its display size, density and rotation.",
+        "api": "SensorManager.getDefaultSensor for each AndroidSensorType; DisplayManager.getDisplay(DEFAULT_DISPLAY).getRealMetrics",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/availability",
+        "requestSchema": "AndroidDeviceSensorAvailability",
+        "table": "android_device_sensor_availability",
+        "exportType": "AndroidSensorAvailability",
+        "rows": null,
         "privacyClass": "DEVICE_CAPABILITY",
-        "active": true,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": true,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_questionnaire",
         "enumName": "QUESTIONNAIRE",
-        "id": "questionnaire",
+        "platform": "android",
+        "description": "Questionnaire reminders: notifications that open the study's web questionnaire. The answers are stored by the questionnaire form (questionnaire_submissions), not by this source.",
+        "api": "AlarmManager.setExactAndAllowWhileIdle (setAndAllowWhileIdle without exact-alarm access) reminders; the notification opens the web questionnaire with Intent.ACTION_VIEW",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": true,
         "intervalGated": false,
-        "playStoreBuild": true
-      },
-      {
-        "enumName": "BATTERY_TELEMETRY",
-        "id": "battery_telemetry",
-        "privacyClass": "DEVICE_STATE_METADATA",
         "active": true,
-        "consentGated": true,
-        "defaultEnabledOverride": null,
-        "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": true,
-        "intervalGated": true,
-        "playStoreBuild": true
+        "deviceDependent": false,
+        "permission": "Notifications (questionnaire reminders)",
+        "options": [],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_battery",
+        "enumName": "BATTERY",
+        "platform": "android",
+        "description": "Battery level, status, plug type, health, temperature and voltage once per collection interval.",
+        "api": "Sticky Intent.ACTION_BATTERY_CHANGED read for BatteryManager.EXTRA_LEVEL, EXTRA_SCALE, EXTRA_STATUS, EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/battery",
+        "requestSchema": "BatterySample",
+        "table": "battery_telemetry",
+        "exportType": "AndroidBattery",
+        "rows": null,
+        "privacyClass": "DEVICE_STATE_METADATA",
+        "consentGated": true,
+        "defaultEnabled": true,
+        "intervalGated": true,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [
+          "collectionCadence"
+        ],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
+      },
+      {
+        "id": "android_sensor_accelerometer",
         "enumName": "SENSOR_ACCELEROMETER",
-        "id": "sensor_accelerometer",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_ACCELEROMETER hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_ACCELEROMETER, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorAccelerometer",
+        "rows": "Rows whose sensor_type is accelerometer.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "accelerometer",
+        "sensorDisplayOrder": 0
       },
       {
+        "id": "android_sensor_gyroscope",
         "enumName": "SENSOR_GYROSCOPE",
-        "id": "sensor_gyroscope",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_GYROSCOPE hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_GYROSCOPE, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorGyroscope",
+        "rows": "Rows whose sensor_type is gyroscope.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "gyroscope",
+        "sensorDisplayOrder": 5
       },
       {
+        "id": "android_sensor_magnetometer",
         "enumName": "SENSOR_MAGNETOMETER",
-        "id": "sensor_magnetometer",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_MAGNETIC_FIELD hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_MAGNETIC_FIELD, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorMagnetometer",
+        "rows": "Rows whose sensor_type is magnetometer.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "magnetometer",
+        "sensorDisplayOrder": 6
       },
       {
+        "id": "android_sensor_gravity",
         "enumName": "SENSOR_GRAVITY",
-        "id": "sensor_gravity",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_GRAVITY hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_GRAVITY, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorGravity",
+        "rows": "Rows whose sensor_type is gravity.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "gravity",
+        "sensorDisplayOrder": 7
       },
       {
+        "id": "android_sensor_linear_acceleration",
         "enumName": "SENSOR_LINEAR_ACCELERATION",
-        "id": "sensor_linear_acceleration",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_LINEAR_ACCELERATION hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_LINEAR_ACCELERATION, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorLinearAcceleration",
+        "rows": "Rows whose sensor_type is linearAcceleration.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "linearAcceleration",
+        "sensorDisplayOrder": 8
       },
       {
+        "id": "android_sensor_rotation_vector",
         "enumName": "SENSOR_ROTATION_VECTOR",
-        "id": "sensor_rotation_vector",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_ROTATION_VECTOR hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_ROTATION_VECTOR, duty-cycled by the source's sensorPolicy",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorRotationVector",
+        "rows": "Rows whose sensor_type is rotationVector.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "rotationVector",
+        "sensorDisplayOrder": 9
       },
       {
+        "id": "android_sensor_step_counter",
         "enumName": "SENSOR_STEP_COUNTER",
-        "id": "sensor_step_counter",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_STEP_COUNTER hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_STEP_COUNTER at SENSOR_DELAY_NORMAL (on-change)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorStepCounter",
+        "rows": "Rows whose sensor_type is stepCounter.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "stepCounter",
+        "sensorDisplayOrder": 4
       },
       {
+        "id": "android_sensor_light",
         "enumName": "SENSOR_LIGHT",
-        "id": "sensor_light",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_LIGHT hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_LIGHT at SENSOR_DELAY_NORMAL (on-change)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorLight",
+        "rows": "Rows whose sensor_type is light.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "light",
+        "sensorDisplayOrder": 1
       },
       {
+        "id": "android_sensor_proximity",
         "enumName": "SENSOR_PROXIMITY",
-        "id": "sensor_proximity",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_PROXIMITY hardware sensor.",
+        "api": "SensorManager.registerListener for Sensor.TYPE_PROXIMITY at SENSOR_DELAY_NORMAL (on-change)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorProximity",
+        "rows": "Rows whose sensor_type is proximity.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "proximity",
+        "sensorDisplayOrder": 2
       },
       {
+        "id": "android_sensor_significant_motion",
         "enumName": "SENSOR_SIGNIFICANT_MOTION",
-        "id": "sensor_significant_motion",
+        "platform": "android",
+        "description": "Samples of the Sensor.TYPE_SIGNIFICANT_MOTION hardware sensor.",
+        "api": "SensorManager.requestTriggerSensor for Sensor.TYPE_SIGNIFICANT_MOTION",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorSignificantMotion",
+        "rows": "Rows whose sensor_type is significantMotion.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "significantMotion",
+        "sensorDisplayOrder": 10
       },
       {
+        "id": "android_sensor_tilt_detector",
         "enumName": "SENSOR_TILT_DETECTOR",
-        "id": "sensor_tilt_detector",
+        "platform": "android",
+        "description": "Samples of the sensor type 22 (AOSP TYPE_TILT_DETECTOR) hardware sensor.",
+        "api": "SensorManager.registerListener for sensor type 22 (AOSP TYPE_TILT_DETECTOR) at SENSOR_DELAY_NORMAL (on-change)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorTiltDetector",
+        "rows": "Rows whose sensor_type is tiltDetector.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "tiltDetector",
+        "sensorDisplayOrder": 11
       },
       {
+        "id": "android_sensor_screen_orientation",
         "enumName": "SENSOR_SCREEN_ORIENTATION",
-        "id": "sensor_screen_orientation",
+        "platform": "android",
+        "description": "Samples of the sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) hardware sensor.",
+        "api": "SensorManager.registerListener for sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) at SENSOR_DELAY_NORMAL (on-change)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
+        "requestSchema": "AndroidSensorSample",
+        "table": "android_sensor_data",
+        "exportType": "AndroidSensorScreenOrientation",
+        "rows": "Rows whose sensor_type is screenOrientation.",
         "privacyClass": "PHYSICAL_TELEMETRY",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": true,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": true,
+        "permission": "None",
+        "options": [
+          "sensorPolicy"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": "screenOrientation",
+        "sensorDisplayOrder": 3
       },
       {
-        "enumName": "INTERACTION_EVENTS",
-        "id": "interaction_events",
+        "id": "android_accessibility_interaction",
+        "enumName": "ACCESSIBILITY_INTERACTION",
+        "platform": "android",
+        "description": "Taps, long presses, scrolls, focus and selection events: element role, bounds and app, never text.",
+        "api": "AccessibilityService.onAccessibilityEvent for TYPE_VIEW_CLICKED, TYPE_VIEW_LONG_CLICKED, TYPE_VIEW_SCROLLED, TYPE_VIEW_FOCUSED, TYPE_VIEW_ACCESSIBILITY_FOCUSED and TYPE_VIEW_SELECTED",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/interaction",
+        "requestSchema": "AndroidInteractionEvent",
+        "table": "interaction_events",
+        "exportType": "AndroidAccessibilityInteraction",
+        "rows": null,
         "privacyClass": "INTERACTION_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Accessibility service (android.permission.BIND_ACCESSIBILITY_SERVICE), enabled in system settings",
+        "options": [
+          "interactionPolicy"
+        ],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_audio_activity",
         "enumName": "AUDIO_ACTIVITY",
-        "id": "audio_activity",
+        "platform": "android",
+        "description": "Audio output route, playback state, volume, calls and which app plays; never the microphone.",
+        "api": "AudioManager.registerAudioDeviceCallback and registerAudioPlaybackCallback, ACTION_AUDIO_BECOMING_NOISY and MediaSessionManager.addOnActiveSessionsChangedListener, hosted by the NotificationListenerService",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-activity",
+        "requestSchema": "AndroidAudioActivityEvent",
+        "table": "app_audio_activity",
+        "exportType": "AndroidAudioActivity",
+        "rows": null,
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)",
+        "options": [],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_audio_content",
         "enumName": "AUDIO_CONTENT",
-        "id": "audio_content",
+        "platform": "android",
+        "description": "Title, artist, album and duration of the media the participant plays.",
+        "api": "MediaSessionManager.getActiveSessions and MediaController.getMetadata (METADATA_KEY_TITLE, ARTIST, ALBUM, DURATION)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-content",
+        "requestSchema": "AndroidAudioContentEvent",
+        "table": "app_audio_content",
+        "exportType": "AndroidAudioContent",
+        "rows": null,
         "privacyClass": "MEDIA_CONTENT",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)",
+        "options": [],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_notification_activity",
         "enumName": "NOTIFICATION_ACTIVITY",
-        "id": "notification_activity",
+        "platform": "android",
+        "description": "Notifications posted and removed: app, category, ongoing flag and importance, never text.",
+        "api": "NotificationListenerService.onNotificationPosted and onNotificationRemoved",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/notification-activity",
+        "requestSchema": "AndroidNotificationActivityEvent",
+        "table": "notification_activity",
+        "exportType": "AndroidNotificationActivity",
+        "rows": null,
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)",
+        "options": [],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "SLEEP",
-        "id": "sleep",
+        "id": "android_sleep_segments",
+        "enumName": "SLEEP_SEGMENTS",
+        "platform": "android",
+        "description": "Sleep segments and sleep classification confidence from Google Play services.",
+        "api": "ActivityRecognitionClient.requestSleepSegmentUpdates(SleepSegmentRequest.getDefaultSleepSegmentRequest()): SleepSegmentEvent and SleepClassifyEvent",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sleep",
+        "requestSchema": "AndroidSleepEvent",
+        "table": "sleep_events",
+        "exportType": "AndroidSleepSegments",
+        "rows": null,
         "privacyClass": "HEALTH_METRICS",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)",
+        "options": [],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_activity_recognition",
         "enumName": "ACTIVITY_RECOGNITION",
-        "id": "activity_recognition",
+        "platform": "android",
+        "description": "Start and end of still, walking, running, on foot, cycling and in-vehicle activity.",
+        "api": "ActivityRecognitionClient.requestActivityTransitionUpdates for ENTER and EXIT of STILL, WALKING, RUNNING, ON_FOOT, ON_BICYCLE and IN_VEHICLE",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/activity-recognition",
+        "requestSchema": "AndroidActivityRecognitionEvent",
+        "table": "activity_recognition_events",
+        "exportType": "AndroidActivityRecognition",
+        "rows": null,
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)",
+        "options": [],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_health_connect",
         "enumName": "HEALTH_CONNECT",
-        "id": "health_connect",
+        "platform": "android",
+        "description": "Health Connect records of the types the study lists.",
+        "api": "HealthConnectClient.readRecords(ReadRecordsRequest) for each record type the study lists",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/health-connect",
+        "requestSchema": "AndroidHealthMetricEvent",
+        "table": "health_metrics",
+        "exportType": "AndroidHealthConnect",
+        "rows": null,
         "privacyClass": "HEALTH_METRICS",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": true,
-        "playStoreBuild": false
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Health Connect read access for each record type the study lists, plus background read",
+        "options": [
+          "collectionCadence",
+          "healthConnectRecordTypes"
+        ],
+        "flavours": [
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "CONNECTIVITY_STATE",
-        "id": "connectivity_state",
+        "id": "android_connectivity",
+        "enumName": "CONNECTIVITY",
+        "platform": "android",
+        "description": "Active network transport, metered and validated flags once per collection interval; no SSID or addresses.",
+        "api": "ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED) and isActiveNetworkMetered",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/connectivity-state",
+        "requestSchema": "AndroidConnectivityStateEvent",
+        "table": "connectivity_state_events",
+        "exportType": "AndroidConnectivity",
+        "rows": null,
         "privacyClass": "DEVICE_STATE_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": true,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None (android.permission.ACCESS_NETWORK_STATE is granted at install)",
+        "options": [
+          "collectionCadence"
+        ],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_app_network_usage",
         "enumName": "APP_NETWORK_USAGE",
-        "id": "app_network_usage",
+        "platform": "android",
+        "description": "Bytes each app sent and received over Wi-Fi and mobile data per collection interval.",
+        "api": "NetworkStatsManager.querySummary for ConnectivityManager.TYPE_WIFI and TYPE_MOBILE",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/app-network-usage",
+        "requestSchema": "AndroidAppNetworkUsageEvent",
+        "table": "app_network_usage",
+        "exportType": "AndroidAppNetworkUsage",
+        "rows": null,
         "privacyClass": "BEHAVIORAL_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": true,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings",
+        "options": [
+          "collectionCadence"
+        ],
+        "flavours": [
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_device_settings",
         "enumName": "DEVICE_SETTINGS",
-        "id": "device_settings",
+        "platform": "android",
+        "description": "Display, sound, do-not-disturb, power, thermal, accessibility, location-switch and storage settings once per collection interval.",
+        "api": "Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE), LocationManager.isLocationEnabled, AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, File.getFreeSpace and getTotalSpace",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/device-settings",
+        "requestSchema": "AndroidDeviceSettingsEvent",
+        "table": "device_settings",
+        "exportType": "AndroidDeviceSettings",
+        "rows": null,
         "privacyClass": "DEVICE_STATE_METADATA",
-        "active": true,
         "consentGated": true,
-        "defaultEnabledOverride": false,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": true,
-        "playStoreBuild": true
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [
+          "collectionCadence"
+        ],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "TIME_USE_DIARY",
-        "id": "time_use_diary",
-        "privacyClass": "BEHAVIORAL_METADATA",
-        "active": false,
-        "consentGated": false,
-        "defaultEnabledOverride": null,
-        "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
-        "intervalGated": false,
-        "playStoreBuild": false
-      },
-      {
+        "id": "android_app_inventory",
         "enumName": "APP_INVENTORY",
-        "id": "app_inventory",
+        "platform": "android",
+        "description": "Reserved: installed apps.",
+        "api": "PackageManager.getInstalledApplications",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
         "privacyClass": "DEVICE_CAPABILITY",
-        "active": false,
         "consentGated": false,
-        "defaultEnabledOverride": null,
-        "defaultEnabled": true,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
-        "intervalGated": false,
-        "playStoreBuild": false
-      },
-      {
-        "enumName": "GAZE_TRACKING",
-        "id": "gaze_tracking",
-        "privacyClass": "GAZE_TELEMETRY",
-        "active": false,
-        "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": false,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "INTERACTION_CONTENT",
-        "id": "interaction_content",
+        "id": "android_accessibility_content",
+        "enumName": "ACCESSIBILITY_CONTENT",
+        "platform": "android",
+        "description": "Reserved: on-screen text of interacted elements.",
+        "api": "AccessibilityNodeInfo.getText and getContentDescription",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
         "privacyClass": "SCREEN_CONTENT",
-        "active": false,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": false,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
+        "id": "android_location",
         "enumName": "LOCATION",
-        "id": "location",
+        "platform": "android",
+        "description": "Reserved: device position.",
+        "api": "LocationManager.requestLocationUpdates",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
         "privacyClass": "PRECISE_LOCATION",
-        "active": false,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": false,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       },
       {
-        "enumName": "COMMUNICATION_LOG",
-        "id": "communication_log",
+        "id": "android_call_log",
+        "enumName": "CALL_LOG",
+        "platform": "android",
+        "description": "Reserved: call counts, direction, timing and duration with hashed numbers.",
+        "api": "CallLog.Calls content provider",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
         "privacyClass": "COMMUNICATION_METADATA",
-        "active": false,
         "consentGated": false,
-        "defaultEnabledOverride": null,
         "defaultEnabled": false,
-        "androidSensorModule": false,
-        "iosCollected": false,
-        "activeDefaultEnabled": false,
         "intervalGated": false,
-        "playStoreBuild": false
+        "active": false,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
+      },
+      {
+        "id": "android_sms_log",
+        "enumName": "SMS_LOG",
+        "platform": "android",
+        "description": "Reserved: message counts, direction and timing with hashed numbers, never bodies.",
+        "api": "Telephony.Sms content provider",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
+        "privacyClass": "COMMUNICATION_METADATA",
+        "consentGated": false,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": false,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "flavours": [],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null
       }
     ],
-    "activeCollectionModuleIds": [
-      "usage_events",
-      "in_app_activity_class",
-      "device_lifecycle",
-      "user_identification",
-      "upload_telemetry",
-      "sensor_availability",
-      "questionnaire",
-      "battery_telemetry",
-      "sensor_accelerometer",
-      "sensor_gyroscope",
-      "sensor_magnetometer",
-      "sensor_gravity",
-      "sensor_linear_acceleration",
-      "sensor_rotation_vector",
-      "sensor_step_counter",
-      "sensor_light",
-      "sensor_proximity",
-      "sensor_significant_motion",
-      "sensor_tilt_detector",
-      "sensor_screen_orientation",
-      "interaction_events",
-      "audio_activity",
-      "audio_content",
-      "notification_activity",
-      "sleep",
-      "activity_recognition",
-      "health_connect",
-      "connectivity_state",
-      "app_network_usage",
-      "device_settings"
+    "activeAndroidCollectionSources": [
+      "android_usage_events",
+      "android_usage_events_activity_class",
+      "android_device_lifecycle",
+      "android_user_identification",
+      "android_upload_diagnostics",
+      "android_sensor_availability",
+      "android_questionnaire",
+      "android_battery",
+      "android_sensor_accelerometer",
+      "android_sensor_gyroscope",
+      "android_sensor_magnetometer",
+      "android_sensor_gravity",
+      "android_sensor_linear_acceleration",
+      "android_sensor_rotation_vector",
+      "android_sensor_step_counter",
+      "android_sensor_light",
+      "android_sensor_proximity",
+      "android_sensor_significant_motion",
+      "android_sensor_tilt_detector",
+      "android_sensor_screen_orientation",
+      "android_accessibility_interaction",
+      "android_audio_activity",
+      "android_audio_content",
+      "android_notification_activity",
+      "android_sleep_segments",
+      "android_activity_recognition",
+      "android_health_connect",
+      "android_connectivity",
+      "android_app_network_usage",
+      "android_device_settings"
     ],
-    "activeDefaultEnabledCollectionModuleIds": [
-      "usage_events",
-      "device_lifecycle",
-      "upload_telemetry",
-      "sensor_availability",
-      "questionnaire",
-      "battery_telemetry"
+    "consentGatedAndroidCollectionSources": [
+      "android_usage_events",
+      "android_usage_events_activity_class",
+      "android_device_lifecycle",
+      "android_user_identification",
+      "android_battery",
+      "android_sensor_accelerometer",
+      "android_sensor_gyroscope",
+      "android_sensor_magnetometer",
+      "android_sensor_gravity",
+      "android_sensor_linear_acceleration",
+      "android_sensor_rotation_vector",
+      "android_sensor_step_counter",
+      "android_sensor_light",
+      "android_sensor_proximity",
+      "android_sensor_significant_motion",
+      "android_sensor_tilt_detector",
+      "android_sensor_screen_orientation",
+      "android_accessibility_interaction",
+      "android_audio_activity",
+      "android_audio_content",
+      "android_notification_activity",
+      "android_sleep_segments",
+      "android_activity_recognition",
+      "android_health_connect",
+      "android_connectivity",
+      "android_app_network_usage",
+      "android_device_settings"
     ],
-    "inactiveCollectionModuleIds": [
-      "time_use_diary",
-      "app_inventory",
-      "gaze_tracking",
-      "interaction_content",
-      "location",
-      "communication_log"
+    "defaultEnabledAndroidCollectionSources": [
+      "android_usage_events",
+      "android_device_lifecycle",
+      "android_upload_diagnostics",
+      "android_sensor_availability",
+      "android_questionnaire",
+      "android_battery"
     ],
-    "androidSensorModuleIds": [
-      "sensor_accelerometer",
-      "sensor_gyroscope",
-      "sensor_magnetometer",
-      "sensor_gravity",
-      "sensor_linear_acceleration",
-      "sensor_rotation_vector",
-      "sensor_step_counter",
-      "sensor_light",
-      "sensor_proximity",
-      "sensor_significant_motion",
-      "sensor_tilt_detector",
-      "sensor_screen_orientation"
+    "intervalGatedAndroidCollectionSources": [
+      "android_battery",
+      "android_health_connect",
+      "android_connectivity",
+      "android_app_network_usage",
+      "android_device_settings"
     ],
-    "iosCollectedModuleIds": [
-      "usage_events"
+    "deviceDependentAndroidCollectionSources": [
+      "android_sensor_accelerometer",
+      "android_sensor_gyroscope",
+      "android_sensor_magnetometer",
+      "android_sensor_gravity",
+      "android_sensor_linear_acceleration",
+      "android_sensor_rotation_vector",
+      "android_sensor_step_counter",
+      "android_sensor_light",
+      "android_sensor_proximity",
+      "android_sensor_significant_motion",
+      "android_sensor_tilt_detector",
+      "android_sensor_screen_orientation"
     ],
-    "consentGatedCollectionModuleIds": [
-      "usage_events",
-      "in_app_activity_class",
-      "device_lifecycle",
-      "user_identification",
-      "battery_telemetry",
-      "sensor_accelerometer",
-      "sensor_gyroscope",
-      "sensor_magnetometer",
-      "sensor_gravity",
-      "sensor_linear_acceleration",
-      "sensor_rotation_vector",
-      "sensor_step_counter",
-      "sensor_light",
-      "sensor_proximity",
-      "sensor_significant_motion",
-      "sensor_tilt_detector",
-      "sensor_screen_orientation",
-      "interaction_events",
-      "audio_activity",
-      "audio_content",
-      "notification_activity",
-      "sleep",
-      "activity_recognition",
-      "health_connect",
-      "connectivity_state",
-      "app_network_usage",
-      "device_settings"
+    "androidFlavoursSources": {
+      "amazon": [
+        "android_usage_events",
+        "android_usage_events_activity_class",
+        "android_device_lifecycle",
+        "android_user_identification",
+        "android_upload_diagnostics",
+        "android_battery",
+        "android_connectivity",
+        "android_device_settings"
+      ],
+      "open": [
+        "android_usage_events",
+        "android_usage_events_activity_class",
+        "android_device_lifecycle",
+        "android_user_identification",
+        "android_upload_diagnostics",
+        "android_sensor_availability",
+        "android_questionnaire",
+        "android_battery",
+        "android_sensor_accelerometer",
+        "android_sensor_gyroscope",
+        "android_sensor_magnetometer",
+        "android_sensor_gravity",
+        "android_sensor_linear_acceleration",
+        "android_sensor_rotation_vector",
+        "android_sensor_step_counter",
+        "android_sensor_light",
+        "android_sensor_proximity",
+        "android_sensor_significant_motion",
+        "android_sensor_tilt_detector",
+        "android_sensor_screen_orientation",
+        "android_connectivity",
+        "android_app_network_usage",
+        "android_device_settings"
+      ],
+      "research": [
+        "android_usage_events",
+        "android_usage_events_activity_class",
+        "android_device_lifecycle",
+        "android_user_identification",
+        "android_upload_diagnostics",
+        "android_sensor_availability",
+        "android_questionnaire",
+        "android_battery",
+        "android_sensor_accelerometer",
+        "android_sensor_gyroscope",
+        "android_sensor_magnetometer",
+        "android_sensor_gravity",
+        "android_sensor_linear_acceleration",
+        "android_sensor_rotation_vector",
+        "android_sensor_step_counter",
+        "android_sensor_light",
+        "android_sensor_proximity",
+        "android_sensor_significant_motion",
+        "android_sensor_tilt_detector",
+        "android_sensor_screen_orientation",
+        "android_accessibility_interaction",
+        "android_audio_activity",
+        "android_audio_content",
+        "android_notification_activity",
+        "android_sleep_segments",
+        "android_activity_recognition",
+        "android_health_connect",
+        "android_connectivity",
+        "android_app_network_usage",
+        "android_device_settings"
+      ]
+    },
+    "iosCollectionSources": [
+      {
+        "id": "ios_screen_time",
+        "enumName": "SCREEN_TIME",
+        "platform": "ios",
+        "description": "Hourly Screen Time per app, web domain, category and for the whole phone.",
+        "api": "DeviceActivityData.activityData (FamilyControls, app-and-website-usage), read in the DeviceActivityReport extension",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-time",
+        "requestSchema": "ScreenTimeUsageEnvelope",
+        "table": "ios_screen_time_usage",
+        "exportType": "IosScreenTime",
+        "rows": null,
+        "privacyClass": "BEHAVIORAL_METADATA",
+        "consentGated": true,
+        "defaultEnabled": true,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Screen Time access (AuthorizationCenter.requestAuthorization(for: .individual))",
+        "options": [],
+        "builds": [
+          "app_store",
+          "research"
+        ]
+      },
+      {
+        "id": "ios_screen_state",
+        "enumName": "SCREEN_STATE",
+        "platform": "ios",
+        "description": "Display on and off and lock and unlock, plus rows marking when monitoring started and stopped.",
+        "api": "Darwin notifications com.apple.springboard.lockstate and com.apple.iokit.hid.displayStatus (notify_register_dispatch and notify_get_state), cross-checked with UIApplication.protectedDataWillBecomeUnavailableNotification and protectedDataDidBecomeAvailableNotification; the app is kept running by CLLocationManager background location updates whose positions are discarded",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-state",
+        "requestSchema": "IosScreenStateEvent",
+        "table": "ios_screen_state_events",
+        "exportType": "IosScreenState",
+        "rows": null,
+        "privacyClass": "DEVICE_STATE_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Location: Always (CLLocationManager.requestAlwaysAuthorization), asked only while keepRunningWithLocation is on and used only to keep the app running; every position is discarded immediately and never stored or uploaded",
+        "options": [
+          "keepRunningWithLocation"
+        ],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_motion_activity",
+        "enumName": "MOTION_ACTIVITY",
+        "platform": "ios",
+        "description": "Stationary, walking, running, automotive and cycling activity with confidence, from the 7-day history.",
+        "api": "CMMotionActivityManager.queryActivityStarting(from:to:to:withHandler:)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/motion-activity",
+        "requestSchema": "IosMotionActivitySample",
+        "table": "ios_motion_activity",
+        "exportType": "IosMotionActivity",
+        "rows": null,
+        "privacyClass": "BEHAVIORAL_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": true,
+        "permission": "Motion & Fitness (NSMotionUsageDescription)",
+        "options": [],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_pedometer",
+        "enumName": "PEDOMETER",
+        "platform": "ios",
+        "description": "Steps, distance, floors and pace per time bin.",
+        "api": "CMPedometer.queryPedometerData(from:to:withHandler:) once per bin",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/pedometer",
+        "requestSchema": "IosPedometerBin",
+        "table": "ios_pedometer",
+        "exportType": "IosPedometer",
+        "rows": null,
+        "privacyClass": "PHYSICAL_TELEMETRY",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": true,
+        "permission": "Motion & Fitness (NSMotionUsageDescription)",
+        "options": [
+          "pedometerPolicy"
+        ],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_battery",
+        "enumName": "BATTERY",
+        "platform": "ios",
+        "description": "Battery level, charging state and Low Power Mode at each change.",
+        "api": "UIDevice.batteryLevel and batteryState (isBatteryMonitoringEnabled), ProcessInfo.isLowPowerModeEnabled, and UIDevice.batteryLevelDidChangeNotification, batteryStateDidChangeNotification and NSProcessInfoPowerStateDidChange",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/battery",
+        "requestSchema": "IosBatteryEvent",
+        "table": "ios_battery",
+        "exportType": "IosBattery",
+        "rows": null,
+        "privacyClass": "DEVICE_STATE_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_network_path",
+        "enumName": "NETWORK_PATH",
+        "platform": "ios",
+        "description": "Network path status, interface types and expensive and constrained flags at each change.",
+        "api": "NWPathMonitor.pathUpdateHandler (NWPath.status, usesInterfaceType, isExpensive, isConstrained)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/network-path",
+        "requestSchema": "IosNetworkPathEvent",
+        "table": "ios_network_path_events",
+        "exportType": "IosNetworkPath",
+        "rows": null,
+        "privacyClass": "DEVICE_STATE_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_sound_classification",
+        "enumName": "SOUND_CLASSIFICATION",
+        "platform": "ios",
+        "description": "Sound labels with confidence for duty-cycled microphone windows; no audio is kept.",
+        "api": "SNAudioStreamAnalyzer with SNClassifySoundRequest(classifierIdentifier: .version1) on AVAudioEngine microphone input",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/sound-classification",
+        "requestSchema": "IosSoundClassificationWindow",
+        "table": "ios_sound_classification",
+        "exportType": "IosSoundClassification",
+        "rows": null,
+        "privacyClass": "PHYSICAL_TELEMETRY",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Microphone (AVAudioSession record permission); audio is classified on the phone and never kept",
+        "options": [
+          "soundClassificationPolicy"
+        ],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_user_identification",
+        "enumName": "USER_IDENTIFICATION",
+        "platform": "ios",
+        "description": "Who is using the phone, answered by the participant on an in-app prompt.",
+        "api": "In-app prompt delivered with UNUserNotificationCenter; triggers: DeviceActivityMonitor.eventDidReachThreshold, the App Shortcuts action, or the participant",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/user-identification",
+        "requestSchema": "IosUserIdentificationPrompt",
+        "table": "ios_user_identification",
+        "exportType": "IosUserIdentification",
+        "rows": null,
+        "privacyClass": "LOCAL_PARTICIPANT_LABEL",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Notifications, and Screen Time access for the usage-threshold trigger",
+        "options": [
+          "userIdentificationPolicy"
+        ],
+        "builds": [
+          "research"
+        ]
+      },
+      {
+        "id": "ios_healthkit",
+        "enumName": "HEALTHKIT",
+        "platform": "ios",
+        "description": "HealthKit quantity samples of the types the study lists. Inactive for now (the user, 3 Dec, out of the research build \"FOR NOW\"); its planned row is the IosHealthKitSample schema, table ios_healthkit_samples and export type IosHealthKit, added when the source is turned on.",
+        "api": "HKSampleQuery and HKAnchoredObjectQuery for the HKQuantityType of each identifier the study lists",
+        "uploadPath": null,
+        "requestSchema": null,
+        "table": null,
+        "exportType": null,
+        "rows": null,
+        "privacyClass": "HEALTH_METRICS",
+        "consentGated": false,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": false,
+        "deviceDependent": true,
+        "permission": "HealthKit read access for each quantity type the study lists (needs the HealthKit capability on the App ID)",
+        "options": [
+          "healthKitQuantityTypes"
+        ],
+        "builds": []
+      }
     ],
-    "intervalGatedCollectionModuleIds": [
-      "battery_telemetry",
-      "health_connect",
-      "connectivity_state",
-      "app_network_usage",
-      "device_settings"
+    "activeIosCollectionSources": [
+      "ios_screen_time",
+      "ios_screen_state",
+      "ios_motion_activity",
+      "ios_pedometer",
+      "ios_battery",
+      "ios_network_path",
+      "ios_sound_classification",
+      "ios_user_identification"
     ],
-    "playStoreBuildCollectionModuleIds": [
-      "usage_events",
-      "in_app_activity_class",
-      "device_lifecycle",
-      "user_identification",
-      "upload_telemetry",
-      "sensor_availability",
-      "questionnaire",
-      "battery_telemetry",
-      "sensor_accelerometer",
-      "sensor_gyroscope",
-      "sensor_magnetometer",
-      "sensor_gravity",
-      "sensor_linear_acceleration",
-      "sensor_rotation_vector",
-      "sensor_step_counter",
-      "sensor_light",
-      "sensor_proximity",
-      "sensor_significant_motion",
-      "sensor_tilt_detector",
-      "sensor_screen_orientation",
-      "connectivity_state",
-      "app_network_usage",
-      "device_settings"
+    "consentGatedIosCollectionSources": [
+      "ios_screen_time",
+      "ios_screen_state",
+      "ios_motion_activity",
+      "ios_pedometer",
+      "ios_battery",
+      "ios_network_path",
+      "ios_sound_classification",
+      "ios_user_identification"
+    ],
+    "defaultEnabledIosCollectionSources": [
+      "ios_screen_time"
+    ],
+    "intervalGatedIosCollectionSources": [],
+    "deviceDependentIosCollectionSources": [
+      "ios_motion_activity",
+      "ios_pedometer"
+    ],
+    "iosBuildsSources": {
+      "app_store": [
+        "ios_screen_time"
+      ],
+      "research": [
+        "ios_screen_time",
+        "ios_screen_state",
+        "ios_motion_activity",
+        "ios_pedometer",
+        "ios_battery",
+        "ios_network_path",
+        "ios_sound_classification",
+        "ios_user_identification"
+      ]
+    },
+    "collectionSourceOptions": {
+      "collectionCadence": "android",
+      "sensorPolicy": "android",
+      "interactionPolicy": "android",
+      "healthConnectRecordTypes": "android",
+      "pedometerPolicy": "ios",
+      "soundClassificationPolicy": "ios",
+      "userIdentificationPolicy": "ios",
+      "healthKitQuantityTypes": "ios",
+      "keepRunningWithLocation": "ios"
+    },
+    "iosHealthKitQuantityTypes": [
+      "HKQuantityTypeIdentifierStepCount",
+      "HKQuantityTypeIdentifierDistanceWalkingRunning",
+      "HKQuantityTypeIdentifierFlightsClimbed",
+      "HKQuantityTypeIdentifierActiveEnergyBurned",
+      "HKQuantityTypeIdentifierBasalEnergyBurned",
+      "HKQuantityTypeIdentifierAppleExerciseTime",
+      "HKQuantityTypeIdentifierHeartRate",
+      "HKQuantityTypeIdentifierRestingHeartRate",
+      "HKQuantityTypeIdentifierHeartRateVariabilitySDNN",
+      "HKQuantityTypeIdentifierOxygenSaturation",
+      "HKQuantityTypeIdentifierRespiratoryRate",
+      "HKQuantityTypeIdentifierBodyTemperature",
+      "HKQuantityTypeIdentifierAppleSleepingWristTemperature"
     ],
     "privacyClasses": [
       {
@@ -728,85 +1477,85 @@
     "androidSensorMappings": [
       {
         "androidSensorType": "accelerometer",
-        "collectionModuleId": "sensor_accelerometer",
-        "collectionModuleEnum": "SENSOR_ACCELEROMETER",
+        "collectionSource": "android_sensor_accelerometer",
+        "collectionSourceEnum": "SENSOR_ACCELEROMETER",
         "active": true,
         "displayOrder": 0
       },
       {
         "androidSensorType": "light",
-        "collectionModuleId": "sensor_light",
-        "collectionModuleEnum": "SENSOR_LIGHT",
+        "collectionSource": "android_sensor_light",
+        "collectionSourceEnum": "SENSOR_LIGHT",
         "active": true,
         "displayOrder": 1
       },
       {
         "androidSensorType": "proximity",
-        "collectionModuleId": "sensor_proximity",
-        "collectionModuleEnum": "SENSOR_PROXIMITY",
+        "collectionSource": "android_sensor_proximity",
+        "collectionSourceEnum": "SENSOR_PROXIMITY",
         "active": true,
         "displayOrder": 2
       },
       {
         "androidSensorType": "screenOrientation",
-        "collectionModuleId": "sensor_screen_orientation",
-        "collectionModuleEnum": "SENSOR_SCREEN_ORIENTATION",
+        "collectionSource": "android_sensor_screen_orientation",
+        "collectionSourceEnum": "SENSOR_SCREEN_ORIENTATION",
         "active": true,
         "displayOrder": 3
       },
       {
         "androidSensorType": "stepCounter",
-        "collectionModuleId": "sensor_step_counter",
-        "collectionModuleEnum": "SENSOR_STEP_COUNTER",
+        "collectionSource": "android_sensor_step_counter",
+        "collectionSourceEnum": "SENSOR_STEP_COUNTER",
         "active": true,
         "displayOrder": 4
       },
       {
         "androidSensorType": "gyroscope",
-        "collectionModuleId": "sensor_gyroscope",
-        "collectionModuleEnum": "SENSOR_GYROSCOPE",
+        "collectionSource": "android_sensor_gyroscope",
+        "collectionSourceEnum": "SENSOR_GYROSCOPE",
         "active": true,
         "displayOrder": 5
       },
       {
         "androidSensorType": "magnetometer",
-        "collectionModuleId": "sensor_magnetometer",
-        "collectionModuleEnum": "SENSOR_MAGNETOMETER",
+        "collectionSource": "android_sensor_magnetometer",
+        "collectionSourceEnum": "SENSOR_MAGNETOMETER",
         "active": true,
         "displayOrder": 6
       },
       {
         "androidSensorType": "gravity",
-        "collectionModuleId": "sensor_gravity",
-        "collectionModuleEnum": "SENSOR_GRAVITY",
+        "collectionSource": "android_sensor_gravity",
+        "collectionSourceEnum": "SENSOR_GRAVITY",
         "active": true,
         "displayOrder": 7
       },
       {
         "androidSensorType": "linearAcceleration",
-        "collectionModuleId": "sensor_linear_acceleration",
-        "collectionModuleEnum": "SENSOR_LINEAR_ACCELERATION",
+        "collectionSource": "android_sensor_linear_acceleration",
+        "collectionSourceEnum": "SENSOR_LINEAR_ACCELERATION",
         "active": true,
         "displayOrder": 8
       },
       {
         "androidSensorType": "rotationVector",
-        "collectionModuleId": "sensor_rotation_vector",
-        "collectionModuleEnum": "SENSOR_ROTATION_VECTOR",
+        "collectionSource": "android_sensor_rotation_vector",
+        "collectionSourceEnum": "SENSOR_ROTATION_VECTOR",
         "active": true,
         "displayOrder": 9
       },
       {
         "androidSensorType": "significantMotion",
-        "collectionModuleId": "sensor_significant_motion",
-        "collectionModuleEnum": "SENSOR_SIGNIFICANT_MOTION",
+        "collectionSource": "android_sensor_significant_motion",
+        "collectionSourceEnum": "SENSOR_SIGNIFICANT_MOTION",
         "active": true,
         "displayOrder": 10
       },
       {
         "androidSensorType": "tiltDetector",
-        "collectionModuleId": "sensor_tilt_detector",
-        "collectionModuleEnum": "SENSOR_TILT_DETECTOR",
+        "collectionSource": "android_sensor_tilt_detector",
+        "collectionSourceEnum": "SENSOR_TILT_DETECTOR",
         "active": true,
         "displayOrder": 11
       }
@@ -821,23 +1570,44 @@
       "CHRONICLE_DATA_COLLECTION"
     ],
     "participantDataTypes": [
-      "UsageEvents",
-      "AppUsageSurvey",
-      "IOSScreenTime",
-      "AndroidSensor",
-      "SensorAvailability",
-      "BatteryTelemetry",
-      "InteractionEvents",
-      "AudioActivity",
-      "AudioContent",
-      "NotificationActivity",
-      "SleepEvents",
-      "ActivityRecognition",
-      "HealthMetrics",
-      "ConnectivityState",
-      "AppNetworkUsage",
-      "DeviceSettings",
-      "UploadDiagnostics"
+      "AndroidUsageEvents",
+      "AndroidUsageEventsActivityClass",
+      "AndroidDeviceLifecycle",
+      "AndroidUserIdentification",
+      "AndroidUploadDiagnostics",
+      "AndroidSensorAvailability",
+      "AndroidBattery",
+      "AndroidSensorAccelerometer",
+      "AndroidSensorGyroscope",
+      "AndroidSensorMagnetometer",
+      "AndroidSensorGravity",
+      "AndroidSensorLinearAcceleration",
+      "AndroidSensorRotationVector",
+      "AndroidSensorStepCounter",
+      "AndroidSensorLight",
+      "AndroidSensorProximity",
+      "AndroidSensorSignificantMotion",
+      "AndroidSensorTiltDetector",
+      "AndroidSensorScreenOrientation",
+      "AndroidAccessibilityInteraction",
+      "AndroidAudioActivity",
+      "AndroidAudioContent",
+      "AndroidNotificationActivity",
+      "AndroidSleepSegments",
+      "AndroidActivityRecognition",
+      "AndroidHealthConnect",
+      "AndroidConnectivity",
+      "AndroidAppNetworkUsage",
+      "AndroidDeviceSettings",
+      "IosScreenTime",
+      "IosScreenState",
+      "IosMotionActivity",
+      "IosPedometer",
+      "IosBattery",
+      "IosNetworkPath",
+      "IosSoundClassification",
+      "IosUserIdentification",
+      "AppUsageSurvey"
     ],
     "participationStatuses": [
       "ENROLLED",
@@ -911,7 +1681,7 @@
       "families": [
         {
           "family": "android-sensor-data",
-          "collectionModuleId": null,
+          "collectionSource": null,
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.android.AndroidSensorSample",
           "fixtureFiles": [
@@ -927,11 +1697,11 @@
           ],
           "backendHandler": "AndroidSensorDataUploadService",
           "backendTable": "android_sensor_data",
-          "notes": "Spans every active sensor_* hardware module; the per-sample sensor field selects the module, so collectionModuleId is null here."
+          "notes": "Spans every android_sensor_* source; the per-sample sensor field selects the source, so collectionSource is null here."
         },
         {
           "family": "screen-time-usage",
-          "collectionModuleId": null,
+          "collectionSource": "ios_screen_time",
           "payloadSchemaVersion": 1,
           "jvmClass": null,
           "fixtureFiles": [
@@ -949,7 +1719,7 @@
         },
         {
           "family": "screen-time-usage-v2",
-          "collectionModuleId": null,
+          "collectionSource": "ios_screen_time",
           "payloadSchemaVersion": 2,
           "jvmClass": null,
           "fixtureFiles": [
@@ -969,7 +1739,7 @@
         },
         {
           "family": "device-settings",
-          "collectionModuleId": "device_settings",
+          "collectionSource": "android_device_settings",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidDeviceSettingsEvent",
           "fixtureFiles": [
@@ -987,7 +1757,7 @@
         },
         {
           "family": "battery-telemetry",
-          "collectionModuleId": "battery_telemetry",
+          "collectionSource": "android_battery",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.BatterySample",
           "fixtureFiles": [
@@ -1005,7 +1775,7 @@
         },
         {
           "family": "interaction-events",
-          "collectionModuleId": "interaction_events",
+          "collectionSource": "android_accessibility_interaction",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidInteractionEvent",
           "fixtureFiles": [
@@ -1023,7 +1793,7 @@
         },
         {
           "family": "app-audio-activity",
-          "collectionModuleId": "audio_activity",
+          "collectionSource": "android_audio_activity",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidAudioActivityEvent",
           "fixtureFiles": [
@@ -1041,7 +1811,7 @@
         },
         {
           "family": "app-audio-content",
-          "collectionModuleId": "audio_content",
+          "collectionSource": "android_audio_content",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidAudioContentEvent",
           "fixtureFiles": [
@@ -1058,7 +1828,7 @@
         },
         {
           "family": "notification-activity",
-          "collectionModuleId": "notification_activity",
+          "collectionSource": "android_notification_activity",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidNotificationActivityEvent",
           "fixtureFiles": [
@@ -1075,7 +1845,7 @@
         },
         {
           "family": "sleep-events",
-          "collectionModuleId": "sleep",
+          "collectionSource": "android_sleep_segments",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidSleepEvent",
           "fixtureFiles": [
@@ -1093,7 +1863,7 @@
         },
         {
           "family": "activity-recognition",
-          "collectionModuleId": "activity_recognition",
+          "collectionSource": "android_activity_recognition",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidActivityRecognitionEvent",
           "fixtureFiles": [
@@ -1110,7 +1880,7 @@
         },
         {
           "family": "health-metrics",
-          "collectionModuleId": "health_connect",
+          "collectionSource": "android_health_connect",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidHealthMetricEvent",
           "fixtureFiles": [
@@ -1128,7 +1898,7 @@
         },
         {
           "family": "connectivity-state",
-          "collectionModuleId": "connectivity_state",
+          "collectionSource": "android_connectivity",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidConnectivityStateEvent",
           "fixtureFiles": [
@@ -1145,7 +1915,7 @@
         },
         {
           "family": "app-network-usage",
-          "collectionModuleId": "app_network_usage",
+          "collectionSource": "android_app_network_usage",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.AndroidAppNetworkUsageEvent",
           "fixtureFiles": [
@@ -1163,7 +1933,7 @@
         },
         {
           "family": "ios-device",
-          "collectionModuleId": null,
+          "collectionSource": null,
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.sources.IOSDevice",
           "fixtureFiles": [
@@ -1179,13 +1949,146 @@
           "backendHandler": "EnrollmentService",
           "backendTable": "DEVICES",
           "notes": "Polymorphic SourceDevice: the wire payload must carry the Jackson @class discriminator com.openlattice.chronicle.sources.IOSDevice."
+        },
+        {
+          "family": "ios-screen-state",
+          "collectionSource": "ios_screen_state",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosScreenStateEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-screen-state/valid.json",
+            "fixtures/payloads/ios-screen-state/invalid-lock-row-with-display-state.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosScreenStateUploadService",
+          "backendTable": "ios_screen_state_events",
+          "notes": "POST v4 .../ios/screen-state; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-motion-activity",
+          "collectionSource": "ios_motion_activity",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosMotionActivitySample",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-motion-activity/valid.json",
+            "fixtures/payloads/ios-motion-activity/invalid-confidence.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosMotionActivityUploadService",
+          "backendTable": "ios_motion_activity",
+          "notes": "POST v4 .../ios/motion-activity; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-pedometer",
+          "collectionSource": "ios_pedometer",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosPedometerBin",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-pedometer/valid.json",
+            "fixtures/payloads/ios-pedometer/invalid-bin-ends-before-start.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosPedometerUploadService",
+          "backendTable": "ios_pedometer",
+          "notes": "POST v4 .../ios/pedometer; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-battery",
+          "collectionSource": "ios_battery",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosBatteryEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-battery/valid.json",
+            "fixtures/payloads/ios-battery/invalid-level-above-one.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosBatteryUploadService",
+          "backendTable": "ios_battery",
+          "notes": "POST v4 .../ios/battery; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-network-path",
+          "collectionSource": "ios_network_path",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosNetworkPathEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-network-path/valid.json",
+            "fixtures/payloads/ios-network-path/invalid-interface.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosNetworkPathUploadService",
+          "backendTable": "ios_network_path_events",
+          "notes": "POST v4 .../ios/network-path; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-sound-classification",
+          "collectionSource": "ios_sound_classification",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosSoundClassificationWindow",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-sound-classification/valid.json",
+            "fixtures/payloads/ios-sound-classification/invalid-confidence-above-one.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosSoundClassificationUploadService",
+          "backendTable": "ios_sound_classification",
+          "notes": "POST v4 .../ios/sound-classification; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "ios-user-identification",
+          "collectionSource": "ios_user_identification",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosUserIdentificationPrompt",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-user-identification/valid.json",
+            "fixtures/payloads/ios-user-identification/invalid-answered-without-time.json"
+          ],
+          "timeSemantics": "recordedAt and every other time: OffsetDateTime, ISO-8601 with the device's UTC offset as captured; zone carries the device's IANA zone id as captured",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "IosUserIdentificationUploadService",
+          "backendTable": "ios_user_identification",
+          "notes": "POST v4 .../ios/user-identification; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
         }
       ]
     }
   },
   "compatibility": {
-    "unknownCollectionModuleIds": "Consumers that support tolerant settings decode should ignore unknown module ids.",
-    "inactiveCollectionModuleIds": "Inactive ids are decode-compatible and must not be offered as active collection modules.",
+    "unknownCollectionSources": "Device readers ignore a source id they do not know; a settings write that names an id outside its platform section, or an option the source does not accept, is refused.",
+    "inactiveCollectionSources": "Reserved ids name a platform API no collector implements; they are never offered or enabled.",
     "generatedConsumers": "Generated consumers must preserve unknown-value handling appropriate to their platform boundary."
   }
 }

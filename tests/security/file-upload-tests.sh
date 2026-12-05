@@ -12,7 +12,7 @@ BASE_URL="${BASE_URL:-http://localhost:40320}"
 : "${TEST_RANDOM_DEVICE_ID:?Set TEST_RANDOM_DEVICE_ID to the enrolled fixture device}"
 
 UPLOAD_BASE="${BASE_URL%/}/chronicle/v4/study/${TEST_STUDY_ID}/participant"
-UPLOAD_ENDPOINT="${UPLOAD_BASE}/${TEST_PARTICIPANT_ID}/android/sensors"
+UPLOAD_ENDPOINT="${UPLOAD_BASE}/${TEST_PARTICIPANT_ID}/android/sensors/receipt"
 bad_request=400
 payload_too_large=413
 forbidden=403
@@ -104,7 +104,7 @@ expect_rejection "Binary data with JSON content-type" "$http_code" "$status_only
 # Test 5: Path Traversal in participantId
 log_header "Test 5: Path Traversal in participantId"
 traversal_id="..%2F..%2F..%2Fetc%2Fpasswd"
-http_code=$(post_upload "${UPLOAD_BASE}/${traversal_id}/android/sensors" --data-binary '[]') || http_code=$transport_error
+http_code=$(post_upload "${UPLOAD_BASE}/${traversal_id}/android/sensors/receipt" --data-binary '[]') || http_code=$transport_error
 expect_rejection "Path traversal in participantId" "$http_code" "$status_only" "$bad_request" "$forbidden"
 
 # Test 6: Null Bytes in Input

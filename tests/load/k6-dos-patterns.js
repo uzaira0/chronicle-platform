@@ -193,12 +193,13 @@ export function paginationAbuse() {
 // ---------------------------------------------------------------------------
 export function jsonDepthBomb() {
   if (!__ENV.API_KEY || !__ENV.TEST_RANDOM_DEVICE_ID) throw new Error('An enrolled synthetic device is required');
-  const url = `${BASE_URL}/chronicle/v4/study/${STUDY_ID}/participant/${PID}/android/sensors`;
+  const url = `${BASE_URL}/chronicle/v4/study/${STUDY_ID}/participant/${PID}/android/sensors/receipt`;
   // Device credentials only: the server refuses an API key sent with a bearer token (mixed credentials).
   const deviceHeaders = { 'Content-Type': 'application/json',
     [MOBILE_HEADERS.apiKey]: __ENV.API_KEY, [MOBILE_HEADERS.randomDeviceId]: __ENV.TEST_RANDOM_DEVICE_ID };
   const control = http.post(url, '[]', { headers: deviceHeaders });
-  if (!check(control, { 'depth control accepted': (r) => r.status === 200 && r.json() === 0 })) {
+  if (!check(control, { 'depth control accepted': (r) => r.status === 200 && Array.isArray(r.json().acceptedIds)
+      && r.json().acceptedIds.length === 0 })) {
     throw new Error('Depth probe has no successful upload control');
   }
   const payload = generateNestedJSON(UPLOAD_PROBE.maxNestingDepth + 1);

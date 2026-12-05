@@ -72,14 +72,14 @@ class RouteProbeInputsTest(unittest.TestCase):
 
     def test_required_query_arrays_and_dates_use_fixture_values(self):
         path = '/chronicle/v3/study/{studyId}/participants/data'
-        fixtures = self.fixtures | {'query': {'dataType': 'UsageEvents', 'participantId': ['probe-participant'],
+        fixtures = self.fixtures | {'query': {'dataType': 'AndroidUsageEvents', 'participantId': ['probe-participant'],
                                              'startDate': '2026-01-01T00:00:00Z', 'endDate': '2026-01-02T00:00:00Z'}}
         result = inputs.request_inputs(self.document, path, 'GET', fixtures)
         self.assertIn(('participantId', 'probe-participant'), result['query'])
-        self.assertIn(('dataType', 'UsageEvents'), result['query'])
+        self.assertIn(('dataType', 'AndroidUsageEvents'), result['query'])
 
     def test_form_exports_reuse_real_schema_and_fixture_participant(self):
-        fixtures = self.fixtures | {'body': {'dataType': 'UsageEvents', 'participantId': ['probe-participant']}}
+        fixtures = self.fixtures | {'body': {'dataType': 'AndroidUsageEvents', 'participantId': ['probe-participant']}}
         result = inputs.request_inputs(self.document, '/chronicle/v3/study/{studyId}/participants/data', 'POST', fixtures)
         self.assertEqual(fixtures['body'], result['form'])
         self.assertNotIn('json', result)

@@ -1,10 +1,10 @@
 // ruleid: frontend-consent-history-membership
-const accepted = entry.acknowledgedModules.includes(module);
+const accepted = entry.acknowledgedSources.includes(source);
 // ruleid: frontend-consent-history-membership
-const current = older.acknowledgedModules.some(id => id === module);
+const current = older.acknowledgedSources.some(id => id === source);
 
 // ok: frontend-consent-history-membership
-const accepted = snapshot.currentConsentedModules.includes(module);
+const accepted = snapshot.currentConsentedSources.includes(source);
 
 
 

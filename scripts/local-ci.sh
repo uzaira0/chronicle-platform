@@ -146,10 +146,7 @@ Environment:
                         this directory.
   API_KEY, TEST_STUDY_ID, TEST_PARTICIPANT_ID, TEST_RANDOM_DEVICE_ID
                         Enrolled sensor fixture required by http-security and http-smoke-stack
-  BASE_URL, AUTH_TOKEN, MOBILE_SIGNING_SECRET
-                        Fixture URL, researcher bearer and legacy HMAC secret for http-security
-  HMAC_TEST_PATH, MOBILE_ENROLLMENT_BODY
-                        Valid legacy enrollment fixture for the strict HMAC live probe
+  BASE_URL, AUTH_TOKEN  Fixture URL and researcher bearer for http-security
   CHRONICLE_DIFF_BASE   Optional root Git base for diff-coverage and migration-lint
   CHRONICLE_DUPLICATION_UPDATE_BASELINE=1
                         Regenerate the baseline with the duplication job (pinned PMD)
@@ -1473,7 +1470,6 @@ write_ci_smoke_tls() {
   printf '%s' 'ci-smoke-test-jwt-secret-not-for-production' > "$secrets_dir/jwt_secret"
   printf '%s' 'ci-hz-server' > "$secrets_dir/hazelcast_server_password"
   printf '%s' 'ci-hz-client' > "$secrets_dir/hazelcast_client_password"
-  printf '%s' 'ci-mobile-signing-secret-not-for-production-32-bytes' > "$secrets_dir/mobile_signing_secret"
   printf '%s' 'ci-metrics-password-not-for-production-32-bytes' > "$secrets_dir/chronicle_security_metrics_password"
   mkdir -p "$certs_dir/ca" "$certs_dir/server"
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
@@ -1539,7 +1535,6 @@ JWT_SECRET=ci-smoke-test-jwt-secret-not-for-production
 CHRONICLE_INTERNAL_WEB_SECRET=ci-smoke-test-internal-web-secret-not-for-production-32-bytes
 HAZELCAST_SERVER_PASSWORD=ci-hz-server
 HAZELCAST_CLIENT_PASSWORD=ci-hz-client
-MOBILE_SIGNING_SECRET=ci-mobile-signing-secret-not-for-production-32-bytes
 CROWDSEC_BOUNCER_API_KEY=ci-crowdsec-key
 GRAFANA_ADMIN_PASSWORD=ci-grafana-admin-not-for-production
 CHRONICLE_SECURITY_COOKIE_SECURE=true
@@ -1611,8 +1606,6 @@ secrets:
     file: "$secrets_dir/hazelcast_server_password"
   hazelcast_client_password:
     file: "$secrets_dir/hazelcast_client_password"
-  mobile_signing_secret:
-    file: "$secrets_dir/mobile_signing_secret"
   chronicle_security_metrics_password:
     file: "$secrets_dir/chronicle_security_metrics_password"
 EOF
@@ -1731,7 +1724,7 @@ run_ci_smoke_stack() {
     sleep 5
   done
 
-  MOBILE_SIGNING_SECRET=$(<"$secrets_dir/mobile_signing_secret") run_http_smoke_probes "$backend_url" "$frontend_url"
+  run_http_smoke_probes "$backend_url" "$frontend_url"
 }
 
 run_http_smoke_probes() {
@@ -1861,10 +1854,10 @@ job_android_instrumented() {
 job_ios_verify() {
   require_cmd python3
   require_cmd xcodebuild "run on macOS with Xcode installed"
-  require_cmd rg "install ripgrep (brew install ripgrep)"
   log "iOS generated contract freshness"
-  (cd "$ROOT_DIR/chronicle-ios" && python3 scripts/generate-ios-contracts.py --check)
-  log "iOS simulator test suite (no-AWS harness; physical-device checks skipped)"
+  (cd "$ROOT_DIR/chronicle-ios" && python3 scripts/generate-ios-contracts.py --check) || return $?
+  [[ "${RUN_SIMULATOR_TESTS:-1}" == 1 ]] || return 0
+  log "iOS App Store and research simulator tests"
   local destination="${SIMULATOR_DESTINATION:-}"
   if [[ -z "$destination" ]]; then
     # Pick any available iPhone simulator: runner images and dev machines ship
@@ -1877,13 +1870,10 @@ job_ios_verify() {
     fi
     destination="platform=iOS Simulator,name=$sim_name"
   fi
-  local tls_probe=()
-  if [[ "${RUN_SIMULATOR_TESTS:-1}" == 1 ]]; then
-    tls_probe=(python3 "$ROOT_DIR/tests/check-mobile-upload-tls.py")
-  fi
-  RUN_PHYSICAL_DEVICE=0 SIMULATOR_DESTINATION="$destination" \
-    REPORT_DIR="$ROOT_DIR/chronicle-ios/build/ios-no-aws" \
-    "${tls_probe[@]}" "$ROOT_DIR/chronicle-ios/scripts/ios-no-aws-verify.sh"
+  local -a sim_test=(xcodebuild -project "$ROOT_DIR/chronicle-ios/chronicle.xcodeproj"
+    -destination "$destination" -parallel-testing-enabled NO)
+  python3 "$ROOT_DIR/tests/check-mobile-upload-tls.py" "${sim_test[@]}" -scheme chronicle test || return $?
+  "${sim_test[@]}" -scheme chronicle-research test
 }
 
 job_gitleaks() {

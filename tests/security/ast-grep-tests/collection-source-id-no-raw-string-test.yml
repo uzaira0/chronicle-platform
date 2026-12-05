@@ -1,0 +1,10 @@
+id: collection-source-id-no-raw-string
+valid:
+- "fun f() {\n  val id = AndroidCollectionSource.USAGE_EVENTS.id\n}\n"
+- "fun f() {\n  val id = IosCollectionSource.BATTERY.id\n}\n"
+- "fun f() {\n  schedule(label = \"android_usage_events\")\n}\n"
+- "fun f() {\n  val id = \"usage_events\"\n}\n"
+invalid:
+- "fun f() {\n  val id = \"android_usage_events\"\n}\n"
+- "fun f() {\n  send(\"android_sensor_accelerometer\")\n}\n"
+- "fun f() {\n  send(\"ios_battery\")\n}\n"

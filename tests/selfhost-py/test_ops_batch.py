@@ -410,7 +410,7 @@ route = args[-1].removeprefix(os.environ['BASE_URL'] + '/chronicle/v3/')
 if route.endswith('/participants'):
     assert 'Authorization: Bearer A-only' in headers
     print(os.environ['STATUS_A'] if route.startswith('study/study-a/') else os.environ['STATUS_B'], end='')
-elif route in ('study/study-b/participants/data?dataType=UsageEvents&participantId=participant-b&responseType=csv',
+elif route in ('study/study-b/participants/data?dataType=AndroidUsageEvents&participantId=participant-b&responseType=csv',
                'study/study-b/participants/purge'):
     if 'Authorization: Bearer A-only' not in headers:
         print('401', end='')

@@ -5,9 +5,9 @@ Surfaces compared:
   0. OpenAPI -> chronicle-api/chronicle.yaml component enums
   1. LinkML  -> generated/domain-contracts/chronicle-domain-contracts.json (root)
   3. Web     -> chronicle-web/src/modern/generated/chronicle-contracts.ts (tuples)
-  4. Android -> no local redefinition of the canonical enums; every module id
-                referenced as a CollectionModuleId constant, not a raw literal
-  5. The tests/security/ast-grep raw-module-id rule must cover every module id
+  4. Android -> no local redefinition of the canonical enums; every collection source id
+                referenced as an AndroidCollectionSource or IosCollectionSource constant, not a raw literal
+  5. The tests/security/ast-grep raw-source-id rule must cover every source id of both platforms
 
 Exit 1 on any drift. Called from tests/security/domain-contract-guardrails.sh.
 """
@@ -23,12 +23,22 @@ ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().pare
 
 LINKML = ROOT / "generated/domain-contracts/chronicle-domain-contracts.json"
 WEB_TS = ROOT / "chronicle-web/src/modern/generated/chronicle-contracts.ts"
-ASTG_RULE = ROOT / "tests/security/ast-grep/collection-module-id-no-raw-string.yml"
+ASTG_RULE = ROOT / "tests/security/ast-grep/collection-source-id-no-raw-string.yml"
 ANDROID = ROOT / "chronicle"
 
 # canonical json key -> web tuple export name
 TUPLES = {
-    "activeCollectionModuleIds": None,  # derived below, compared against COLLECTION_MODULE_IDS
+    "collectionPlatforms": "COLLECTION_PLATFORMS",
+    "activeAndroidCollectionSources": "ACTIVE_ANDROID_COLLECTION_SOURCES",
+    "consentGatedAndroidCollectionSources": "CONSENT_GATED_ANDROID_COLLECTION_SOURCES",
+    "defaultEnabledAndroidCollectionSources": "DEFAULT_ENABLED_ANDROID_COLLECTION_SOURCES",
+    "intervalGatedAndroidCollectionSources": "INTERVAL_GATED_ANDROID_COLLECTION_SOURCES",
+    "deviceDependentAndroidCollectionSources": "DEVICE_DEPENDENT_ANDROID_COLLECTION_SOURCES",
+    "activeIosCollectionSources": "ACTIVE_IOS_COLLECTION_SOURCES",
+    "consentGatedIosCollectionSources": "CONSENT_GATED_IOS_COLLECTION_SOURCES",
+    "defaultEnabledIosCollectionSources": "DEFAULT_ENABLED_IOS_COLLECTION_SOURCES",
+    "intervalGatedIosCollectionSources": "INTERVAL_GATED_IOS_COLLECTION_SOURCES",
+    "deviceDependentIosCollectionSources": "DEVICE_DEPENDENT_IOS_COLLECTION_SOURCES",
     "studyFeatures": "STUDY_FEATURES",
     "participantDataTypes": "PARTICIPANT_DATA_TYPES",
     "participationStatuses": "PARTICIPATION_STATUSES",
@@ -39,9 +49,12 @@ TUPLES = {
     "participantFormKinds": "PARTICIPANT_FORM_KINDS",
     "uploadTypes": "UPLOAD_TYPES",
     "androidSensorTypes": "ANDROID_SENSOR_TYPES",
-    "intervalGatedCollectionModuleIds": "INTERVAL_GATED_COLLECTION_MODULE_IDS",
-    "consentGatedCollectionModuleIds": "CONSENT_GATED_COLLECTION_MODULE_IDS",
-    "playStoreBuildCollectionModuleIds": "PLAY_STORE_BUILD_COLLECTION_MODULE_IDS",
+}
+
+# canonical json key -> web record export name ({build: [source ids]})
+RECORDS = {
+    "androidFlavoursSources": "ANDROID_FLAVOURS_SOURCES",
+    "iosBuildsSources": "IOS_BUILDS_SOURCES",
 }
 
 failures: list[str] = []
@@ -53,6 +66,15 @@ def ts_tuple(text: str, name: str) -> list[str]:
         failures.append(f"chronicle-web generated contracts export no {name}")
         return []
     return re.findall(r"'([^']+)'", m.group(1))
+
+
+def ts_record(text: str, name: str) -> dict[str, list[str]]:
+    m = re.search(rf"export const {name} = \{{(.*?)\}} as const", text, re.DOTALL)
+    if not m:
+        failures.append(f"chronicle-web generated contracts export no {name}")
+        return {}
+    return {key: re.findall(r"'([^']+)'", values)
+            for key, values in re.findall(r"^\s*(\w+): \[(.*?)\],?$", m.group(1), re.MULTILINE)}
 
 
 def server_assigned_issue_codes(root):
@@ -118,21 +140,29 @@ def check_upload_diagnostics(root, spec):
                 failures.append(f"upload diagnostics {consumer} {field}: missing {sorted(expected - values)}, extra {sorted(values - expected)}")
 
 
-def check_mirrors(linkml, web, module_ids):
+def check_mirrors(linkml, web, source_ids):
     # 1 vs 3 -- canonical sets against the web's generated tuples.
-    if ts_tuple(web, "COLLECTION_MODULE_IDS") != module_ids:
-        failures.append("web COLLECTION_MODULE_IDS != contract collectionModules")
+    for platform, export in (("android", "ANDROID_COLLECTION_SOURCES"), ("ios", "IOS_COLLECTION_SOURCES")):
+        if ts_tuple(web, export) != source_ids[platform]:
+            failures.append(f"web {export} != contract {platform}CollectionSources")
     for key, export in TUPLES.items():
-        if export and ts_tuple(web, export) != linkml[key]:
+        if ts_tuple(web, export) != linkml[key]:
+            failures.append(f"web {export} != contract {key}")
+    for key, export in RECORDS.items():
+        if ts_record(web, export) != linkml[key]:
             failures.append(f"web {export} != contract {key}")
 
 
 
-def check_openapi(linkml, spec, module_ids):
+def check_openapi(linkml, spec, source_ids):
     # 1 vs OpenAPI -- the published spec (source of chronicle-api.generated.ts and the
     #      payload contracts) must carry the same enum members.
     for schema, canon in (
-        ("CollectionModuleId", module_ids),
+        ("AndroidCollectionSource", source_ids["android"]),
+        ("IosCollectionSource", source_ids["ios"]),
+        ("CollectionPlatform", linkml["collectionPlatforms"]),
+        ("AndroidFlavour", list(linkml["androidFlavoursSources"])),
+        ("IosBuild", list(linkml["iosBuildsSources"])),
         ("CollectionConsentTrigger", linkml["consentTriggers"]),
         ("ParticipationStatus", linkml["participationStatuses"]),
         ("ApiKeyScope", linkml["apiKeyScopes"]),
@@ -168,9 +198,10 @@ def check_openapi(linkml, spec, module_ids):
 
 
 
-def check_android(module_ids):
+def check_android(source_ids):
     # 4 -- Android must not redefine a canonical enum.
-    canonical = ("CollectionModuleId", "StudyFeature",
+    canonical = ("AndroidCollectionSource", "IosCollectionSource", "CollectionSource", "CollectionPlatform",
+                 "AndroidFlavour", "CollectionSourceOption", "StudyFeature",
                  "CollectionPrivacyClass", "ConsentTrigger", "StudyLifecycleStatus",
                  "ApiKeyScope", "ParticipantFormKind", "UploadType")
     for kt in ANDROID.rglob("*.kt"):
@@ -181,14 +212,15 @@ def check_android(module_ids):
             if re.search(rf"\benum class {sym}\b", text):
                 failures.append(f"Android redefines canonical enum {sym}: {kt.relative_to(ROOT)}")
 
-    # 5 -- the raw-literal guardrail must name every module id, and no production
-    #      Android collection source may carry a module id as a bare string.
+    # 5 -- the raw-literal guardrail must name every source id, and no production
+    #      Android collection code may carry a source id as a bare string.
+    all_ids = source_ids["android"] + source_ids["ios"]
     rule = ASTG_RULE.read_text()
     covered = set(re.findall(r"pattern: '\"([a-z_]+)\"'", rule))
-    uncovered = sorted(set(module_ids) - covered)
+    uncovered = sorted(set(all_ids) - covered)
     if uncovered:
-        failures.append(f"ast-grep raw-module-id rule does not cover: {', '.join(uncovered)}")
-    literal = re.compile('"(' + "|".join(re.escape(i) for i in module_ids) + ')"')
+        failures.append(f"ast-grep raw-source-id rule does not cover: {', '.join(uncovered)}")
+    literal = re.compile('"(' + "|".join(re.escape(i) for i in all_ids) + ')"')
     for kt in ANDROID.rglob("*.kt"):
         parts = str(kt)
         if "/build/" in parts or "/test/" in parts or "/androidTest" in parts:
@@ -206,8 +238,8 @@ def check_android(module_ids):
             m = literal.search(code)
             if m:
                 failures.append(
-                    f"raw module-id literal {m.group(0)} at {kt.relative_to(ROOT)}:{n}"
-                    " -- use CollectionModuleId.<CONST>.id"
+                    f"raw source-id literal {m.group(0)} at {kt.relative_to(ROOT)}:{n}"
+                    " -- use AndroidCollectionSource.<CONST>.id or IosCollectionSource.<CONST>.id"
                 )
 
 
@@ -300,15 +332,16 @@ def main() -> int:
     import yaml
     linkml = json.loads(LINKML.read_text())["contracts"]
     web = WEB_TS.read_text()
-    module_ids = [module["id"] for module in linkml["collectionModules"]]
-    check_mirrors(linkml, web, module_ids)
+    source_ids = {platform: [source["id"] for source in linkml[f"{platform}CollectionSources"]]
+                  for platform in linkml["collectionPlatforms"]}
+    check_mirrors(linkml, web, source_ids)
     document = yaml.safe_load((ROOT / "chronicle-api/chronicle.yaml").read_text())
     spec = document["components"]["schemas"]
-    check_openapi(linkml, spec, module_ids)
+    check_openapi(linkml, spec, source_ids)
     check_numeric_units(spec)
     check_typed_bodies(document["paths"], spec)
     check_api_literal_unions((ROOT / "chronicle-web/src/modern/state/study-operations-api.ts").read_text())
-    check_android(module_ids)
+    check_android(source_ids)
     check_web_request_paths(document["paths"])
 
     for f in failures:

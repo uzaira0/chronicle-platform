@@ -123,7 +123,7 @@ log "--- Test 4: Unauthorized Export Download ---"
 if [[ -z "$AUTH_TOKEN" || -z "$STUDY_B" || -z "$PARTICIPANT_ID" ]]; then
     fail "Test 4: provide AUTH_TOKEN, STUDY_B and its PARTICIPANT_ID"
 else
-    download="${BASE_URL}/chronicle/v3/study/${STUDY_B}/participants/data?dataType=UsageEvents&participantId=${PARTICIPANT_ID}&responseType=csv"
+    download="${BASE_URL}/chronicle/v3/study/${STUDY_B}/participants/data?dataType=AndroidUsageEvents&participantId=${PARTICIPANT_ID}&responseType=csv"
     status=$(http_status GET "$download")
     assert_status "Test 4a: Export download with no auth token" "$status" "401" "403"
     status=$(printf 'header = "Authorization: Bearer invalid.token.value"\n' | http_status GET "$download" --config -)

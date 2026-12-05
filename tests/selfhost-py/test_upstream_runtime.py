@@ -794,19 +794,27 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     sent.append(request.url.rsplit('/', 1)[-1])
                     if request.url.endswith('/enroll'):
                         return enrolled_key if not isinstance(enrolled_key, str) else {'apiKey': enrolled_key}
-                    return len(request.body) if acknowledged is None else acknowledged
+                    if acknowledged is not None:
+                        return acknowledged
+                    return {'acceptedIds': [row['id'] for row in request.body], 'discardedIds': [], 'settingsVersion': 1}
                 return send
             verify_canary(canary.path, public, replay())
-            self.assertEqual(['enroll', 'collection-ack', 'sensors'], sent)
+            self.assertEqual(['enroll', 'collection-ack', 'receipt'], sent)
             for case, send, message in (('rotated device key', replay('another-key'), 'did not replay its device credential'),
                                         ('enrollment error body', replay(['error']), 'did not replay its device credential'),
-                                        ('partial upload', replay(acknowledged=0), 'did not acknowledge its batch')):
+                                        ('partial upload', replay(acknowledged={'acceptedIds': [], 'discardedIds': []}),
+                                         'did not acknowledge its batch'),
+                                        ('discarded row', replay(acknowledged={'acceptedIds': [document['upload']['body'][0]['id']],
+                                                                               'discardedIds': ['other']}),
+                                         'did not acknowledge its batch'),
+                                        ('count reply', replay(acknowledged=1), 'did not acknowledge its batch')):
                 with self.subTest(case), self.assertRaisesRegex(ValueError, message):
                     verify_canary(canary.path, public, send)
             base = document['upload']['url'].rsplit('/participant/', 1)[0]
             for case, change, message in (
                     ('foreign origin', {'enrollment': dict(document['enrollment'], url=document['enrollment']['url'].replace(public, 'https://other.example'))}, 'synthetic mobile identities'),
-                    ('real participant', {'upload': dict(document['upload'], url=base + '/participant/P-0042/android/sensors')}, 'synthetic mobile identities'),
+                    ('real participant', {'upload': dict(document['upload'], url=base + '/participant/P-0042/android/sensors/receipt')}, 'synthetic mobile identities'),
+                    ('plain sensor route', {'upload': dict(document['upload'], url=document['upload']['url'].removesuffix('/receipt'))}, 'synthetic mobile identities'),
                     ('query string', {'upload': dict(document['upload'], url=document['upload']['url'] + '?debug=1')}, 'synthetic mobile identities'),
                     ('numeric header', {'upload': dict(document['upload'], headers={'X-Api-Key': 7})}, 'invalid synthetic request'),
                     ('empty batch', {'upload': dict(document['upload'], body=[])}, 'did not acknowledge its batch')):

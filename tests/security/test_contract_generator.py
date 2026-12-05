@@ -15,25 +15,48 @@ contracts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(contracts)
 
 
+def with_spec(document, call):
+    """Run call() with the generator reading document as chronicle.yaml."""
+    scratch = ROOT / 'build/operator-test-runs'
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
+        source = Path(directory) / 'contract.yaml'
+        source.write_text(yaml.safe_dump(document))
+        with patch.object(contracts, 'OPENAPI_PATH', source):
+            return call()
+
+
+def source_body(schema, platform, identifier):
+    return schema['enums'][contracts.COLLECTION_PLATFORMS[platform]]['permissible_values'][identifier]
+
+
 class ContractGeneratorTest(unittest.TestCase):
     def test_acknowledgment_generated_limit_uses_the_utf16_owner(self):
         document = yaml.safe_load(contracts.OPENAPI_PATH.read_text())
-        field = document['components']['schemas']['CollectionAcknowledgment']['properties']['appVersion']
-        self.assertEqual(64, field['x-maxLengthUtf16'])
-        field['x-maxLengthUtf16'] = 65
-        scratch = ROOT / 'build/operator-test-runs'
-        scratch.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=scratch) as directory:
-            source = Path(directory) / 'contract.yaml'
-            source.write_text(yaml.safe_dump(document))
-            with patch.object(contracts, 'OPENAPI_PATH', source):
-                outputs = contracts.api_constraint_outputs()
+        schemas = document['components']['schemas']
+        for name in ('AndroidCollectionAcknowledgment', 'IosCollectionAcknowledgment'):
+            field = schemas[name]['properties']['appVersion']
+            self.assertEqual(64, field['x-maxLengthUtf16'])
+            field['x-maxLengthUtf16'] = 65
+        outputs = with_spec(document, lambda: contracts.api_constraint_outputs(contracts.load_schema()))
         target = ROOT / 'chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/CollectionAcknowledgmentConstraints.kt'
         self.assertIn('public const val MAX_APP_VERSION_UTF16_LENGTH: Int = 65', outputs[target])
 
+    def test_acknowledgments_of_both_platforms_bound_app_version_alike(self):
+        document = yaml.safe_load(contracts.OPENAPI_PATH.read_text())
+        document['components']['schemas']['IosCollectionAcknowledgment']['properties']['appVersion']['x-maxLengthUtf16'] = 65
+        with self.assertRaisesRegex(ValueError, 'bound appVersion alike'):
+            with_spec(document, lambda: contracts.api_constraint_outputs(contracts.load_schema()))
+
+    def test_every_ios_record_reuses_the_producer_version_constraint(self):
+        document = yaml.safe_load(contracts.OPENAPI_PATH.read_text())
+        document['components']['schemas']['IosPedometerBin']['properties']['producerVersion'] = {'type': 'string'}
+        with self.assertRaisesRegex(ValueError, 'IosPedometerBin.producerVersion'):
+            with_spec(document, lambda: contracts.api_constraint_outputs(contracts.load_schema()))
+
     def test_producer_version_bounds_are_generated_from_the_openapi_owner(self):
         self.assertTrue(hasattr(contracts, 'api_constraint_outputs'))
-        output = contracts.api_constraint_outputs()
+        output = contracts.api_constraint_outputs(contracts.load_schema())
         target = ROOT / 'chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ProducerVersionConstraints.kt'
         self.assertIn(target, output)
         self.assertIn('public const val MAX_LENGTH: Int = 64', output[target])
@@ -51,6 +74,68 @@ class ContractGeneratorTest(unittest.TestCase):
             self.assertIsNone(re.fullmatch(pattern, chr(codepoint)))
         for value in ('v1.2.3', '\u001c', '\u200b', '\ufeff', ' \U0001f642 '):
             self.assertIsNotNone(re.fullmatch(pattern, value))
+
+    def test_collection_sources_are_one_generated_catalog_per_platform(self):
+        sources = contracts.all_collection_sources(contracts.load_schema())
+        ids = [source['id'] for source in sources]
+        self.assertEqual(len(ids), len(set(ids)))
+        for source in sources:
+            self.assertTrue(source['id'].startswith(source['platform'] + '_'), source['id'])
+        ios = {source['id']: source for source in sources if source['platform'] == 'ios'}
+        self.assertEqual(['ios_screen_time'], [i for i, source in ios.items() if 'app_store' in source['builds']])
+        self.assertFalse(ios['ios_healthkit']['active'])
+
+    def test_collection_source_contract_rejects_planted_drift(self):
+        """Each mutation breaks one rule the source contract promises; the validator must name it."""
+        def ontology(mutate):
+            def run():
+                schema = contracts.load_schema()
+                mutate(schema)
+                contracts.all_collection_sources(schema)
+            return run
+
+        def spec(mutate):
+            document = yaml.safe_load(contracts.OPENAPI_PATH.read_text())
+            mutate(document)
+            return lambda: with_spec(document, lambda: contracts.all_collection_sources(contracts.load_schema()))
+
+        ios_battery_path = '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/battery'
+        cases = [
+            ('OpenAPI has no POST ' + re.escape(ios_battery_path),
+             spec(lambda d: d['paths'].pop(ios_battery_path))),
+            ('does not take IosBatteryEvent',
+             spec(lambda d: d['paths'][ios_battery_path]['post']['requestBody']['content']['application/json']
+                  ['schema']['items'].update({'$ref': '#/components/schemas/IosPedometerBin'}))),
+            ('is a device upload no collection source owns',
+             spec(lambda d: d['paths'].update({'/chronicle/v4/study/{studyId}/participant/{participantId}/ios/extra':
+                                              d['paths'][ios_battery_path]}))),
+            ('OpenAPI IosCollectionSource enum must equal',
+             spec(lambda d: d['components']['schemas']['IosCollectionSource']['enum'].reverse())),
+            ('OpenAPI IosSourceSetting properties',
+             spec(lambda d: d['components']['schemas']['IosSourceSetting']['properties'].pop('keepRunningWithLocation'))),
+            ('is never enabled implicitly',
+             ontology(lambda s: source_body(s, 'ios', 'ios_sound_classification')['annotations']
+                      .update({'defaultEnabled': {'value': 'true'}}))),
+            ('ios_battery: a source the App Store build does not collect is off by default',
+             ontology(lambda s: source_body(s, 'ios', 'ios_battery')['annotations']
+                      .update({'defaultEnabled': {'value': 'true'}}))),
+            ('option sensorPolicy is not a ios CollectionSourceOption',
+             ontology(lambda s: source_body(s, 'ios', 'ios_pedometer')['annotations']['options']
+                      .update({'value': ['pedometerPolicy', 'sensorPolicy']}))),
+            ('a reserved source has no upload',
+             ontology(lambda s: source_body(s, 'ios', 'ios_healthkit')['annotations']
+                      .update({'builds': {'value': ['research']}}))),
+            ('an id must start with ios_',
+             ontology(lambda s: s['enums']['IosCollectionSource']['permissible_values'].update(
+                 {'battery_ios': source_body(s, 'ios', 'ios_battery')}))),
+            ('collectionCadence is accepted exactly by interval-gated sources',
+             ontology(lambda s: source_body(s, 'android', 'android_battery')['annotations']
+                      .update({'intervalGated': {'value': 'false'}}))),
+        ]
+        for message, run in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    run()
 
     def test_generated_document_title_uses_sentence_case(self):
         title = contracts.render_markdown(contracts.load_schema()).splitlines()[0]

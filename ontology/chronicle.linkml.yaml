@@ -68,15 +68,6 @@ constants:
   REVIEWER_SECRET_HEADER:
     value: X-Chronicle-Reviewer-Secret
     description: Store-reviewer enrollment credential.
-  SIGNATURE_HEADER:
-    value: X-Chronicle-Signature
-    description: HMAC signature of a mobile request.
-  SIGNATURE_TIMESTAMP_HEADER:
-    value: X-Chronicle-Timestamp
-    description: Signing time of a mobile request.
-  SIGNATURE_NONCE_HEADER:
-    value: X-Chronicle-Nonce
-    description: Single-use nonce of a signed mobile request.
   COLLECTION_VERSION_HEADER:
     value: X-Chronicle-Collection-Version
     description: Immutable settings revision recorded when an upload batch was captured.
@@ -106,7 +97,23 @@ constants:
     description: Length of one duty cycle, in seconds, for a sensor module that names none.
   COLLECTION_DEFAULT_INTERVAL_SECONDS:
     value: 900
-    description: Collection interval for an interval-gated module that names none; WorkManager's 15-minute floor.
+    description: Collection interval for an interval-gated source that names none; WorkManager's 15-minute floor.
+  COLLECTION_DEFAULT_IOS_PEDOMETER_BIN_SECONDS:
+    value: 900
+    description: ios_pedometer bin length for a study that names none.
+  COLLECTION_DEFAULT_IOS_SOUND_WINDOW_SECONDS:
+    value: 15
+    description: Seconds of microphone classification in each ios_sound_classification window for a study that names none.
+  COLLECTION_DEFAULT_IOS_SOUND_PERIOD_SECONDS:
+    value: 300
+    description: Seconds between ios_sound_classification window starts for a study that names none.
+  COLLECTION_DEFAULT_IOS_KEEP_RUNNING_WITH_LOCATION:
+    value: true
+    description: Whether ios_screen_state keeps the app running with background location (positions discarded) for a study
+      that names none.
+  COLLECTION_DEFAULT_IOS_USER_IDENTIFICATION_THRESHOLD_MINUTES:
+    value: 30
+    description: Minutes of DeviceActivity usage that trigger the ios_user_identification prompt for a study that names none.
   STUDY_DEFAULT_WITHDRAWAL_MODE:
     value: KEEP_PRIOR_DATA
     description: Withdrawal mode of a study that names none; data collected before withdrawal stays available.
@@ -404,26 +411,157 @@ enums:
       Ios:
         description: iOS source device.
   ParticipantDataType:
-    description: Participant data export/download categories mirrored from chronicle-models.
+    description: 'Researcher export and download types: one per row-producing collection source, plus the app usage survey.'
     permissible_values:
-      UsageEvents: {}
-      AppUsageSurvey: {}
-      IOSScreenTime:
-        description: iOS Screen Time (DeviceActivity App & Web Usage) rows.
-      AndroidSensor: {}
-      SensorAvailability: {}
-      BatteryTelemetry: {}
-      InteractionEvents: {}
-      AudioActivity: {}
-      AudioContent: {}
-      NotificationActivity: {}
-      SleepEvents: {}
-      ActivityRecognition: {}
-      HealthMetrics: {}
-      ConnectivityState: {}
-      AppNetworkUsage: {}
-      DeviceSettings: {}
-      UploadDiagnostics: {}
+      AndroidUsageEvents:
+        description: Rows of the android_usage_events source.
+        annotations:
+          source: {value: android_usage_events}
+      AndroidUsageEventsActivityClass:
+        description: Rows of the android_usage_events_activity_class source.
+        annotations:
+          source: {value: android_usage_events_activity_class}
+      AndroidDeviceLifecycle:
+        description: Rows of the android_device_lifecycle source.
+        annotations:
+          source: {value: android_device_lifecycle}
+      AndroidUserIdentification:
+        description: Rows of the android_user_identification source.
+        annotations:
+          source: {value: android_user_identification}
+      AndroidUploadDiagnostics:
+        description: Rows of the android_upload_diagnostics source.
+        annotations:
+          source: {value: android_upload_diagnostics}
+      AndroidSensorAvailability:
+        description: Rows of the android_sensor_availability source.
+        annotations:
+          source: {value: android_sensor_availability}
+      AndroidBattery:
+        description: Rows of the android_battery source.
+        annotations:
+          source: {value: android_battery}
+      AndroidSensorAccelerometer:
+        description: Rows of the android_sensor_accelerometer source.
+        annotations:
+          source: {value: android_sensor_accelerometer}
+      AndroidSensorGyroscope:
+        description: Rows of the android_sensor_gyroscope source.
+        annotations:
+          source: {value: android_sensor_gyroscope}
+      AndroidSensorMagnetometer:
+        description: Rows of the android_sensor_magnetometer source.
+        annotations:
+          source: {value: android_sensor_magnetometer}
+      AndroidSensorGravity:
+        description: Rows of the android_sensor_gravity source.
+        annotations:
+          source: {value: android_sensor_gravity}
+      AndroidSensorLinearAcceleration:
+        description: Rows of the android_sensor_linear_acceleration source.
+        annotations:
+          source: {value: android_sensor_linear_acceleration}
+      AndroidSensorRotationVector:
+        description: Rows of the android_sensor_rotation_vector source.
+        annotations:
+          source: {value: android_sensor_rotation_vector}
+      AndroidSensorStepCounter:
+        description: Rows of the android_sensor_step_counter source.
+        annotations:
+          source: {value: android_sensor_step_counter}
+      AndroidSensorLight:
+        description: Rows of the android_sensor_light source.
+        annotations:
+          source: {value: android_sensor_light}
+      AndroidSensorProximity:
+        description: Rows of the android_sensor_proximity source.
+        annotations:
+          source: {value: android_sensor_proximity}
+      AndroidSensorSignificantMotion:
+        description: Rows of the android_sensor_significant_motion source.
+        annotations:
+          source: {value: android_sensor_significant_motion}
+      AndroidSensorTiltDetector:
+        description: Rows of the android_sensor_tilt_detector source.
+        annotations:
+          source: {value: android_sensor_tilt_detector}
+      AndroidSensorScreenOrientation:
+        description: Rows of the android_sensor_screen_orientation source.
+        annotations:
+          source: {value: android_sensor_screen_orientation}
+      AndroidAccessibilityInteraction:
+        description: Rows of the android_accessibility_interaction source.
+        annotations:
+          source: {value: android_accessibility_interaction}
+      AndroidAudioActivity:
+        description: Rows of the android_audio_activity source.
+        annotations:
+          source: {value: android_audio_activity}
+      AndroidAudioContent:
+        description: Rows of the android_audio_content source.
+        annotations:
+          source: {value: android_audio_content}
+      AndroidNotificationActivity:
+        description: Rows of the android_notification_activity source.
+        annotations:
+          source: {value: android_notification_activity}
+      AndroidSleepSegments:
+        description: Rows of the android_sleep_segments source.
+        annotations:
+          source: {value: android_sleep_segments}
+      AndroidActivityRecognition:
+        description: Rows of the android_activity_recognition source.
+        annotations:
+          source: {value: android_activity_recognition}
+      AndroidHealthConnect:
+        description: Rows of the android_health_connect source.
+        annotations:
+          source: {value: android_health_connect}
+      AndroidConnectivity:
+        description: Rows of the android_connectivity source.
+        annotations:
+          source: {value: android_connectivity}
+      AndroidAppNetworkUsage:
+        description: Rows of the android_app_network_usage source.
+        annotations:
+          source: {value: android_app_network_usage}
+      AndroidDeviceSettings:
+        description: Rows of the android_device_settings source.
+        annotations:
+          source: {value: android_device_settings}
+      IosScreenTime:
+        description: Rows of the ios_screen_time source.
+        annotations:
+          source: {value: ios_screen_time}
+      IosScreenState:
+        description: Rows of the ios_screen_state source.
+        annotations:
+          source: {value: ios_screen_state}
+      IosMotionActivity:
+        description: Rows of the ios_motion_activity source.
+        annotations:
+          source: {value: ios_motion_activity}
+      IosPedometer:
+        description: Rows of the ios_pedometer source.
+        annotations:
+          source: {value: ios_pedometer}
+      IosBattery:
+        description: Rows of the ios_battery source.
+        annotations:
+          source: {value: ios_battery}
+      IosNetworkPath:
+        description: Rows of the ios_network_path source.
+        annotations:
+          source: {value: ios_network_path}
+      IosSoundClassification:
+        description: Rows of the ios_sound_classification source.
+        annotations:
+          source: {value: ios_sound_classification}
+      IosUserIdentification:
+        description: Rows of the ios_user_identification source.
+        annotations:
+          source: {value: ios_user_identification}
+      AppUsageSurvey: {description: 'Participant answers to the app usage survey; a study feature, not a collection source.'}
   ParticipationStatus:
     description: Participant enrollment/collection status values mirrored from chronicle-models.
     permissible_values:
@@ -458,845 +596,1420 @@ enums:
         description: Participant chose to leave rather than accept a newly required
           module.
   CollectionPrivacyClass:
-    description: Privacy tiers for mobile collection modules.
+    description: Privacy tiers of collection-source output; a class that is off by default is never enabled implicitly.
     permissible_values:
       BEHAVIORAL_METADATA:
+        description: App-usage and activity metadata, study-controlled.
         annotations:
           defaultEnabled:
             value: 'true'
       DEVICE_STATE_METADATA:
+        description: Battery, network, screen and power state.
         annotations:
           defaultEnabled:
             value: 'true'
       PHYSICAL_TELEMETRY:
+        description: Hardware sensor samples; opt-in only, never enabled implicitly.
         annotations:
           defaultEnabled:
             value: 'false'
       LOCAL_PARTICIPANT_LABEL:
+        description: A label the participant chooses on the phone; never enabled implicitly.
         annotations:
           defaultEnabled:
             value: 'false'
       OPERATIONAL_DIAGNOSTICS:
+        description: Upload and queue health; carries no participant data.
         annotations:
           defaultEnabled:
             value: 'true'
       DEVICE_CAPABILITY:
+        description: Which modeled sensors and display the device has; report-only.
         annotations:
           defaultEnabled:
             value: 'true'
       MEDIA_CONTENT:
+        description: Metadata of media other apps play; opt-in only, never enabled implicitly.
         annotations:
           defaultEnabled:
             value: 'false'
       INTERACTION_METADATA:
+        description: Touch-region and scroll interaction events, content-free, captured through an accessibility service; opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
       GAZE_TELEMETRY:
+        description: Camera-derived gaze estimates; the most sensitive tier, opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
       SCREEN_CONTENT:
+        description: On-screen text read from the accessibility tree; highest-sensitivity content, opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
       PRECISE_LOCATION:
+        description: Device position; among the most re-identifying signals, opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
       HEALTH_METRICS:
+        description: Physiological and health-derived measurements; opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
       COMMUNICATION_METADATA:
+        description: Call and message counts, direction and timing with hashed identifiers; opt-in only.
         annotations:
           defaultEnabled:
             value: 'false'
-  CollectionModuleId:
-    description: Stable wire IDs for collection modules.
+  CollectionPlatform:
+    description: The platform a collection source belongs to; also the device projection and setting section key.
     permissible_values:
-      usage_events:
+      android:
+        description: The Android app.
         annotations:
-          enumName:
-            value: USAGE_EVENTS
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'true'
-          intervalGated:
-            value: 'false'
-      in_app_activity_class:
+          sourceDeviceType: {value: Android}
+      ios:
+        description: The iPhone app.
         annotations:
-          enumName:
-            value: IN_APP_ACTIVITY_CLASS
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          defaultEnabledOverride:
-            value: 'false'
-      device_lifecycle:
+          sourceDeviceType: {value: Ios}
+  AndroidFlavour:
+    description: Android distribution flavours (chronicle/app/build.gradle productFlavors). Play ships open.
+    permissible_values:
+      amazon: {description: 'Amazon Appstore build; minimal public collectors, no Google services.'}
+      open: {description: Public build shipped on Google Play; its registry limits the collectors.}
+      research: {description: Controlled research build with every collector compiled in.}
+  IosBuild:
+    description: iOS builds from one project and one bundle id.
+    permissible_values:
+      app_store: {description: 'App Store build: Screen Time and the Shortcuts action only, on purpose.'}
+      research: {description: 'TestFlight research build: every iOS source.'}
+  CollectionSourceOption:
+    description: Per-source settings a source may accept. Each value is the field name in AndroidSourceSetting or IosSourceSetting;
+      a field the source does not list is a write-time error.
+    permissible_values:
+      collectionCadence:
+        description: Collection interval of an interval-gated source.
         annotations:
-          enumName:
-            value: DEVICE_LIFECYCLE
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: DEVICE_STATE_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      user_identification:
+          platform: {value: android}
+      sensorPolicy:
+        description: Sampling rate and duty cycle of one hardware sensor.
         annotations:
-          enumName:
-            value: USER_IDENTIFICATION
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: LOCAL_PARTICIPANT_LABEL
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      upload_telemetry:
+          platform: {value: android}
+      interactionPolicy:
+        description: Which accessibility interactions are recorded.
         annotations:
-          enumName:
-            value: UPLOAD_TELEMETRY
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: OPERATIONAL_DIAGNOSTICS
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      sensor_availability:
+          platform: {value: android}
+      healthConnectRecordTypes:
+        description: Health Connect record types the study reads.
         annotations:
-          enumName:
-            value: SENSOR_AVAILABILITY
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: DEVICE_CAPABILITY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      questionnaire:
+          platform: {value: android}
+      pedometerPolicy:
+        description: Pedometer bin length.
         annotations:
-          enumName:
-            value: QUESTIONNAIRE
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      battery_telemetry:
+          platform: {value: ios}
+      soundClassificationPolicy:
+        description: Microphone window length and period.
         annotations:
-          enumName:
-            value: BATTERY_TELEMETRY
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: DEVICE_STATE_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'true'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'true'
-      sensor_accelerometer:
+          platform: {value: ios}
+      userIdentificationPolicy:
+        description: Usage threshold that triggers the prompt.
         annotations:
-          enumName:
-            value: SENSOR_ACCELEROMETER
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: accelerometer
-          sensorDisplayOrder:
-            value: '0'
-      sensor_gyroscope:
+          platform: {value: ios}
+      healthKitQuantityTypes:
+        description: HealthKit quantity types the study reads.
         annotations:
-          enumName:
-            value: SENSOR_GYROSCOPE
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: gyroscope
-          sensorDisplayOrder:
-            value: '5'
-      sensor_magnetometer:
+          platform: {value: ios}
+      keepRunningWithLocation:
+        description: Keep the app running with background location so screen and lock changes are seen while the app
+          is not in use. Every position is discarded in the location callback; none is stored, queued, logged or uploaded.
         annotations:
-          enumName:
-            value: SENSOR_MAGNETOMETER
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: magnetometer
-          sensorDisplayOrder:
-            value: '6'
-      sensor_gravity:
+          platform: {value: ios}
+  IosHealthKitQuantityType:
+    description: HealthKit quantity types a study may list for ios_healthkit; each value is the HKQuantityTypeIdentifier raw
+      value.
+    permissible_values:
+      HKQuantityTypeIdentifierStepCount:
         annotations:
-          enumName:
-            value: SENSOR_GRAVITY
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: gravity
-          sensorDisplayOrder:
-            value: '7'
-      sensor_linear_acceleration:
+          enumName: {value: STEP_COUNT}
+      HKQuantityTypeIdentifierDistanceWalkingRunning:
         annotations:
-          enumName:
-            value: SENSOR_LINEAR_ACCELERATION
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: linearAcceleration
-          sensorDisplayOrder:
-            value: '8'
-      sensor_rotation_vector:
+          enumName: {value: DISTANCE_WALKING_RUNNING}
+      HKQuantityTypeIdentifierFlightsClimbed:
         annotations:
-          enumName:
-            value: SENSOR_ROTATION_VECTOR
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: rotationVector
-          sensorDisplayOrder:
-            value: '9'
-      sensor_step_counter:
+          enumName: {value: FLIGHTS_CLIMBED}
+      HKQuantityTypeIdentifierActiveEnergyBurned:
         annotations:
-          enumName:
-            value: SENSOR_STEP_COUNTER
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: stepCounter
-          sensorDisplayOrder:
-            value: '4'
-      sensor_light:
+          enumName: {value: ACTIVE_ENERGY_BURNED}
+      HKQuantityTypeIdentifierBasalEnergyBurned:
         annotations:
-          enumName:
-            value: SENSOR_LIGHT
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: light
-          sensorDisplayOrder:
-            value: '1'
-      sensor_proximity:
+          enumName: {value: BASAL_ENERGY_BURNED}
+      HKQuantityTypeIdentifierAppleExerciseTime:
         annotations:
-          enumName:
-            value: SENSOR_PROXIMITY
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: proximity
-          sensorDisplayOrder:
-            value: '2'
-      sensor_significant_motion:
+          enumName: {value: APPLE_EXERCISE_TIME}
+      HKQuantityTypeIdentifierHeartRate:
         annotations:
-          enumName:
-            value: SENSOR_SIGNIFICANT_MOTION
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: significantMotion
-          sensorDisplayOrder:
-            value: '10'
-      sensor_tilt_detector:
+          enumName: {value: HEART_RATE}
+      HKQuantityTypeIdentifierRestingHeartRate:
         annotations:
-          enumName:
-            value: SENSOR_TILT_DETECTOR
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: tiltDetector
-          sensorDisplayOrder:
-            value: '11'
-      sensor_screen_orientation:
+          enumName: {value: RESTING_HEART_RATE}
+      HKQuantityTypeIdentifierHeartRateVariabilitySDNN:
         annotations:
-          enumName:
-            value: SENSOR_SCREEN_ORIENTATION
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: PHYSICAL_TELEMETRY
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'true'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          androidSensorType:
-            value: screenOrientation
-          sensorDisplayOrder:
-            value: '3'
-      interaction_events:
+          enumName: {value: HEART_RATE_VARIABILITY_SDNN}
+      HKQuantityTypeIdentifierOxygenSaturation:
         annotations:
-          enumName:
-            value: INTERACTION_EVENTS
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: INTERACTION_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      audio_activity:
+          enumName: {value: OXYGEN_SATURATION}
+      HKQuantityTypeIdentifierRespiratoryRate:
         annotations:
-          enumName:
-            value: AUDIO_ACTIVITY
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          defaultEnabledOverride:
-            value: 'false'
-      audio_content:
+          enumName: {value: RESPIRATORY_RATE}
+      HKQuantityTypeIdentifierBodyTemperature:
         annotations:
-          enumName:
-            value: AUDIO_CONTENT
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: MEDIA_CONTENT
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      notification_activity:
+          enumName: {value: BODY_TEMPERATURE}
+      HKQuantityTypeIdentifierAppleSleepingWristTemperature:
         annotations:
-          enumName:
-            value: NOTIFICATION_ACTIVITY
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          defaultEnabledOverride:
-            value: 'false'
+          enumName: {value: APPLE_SLEEPING_WRIST_TEMPERATURE}
+  HealthConnectRecordType:
+    description: Health Connect record types a study may list for android_health_connect. An empty list reads no records,
+      even when the source is enabled.
+    permissible_values:
+      steps:
+        annotations:
+          enumName: {value: STEPS}
+      distance:
+        annotations:
+          enumName: {value: DISTANCE}
+      heart_rate:
+        annotations:
+          enumName: {value: HEART_RATE}
+      total_calories_burned:
+        annotations:
+          enumName: {value: TOTAL_CALORIES_BURNED}
+      active_calories_burned:
+        annotations:
+          enumName: {value: ACTIVE_CALORIES_BURNED}
+      floors_climbed:
+        annotations:
+          enumName: {value: FLOORS_CLIMBED}
+      resting_heart_rate:
+        annotations:
+          enumName: {value: RESTING_HEART_RATE}
+      oxygen_saturation:
+        annotations:
+          enumName: {value: OXYGEN_SATURATION}
+      respiratory_rate:
+        annotations:
+          enumName: {value: RESPIRATORY_RATE}
       sleep:
         annotations:
-          enumName:
-            value: SLEEP
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: HEALTH_METRICS
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      activity_recognition:
+          enumName: {value: SLEEP}
+      exercise:
         annotations:
-          enumName:
-            value: ACTIVITY_RECOGNITION
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-          defaultEnabledOverride:
-            value: 'false'
-      health_connect:
+          enumName: {value: EXERCISE}
+      heart_rate_variability:
         annotations:
-          enumName:
-            value: HEALTH_CONNECT
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: HEALTH_METRICS
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'true'
-      connectivity_state:
+          enumName: {value: HEART_RATE_VARIABILITY}
+      body_temperature:
         annotations:
-          enumName:
-            value: CONNECTIVITY_STATE
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: DEVICE_STATE_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'true'
-          defaultEnabledOverride:
-            value: 'false'
-      app_network_usage:
+          enumName: {value: BODY_TEMPERATURE}
+      skin_temperature:
         annotations:
-          enumName:
-            value: APP_NETWORK_USAGE
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'true'
-          defaultEnabledOverride:
-            value: 'false'
-      device_settings:
+          enumName: {value: SKIN_TEMPERATURE}
+  AndroidCollectionSource:
+    description: Android collection sources. Each is one Android API with its own export type. Sources that share an upload
+      path or table name their part of it in `rows`.
+    permissible_values:
+      android_usage_events:
+        description: Foreground app transitions plus screen-interactive and keyguard events, one row per UsageEvents.Event.
         annotations:
-          enumName:
-            value: DEVICE_SETTINGS
-          consentGated:
-            value: 'true'
-          privacyClass:
-            value: DEVICE_STATE_METADATA
-          active:
-            value: 'true'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'true'
-          defaultEnabledOverride:
-            value: 'false'
-      time_use_diary:
+          api: {value: 'UsageStatsManager.queryEvents read with UsageEvents.getNextEvent: app transitions and SCREEN_INTERACTIVE,
+              SCREEN_NON_INTERACTIVE, KEYGUARD_SHOWN and KEYGUARD_HIDDEN'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
+          requestSchema: {value: ChronicleData}
+          table: {value: chronicle_usage_events}
+          rows: {value: Rows that are not device-lifecycle rows. Their activity_class column belongs to android_usage_events_activity_class
+              and their username column to android_user_identification.}
+          exportType: {value: AndroidUsageEvents}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings'}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [studyId, participantId, appPackageName, applicationLabel, eventType, interactionType, timestamp, timezone,
+                  user]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: ['@class', studyId, participantId, appPackageName, interactionType, eventType, timestamp, timezone,
+                  user, applicationLabel, activityClass]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: erase_only_module_events_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_usage_events_activity_class:
+        description: The foreground Activity class of each usage event; the phone strips it when this source is off.
         annotations:
-          enumName:
-            value: TIME_USE_DIARY
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: BEHAVIORAL_METADATA
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      app_inventory:
+          api: {value: UsageEvents.Event.getClassName on the events android_usage_events reads}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
+          requestSchema: {value: ChronicleData}
+          table: {value: chronicle_usage_events}
+          rows: {value: The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).}
+          exportType: {value: AndroidUsageEventsActivityClass}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings'}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [activityClass]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [activityClass]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: redact_activity_class_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_device_lifecycle:
+        description: Power, battery, low-memory, power-save and network state changes, plus a state snapshot at boot, app open
+          and each sync.
         annotations:
-          enumName:
-            value: APP_INVENTORY
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: DEVICE_CAPABILITY
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'true'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      gaze_tracking:
+          api: {value: 'BroadcastReceiver for Intent.ACTION_POWER_CONNECTED, ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW,
+              ACTION_BATTERY_OKAY, android.net.conn.CONNECTIVITY_CHANGE and PowerManager.ACTION_POWER_SAVE_MODE_CHANGED; ComponentCallbacks2.onTrimMemory;
+              snapshots of the sticky ACTION_BATTERY_CHANGED, ConnectivityManager.getNetworkCapabilities, PowerManager.isPowerSaveMode
+              and ActivityManager.MemoryInfo'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
+          requestSchema: {value: ChronicleData}
+          table: {value: chronicle_usage_events}
+          rows: {value: 'Rows with app_package_name ''android'' and a device-lifecycle interaction_type: Battery Charging, Battery
+              Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On,
+              Power Save Mode Off.'}
+          exportType: {value: AndroidDeviceLifecycle}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [studyId, participantId, appPackageName, applicationLabel, activityClass, eventType, interactionType,
+                  timestamp, timezone, user]
+                permissions: [android.permission.RECEIVE_BOOT_COMPLETED]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: ['@class', studyId, participantId, appPackageName, interactionType, eventType, timestamp, timezone,
+                  user, applicationLabel, activityClass]
+                permissions: [android.permission.RECEIVE_BOOT_COMPLETED]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: erase_only_module_events_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_user_identification:
+        description: Who is using the phone, answered by the participant on the prompt shown after each unlock; the answer labels
+          the usage events that follow.
         annotations:
-          enumName:
-            value: GAZE_TRACKING
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: GAZE_TELEMETRY
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      interaction_content:
+          api: {value: BroadcastReceiver for Intent.ACTION_USER_PRESENT posting the identify-user notification}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
+          requestSchema: {value: ChronicleData}
+          table: {value: chronicle_usage_events}
+          rows: {value: The username column of android_usage_events rows (ChronicleUsageEvent.user).}
+          exportType: {value: AndroidUserIdentification}
+          privacyClass: {value: LOCAL_PARTICIPANT_LABEL}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Notifications (the identify-user prompt after each unlock)}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [user]
+                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
+                  android.permission.RECEIVE_BOOT_COMPLETED]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_user_identification_queue, localToggleOff: append_local_unassigned_transition_and_stop_future_unlock_prompts,
+                  queuedUsageAfterLocalToggle: preserve_pre_disable_usage_until_delivery_or_uninstall, uninstall: android_removes_app_local_data,
+                  server: not_requested_by_uninstall}
+              open:
+                fields: [user]
+                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
+                  android.permission.RECEIVE_BOOT_COMPLETED]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_user_queue_and_redact_shared_usage_attribution, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_upload_diagnostics:
+        description: Daily counts of upload, queue and capture issues and the app's exit reasons; no participant data.
         annotations:
-          enumName:
-            value: INTERACTION_CONTENT
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: SCREEN_CONTENT
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      location:
+          api: {value: ActivityManager.getHistoricalProcessExitReasons (API 30+) and the app's own upload and queue issue counts}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/upload-diagnostics'}
+          requestSchema: {value: AndroidUploadDiagnosticEvent}
+          table: {value: upload_diagnostics}
+          exportType: {value: AndroidUploadDiagnostics}
+          privacyClass: {value: OPERATIONAL_DIAGNOSTICS}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [usageQueueDepth, sensorQueueDepth, uploadStatsRowCount, enabledServerCount, disabledServerCount, serversWithUsageError,
+                  serversWithSensorError, usagePartialFailureCount, sensorPartialFailureCount, periodicWork, immediateWork,
+                  destinationIssueDay, destinationIssueModuleFamily, destinationIssueCode, destinationIssueCount, destinationIssueFirstOccurredAt,
+                  destinationIssueLastOccurredAt, destinationHttpStatus, destinationErrorType]
+                permissions: []
+                retention: {local: study_retention_or_explicit_erasure, server: study_retention_or_explicit_erasure}
+                destinations: [local_app_diagnostics_view, exact_enrolled_study_server]
+                upload: {family: upload_diagnostics, authentication: device_api_key_and_optional_request_signature, retry: immutable_batches_with_retained_history_and_upgrade_replay}
+                deletion: {disable: preserve_scoped_local_history_until_study_retention_or_explicit_erasure, uninstall: android_removes_app_local_data,
+                  server: not_requested_by_uninstall}
+              open:
+                fields: [id, day, moduleFamily, issueCode, count, firstOccurredAt, lastOccurredAt, httpStatus, errorType]
+                permissions: []
+                retention: {local: study_retention_or_explicit_erasure, server: study_retention_or_explicit_erasure}
+                destinations: [local_app_diagnostics_view, exact_enrolled_study_server]
+                upload: {family: upload_diagnostics, authentication: device_api_key_and_optional_request_signature, retry: immutable_batches_with_retained_history_and_upgrade_replay}
+                deletion: {disable: preserve_scoped_local_history_until_study_retention_or_explicit_erasure, uninstall: android_removes_app_local_data,
+                  server: not_requested_by_uninstall}
+      android_sensor_availability:
+        description: Which modeled sensors the phone has, plus its display size, density and rotation.
         annotations:
-          enumName:
-            value: LOCATION
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: PRECISE_LOCATION
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
-      communication_log:
+          api: {value: SensorManager.getDefaultSensor for each AndroidSensorType; DisplayManager.getDisplay(DEFAULT_DISPLAY).getRealMetrics}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/availability'}
+          requestSchema: {value: AndroidDeviceSensorAvailability}
+          table: {value: android_device_sensor_availability}
+          exportType: {value: AndroidSensorAvailability}
+          privacyClass: {value: DEVICE_CAPABILITY}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: [open, research]
+          registry:
+            value:
+              open:
+                fields: [participantId, randomDeviceId, availableSensors, screenWidthPixels, screenHeightPixels, screenDensityDpi,
+                  displayRotation, interactionPointerCaptureCapability, reportedAt]
+                permissions: []
+                retention: {local: no_durable_upload_queue, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor_availability, authentication: per_device_api_key, retry: report_retried_on_collection_settings_refresh}
+                deletion: {discard: no_dedicated_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data,
+                  server: not_requested_by_uninstall}
+      android_questionnaire:
+        description: 'Questionnaire reminders: notifications that open the study''s web questionnaire. The answers are stored
+          by the questionnaire form (questionnaire_submissions), not by this source.'
         annotations:
-          enumName:
-            value: COMMUNICATION_LOG
-          consentGated:
-            value: 'false'
-          privacyClass:
-            value: COMMUNICATION_METADATA
-          active:
-            value: 'false'
-          defaultEnabled:
-            value: 'false'
-          activeDefaultEnabled:
-            value: 'false'
-          androidSensorModule:
-            value: 'false'
-          iosCollected:
-            value: 'false'
-          intervalGated:
-            value: 'false'
+          api: {value: AlarmManager.setExactAndAllowWhileIdle (setAndAllowWhileIdle without exact-alarm access) reminders; the
+              notification opens the web questionnaire with Intent.ACTION_VIEW}
+          producesRows: {value: 'false'}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Notifications (questionnaire reminders)}
+          options:
+            value: []
+          flavours:
+            value: [open, research]
+          registry:
+            value:
+              open:
+                fields: []
+                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.SCHEDULE_EXACT_ALARM]
+                retention: {local: scheduled_reminders_until_cancelled_erased_or_uninstall, server: no_android_response_upload}
+                destinations: [local_questionnaire_reminders]
+                upload: {family: none, authentication: none, retry: none}
+                deletion: {discard: erase_survey_artifacts_and_cancel_alarms, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_battery:
+        description: Battery level, status, plug type, health, temperature and voltage once per collection interval.
+        annotations:
+          api: {value: 'Sticky Intent.ACTION_BATTERY_CHANGED read for BatteryManager.EXTRA_LEVEL, EXTRA_SCALE, EXTRA_STATUS,
+              EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/battery'}
+          requestSchema: {value: BatterySample}
+          table: {value: battery_telemetry}
+          exportType: {value: AndroidBattery}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'true'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: [collectionCadence]
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts,
+                  health]
+                permissions: []
+                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: battery, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts,
+                  health]
+                permissions: []
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: battery, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_accelerometer:
+        description: Samples of the Sensor.TYPE_ACCELEROMETER hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_ACCELEROMETER, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is accelerometer.}
+          exportType: {value: AndroidSensorAccelerometer}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: accelerometer}
+          sensorDisplayOrder: {value: '0'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_gyroscope:
+        description: Samples of the Sensor.TYPE_GYROSCOPE hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_GYROSCOPE, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is gyroscope.}
+          exportType: {value: AndroidSensorGyroscope}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: gyroscope}
+          sensorDisplayOrder: {value: '5'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_magnetometer:
+        description: Samples of the Sensor.TYPE_MAGNETIC_FIELD hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_MAGNETIC_FIELD, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is magnetometer.}
+          exportType: {value: AndroidSensorMagnetometer}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: magnetometer}
+          sensorDisplayOrder: {value: '6'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_gravity:
+        description: Samples of the Sensor.TYPE_GRAVITY hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_GRAVITY, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is gravity.}
+          exportType: {value: AndroidSensorGravity}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: gravity}
+          sensorDisplayOrder: {value: '7'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_linear_acceleration:
+        description: Samples of the Sensor.TYPE_LINEAR_ACCELERATION hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_LINEAR_ACCELERATION, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is linearAcceleration.}
+          exportType: {value: AndroidSensorLinearAcceleration}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: linearAcceleration}
+          sensorDisplayOrder: {value: '8'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_rotation_vector:
+        description: Samples of the Sensor.TYPE_ROTATION_VECTOR hardware sensor.
+        annotations:
+          api: {value: 'SensorManager.registerListener for Sensor.TYPE_ROTATION_VECTOR, duty-cycled by the source''s sensorPolicy'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is rotationVector.}
+          exportType: {value: AndroidSensorRotationVector}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: rotationVector}
+          sensorDisplayOrder: {value: '9'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_step_counter:
+        description: Samples of the Sensor.TYPE_STEP_COUNTER hardware sensor.
+        annotations:
+          api: {value: SensorManager.registerListener for Sensor.TYPE_STEP_COUNTER at SENSOR_DELAY_NORMAL (on-change)}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is stepCounter.}
+          exportType: {value: AndroidSensorStepCounter}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: 'Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)'}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: stepCounter}
+          sensorDisplayOrder: {value: '4'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.ACTIVITY_RECOGNITION, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_light:
+        description: Samples of the Sensor.TYPE_LIGHT hardware sensor.
+        annotations:
+          api: {value: SensorManager.registerListener for Sensor.TYPE_LIGHT at SENSOR_DELAY_NORMAL (on-change)}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is light.}
+          exportType: {value: AndroidSensorLight}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: light}
+          sensorDisplayOrder: {value: '1'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_proximity:
+        description: Samples of the Sensor.TYPE_PROXIMITY hardware sensor.
+        annotations:
+          api: {value: SensorManager.registerListener for Sensor.TYPE_PROXIMITY at SENSOR_DELAY_NORMAL (on-change)}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is proximity.}
+          exportType: {value: AndroidSensorProximity}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: proximity}
+          sensorDisplayOrder: {value: '2'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_significant_motion:
+        description: Samples of the Sensor.TYPE_SIGNIFICANT_MOTION hardware sensor.
+        annotations:
+          api: {value: SensorManager.requestTriggerSensor for Sensor.TYPE_SIGNIFICANT_MOTION}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is significantMotion.}
+          exportType: {value: AndroidSensorSignificantMotion}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: significantMotion}
+          sensorDisplayOrder: {value: '10'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_tilt_detector:
+        description: Samples of the sensor type 22 (AOSP TYPE_TILT_DETECTOR) hardware sensor.
+        annotations:
+          api: {value: SensorManager.registerListener for sensor type 22 (AOSP TYPE_TILT_DETECTOR) at SENSOR_DELAY_NORMAL (on-change)}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is tiltDetector.}
+          exportType: {value: AndroidSensorTiltDetector}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: tiltDetector}
+          sensorDisplayOrder: {value: '11'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_sensor_screen_orientation:
+        description: Samples of the sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) hardware sensor.
+        annotations:
+          api: {value: SensorManager.registerListener for sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) at SENSOR_DELAY_NORMAL
+              (on-change)}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
+          requestSchema: {value: AndroidSensorSample}
+          table: {value: android_sensor_data}
+          rows: {value: Rows whose sensor_type is screenOrientation.}
+          exportType: {value: AndroidSensorScreenOrientation}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: None}
+          options:
+            value: [sensorPolicy]
+          flavours:
+            value: [open, research]
+          androidSensorType: {value: screenOrientation}
+          sensorDisplayOrder: {value: '3'}
+          registry:
+            value:
+              open:
+                fields: [id, sensor, timestamp, timezone, x, y, z, w, accuracy, values]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: sensor, authentication: per_device_api_key, retry: immutable_batches_with_per_sample_receipts}
+                deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_accessibility_interaction:
+        description: 'Taps, long presses, scrolls, focus and selection events: element role, bounds and app, never text.'
+        annotations:
+          api: {value: 'AccessibilityService.onAccessibilityEvent for TYPE_VIEW_CLICKED, TYPE_VIEW_LONG_CLICKED, TYPE_VIEW_SCROLLED,
+              TYPE_VIEW_FOCUSED, TYPE_VIEW_ACCESSIBILITY_FOCUSED and TYPE_VIEW_SELECTED'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/interaction'}
+          requestSchema: {value: AndroidInteractionEvent}
+          table: {value: interaction_events}
+          exportType: {value: AndroidAccessibilityInteraction}
+          privacyClass: {value: INTERACTION_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Accessibility service (android.permission.BIND_ACCESSIBILITY_SERVICE), enabled in system settings'}
+          options:
+            value: [interactionPolicy]
+          flavours:
+            value: [research]
+      android_audio_activity:
+        description: Audio output route, playback state, volume, calls and which app plays; never the microphone.
+        annotations:
+          api: {value: 'AudioManager.registerAudioDeviceCallback and registerAudioPlaybackCallback, ACTION_AUDIO_BECOMING_NOISY
+              and MediaSessionManager.addOnActiveSessionsChangedListener, hosted by the NotificationListenerService'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-activity'}
+          requestSchema: {value: AndroidAudioActivityEvent}
+          table: {value: app_audio_activity}
+          exportType: {value: AndroidAudioActivity}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)}
+          options:
+            value: []
+          flavours:
+            value: [research]
+      android_audio_content:
+        description: Title, artist, album and duration of the media the participant plays.
+        annotations:
+          api: {value: 'MediaSessionManager.getActiveSessions and MediaController.getMetadata (METADATA_KEY_TITLE, ARTIST, ALBUM,
+              DURATION)'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-content'}
+          requestSchema: {value: AndroidAudioContentEvent}
+          table: {value: app_audio_content}
+          exportType: {value: AndroidAudioContent}
+          privacyClass: {value: MEDIA_CONTENT}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)}
+          options:
+            value: []
+          flavours:
+            value: [research]
+      android_notification_activity:
+        description: 'Notifications posted and removed: app, category, ongoing flag and importance, never text.'
+        annotations:
+          api: {value: NotificationListenerService.onNotificationPosted and onNotificationRemoved}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/notification-activity'}
+          requestSchema: {value: AndroidNotificationActivityEvent}
+          table: {value: notification_activity}
+          exportType: {value: AndroidNotificationActivity}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Notification access (android.permission.BIND_NOTIFICATION_LISTENER_SERVICE)}
+          options:
+            value: []
+          flavours:
+            value: [research]
+      android_sleep_segments:
+        description: Sleep segments and sleep classification confidence from Google Play services.
+        annotations:
+          api: {value: 'ActivityRecognitionClient.requestSleepSegmentUpdates(SleepSegmentRequest.getDefaultSleepSegmentRequest()):
+              SleepSegmentEvent and SleepClassifyEvent'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sleep'}
+          requestSchema: {value: AndroidSleepEvent}
+          table: {value: sleep_events}
+          exportType: {value: AndroidSleepSegments}
+          privacyClass: {value: HEALTH_METRICS}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)'}
+          options:
+            value: []
+          flavours:
+            value: [research]
+      android_activity_recognition:
+        description: Start and end of still, walking, running, on foot, cycling and in-vehicle activity.
+        annotations:
+          api: {value: 'ActivityRecognitionClient.requestActivityTransitionUpdates for ENTER and EXIT of STILL, WALKING, RUNNING,
+              ON_FOOT, ON_BICYCLE and IN_VEHICLE'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/activity-recognition'}
+          requestSchema: {value: AndroidActivityRecognitionEvent}
+          table: {value: activity_recognition_events}
+          exportType: {value: AndroidActivityRecognition}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Physical activity (android.permission.ACTIVITY_RECOGNITION, API 29+)'}
+          options:
+            value: []
+          flavours:
+            value: [research]
+      android_health_connect:
+        description: Health Connect records of the types the study lists.
+        annotations:
+          api: {value: HealthConnectClient.readRecords(ReadRecordsRequest) for each record type the study lists}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/health-connect'}
+          requestSchema: {value: AndroidHealthMetricEvent}
+          table: {value: health_metrics}
+          exportType: {value: AndroidHealthConnect}
+          privacyClass: {value: HEALTH_METRICS}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'true'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Health Connect read access for each record type the study lists, plus background read'}
+          options:
+            value: [collectionCadence, healthConnectRecordTypes]
+          flavours:
+            value: [research]
+      android_connectivity:
+        description: Active network transport, metered and validated flags once per collection interval; no SSID or addresses.
+        annotations:
+          api: {value: 'ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED) and
+              isActiveNetworkMetered'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/connectivity-state'}
+          requestSchema: {value: AndroidConnectivityStateEvent}
+          table: {value: connectivity_state_events}
+          exportType: {value: AndroidConnectivity}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'true'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None (android.permission.ACCESS_NETWORK_STATE is granted at install)}
+          options:
+            value: [collectionCadence]
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated]
+                permissions: [android.permission.ACCESS_NETWORK_STATE]
+                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: connectivity_state, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated]
+                permissions: [android.permission.ACCESS_NETWORK_STATE]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: connectivity_state, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_app_network_usage:
+        description: Bytes each app sent and received over Wi-Fi and mobile data per collection interval.
+        annotations:
+          api: {value: NetworkStatsManager.querySummary for ConnectivityManager.TYPE_WIFI and TYPE_MOBILE}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/app-network-usage'}
+          requestSchema: {value: AndroidAppNetworkUsageEvent}
+          table: {value: app_network_usage}
+          exportType: {value: AndroidAppNetworkUsage}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'true'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings'}
+          options:
+            value: [collectionCadence]
+          flavours:
+            value: [open, research]
+          registry:
+            value:
+              open:
+                fields: [id, timestamp, timezone, packageName, networkType, rxBytes, txBytes, bucketStartMillis, bucketEndMillis]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: app_network_usage, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_device_settings:
+        description: Display, sound, do-not-disturb, power, thermal, accessibility, location-switch and storage settings once
+          per collection interval.
+        annotations:
+          api: {value: 'Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE), LocationManager.isLocationEnabled,
+              AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode
+              and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, File.getFreeSpace
+              and getTotalSpace'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/device-settings'}
+          requestSchema: {value: AndroidDeviceSettingsEvent}
+          table: {value: device_settings}
+          exportType: {value: AndroidDeviceSettings}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'true'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: [collectionCadence]
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [id, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive,
+                  fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax,
+                  ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes,
+                  thermalStatus, timestamp, timezone]
+                permissions: []
+                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: device_settings, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [id, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive,
+                  fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax,
+                  ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes,
+                  thermalStatus, timestamp, timezone]
+                permissions: []
+                retention: {local: until_delivery_explicit_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: device_settings, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
+                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_app_inventory:
+        description: 'Reserved: installed apps.'
+        annotations:
+          api: {value: PackageManager.getInstalledApplications}
+          privacyClass: {value: DEVICE_CAPABILITY}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: []
+      android_accessibility_content:
+        description: 'Reserved: on-screen text of interacted elements.'
+        annotations:
+          api: {value: AccessibilityNodeInfo.getText and getContentDescription}
+          privacyClass: {value: SCREEN_CONTENT}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: []
+      android_location:
+        description: 'Reserved: device position.'
+        annotations:
+          api: {value: LocationManager.requestLocationUpdates}
+          privacyClass: {value: PRECISE_LOCATION}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: []
+      android_call_log:
+        description: 'Reserved: call counts, direction, timing and duration with hashed numbers.'
+        annotations:
+          api: {value: CallLog.Calls content provider}
+          privacyClass: {value: COMMUNICATION_METADATA}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: []
+      android_sms_log:
+        description: 'Reserved: message counts, direction and timing with hashed numbers, never bodies.'
+        annotations:
+          api: {value: Telephony.Sms content provider}
+          privacyClass: {value: COMMUNICATION_METADATA}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          flavours:
+            value: []
+  IosCollectionSource:
+    description: iOS collection sources. Each is one iOS API with its own upload path, request schema, table and export type.
+    permissible_values:
+      ios_screen_time:
+        description: Hourly Screen Time per app, web domain, category and for the whole phone.
+        annotations:
+          api: {value: 'DeviceActivityData.activityData (FamilyControls, app-and-website-usage), read in the DeviceActivityReport
+              extension'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-time'}
+          requestSchema: {value: ScreenTimeUsageEnvelope}
+          table: {value: ios_screen_time_usage}
+          exportType: {value: IosScreenTime}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Screen Time access (AuthorizationCenter.requestAuthorization(for: .individual))'}
+          options:
+            value: []
+          builds:
+            value: [app_store, research]
+      ios_screen_state:
+        description: Display on and off and lock and unlock, plus rows marking when monitoring started and stopped.
+        annotations:
+          api: {value: 'Darwin notifications com.apple.springboard.lockstate and com.apple.iokit.hid.displayStatus (notify_register_dispatch
+              and notify_get_state), cross-checked with UIApplication.protectedDataWillBecomeUnavailableNotification and protectedDataDidBecomeAvailableNotification;
+              the app is kept running by CLLocationManager background location updates whose positions are discarded'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-state'}
+          requestSchema: {value: IosScreenStateEvent}
+          table: {value: ios_screen_state_events}
+          exportType: {value: IosScreenState}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Location: Always (CLLocationManager.requestAlwaysAuthorization), asked only while keepRunningWithLocation
+              is on and used only to keep the app running; every position is discarded immediately and never stored or uploaded'}
+          options:
+            value: [keepRunningWithLocation]
+          builds:
+            value: [research]
+      ios_motion_activity:
+        description: Stationary, walking, running, automotive and cycling activity with confidence, from the 7-day history.
+        annotations:
+          api: {value: 'CMMotionActivityManager.queryActivityStarting(from:to:to:withHandler:)'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/motion-activity'}
+          requestSchema: {value: IosMotionActivitySample}
+          table: {value: ios_motion_activity}
+          exportType: {value: IosMotionActivity}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: Motion & Fitness (NSMotionUsageDescription)}
+          options:
+            value: []
+          builds:
+            value: [research]
+      ios_pedometer:
+        description: Steps, distance, floors and pace per time bin.
+        annotations:
+          api: {value: 'CMPedometer.queryPedometerData(from:to:withHandler:) once per bin'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/pedometer'}
+          requestSchema: {value: IosPedometerBin}
+          table: {value: ios_pedometer}
+          exportType: {value: IosPedometer}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'true'}
+          permission: {value: Motion & Fitness (NSMotionUsageDescription)}
+          options:
+            value: [pedometerPolicy]
+          builds:
+            value: [research]
+      ios_battery:
+        description: Battery level, charging state and Low Power Mode at each change.
+        annotations:
+          api: {value: 'UIDevice.batteryLevel and batteryState (isBatteryMonitoringEnabled), ProcessInfo.isLowPowerModeEnabled,
+              and UIDevice.batteryLevelDidChangeNotification, batteryStateDidChangeNotification and NSProcessInfoPowerStateDidChange'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/battery'}
+          requestSchema: {value: IosBatteryEvent}
+          table: {value: ios_battery}
+          exportType: {value: IosBattery}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          builds:
+            value: [research]
+      ios_network_path:
+        description: Network path status, interface types and expensive and constrained flags at each change.
+        annotations:
+          api: {value: 'NWPathMonitor.pathUpdateHandler (NWPath.status, usesInterfaceType, isExpensive, isConstrained)'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/network-path'}
+          requestSchema: {value: IosNetworkPathEvent}
+          table: {value: ios_network_path_events}
+          exportType: {value: IosNetworkPath}
+          privacyClass: {value: DEVICE_STATE_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          builds:
+            value: [research]
+      ios_sound_classification:
+        description: Sound labels with confidence for duty-cycled microphone windows; no audio is kept.
+        annotations:
+          api: {value: 'SNAudioStreamAnalyzer with SNClassifySoundRequest(classifierIdentifier: .version1) on AVAudioEngine
+              microphone input'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/sound-classification'}
+          requestSchema: {value: IosSoundClassificationWindow}
+          table: {value: ios_sound_classification}
+          exportType: {value: IosSoundClassification}
+          privacyClass: {value: PHYSICAL_TELEMETRY}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: Microphone (AVAudioSession record permission); audio is classified on the phone and never kept}
+          options:
+            value: [soundClassificationPolicy]
+          builds:
+            value: [research]
+      ios_user_identification:
+        description: Who is using the phone, answered by the participant on an in-app prompt.
+        annotations:
+          api: {value: 'In-app prompt delivered with UNUserNotificationCenter; triggers: DeviceActivityMonitor.eventDidReachThreshold,
+              the App Shortcuts action, or the participant'}
+          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/user-identification'}
+          requestSchema: {value: IosUserIdentificationPrompt}
+          table: {value: ios_user_identification}
+          exportType: {value: IosUserIdentification}
+          privacyClass: {value: LOCAL_PARTICIPANT_LABEL}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Notifications, and Screen Time access for the usage-threshold trigger'}
+          options:
+            value: [userIdentificationPolicy]
+          builds:
+            value: [research]
+      ios_healthkit:
+        description: HealthKit quantity samples of the types the study lists. Inactive for now (the user, 3 Dec, out of the
+          research build "FOR NOW"); its planned row is the IosHealthKitSample schema, table ios_healthkit_samples and export
+          type IosHealthKit, added when the source is turned on.
+        annotations:
+          api: {value: HKSampleQuery and HKAnchoredObjectQuery for the HKQuantityType of each identifier the study lists}
+          privacyClass: {value: HEALTH_METRICS}
+          consentGated: {value: 'false'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'false'}
+          deviceDependent: {value: 'true'}
+          permission: {value: HealthKit read access for each quantity type the study lists (needs the HealthKit capability on
+              the App ID)}
+          options:
+            value: [healthKitQuantityTypes]
+          builds:
+            value: []
   AndroidSensorType:
     description: Android sensor type identifiers mirrored from chronicle-models.
     permissible_values:
@@ -1336,7 +2049,8 @@ classes:
     - study_lifecycle_statuses
     - consent_triggers
     - collection_privacy_classes
-    - collection_module_ids
+    - android_collection_sources
+    - ios_collection_sources
     - android_sensor_types
     - study_features
 slots:
@@ -1364,8 +2078,11 @@ slots:
   collection_privacy_classes:
     range: CollectionPrivacyClass
     multivalued: true
-  collection_module_ids:
-    range: CollectionModuleId
+  android_collection_sources:
+    range: AndroidCollectionSource
+    multivalued: true
+  ios_collection_sources:
+    range: IosCollectionSource
     multivalued: true
   android_sensor_types:
     range: AndroidSensorType

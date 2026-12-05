@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 
 API_KEY_HEADER = 'X-Api-Key'
 CANARY_FILE_SETTING = 'CHRONICLE_VERIFY_MOBILE_CANARY'
-CANARY_ROUTES = {'enrollment': '/enroll', 'collection_ack': '/android/collection-ack', 'upload': '/android/sensors'}
+# Sensor samples upload to the exact-receipt route only (the plain /android/sensors route is gone, 3 Dec 2026).
+CANARY_ROUTES = {'enrollment': '/enroll', 'collection_ack': '/android/collection-ack', 'upload': '/android/sensors/receipt'}
 
 
 @dataclass(frozen=True)
@@ -46,5 +47,15 @@ def verify_canary(path, public, send):
         raise ValueError('synthetic enrollment did not replay its device credential')
     send(requests['collection_ack'])
     batch = requests['upload'].body
-    if not isinstance(batch, list) or not batch or send(requests['upload']) != len(batch):
+    if not isinstance(batch, list) or not batch or not accepts_every_row(send(requests['upload']), batch):
         raise ValueError('synthetic upload did not acknowledge its batch')
+
+
+def accepts_every_row(receipt, batch):
+    """An UploadReceipt that accepts exactly the batch's sample ids and discards none."""
+    ids = [row['id'] for row in batch if isinstance(row, dict) and isinstance(row.get('id'), str)]
+    if not isinstance(receipt, dict) or len(ids) != len(batch):
+        return False
+    accepted = receipt.get('acceptedIds')
+    return (isinstance(accepted, list) and all(isinstance(identifier, str) for identifier in accepted)
+            and sorted(accepted) == sorted(ids) and not receipt.get('discardedIds'))

@@ -179,7 +179,7 @@ def pass_msg(message: str) -> None:
 # longer parses hand-maintained literal unions (they must not exist); it asserts the
 # new invariants: generated imports present, no re-declared canonical unions, defaults
 # and sensor mappings joined (not hand-written), and web-owned presentation covering
-# exactly the active generated module ids. Descriptor label/description coverage is
+# exactly the active generated Android and iOS collection sources. Descriptor label/description coverage is
 # additionally enforced by chronicle-web's own test suite (study-constants.test.ts).
 web_dir = root / "chronicle-web"
 web_constants_path = web_dir / "src/modern/lib/study-constants.ts"
@@ -200,7 +200,8 @@ for name, text in (
 pass_msg("chronicle-web migrated files consume the generated chronicle-contracts module")
 
 canonical_unions = [
-    ("study-constants.ts", web, "CollectionModuleId"),
+    ("study-constants.ts", web, "AndroidCollectionSource"),
+    ("study-constants.ts", web, "IosCollectionSource"),
     ("study-operations-api.ts", ops, "ParticipationStatus"),
     ("study-operations-api.ts", ops, "StudyLifecycleStatus"),
     ("study-operations-api.ts", ops, "ParticipantDataType"),
@@ -257,27 +258,30 @@ if not acknowledgments_query or not re.search(
 pass_msg("chronicle-web consent query consumes the generated wire schema")
 
 if re.search(r"defaultEnabled\s*:\s*(?:true|false)\b", web):
-    fail("chronicle-web study-constants.ts hand-writes defaultEnabled; join it from COLLECTION_MODULE_CONTRACTS")
+    fail("chronicle-web study-constants.ts hand-writes defaultEnabled; join it from "
+         "ANDROID_COLLECTION_SOURCE_CONTRACTS / IOS_COLLECTION_SOURCE_CONTRACTS")
 if re.search(r"sensorType\s*:\s*'", web):
     fail("chronicle-web study-constants.ts hand-writes sensorType; join it from ANDROID_SENSOR_MAPPINGS")
-pass_msg("chronicle-web module defaults and sensor mappings are joined from generated contract data")
+pass_msg("chronicle-web source defaults and sensor mappings are joined from generated contract data")
 
 presentation_match = re.search(
-    r"const\s+COLLECTION_MODULE_PRESENTATION\s*=\s*\[(.*?)\]\s*as const",
+    r"const\s+COLLECTION_SOURCE_PRESENTATION\s*=\s*\[(.*?)\]\s*as const",
     web,
     flags=re.S,
 )
 if not presentation_match:
-    fail("Unable to find chronicle-web COLLECTION_MODULE_PRESENTATION")
-presented = re.findall(r"value:\s*COLLECTION_MODULE_ID\.(\w+)", presentation_match.group(1))
-active_id_set = set(contracts["activeCollectionModuleIds"])
-if len(presented) != len(set(presented)) or set(presented) != active_id_set:
+    fail("Unable to find chronicle-web COLLECTION_SOURCE_PRESENTATION")
+presented = re.findall(r"value:\s*(ANDROID|IOS)_COLLECTION_SOURCE\.(\w+)", presentation_match.group(1))
+active = {(platform.upper(), source["enumName"])
+          for platform in contracts["collectionPlatforms"]
+          for source in contracts[f"{platform}CollectionSources"] if source["active"]}
+if len(presented) != len(set(presented)) or set(presented) != active:
     fail(
-        "chronicle-web COLLECTION_MODULE_PRESENTATION coverage drift: "
-        f"missing={sorted(active_id_set - set(presented))}, "
-        f"stale={sorted(set(presented) - active_id_set)}"
+        "chronicle-web COLLECTION_SOURCE_PRESENTATION coverage drift: "
+        f"missing={sorted(active - set(presented))}, "
+        f"stale={sorted(set(presented) - active)}"
     )
-pass_msg("chronicle-web module presentation covers exactly the active generated module ids")
+pass_msg("chronicle-web source presentation covers exactly the active generated Android and iOS sources")
 
 if ios_available:
     ios_dir = root / "chronicle-ios"
@@ -331,20 +335,21 @@ if [[ -f "$WEB_DIR/src/modern/lib/study-constants.test.ts" ]]; then
   fi
 fi
 
-# Which modules honor a collection interval lives once, in
-# chronicle-models CollectionCadenceModules (web reads it via the generated contracts;
-# contract-drift-diff.py compares the lists). Fail if either side goes back to a hand copy.
+# Which sources honor a collection interval lives once, in the ontology's intervalGated annotation on
+# each AndroidCollectionSource (web reads INTERVAL_GATED_ANDROID_COLLECTION_SOURCES from the generated
+# contracts; contract-drift-diff.py compares the lists). Fail if either side goes back to a hand copy.
 ANDROID_PULL_SCHEDULE="${CHRONICLE_ANDROID_DIR:-$ROOT_DIR/chronicle}/app/src/main/java/com/openlattice/chronicle/collection/device/ExpansionPullSchedule.kt"
 WEB_STUDY_CONSTANTS="$WEB_DIR/src/modern/lib/study-constants.ts"
 if [[ -f "$ANDROID_PULL_SCHEDULE" && -f "$WEB_STUDY_CONSTANTS" ]]; then
-  grep -Eq 'INTERVAL_GATED_MODULES[^=]*=[[:space:]]*CollectionCadenceModules\.intervalGated' "$ANDROID_PULL_SCHEDULE" ||
-    fail "Android INTERVAL_GATED_MODULES no longer reads CollectionCadenceModules.intervalGated"
+  tr -d '[:space:]' < "$ANDROID_PULL_SCHEDULE" |
+    grep -E 'INTERVAL_GATED_SOURCES[^=]*=AndroidCollectionSource\.entries\.filter\{it\.intervalGated\}' >/dev/null ||
+    fail "Android INTERVAL_GATED_SOURCES no longer reads AndroidCollectionSource.intervalGated"
   tr -d '[:space:]' < "$WEB_STUDY_CONSTANTS" |
-    grep -E 'INTERVAL_CONFIGURABLE_MODULES[^=]*=newSet<[^>]*>\(INTERVAL_GATED_COLLECTION_MODULE_IDS,?\)' >/dev/null ||
-    fail "web INTERVAL_CONFIGURABLE_MODULES no longer reads INTERVAL_GATED_COLLECTION_MODULE_IDS"
-  pass "Android and web interval-gated modules both read the chronicle-models list"
+    grep -E 'INTERVAL_CONFIGURABLE_SOURCES[^=]*=newSet<[^>]*>\(INTERVAL_GATED_ANDROID_COLLECTION_SOURCES,?\)' >/dev/null ||
+    fail "web INTERVAL_CONFIGURABLE_SOURCES no longer reads INTERVAL_GATED_ANDROID_COLLECTION_SOURCES"
+  pass "Android and web interval-gated sources both read the ontology's intervalGated annotation"
 else
-  skip "Android or web checkout missing; interval module source not checked"
+  skip "Android or web checkout missing; interval-gated source lists not checked"
 fi
 
 require_file_contains "$ROOT_DIR/chronicle/settings.gradle" \

@@ -25,7 +25,8 @@ export function prepareEnrollment(study, mobile, participant, device, headers, d
     JSON.stringify({ formKind: 'ENROLLMENT' }), { headers: Object.assign({}, headers, { 'Idempotency-Key': newNonce() }) }), 'issue an enrollment invitation');
   const enrollHeaders = { 'Content-Type': 'application/json', [RANDOM_DEVICE_ID_HEADER]: device,
     [MOBILE_HEADERS.enrollmentCode]: invitation.accessCode };
-  const preview = control(http.get(`${mobile}/enrollment-preview`, { headers: enrollHeaders }), 'preview invitation');
+  // The preview carries one platform's projection of the study's collection settings.
+  const preview = control(http.get(`${mobile}/enrollment-preview?platform=android`, { headers: enrollHeaders }), 'preview invitation');
   const random = randomHex();
   const apiKey = `ck_${random.slice(0, 8)}_${random}`;
   Object.assign(enrollHeaders, { [MOBILE_HEADERS.manifestDigest]: preview.manifestDigest,
@@ -35,15 +36,7 @@ export function prepareEnrollment(study, mobile, participant, device, headers, d
   return { mobile, preview, enrollHeaders, body, apiKey };
 }
 
-export function signedMobileHeaders(url, body, headers, secret, nonce = newNonce(), timestamp = String(Math.floor(Date.now() / 1000))) {
-  if (!secret) return headers;
-  const path = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
-  const canonical = ['POST', path, timestamp, nonce, crypto.sha256(body, 'hex')].join('|');
-  return Object.assign({}, headers, { [MOBILE_HEADERS.timestamp]: timestamp, [MOBILE_HEADERS.nonce]: nonce,
-    [MOBILE_HEADERS.signature]: crypto.hmac('sha256', secret, canonical, 'base64') });
-}
-
-export function enrollInvitedDevice(fixture, signingSecret) {
+export function enrollInvitedDevice(fixture) {
   const response = http.post(`${fixture.mobile}/enroll`, fixture.body, { headers: fixture.enrollHeaders });
   if (control(response, 'valid enrollment control').apiKey !== fixture.apiKey) {
     throw new Error('enrollment did not bind the proposed credential');
@@ -51,14 +44,16 @@ export function enrollInvitedDevice(fixture, signingSecret) {
   const headers = { 'Content-Type': 'application/json', [MOBILE_HEADERS.apiKey]: fixture.apiKey,
     [RANDOM_DEVICE_ID_HEADER]: fixture.enrollHeaders[RANDOM_DEVICE_ID_HEADER] };
   const { preview } = fixture;
+  const { sources } = preview.manifest.collectionSettings;
   const body = JSON.stringify({
-    acknowledgedModules: Object.keys(preview.manifest.collectionSettings.modules)
-      .filter(module => preview.manifest.collectionSettings.modules[module].enabled),
+    // The synthetic phone reports the research flavour, which collects every active Android source.
+    flavour: 'research',
+    acknowledgedSources: Object.keys(sources).filter(source => sources[source].enabled),
     acknowledgedAt: new Date().toISOString(), settingsVersion: preview.manifest.settingsVersion,
     disclosureVersion: preview.manifest.participantPolicy.version, manifestDigest: preview.manifestDigest,
   });
   const url = `${fixture.mobile}/android/collection-ack`;
-  control(http.post(url, body, { headers: signedMobileHeaders(url, body, headers, signingSecret) }), 'record fixture consent');
+  control(http.post(url, body, { headers }), 'record fixture consent');
   return { response, headers };
 }
 
@@ -66,12 +61,12 @@ export function uploadAcknowledged(response, rows, usage) {
   if (response.status !== 200) return false;
   try {
     const receipt = response.json();
-    if (!usage) return receipt === rows.length;
-    // UploadReceipt (chronicle-models) partitions the submitted IDs into accepted and discarded only.
+    // UploadReceipt (chronicle-models) partitions the submitted IDs into accepted and discarded only. Usage rows
+    // are named by clientEventId, sensor samples (the exact-receipt route) by id.
     if (!Array.isArray(receipt.acceptedIds) || !Array.isArray(receipt.discardedIds)) return false;
     const ids = new Set(receipt.acceptedIds);
     return receipt.discardedIds.length === 0 && ids.size === rows.length
-      && rows.every(event => ids.has(event.clientEventId));
+      && rows.every(row => ids.has(usage ? row.clientEventId : row.id));
   } catch (_) {
     return false;
   }

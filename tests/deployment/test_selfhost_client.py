@@ -25,7 +25,10 @@ class MobileEdge(http.server.BaseHTTPRequestHandler):
         if status == 200:
             body = self.rfile.read(size)
             self.server.body_sizes.append(len(body))
-            response = {'apiKey': self.server.credential} if self.path.endswith(CANARY_ROUTES['enrollment']) else len(json.loads(body))
+            rows = json.loads(body)
+            response = ({'apiKey': self.server.credential} if self.path.endswith(CANARY_ROUTES['enrollment'])
+                        else {'acceptedIds': [row['id'] for row in rows], 'discardedIds': [], 'settingsVersion': 1}
+                        if self.path.endswith(CANARY_ROUTES['upload']) else len(rows))
         else:
             response = None
         data = json.dumps(response).encode()
@@ -174,7 +177,8 @@ class ProbeFixtureApi(ResearcherApi):
             if participant not in self.server.participants:
                 return self.reply(404)
             return self.reply(200, {'confirmationToken': 'confirm-' + participant})
-        if path.endswith('/enrollment-preview'):
+        if path.endswith('/enrollment-preview?platform=android'):
+            # The preview carries one platform's projection; the phone names its platform.
             return self.reply(200, {'manifestDigest': self.server.digest,
                                     'manifest': {'serverOrigin': 'https://probe.example.org', 'settingsVersion': 2}})
         if '/participants/data?' in path:
@@ -433,7 +437,7 @@ class MobileEdgeTests(unittest.TestCase):
 
     def test_positive_canary_requires_enrollment_and_upload_acknowledgments(self):
         base = self.public + '/chronicle/v4/study/' + str(uuid.uuid4()) + '/participant/smoke-' + uuid.uuid4().hex
-        recipe = {name: dict(url=base + suffix, body=[{'synthetic': True}],
+        recipe = {name: dict(url=base + suffix, body=[{'id': str(uuid.uuid4()), 'synthetic': True}],
                              headers={client.API_KEY_HEADER: self.server.credential}) for name, suffix in CANARY_ROUTES.items()}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'canary'; path.write_text(json.dumps(recipe)); path.chmod(0o600)
@@ -480,7 +484,9 @@ class UploadBatchTests(unittest.TestCase):
         self.assertEqual('-0.0', json.dumps(sample['x']))
         self.assertEqual(['-0.0', '9.81', '-0.0'], [json.dumps(value) for value in sample['values']])
         self.assertEqual(receipts[0], receipts[1])
-        self.assertEqual(2, client.TABLE_ROWS['android_sensor_data'])
+        self.assertEqual(1, client.TABLE_ROWS['android_sensor_data'])
+        self.assertFalse([url for url, _ in self.uploads() if url.endswith('/android/sensors')],
+                         'sensor samples go only through the exact-receipt route')
 
     def test_a_refused_receipt_retry_fails_the_smoke(self):
         with self.assertRaisesRegex(RuntimeError, 'sensors-receipt upload receipt mismatch'):

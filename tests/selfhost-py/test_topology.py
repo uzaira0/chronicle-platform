@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import egress_stack
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
 from chronicle_ops import common, dump, envfile, env_migration, host_memory, receipts, reconcile, release, verify
@@ -112,10 +114,11 @@ class TopologyTests(unittest.TestCase):
         def upload(_phone, path, method, rows, headers):
             self.assertEqual(method, 'POST')
             requests.append((path, headers, rows))
-            # Usage answers with an UploadReceipt naming the accepted events; the other routes with a row count.
+            # Usage and the sensor receipt route answer with an UploadReceipt naming the accepted rows.
             if path.endswith('/android'):
                 return {'acceptedIds': [row['clientEventId'] for row in rows][:result_count], 'discardedIds': []}
-            return result_count
+            self.assertTrue(path.endswith('/android/sensors/receipt'), path)
+            return {'acceptedIds': [row['id'] for row in rows][:result_count], 'discardedIds': [], 'settingsVersion': 1}
         fixture = {'batches': client.batches, 'client': lambda _ca: object(), 'request': upload,
                    'configure_fixture_address': client.configure_fixture_address,
                    'API_KEY_HEADER': client.API_KEY_HEADER, 'DEVICE_HEADER': client.DEVICE_HEADER}
@@ -142,44 +145,13 @@ class TopologyTests(unittest.TestCase):
                 self.assertEqual(headers['X-Api-Key'], env['API_KEY'])
                 self.assertEqual(headers['X-Chronicle-Random-Device-Id'], env['TEST_RANDOM_DEVICE_ID'])
                 self.assertIn('/participant/enrolled-participant/android', path)
-                if path.endswith('/sensors'):
+                if path.endswith('/sensors/receipt'):
                     self.assertEqual(rows[0]['sensor'], 'accelerometer')
                 else:
                     self.assertEqual(rows[0]['@class'], 'com.openlattice.chronicle.android.ChronicleUsageEvent')
                     self.assertEqual(rows[0]['studyId'], env['TEST_STUDY_ID'])
                     self.assertEqual(rows[0]['participantId'], env['TEST_PARTICIPANT_ID'])
             if accepted: self.assertEqual(len(requests), 2)
-
-    def test_strict_hmac_needs_credentials_and_a_valid_signed_positive_control(self):
-        source = (ROOT / 'tests/security/test-hmac-enforcement.sh').read_text().split("<<'PY_HMAC'\n", 1)[1].split('\nPY_HMAC', 1)[0]
-        with patch.dict(os.environ, {'STRICT': '1'}, clear=True), patch('urllib.request.urlopen') as transport:
-            with self.assertRaisesRegex(SystemExit, 'Strict mode requires'):
-                exec(compile(source, 'test-hmac-enforcement.sh', 'exec'), {})
-            transport.assert_not_called()
-        import urllib.error
-        attempts = []
-        class Response:
-            status = 200
-            def __enter__(self): return self
-            def __exit__(self, *_): pass
-            def read(self): return b'{}'
-        def transport(request, **_):
-            attempts.append(request)
-            if len(attempts) == 1: return Response()
-            message = 'Missing required signature headers' if len(attempts) == 2 else 'Request replay detected'
-            raise urllib.error.HTTPError(request.full_url, 401, 'fixture', {}, io.BytesIO(json.dumps({'error': message}).encode()))
-        env = {'STRICT': '1', 'MOBILE_SIGNING_SECRET': 'synthetic-signing-secret', 'TEST_RANDOM_DEVICE_ID': 'fixture-device',
-               'HMAC_TEST_PATH': '/chronicle/v4/study/fixture/participant/fixture/enroll', 'MOBILE_ENROLLMENT_BODY': '{}'}
-        with patch.dict(os.environ, env, clear=True), patch('urllib.request.urlopen', side_effect=transport), patch('sys.stdout', io.StringIO()):
-            exec(compile(source, 'test-hmac-enforcement.sh', 'exec'), {})
-        self.assertEqual(len(attempts), 3)
-        self.assertEqual(attempts[0].data, attempts[2].data)
-        self.assertEqual(attempts[0].headers, attempts[2].headers)
-        self.assertNotIn('X-chronicle-signature', attempts[1].headers)
-        with patch.dict(os.environ, env, clear=True), patch('urllib.request.urlopen', side_effect=urllib.error.HTTPError('fixture', 500, 'fixture', {}, io.BytesIO(b'{}'))), patch('sys.stdout', io.StringIO()):
-            with self.assertRaises(SystemExit) as rejected:
-                exec(compile(source, 'test-hmac-enforcement.sh', 'exec'), {})
-            self.assertEqual(rejected.exception.code, 1)
 
     def test_monitoring_siblings_cannot_reach_backend_or_hazelcast(self):
         import yaml
@@ -234,6 +206,7 @@ class TopologyTests(unittest.TestCase):
         java.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > /capture/argv\n')
         java.chmod(0o755)
         settings = [argument for key, value in environment.items() for argument in ('-e', f'{key}={value}')]
+        image = egress_stack.images(ROOT, only=('backend',))['BACKEND_IMAGE']
         result = subprocess.run(['docker', 'run', '--rm', '--name', 'chronicle-sat-r1-backend-args-' + work.name,
             '--network', 'none', '--memory', '256m', '--memory-swap', '256m',
             '--read-only', '--entrypoint', '/bin/sh', '-v', f'{work / "capture"}:/capture',
@@ -243,7 +216,7 @@ class TopologyTests(unittest.TestCase):
             '-e', 'PATH=/capture:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
             '-e', 'POSTGRES_APP_PASSWORD=synthetic-app-password', '-e', 'JWT_SECRET=synthetic-jwt-secret',
             '-e', 'CHRONICLE_INTERNAL_WEB_SECRET=synthetic-internal-web-secret', *settings,
-            'chronicle-backend:test', '/server/backend-entrypoint.sh'],
+            image, '/server/backend-entrypoint.sh'],
             check=False, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, result.returncode, result.stderr)
         return result
@@ -291,7 +264,7 @@ class TopologyTests(unittest.TestCase):
                 self.assertEqual(_headers['X-CSRF-Token'], 'session-csrf')
                 return study
             if url.endswith('/form-access-codes'): return {'accessCode': 'synthetic-invitation'}
-            if url.endswith('/enrollment-preview'):
+            if url.endswith('/enrollment-preview?platform=android'):
                 return {'manifest': {'serverOrigin': public, 'settingsVersion': 1}, 'manifestDigest': 'synthetic-digest'}
             if url.endswith('/enroll'): return {'apiKey': 'synthetic-device-credential'}
             return None

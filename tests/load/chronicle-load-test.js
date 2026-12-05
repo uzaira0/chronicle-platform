@@ -3,7 +3,7 @@ import { check, group, sleep } from 'k6';
 import { Counter, Rate, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 import { thresholds } from './latency-budgets.js';
-import { generateUsageEventBatch, generateSensorDataBatch, signedMobileHeaders, uploadAcknowledged, MOBILE_HEADERS } from './mobile-client.js';
+import { generateUsageEventBatch, generateSensorDataBatch, uploadAcknowledged, MOBILE_HEADERS } from './mobile-client.js';
 
 /**
  * Chronicle Load Test
@@ -124,7 +124,7 @@ function uploadUsageEvents(device, batchSize, headers) {
   const payload = JSON.stringify(events);
 
   const res = http.post(url, payload, {
-    headers: signedMobileHeaders(url, payload, headers, __ENV.MOBILE_SIGNING_SECRET),
+    headers,
     tags: { name: 'upload_usage' },
   });
 
@@ -138,12 +138,12 @@ function uploadUsageEvents(device, batchSize, headers) {
 }
 
 function uploadSensorData(device, batchSize, headers) {
-  const url = `${CHRONICLE_BASE}/participant/${encodeURIComponent(device.participant_id)}/android/sensors`;
+  const url = `${CHRONICLE_BASE}/participant/${encodeURIComponent(device.participant_id)}/android/sensors/receipt`;
   const samples = generateSensorDataBatch(batchSize);
   const payload = JSON.stringify(samples);
 
   const res = http.post(url, payload, {
-    headers: signedMobileHeaders(url, payload, headers, __ENV.MOBILE_SIGNING_SECRET),
+    headers,
     tags: { name: 'upload_sensors' },
   });
 

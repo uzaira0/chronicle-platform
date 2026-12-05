@@ -31,6 +31,13 @@ EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 PILOT_STUDY = "5a1e0000-0000-4000-8000-000000000001"
 PILOT_MODULES = ("usage_events", "in_app_activity_class", "device_lifecycle", "user_identification",
                  "upload_telemetry", "sensor_availability", "battery_telemetry")
+# The same seven as the Android source ids a participant's decision names since V11 (each module's source in
+# chronicle_collection_source_id_map_v3), all collected by the open build.
+PILOT_SOURCES = ("android_usage_events", "android_usage_events_activity_class", "android_device_lifecycle",
+                 "android_user_identification", "android_upload_diagnostics", "android_sensor_availability",
+                 "android_battery")
+PILOT_BUILD = "open"
+DOMAIN_CONTRACTS = ROOT / "generated/domain-contracts/chronicle-domain-contracts.json"
 # Column kinds decide how a value is written to COPY csv and how it is read back as JSON.
 PILOT_TABLES = {
     "studies": "study_id title settings:json modules:json lifecycle_status",
@@ -40,7 +47,8 @@ PILOT_TABLES = {
     "devices": "study_id random_device_id participant_id device_type source_device:json",
     "participant_collection_acknowledgment": "id study_id participant_id source_random_device_id acknowledged_modules:json "
                                              "acknowledged_at:ts recorded_at:ts app_version settings_version:int disclosure_version "
-                                             "manifest_digest declined_modules:json unavailable_modules:json collection_trigger decision_seq:int",
+                                             "manifest_digest declined_modules:json unavailable_modules:json collection_trigger decision_seq:int "
+                                             "platform build",
     "chronicle_usage_events": "study_id participant_id app_package_name activity_class interaction_type event_type:int "
                               "event_timestamp:ts timezone username application_label uploaded_at:ts client_event_id",
     "chronicle_usage_stats": "study_id participant_id app_package_name interaction_type start_time:ts end_time:ts duration:int "
@@ -73,6 +81,10 @@ def pilot_settings(version):
 
 def pilot_dataset():
     """25 participants x 30 Santiago days of the seven pilot modules; half the cohort spans each 2026 DST change."""
+    # The generated catalog owns the source ids: a renamed or flavour-moved source fails here, not in a COPY.
+    open_build = json.loads(DOMAIN_CONTRACTS.read_text())["contracts"]["androidFlavoursSources"][PILOT_BUILD]
+    missing = [source for source in PILOT_SOURCES if source not in open_build]
+    assert not missing, f"pilot sources not in the {PILOT_BUILD} build's catalog: {missing}"
     rng = random.Random(1030)
     apps = (("cl.mineduc.aprendoenlinea", "Aprendo en línea"), ("com.whatsapp", "WhatsApp"),
             ("com.spotify.music", 'Música "Spotify", Ñandú'), ("com.android.chrome", "Chrome"),
@@ -104,13 +116,13 @@ def pilot_dataset():
             rows["android_device_sensor_availability"].append([
                 PILOT_STUDY, participant, device, ["accelerometer", "light", "proximity"][:2 + index],
                 1080, 2408 - index, 400 + index, index, "UNSUPPORTED" if index else None, millis(reported)])
-        for sequence, (trigger, declined) in enumerate((("ENROLLMENT", []), ("SETTINGS_CHANGE", ["in_app_activity_class"] if shared else [])), 1):
+        for sequence, (trigger, declined) in enumerate((("ENROLLMENT", []), ("SETTINGS_CHANGE", ["android_usage_events_activity_class"] if shared else [])), 1):
             moment = datetime(first_day.year, first_day.month, first_day.day, 10, tzinfo=SANTIAGO) + timedelta(days=10 * (sequence - 1))
-            accepted = [module for module in PILOT_MODULES if module not in declined]
+            accepted = [source for source in PILOT_SOURCES if source not in declined]
             rows["participant_collection_acknowledgment"].append([
                 str(uuid.UUID(int=rng.getrandbits(128), version=4)), PILOT_STUDY, participant, devices[0], accepted,
                 millis(moment), millis(moment + timedelta(seconds=3)), "2026.10.29", sequence + 1, "es-CL-2026-10",
-                "%064x" % rng.getrandbits(256), declined, [], trigger, sequence])
+                "%064x" % rng.getrandbits(256), declined, [], trigger, sequence, "android", PILOT_BUILD])
         dates = []
         for offset in range(30):
             day = first_day + timedelta(days=offset)
