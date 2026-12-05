@@ -62,12 +62,10 @@
     <ID>LargeClass:DataSharingFragment.kt$DataSharingFragment : Fragment</ID>
     <ID>LargeClass:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest</ID>
     <ID>LargeClass:HazelcastAuthorizationService.kt$HazelcastAuthorizationService : AuthorizationManager</ID>
-    <ID>LargeClass:MobileApiSignatureFilterTest.kt$MobileApiSignatureFilterTest</ID>
     <ID>LargeClass:RestoreContinuityReconciler.kt$RestoreContinuityReconciler</ID>
     <ID>LargeClass:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest</ID>
     <ID>LargeClass:SensorRuntimeControllerTest.kt$SensorRuntimeControllerTest</ID>
     <ID>LargeClass:StudyControllerTest.kt$StudyControllerTest</ID>
-    <ID>LongMethod:AppTestState.kt$AppTestState$fun enrollActiveStudy( enabledModules: Set&lt;CollectionModuleId&gt; = emptySet(), userIdentificationEnabled: Boolean = false, ): Long</ID>
     <ID>LongMethod:CreateReceiptFilterTest.kt$CreateReceiptFilterTest$@Test fun lostCreateResponsesReplayAcrossFilterInstancesWithoutIssuingAnotherCredential()</ID>
     <ID>LongMethod:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$private fun completeOperation(claim: ClaimedDeletion, participantId: String?)</ID>
     <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testActiveJobHoldsLeaseFenceUntilTerminalCommit()</ID>
@@ -89,7 +87,6 @@
     <ID>LongMethod:HzAuthzTest.kt$HzAuthzTest$@Test fun expiredAceIsExcludedFromEveryAuthorizationReadAndOwnerPath()</ID>
     <ID>LongMethod:InteractionCollectionService.kt$InteractionCollectionService$override fun onAccessibilityEvent(event: AccessibilityEvent?)</ID>
     <ID>LongMethod:InteractionGridReducerTest.kt$InteractionGridReducerTest$@Test fun entryMapsToWireEventPreservingFields()</ID>
-    <ID>LongMethod:MobileApiSecurityConfig.kt$MobileApiSecurityConfig$@Bean @Order(Ordered.HIGHEST_PRECEDENCE + 10) public fun mobileApiSignatureFilter(): Filter</ID>
     <ID>LongMethod:ParticipantStatsOwnedTransactionTest.kt$ParticipantStatsOwnedTransactionTest$@Test fun `cold stats read and merge use the owner and delayed stale store preserves merged dates`()</ID>
     <ID>LongMethod:PayloadFixtureIngestionTest.kt$PayloadFixtureIngestionTest$@Test fun `android-sensor-data fixtures commit directly and idempotently to final storage`()</ID>
     <ID>LongMethod:PayloadFixtureIngestionTest.kt$PayloadFixtureIngestionTest$private fun assertDirectFamilyContract( familyName: String, expectedHandler: Class&lt;*&gt;, idColumn: String, ingest: (UUID, String, File) -&gt; Int, )</ID>
@@ -121,14 +118,12 @@
     <ID>LongMethod:WebhookService.kt$WebhookService$@Suppress("TooGenericExceptionCaught") private fun deliverWebhook(claim: ClaimedDelivery): DeliveryOutcome</ID>
     <ID>LongMethod:WebhookService.kt$WebhookService$private fun deliverWebhook(connection: Connection, claim: ClaimedDelivery, httpUrl: HttpUrl, client: OkHttpClient): DeliveryOutcome</ID>
     <ID>LongParameterList:ChronicleStudyApi.kt$ChronicleStudyApi$( @Path(STUDY_ID) studyId: UUID, @Path(PARTICIPANT_ID) participantId: String, @Header(RANDOM_DEVICE_ID_HEADER) randomDeviceId: String, @Body datasource: SourceDevice, @Header(ChronicleHeaders.ENROLLMENT_CODE_HEADER) enrollmentCode: String? = null, @Header(ChronicleHeaders.MANIFEST_DIGEST_HEADER) manifestDigest: String? = null, @Header(ChronicleHeaders.ENROLLMENT_ATTEMPT_ID_HEADER) enrollmentAttemptId: String? = null, @Header(ChronicleHeaders.PROPOSED_API_KEY_HEADER) proposedApiKey: String? = null, )</ID>
-    <ID>LongParameterList:CollectionAckRetryStore.kt$PendingCollectionAckRecord.Companion$( server: UploadServerEntity, accepted: Set&lt;CollectionModuleId&gt;, declined: Set&lt;CollectionModuleId&gt;, unavailable: Set&lt;CollectionModuleId&gt; = emptySet(), trigger: ConsentTrigger, acknowledgedAt: OffsetDateTime, settingsVersion: Int? = null, appVersion: String? = currentAppVersion(), )</ID>
     <ID>LongParameterList:ParticipantFormAccessService.kt$ParticipantFormAccessService$( studyId: UUID, participantId: String, formKind: ParticipantFormKind, resourceId: UUID?, logicalDate: LocalDate?, requestedExpiresAt: OffsetDateTime?, issuerType: ParticipantAccessCodeIssuerType, issuedBy: String, )</ID>
     <ID>LongParameterList:SensorRuntimeController.kt$SensorRuntimeController$( private val gateway: SensorGateway, private val settings: SensorRuntimeSettings, private val sink: SensorSampleWriter, private val scheduler: SensorRuntimeScheduler, private val collectionGate: (AndroidSensorType) -&gt; Boolean = { true }, private val collectionAdmission: () -&gt; Boolean = { true }, private val prepareCollection: () -&gt; Boolean = collectionAdmission, private val sampleLease: (() -&gt; Unit) -&gt; Unit = { it() }, private val retainOnStop: Boolean = false, private val observationAdmission: (AndroidSensorType) -&gt; CollectionPersistenceGuard = { CollectionPersistenceGuard.ALLOW }, /** Redacted count of already-collected samples affected by a local loss path. */ private val reportLoss: (String, Int) -&gt; Unit = { _, _ -&gt; }, /** Direct-boot capacity refusal has already been counted in its encrypted journal. */ private val zeroWrittenIsCountedLoss: Boolean = false, )</ID>
     <ID>LongParameterList:StudyApi.kt$StudyApi$( @Path(STUDY_ID) studyId: UUID, @Query("participantId") participantId: String? = null, @Query("randomDeviceId") randomDeviceId: UUID? = null, @Query("from") fromDay: LocalDate? = null, @Query("to") toDay: LocalDate? = null, @Query("moduleFamily") moduleFamily: String? = null, @Query("issueCode") issueCode: String? = null, @Query("cursor") cursor: String? = null, @Query("limit") limit: Int = 50, )</ID>
     <ID>LongParameterList:StudyService.kt$StudyService$( private val storageResolver: StorageResolver, private val authorizationService: AuthorizationManager, private val candidateService: CandidateManager, private val enrollmentService: EnrollmentManager, private val surveysManager: SurveysManager, private val idGenerationService: HazelcastIdGenerationService, private val studyLimitsMgr: StudyLimitsManager, override val auditingManager: AuditingManager, hazelcast: HazelcastInstance, private val participantStatsCache: ParticipantStatsCache, private val webhookService: WebhookService, )</ID>
     <ID>LongParameterList:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, )</ID>
     <ID>LoopWithTooManyJumpStatements:CollectionModuleCoverageMatrixTest.kt$CollectionModuleCoverageMatrixTest$for</ID>
-    <ID>LoopWithTooManyJumpStatements:MobileApiSignatureFilter.kt$MobileApiSignatureFilter$while</ID>
     <ID>LoopWithTooManyJumpStatements:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$for</ID>
     <ID>MaxLineLength:EnrollmentDecisionTest.kt$EnrollmentDecisionTest$assertEquals("", activity.findViewById&lt;com.google.android.material.textfield.TextInputEditText&gt;(R.id.participantIdText).text.toString())</ID>
     <ID>MaxLineLength:EnrollmentResponseDeserializerTest.kt$EnrollmentResponseDeserializerTest$val json = """{"chronicleId":"550e8400-e29b-41d4-a716-446655440000","enrollmentId":"4d254a0f-7840-49c6-995d-28082ceb5a59","apiKey":"ck_abc12345_xyzkeyvalue"}"""</ID>
@@ -141,7 +136,6 @@
     <ID>NestedBlockDepth:AuthTokenControllerTest.kt$AuthTokenControllerTest$@Test fun logoutRejectsCapturedCookieAndBearerReplay()</ID>
     <ID>NestedBlockDepth:ChronicleContractTestSchema.kt$ChronicleContractTestSchema$fun waitForQueryReady(container: PostgreSQLContainer&lt;*&gt;, timeout: Duration = Duration.ofMinutes(2))</ID>
     <ID>NestedBlockDepth:ChronicleDataAssetRegistryTest.kt$ChronicleDataAssetRegistryTest$@Test fun purgeObservationExpressionsMatchPersistedColumns()</ID>
-    <ID>NestedBlockDepth:ChronicleJson.kt$AndroidDataCollectionSettingJsonAdapterFactory$override fun create( type: Type, annotations: MutableSet&lt;out Annotation&gt;, moshi: Moshi, ): JsonAdapter&lt;*&gt;?</ID>
     <ID>NestedBlockDepth:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$private fun claimPendingDeletionAuditEvent(): ClaimedDeletionAuditEvent?</ID>
     <ID>NestedBlockDepth:DatabaseKeyManager.kt$DatabaseKeyManager$private fun verifyRecoveryArtifact(artifact: File, key: SecretKey): ByteArray</ID>
     <ID>NestedBlockDepth:DeletionStudyFenceTest.kt$DeletionStudyFenceTest$@Test fun quarantineWaitsForWritersAndCompetingDeletions()</ID>
@@ -184,7 +178,6 @@
     <ID>NestedBlockDepth:PgTapSuiteTest.kt$PgTapSuiteTest$@Test fun sqlContractsAndEveryPublicPlpgsqlFunctionPass()</ID>
     <ID>NestedBlockDepth:PgTapSuiteTest.kt$PgTapSuiteTest$private fun checkFunctionsAndWriteCoverage(connection: Connection): List&lt;String&gt;</ID>
     <ID>NestedBlockDepth:PgTapSuiteTest.kt$PgTapSuiteTest$private fun executeTap(connection: Connection, sql: String): List&lt;String&gt;</ID>
-    <ID>NestedBlockDepth:RLSRequestContextTest.kt$RLSRequestContextTest$@Test fun `withdrawal enrollment scope restores every caller setting after success and failure`()</ID>
     <ID>NestedBlockDepth:ResearcherApiKeyAccessTest.kt$ResearcherApiKeyAccessTest$@Test fun routeTableReachesOnlyTheIntendedHandlers()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `a signed purge confirmation has one operation and one watermark across retries`()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `older backup preserves manual pause completion and study archive`()</ID>
@@ -195,7 +188,6 @@
     <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
     <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun runScheduledFlush()</ID>
     <ID>NestedBlockDepth:ServerSweepConcurrencyTest.kt$ServerSweepConcurrencyTest$@Test fun filteredAppsReadAndReloadRespectDurableStudyErasure()</ID>
-    <ID>NestedBlockDepth:SharedUsagePolicyEraser.kt$internal fun eraseSharedQueueModule(db: ChronicleDb, moduleId: CollectionModuleId)</ID>
     <ID>NestedBlockDepth:StorageResolver.kt$StorageResolver$public fun resolveDataSourceName(studyId: UUID): String</ID>
     <ID>NestedBlockDepth:StudyControllerTest.kt$StudyControllerTest$@Test fun testPausedAndCompletedBatchUploadsReachPerRecordAdmission()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `a study arriving after the fence census waits for the next drain`()</ID>
@@ -209,10 +201,7 @@
     <ID>NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$private fun awaitBlocked(name: String)</ID>
     <ID>NestedBlockDepth:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
     <ID>NestedBlockDepth:WebhookService.kt$WebhookService$public fun getDeliveries(studyId: UUID, webhookId: UUID): List&lt;WebhookDeliveryInfo&gt;</ID>
-    <ID>ReturnCount:CollectionCapability.kt$CollectionCapabilityResolver$public fun resolve( moduleId: CollectionModuleId, environment: CapabilityEnvironment, copy: CopyResolver = ENGLISH_CAPABILITY, ): CollectionCapability</ID>
     <ID>ReturnCount:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$fun sync(): Boolean</ID>
-    <ID>ReturnCount:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$private fun applyDecisionsIf( accepted: Set&lt;CollectionModuleId&gt;, declined: Set&lt;CollectionModuleId&gt;, trigger: ConsentTrigger, reportChanges: Boolean = true, precondition: () -&gt; Boolean, ): DecisionApplicationOutcome</ID>
-    <ID>ReturnCount:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$private fun seedCurrentEnrollmentDecisions( studyId: UUID, fetched: AndroidDataCollectionSetting, accepted: Set&lt;CollectionModuleId&gt;, declined: Set&lt;CollectionModuleId&gt;, unavailable: Set&lt;CollectionModuleId&gt;, ): Boolean</ID>
     <ID>ReturnCount:ConcurrentEditFilter.kt$ConcurrentEditFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:CreateReceiptFilter.kt$CreateReceiptFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$@Suppress("TooGenericExceptionCaught") public open fun publishPendingDeletionAuditEvents(limit: Int = MAX_AUDIT_PUBLISH_BATCH): Int</ID>
@@ -370,7 +359,6 @@
     <ID>TooManyFunctions:UploadStatsDao.kt$UploadStatsDao</ID>
     <ID>TooManyFunctions:Utils.kt$Utils</ID>
     <ID>UnusedParameter:HazelcastAuthorizationOwnerLockTest.kt$HazelcastAuthorizationOwnerLockTest$aclKey: AclKey</ID>
-    <ID>UseRequire:RLSRequestContextTest.kt$RLSRequestContextTest$throw IllegalArgumentException("caller failure")</ID>
     <ID>WildcardImport:HealthCheckpointAuditTest.kt$import androidx.work.*</ID>
   </CurrentIssues>
 </SmellBaseline>

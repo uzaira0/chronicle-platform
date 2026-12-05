@@ -8,6 +8,7 @@ CaddyStaplingTests runs the release Caddy image with each mode's Caddyfile again
 responder: own-tls staples, the other modes do not.
 """
 from pathlib import Path
+import ipaddress
 import os
 import shutil
 import subprocess
@@ -34,6 +35,15 @@ class EgressImageBuildTests(unittest.TestCase):
     """The proof runs the images a release ships: built for toolchain-manifest.yaml's release_platform
     (the backend builder's apt pins exist only in the amd64 snapshot; Dockerfile.fluentbit unpacks amd64
     libraries), and rebuilt when anything the Dockerfile reads changes, a bind-mounted helper included."""
+
+    def test_fixture_pins_its_automatically_allocated_networks_to_disjoint_subnets(self):
+        override = egress_stack.fixture_networks(ROOT / 'selfhost', '10.252.7')['networks']
+        self.assertEqual({'database-probe', 'docker-api', 'egress', 'egress-clients', 'monitoring',
+                          'monitoring-ingress', 'monitoring-ports'}, set(override))
+        subnets = {ipaddress.ip_network(network['ipam']['config'][0]['subnet']) for network in override.values()}
+        self.assertEqual(len(override), len(subnets))
+        self.assertTrue(all(subnet.prefixlen == 27 and subnet.subnet_of(ipaddress.ip_network('10.252.7.0/24'))
+                            for subnet in subnets))
 
     def test_every_build_is_for_the_release_platform(self):
         commands = []

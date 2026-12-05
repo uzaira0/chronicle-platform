@@ -603,6 +603,7 @@ sys.exit(json.loads(os.environ['OSV_FIXTURE']).get(phase, 0))
                     calls.write_text('')
                     result = run([modern_bash(), str(ROOT / 'scripts/local-ci.sh'), 'repo-automation'],
                                  env=dict(os.environ, CHRONICLE_LOCAL_BIN_DIR=str(fixture), FIXTURE_CALLS=str(calls),
+                                          DOCKER_HOST='unix:///unused-fixture.sock',
                                           CHRONICLE_LOCAL_CI_KEEP_GOING=keep_going),
                                  capture=True, stderr=subprocess.PIPE, timeout=10)
                     self.assertEqual(1 if keep_going == '1' else 9, result.returncode, result.stdout + result.stderr)

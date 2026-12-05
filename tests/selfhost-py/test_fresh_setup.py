@@ -2,6 +2,7 @@
 
 import json
 import os
+import platform
 import runpy
 import shlex
 import shutil
@@ -66,11 +67,14 @@ esac
 
     def test_setup_says_where_alerts_go_from_the_saved_reconciliation_choice(self):
         self.stub('logger', 'exit 0\n')
-        for cron, says, never in ((False, 'firing alerts reach no one', 'host system log'),
-                                  (True, 'writes firing alerts to the host system log', 'reach no one')):
+        for cron in (False, True):
             with self.subTest(cron=cron):
                 self.stub('systemctl', f'exit {0 if cron else 1}\n')  # is-enabled/is-active cron
                 output = self.setup_output('BEHIND_PROXY', monitoring=True)
+                if cron and platform.system() == 'Linux':
+                    says, never = 'writes firing alerts to the host system log', 'reach no one'
+                else:
+                    says, never = 'firing alerts reach no one', 'host system log'
                 self.assertIn(says, output)
                 self.assertNotIn(never, output)
                 runbook = output.split('  See ', 1)[1].split(',', 1)[0]

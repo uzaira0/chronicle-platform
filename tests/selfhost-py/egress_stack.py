@@ -8,6 +8,8 @@ images(): the local first-party builds this checkout produces, built when missin
     python3 egress_stack.py up RUN_DIR SOURCE_ROOT PROJECT     # prints the project name
     python3 egress_stack.py down RUN_DIR PROJECT
 """
+import ipaddress
+import json
 import os
 from pathlib import Path
 import secrets
@@ -15,6 +17,8 @@ import shutil
 import socket
 import subprocess
 import sys
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
@@ -24,6 +28,7 @@ from chronicle_ops.images import SOURCE_IMAGES  # noqa: E402
 from selfhost_fixture import anonymous_volumes_removed, context_sources  # noqa: E402
 
 OVERLAYS = 'docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml:overlays/monitoring.yml'
+FIXTURE_OVERLAY = 'fixture-networks.json'
 TAG = 'egress-test'
 DASHBOARD_PASSWORD = 'egress-fixture-dashboard-password'  # synthetic, this disposable project only
 
@@ -120,6 +125,21 @@ def images(source_root=ROOT, log=None, only=None):
     return values
 
 
+def fixture_networks(bundle, prefix):
+    """Pin the fixture's auto-allocated networks without changing the shipped network policy."""
+    networks = {}
+    for overlay in OVERLAYS.split(':'):
+        for name, config in yaml.safe_load((bundle / overlay).read_text()).get('networks', {}).items():
+            networks.setdefault(name, {}).update(config or {})
+    automatic = [name for name, network in sorted(networks.items())
+                 if not network.get('external') and not network.get('ipam', {}).get('config')]
+    subnets = list(ipaddress.ip_network(f'{prefix}.0/24').subnets(new_prefix=27))
+    if len(automatic) > len(subnets):
+        raise ValueError('The fixture needs more subnets than its /24 provides')
+    return {'networks': {name: {'ipam': {'config': [{'subnet': str(subnet)}]}}
+                         for name, subnet in zip(automatic, subnets)}}
+
+
 def settings(bundle, project, image_tags):
     """The .env for this project: .env.example with generated secrets and non-colliding host resources."""
     def select(*arguments):
@@ -127,6 +147,8 @@ def settings(bundle, project, image_tags):
                               capture_output=True, text=True, timeout=60).stdout.strip()
     subnet = select('select', '172.28.0.0/16', project)
     core = select('select-core', subnet, project)
+    fixture_prefix = select('select-core', f'{core}.0/24', project)
+    (bundle / FIXTURE_OVERLAY).write_text(json.dumps(fixture_networks(bundle, fixture_prefix)))
     gateway = subnet.split('/')[0].rsplit('.', 1)[0] + '.1'
     password_hash = subprocess.run(
         ['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only', '--entrypoint', 'caddy',
@@ -150,7 +172,10 @@ def settings(bundle, project, image_tags):
 def compose(bundle, project, *arguments, log=None, timeout=900):
     environment = {key: val for key, val in os.environ.items() if not key.startswith('COMPOSE_')}
     environment.update(CHRONICLE_HOST_UID=str(os.getuid()), CHRONICLE_HOST_GID=str(os.getgid()))
-    return subprocess.run(['docker', 'compose', '-p', project, *arguments], cwd=bundle, env=environment,
+    files = [arg for name in OVERLAYS.split(':') for arg in ('-f', name)]
+    if (bundle / FIXTURE_OVERLAY).is_file():
+        files += ['-f', FIXTURE_OVERLAY]
+    return subprocess.run(['docker', 'compose', '-p', project, *files, *arguments], cwd=bundle, env=environment,
                           stdout=log, stderr=log, timeout=timeout)
 
 
@@ -166,6 +191,8 @@ def up(run_dir, source_root, project, log=None):
     env.write_text(settings(bundle, project, images(source_root, log)))
     env.chmod(0o600)
     result = compose(bundle, project, 'up', '-d', '--wait', '--wait-timeout', '600', log=log)
+    if result.returncode:
+        compose(bundle, project, 'logs', '--tail', '40', 'config-guard', log=log, timeout=30)
     return result.returncode
 
 
