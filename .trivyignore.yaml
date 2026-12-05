@@ -12,13 +12,16 @@ vulnerabilities:
       - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4"
     expired_at: 2026-12-16
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-05
     statement: >-
       The advisory is BusyBox's httpd applet disclosing files when its document
       root is unconfigured. The backend, Caddy and frontend images (Alpine 3.24.4)
       never start httpd: the backend runs Java from backend-entrypoint.sh, web runs
       Caddy, the forwarder runs chronicle-forward and the frontend image only
       supplies /dist. BusyBox wget is used by the health checks as a client.
+      Since 2026-12-05 it also covers tecnativa/docker-socket-proxy 3.4 (Alpine
+      3.24.4, monitoring overlay), whose entrypoint is replaced by haproxy -f
+      /etc/haproxy/chronicle.cfg; httpd is never started there either.
       Remove when busybox 1.37.0-r32 clears the package age gate.
   - id: CVE-2026-140044
     purls:
@@ -33,19 +36,6 @@ vulnerabilities:
       Grafana Go server and VictoriaMetrics v1.155.0 runs its own Go HTTP server
       on TCP 8428; neither image starts httpd, and BusyBox wget is only a health
       check client. Recheck when either base image carries busybox 1.37.0-r32.
-  - id: CVE-2026-140044
-    purls:
-      - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-18
-    owner: uzaira0
-    rechecked: 2026-12-02
-    statement: >-
-      BusyBox httpd document-root disclosure. tecnativa/docker-socket-proxy
-      v0.5.0 runs HAProxy (entrypoint haproxy -f /etc/haproxy/chronicle.cfg);
-      httpd is never started and its health check uses wget as a client.
-      Recheck when the vendor image incorporates the Alpine fix.
   - id: CVE-2026-140044
     purls:
       - "pkg:apk/alpine/busybox@1.37.0-r30?arch=x86_64&distro=3.23.6"
@@ -65,13 +55,16 @@ vulnerabilities:
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4"
     expired_at: 2026-12-20
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-05
     statement: >-
       The advisory is unbounded QUIC frame queueing in OpenSSL's QUIC stack, as
       for CVE-2026-124709 on the same packages. The backend runs Jetty over TCP
       with SunJSSE, Caddy serves QUIC with quic-go (CGO disabled), and the
-      frontend image only supplies /dist. No process uses OpenSSL QUIC. Remove
-      when OpenSSL 3.5.10-r0 clears the package age gate.
+      frontend image only supplies /dist. No process uses OpenSSL QUIC. Since
+      2026-12-05 it also covers tecnativa/docker-socket-proxy 3.4 (Alpine 3.24.4):
+      HAProxy receives plain HTTP on TCP 2375 (docker-api.cfg, one bind with no
+      ssl or quic) and forwards to a Unix socket, so no QUIC connection exists.
+      Remove when OpenSSL 3.5.10-r0 clears the package age gate.
   - id: CVE-2026-107494
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
@@ -99,17 +92,6 @@ vulnerabilities:
       OpenSSL QUIC frame queueing. VictoriaMetrics serves plain HTTP on TCP 8428
       on the monitoring network with its Go server; no TLS or QUIC listener and no
       OpenSSL QUIC user. Recheck when a vendor build includes the Alpine fix.
-  - id: CVE-2026-107494
-    purls:
-      - "pkg:apk/alpine/libcrypto3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/libssl3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-23
-    owner: uzaira0
-    rechecked: 2026-12-02
-    statement: >-
-      OpenSSL QUIC frame queueing. The Docker socket proxy runs HAProxy receiving
-      plain HTTP on TCP 2375 and forwarding to a Unix socket; there is no QUIC
-      listener. Recheck when the upstream image incorporates the Alpine fix.
   - id: CVE-2026-107494
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.8-r0?arch=x86_64&distro=3.23.6"
@@ -147,7 +129,10 @@ vulnerabilities:
       supplies /dist to Caddy and runs true. Inspection of these release
       images found OpenSSL consumers such as apk and ssl_client, neither
       of which serves QUIC in the deployment. Upgrade both packages to
-      3.5.9-r2 once the age gate passes on 2026-12-08.
+      3.5.9-r2 once the age gate passes on 2026-12-08. Since 2026-12-05
+      it also covers tecnativa/docker-socket-proxy 3.4 (Alpine 3.24.4):
+      HAProxy's only bind is plain HTTP on TCP 2375 (docker-api.cfg, no
+      quic4/quic6), so there is no QUIC listener.
   - id: CVE-2026-124709
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
@@ -205,18 +190,6 @@ vulnerabilities:
       package or a new archive extraction path.
   - id: CVE-2026-124709
     purls:
-      - "pkg:apk/alpine/libcrypto3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/libssl3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-11
-    owner: uzaira0
-    rechecked: 2026-12-01
-    statement: >-
-      The Docker socket proxy runs HAProxy with Chronicle's docker-api.cfg.
-      It receives plain HTTP on TCP 2375 and forwards to a Unix socket.
-      There is no QUIC server listener. Recheck when the upstream image
-      incorporates the Alpine fix or the proxy transport changes.
-  - id: CVE-2026-124709
-    purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
     expired_at: 2026-12-12
@@ -256,9 +229,9 @@ vulnerabilities:
   - id: CVE-2026-124851
     purls:
       - "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-05
+    expired_at: 2026-12-19
     owner: uzaira0
-    rechecked: 2026-11-28
+    rechecked: 2026-12-05
     statement: >-
       Debian's libzstd1 1.5.7+dfsg-1 in the pinned fluent-bit 5.2.0 image; Debian fixed it in
       1.5.7+dfsg-1+deb13u1 (DSA-6657-1, in the archive since 2026-11-24 21:57 UTC). The image has no
@@ -269,7 +242,9 @@ vulnerabilities:
       input reaches it. The forward port is published on the host's loopback address only, is otherwise
       on the internal monitoring networks, and exists only with the monitoring overlay. Carried so the
       storage-check fix can ship. Ends when the image is built with the fixed package and a patched
-      decompressor.
+      decompressor. Rechecked 2026-12-05: fluent/fluent-bit 5.2.1 (pushed 2026-11-24 17:26 UTC, before
+      the Debian fix reached the archive) is still the newest release and tag on Docker Hub, and Trivy
+      finds the same libzstd1 1.5.7+dfsg-1 in it (Debian 13.8), so no vendor image carries the fix yet.
   - id: CVE-2026-89407
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
@@ -378,7 +353,6 @@ vulnerabilities:
   - id: CVE-2026-85091
     purls:
       - "pkg:apk/alpine/zlib@1.3.2-r0?arch=x86_64&distro=3.23.6"
-      - "pkg:apk/alpine/zlib@1.3.2-r0?arch=x86_64&distro=3.24.1"
     expired_at: 2026-12-06
     owner: uzaira0
     rechecked: 2026-11-20
@@ -398,6 +372,8 @@ vulnerabilities:
       (libzfs and libzpool were missing from the earlier list of libz users). Alpine's fix is now zlib 1.4-r0,
       built 2026-11-06 18:22 UTC (v3.24) and 18:26 UTC (v3.23). OS packages have no 3-day path
       (docs/SUPPLY-CHAIN.md), so its wait ends 2026-11-13 18:26 UTC, not 2026-11-09 as the last recheck said.
+      2026-12-05: the monitoring overlay moved docker-socket-proxy from v0.5.0 to 3.4 (Alpine 3.24.4), which
+      Trivy finds free of this advisory, so this entry now covers cadvisor only.
       Neither image is built in this repository, so installing 1.4-r0 means deriving both images through
       selfhost/os-packages/apk-install-aged.sh; this short end date keeps that decision in view.
       Rechecked 2026-11-20: both pinned digests are unchanged, so the files are those read on 2026-11-12. Both
@@ -491,141 +467,6 @@ vulnerabilities:
       call, plistlib.loads in chronicle_ops/verify.py:342, is inside its sys.platform == "darwin" branch and reads
       diskutil output on macOS hosts. No untrusted XML reaches libexpat. Drop when RHEL ships a fixed expat.
 # Newest-vendor-image findings reviewed 2026-10-06; exact package/binary scopes.
-  - id: CVE-2026-14456
-    purls:
-      - "pkg:apk/alpine/libcrypto3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/libssl3@3.5.7-r0?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-05
-    owner: uzaira0
-    rechecked: 2026-11-20
-    statement: >-
-      tecnativa/docker-socket-proxy:v0.5.0: newest vendor image still ships it (stable releases
-      and digest rechecked 2026-10-06). OpenSSL is linked into HAProxy, but
-      selfhost/overlays/monitoring.yml uses plain HTTP on port 2375, publishes no host port and
-      attaches the proxy only to internal network docker-api with cAdvisor. No TLS or QUIC
-      listener is configured, so the vulnerable QUIC-server allocation path is not used.
-      Rechecked 2026-11-12: v0.5.0 (2026-07-27) is still the newest release (GitHub API) and Docker Hub's
-      v0.5.0 tag still holds the pinned digest. selfhost/monitoring/docker-api.cfg, the only configuration
-      this HAProxy reads, has one bind (:2375, no ssl, no quic4/quic6). The flaw is in OpenSSL's own QUIC
-      server (a Listener SSL object): in the linux/amd64 image haproxy does not import SSL_new_listener, and
-      HAProxy 3.4.2's sources never call it; its QUIC imports are the three SSL_set_quic_tls_* callbacks of
-      HAProxy's own QUIC stack, unused without a quic bind. Alpine v3.24 now has libssl3 and libcrypto3
-      3.5.9-r0 (built 2026-09-30, past the 7-day wait); the image is not built in this repository, so taking
-      them means deriving it through selfhost/os-packages/apk-install-aged.sh (open decision).
-      Rechecked 2026-11-20: the pinned digest is unchanged. docker-socket-proxy v0.6.0 (2026-11-17) ends version
-      tags and publishes 3.4 and lts (pushed 2026-11-17 09:27 UTC, Alpine 3.24.4); scanned from Docker Hub with the
-      Trivy database of 2026-11-20 07:09 UTC, both are free of HIGH and CRITICAL findings. As a major change for the
-      age gate (v0.5.0 to 3.4, 14 days) the pin can move from 2026-12-01 09:27 UTC, which ends this entry. That
-      closes the open decision above: the fix comes with the vendor's image, not by deriving one here.
-  - id: CVE-2026-103111
-    purls:
-      - "pkg:apk/alpine/pcre2@10.47-r1?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-05
-    owner: uzaira0
-    rechecked: 2026-11-20
-    statement: >-
-      tecnativa/docker-socket-proxy:v0.5.0 (Alpine 3.24.1, pcre2 10.47-r1): newest vendor image still ships it.
-      HAProxy compiles only the patterns in its configuration, and the only configuration this HAProxy reads is
-      selfhost/monitoring/docker-api.cfg (selfhost/overlays/monitoring.yml replaces the image's entrypoint): two
-      fixed path_reg expressions, neither recursive. A client supplies request paths, never a pattern. The
-      service publishes no host port, joins only the internal network docker-api with cAdvisor, and the
-      configuration answers 403 to everything but GET on version, info and the container list, inspect and stats
-      paths. The flaw is an out-of-bounds write that needs an attacker-controlled regular expression together
-      with certain JIT calls; no client-chosen pattern reaches pcre2_compile here.
-      Rechecked 2026-11-12: v0.5.0 (2026-07-27) is still the newest release (GitHub API) and Docker Hub's v0.5.0
-      tag still holds the pinned digest; docker-api.cfg and the imports of haproxy in the linux/amd64 image
-      reread. The haproxy binary imports pcre2_compile, pcre2_jit_compile, pcre2_match and pcre2_jit_match, and
-      both patterns come from the mounted configuration. Alpine v3.24 now has pcre2 10.49-r0 (built 2026-10-01,
-      past the 7-day wait); the image is not built in this repository, so taking it means deriving it through
-      selfhost/os-packages/apk-install-aged.sh (open decision). The earlier wording (image-supplied expressions,
-      POST=0) described the image's own entrypoint, which the overlay does not run.
-      Rechecked 2026-11-20: the pinned digest is unchanged. docker-socket-proxy v0.6.0 (2026-11-17) ends version
-      tags and publishes 3.4 and lts (pushed 2026-11-17 09:27 UTC, Alpine 3.24.4); scanned from Docker Hub with the
-      Trivy database of 2026-11-20 07:09 UTC, both are free of HIGH and CRITICAL findings. As a major change for the
-      age gate (v0.5.0 to 3.4, 14 days) the pin can move from 2026-12-01 09:27 UTC, which ends this entry. That
-      closes the open decision above: the fix comes with the vendor's image, not by deriving one here.
-  - id: CVE-2026-86145
-    purls:
-      - "pkg:apk/alpine/pcre2@10.47-r1?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-05
-    owner: uzaira0
-    rechecked: 2026-11-20
-    statement: >-
-      tecnativa/docker-socket-proxy:v0.5.0 (Alpine 3.24.1, pcre2 10.47-r1): newest vendor image still ships it.
-      HAProxy compiles only the patterns in its configuration, and the only configuration this HAProxy reads is
-      selfhost/monitoring/docker-api.cfg (selfhost/overlays/monitoring.yml replaces the image's entrypoint): two
-      fixed path_reg expressions, neither recursive. A client supplies request paths, never a pattern. The
-      service publishes no host port, joins only the internal network docker-api with cAdvisor, and the
-      configuration answers 403 to everything but GET on version, info and the container list, inspect and stats
-      paths. The flaw is in pcre2_dfa_match and needs an attacker-controlled or recursive pattern.
-      Rechecked 2026-11-12: v0.5.0 (2026-07-27) is still the newest release (GitHub API) and Docker Hub's v0.5.0
-      tag still holds the pinned digest; docker-api.cfg and the imports of haproxy in the linux/amd64 image
-      reread. The haproxy binary does not import pcre2_dfa_match, and HAProxy 3.4.2's sources never call it.
-      Alpine v3.24 now has pcre2 10.49-r0 (built 2026-10-01, past the 7-day wait); the image is not built in
-      this repository, so taking it means deriving it through selfhost/os-packages/apk-install-aged.sh (open
-      decision). The earlier wording (image-supplied expressions, POST=0) described the image's own entrypoint,
-      which the overlay does not run.
-      Rechecked 2026-11-20: the pinned digest is unchanged. docker-socket-proxy v0.6.0 (2026-11-17) ends version
-      tags and publishes 3.4 and lts (pushed 2026-11-17 09:27 UTC, Alpine 3.24.4); scanned from Docker Hub with the
-      Trivy database of 2026-11-20 07:09 UTC, both are free of HIGH and CRITICAL findings. As a major change for the
-      age gate (v0.5.0 to 3.4, 14 days) the pin can move from 2026-12-01 09:27 UTC, which ends this entry. That
-      closes the open decision above: the fix comes with the vendor's image, not by deriving one here.
-  - id: CVE-2026-89157
-    purls:
-      - "pkg:apk/alpine/pcre2@10.47-r1?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-05
-    owner: uzaira0
-    rechecked: 2026-11-20
-    statement: >-
-      tecnativa/docker-socket-proxy:v0.5.0 (Alpine 3.24.1, pcre2 10.47-r1): newest vendor image still ships it.
-      HAProxy compiles only the patterns in its configuration, and the only configuration this HAProxy reads is
-      selfhost/monitoring/docker-api.cfg (selfhost/overlays/monitoring.yml replaces the image's entrypoint): two
-      fixed path_reg expressions, neither recursive. A client supplies request paths, never a pattern. The
-      service publishes no host port, joins only the internal network docker-api with cAdvisor, and the
-      configuration answers 403 to everything but GET on version, info and the container list, inspect and stats
-      paths. The flaw is in pcre2_pattern_convert on 32-bit platforms, given an attacker-supplied large pattern.
-      Rechecked 2026-11-12: v0.5.0 (2026-07-27) is still the newest release (GitHub API) and Docker Hub's v0.5.0
-      tag still holds the pinned digest; docker-api.cfg and the imports of haproxy in the linux/amd64 image
-      reread. The waived artifact is the 64-bit x86_64 variant, its haproxy does not import
-      pcre2_pattern_convert, and HAProxy 3.4.2's sources never call it. Alpine v3.24 now has pcre2 10.49-r0
-      (built 2026-10-01, past the 7-day wait); the image is not built in this repository, so taking it means
-      deriving it through selfhost/os-packages/apk-install-aged.sh (open decision). The earlier wording
-      (image-supplied expressions, POST=0) described the image's own entrypoint, which the overlay does not run.
-      Rechecked 2026-11-20: the pinned digest is unchanged. docker-socket-proxy v0.6.0 (2026-11-17) ends version
-      tags and publishes 3.4 and lts (pushed 2026-11-17 09:27 UTC, Alpine 3.24.4); scanned from Docker Hub with the
-      Trivy database of 2026-11-20 07:09 UTC, both are free of HIGH and CRITICAL findings. As a major change for the
-      age gate (v0.5.0 to 3.4, 14 days) the pin can move from 2026-12-01 09:27 UTC, which ends this entry. That
-      closes the open decision above: the fix comes with the vendor's image, not by deriving one here.
-  - id: CVE-2026-89161
-    purls:
-      - "pkg:apk/alpine/pcre2@10.47-r1?arch=x86_64&distro=3.24.1"
-    expired_at: 2026-12-05
-    owner: uzaira0
-    rechecked: 2026-11-20
-    statement: >-
-      tecnativa/docker-socket-proxy:v0.5.0 (Alpine 3.24.1, pcre2 10.47-r1): newest vendor image still ships it.
-      HAProxy compiles only the patterns in its configuration, and the only configuration this HAProxy reads is
-      selfhost/monitoring/docker-api.cfg (selfhost/overlays/monitoring.yml replaces the image's entrypoint): two
-      fixed path_reg expressions, neither recursive. A client supplies request paths, never a pattern. The
-      service publishes no host port, joins only the internal network docker-api with cAdvisor, and the
-      configuration answers 403 to everything but GET on version, info and the container list, inspect and stats
-      paths. The flaw is an incorrect free in pcre2_jit_match when the match data holds a previously copied
-      subject. HAProxy does call pcre2_jit_match, but it never asks PCRE2 to copy the subject: HAProxy 3.4.2
-      (src/regex.c, include/haproxy/regex.h; tarball checked against the image's HAPROXY_SHA256) passes only 0
-      or PCRE2_NOTBOL as match options, and PCRE2_COPY_MATCHED_SUBJECT, the option that stores a copy of the
-      subject in the match data, appears nowhere in its sources.
-      Rechecked 2026-11-12: v0.5.0 (2026-07-27) is still the newest release (GitHub API) and Docker Hub's v0.5.0
-      tag still holds the pinned digest; docker-api.cfg and the imports of haproxy in the linux/amd64 image
-      reread. This reason replaces the earlier one (no attacker-chosen patterns), which did not address this
-      advisory. Alpine v3.24 now has pcre2 10.49-r0 (built 2026-10-01, past the 7-day wait); the image is not
-      built in this repository, so taking it means deriving it through selfhost/os-packages/apk-install-aged.sh
-      (open decision). The earlier wording (image-supplied expressions, POST=0) described the image's own
-      entrypoint, which the overlay does not run.
-      Rechecked 2026-11-20: the pinned digest is unchanged. docker-socket-proxy v0.6.0 (2026-11-17) ends version
-      tags and publishes 3.4 and lts (pushed 2026-11-17 09:27 UTC, Alpine 3.24.4); scanned from Docker Hub with the
-      Trivy database of 2026-11-20 07:09 UTC, both are free of HIGH and CRITICAL findings. As a major change for the
-      age gate (v0.5.0 to 3.4, 14 days) the pin can move from 2026-12-01 09:27 UTC, which ends this entry. That
-      closes the open decision above: the fix comes with the vendor's image, not by deriving one here.
   - id: CVE-2026-56854
     purls:
       - "pkg:golang/golang.org/x/crypto@v0.54.0"
@@ -842,8 +683,6 @@ vulnerabilities:
     purls:
       - "pkg:apk/alpine/musl@1.2.5-r23?arch=x86_64&distro=3.23.6"
       - "pkg:apk/alpine/musl-utils@1.2.5-r23?arch=x86_64&distro=3.23.6"
-      - "pkg:apk/alpine/musl@1.2.6-r2?arch=x86_64&distro=3.24.1"
-      - "pkg:apk/alpine/musl-utils@1.2.6-r2?arch=x86_64&distro=3.24.1"
     expired_at: 2026-12-30
     owner: uzaira0
     rechecked: 2026-11-07
@@ -856,6 +695,8 @@ vulnerabilities:
       busybox grep/sed in the images' own fixed entrypoint scripts. Neither publishes a host port;
       both sit on internal networks. Rechecked 2026-11-07: v0.60.6 and v0.5.0 are still the newest
       releases. Drop when the vendor images are rebuilt on the fixed musl.
+      2026-12-05: docker-socket-proxy moved to 3.4 (Alpine 3.24.4), which Trivy finds free of this
+      advisory; the entry now covers cadvisor only.
 # Reviewed 2026-11-12 for release 2026.11.12 (image gate at 70a693b7): MIT krb5 in the postgres, backup,
 # fluentbit and cAdvisor images, and expat. Short expiries on purpose: the entries end within 21 days of that
 # review.
