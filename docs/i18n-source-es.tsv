@@ -499,7 +499,7 @@ chronicle-web/src/modern/i18n/es/translation.json	collection_sources.build_ios_a
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.build_ios_research	f50843dfefe692bf
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.build_only	565114534d6c9e06
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.collected_by	9e571ea1ac28a8f7
-chronicle-web/src/modern/i18n/es/translation.json	collection_sources.device_dependent	4051a4ac6377f0d5
+chronicle-web/src/modern/i18n/es/translation.json	collection_sources.device_dependent	ec5b67a3ed06b309
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.export_type	f17d9d9e3fcbb749
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.no_export	da9cbef14fc3d8aa
 chronicle-web/src/modern/i18n/es/translation.json	collection_sources.permission	229efc8f526335f1
@@ -1219,7 +1219,7 @@ chronicle-web/src/modern/i18n/es/translation.json	settings_audit.col_summary	8e7
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.col_timestamp	115a2cc92c1097ac
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.col_trigger	8b9c643731c94119
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.col_unavailable	ca184496974204a0
-chronicle-web/src/modern/i18n/es/translation.json	settings_audit.consent_description	f05a4515ac733b97
+chronicle-web/src/modern/i18n/es/translation.json	settings_audit.consent_description	18880f87e0a89e99
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.consent_failed	d0a78cd58cb51425
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.consent_title	bd0b60297c5cdb67
 chronicle-web/src/modern/i18n/es/translation.json	settings_audit.description	caf5a72033508966
@@ -1437,9 +1437,9 @@ chronicle-web/src/modern/i18n/es/translation.json	study_form.name	76d31f1bb17fc4
 chronicle-web/src/modern/i18n/es/translation.json	study_form.name_placeholder	30bab0fba220bc06
 chronicle-web/src/modern/i18n/es/translation.json	study_form.pedometer_bin	a2ec3c49f4e4af14
 chronicle-web/src/modern/i18n/es/translation.json	study_form.pending_enrollment	fbcff80316f5be2e
-chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_confirm	ef4c87b5083fbe48
-chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_description	bf394588ad1de7c4
-chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_title	c2aa797ca0ae68b7
+chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_confirm	2a2322353a7d0734
+chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_description	e351d6fdf83f05b5
+chronicle-web/src/modern/i18n/es/translation.json	study_form.public_build_title	27f001065219d586
 chronicle-web/src/modern/i18n/es/translation.json	study_form.retention_days	3b9030f63741cead
 chronicle-web/src/modern/i18n/es/translation.json	study_form.sampling_rate	e6c133efae9c7ccf
 chronicle-web/src/modern/i18n/es/translation.json	study_form.save_changes	dd0ae7a5cbcf2339
