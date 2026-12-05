@@ -8,6 +8,29 @@ the next unused version on or after that day (2026.12.2, 2026.12.3 and 2026.12.4
 checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
 follows, and `./chronicle update` would refuse it.
 
+## [2026.12.6]
+
+Server and dashboard fix, updated in place from 2026.12.5 with `./chronicle update`. No database
+migrations and no operator step. Review each study's required sources before updating (see below).
+
+### Changed
+
+- A required source that a device cannot collect now prevents enrollment. The server refuses an
+  enrollment that reports a required source as unavailable, whether the app build does not collect
+  it or the device lacks the hardware. Until now such a device enrolled and its data left the
+  source out. Optional sources a device cannot collect are still reported as unavailable, and
+  collection continues without them. Participants who are already enrolled are not affected.
+- Before updating, check which sources each study requires. Keep a source required only if every
+  participant's app and device can collect it. The Google Play app does not collect accessibility
+  interaction, audio activity, audio content, notification activity, sleep segments, activity
+  recognition or Health Connect. The App Store app collects App & Web Usage only. Make any other
+  source optional, or participants using those apps cannot enroll.
+- The iPhone app 2026.12.6 and Android app versions after 97 tell the participant, before
+  enrolling, that their device cannot join the study. An earlier app build can still register the
+  device; the server then refuses its consent record and the device collects nothing.
+- Dashboard: the confirmation shown when a study requires a source the store apps do not collect,
+  the consent history description and the source details now state this rule.
+
 ## [2026.12.5]
 
 Server, dashboard and self-host bundle. Update in place from 2026.12.4 with
