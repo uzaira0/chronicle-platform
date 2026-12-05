@@ -5562,15 +5562,15 @@
   },
   {
    "column": 9,
-   "line": 725,
+   "line": 729,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
    "rule": "LoopWithTooManyJumpStatements",
    "sha256": "10c22bcf4c768b515be4e94bcafc71bf3e8fb5f70b2584bcc8c7533217f2e7f9",
    "span": {
     "endColumn": 12,
-    "endLine": 725,
+    "endLine": 729,
     "startColumn": 9,
-    "startLine": 725
+    "startLine": 729
    }
   },
   {
@@ -6965,14 +6965,14 @@
    "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
-   "line": 878,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
-   "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
    "line": 88,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/CombinedUploadWorker.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
+   "line": 884,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
+   "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
    "line": 89,
@@ -6995,14 +6995,14 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 904,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
-   "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
    "line": 91,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/rls/RLSConnectionCustomizer.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
+  },
+  {
+   "line": 910,
+   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
+   "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
    "line": 92,
