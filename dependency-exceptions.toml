@@ -11,11 +11,3 @@
 # reviewer = "who reviewed it"
 # note = "CVE id, why it is reachable, what in the diff was read"
 # expires = 2026-12-01
-
-[[exception]]
-ecosystem = "npm"
-name = "cross-spawn"
-version = "7.1.0"
-reviewer = "repository owner, 2026-12-01"
-note = "GHSA-ghv9-86vm-4v8m (critical, cmd.exe batch-file command injection; Windows only), fixed in 7.1.0. Used only by eslint and execa in the web build on Linux and macOS, never shipped; the bun audit gate refuses the release while 7.0.6 is locked. Read the full 7.0.6 to 7.1.0 diff: lib/parse.js and lib/util/escape.js (Windows escaping), lib/util/readShebang.js (file descriptor closed in finally); same publisher, same dependencies, no install scripts. Its 3-day security wait ends 2026-12-01 18:48 UTC; remove this entry after that."
-expires = 2026-12-08
