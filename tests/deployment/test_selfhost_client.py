@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 from unittest.mock import patch
 import uuid
 
@@ -501,3 +502,32 @@ class UploadBatchTests(unittest.TestCase):
             self.uploads(server_release='2026.12.4', named='2026.12.3')
         with self.assertRaisesRegex(RuntimeError, "battery upload named server release None"):
             self.uploads(server_release='2026.12.4', named='2026.12.4', unnamed_route='/battery')
+
+
+class TransportReplayTests(unittest.TestCase):
+    """The topology replays the canary upload (the exact-receipt sensor route) slowly and across a short idle cut."""
+    sample = str(uuid.uuid4())
+
+    def replay(self, receipt, idle_failure, stalled=False):
+        recipe = {'upload': {'url': 'https://public/enrollment/android/sensors/receipt',
+                             'body': [{'id': self.sample}], 'headers': {}}}
+
+        def answer(opener, url, method='GET', body=None, headers=None, upload_progress=None, **_):
+            if stalled and upload_progress is not None:
+                upload_progress['bytes_sent'] = 1
+                raise urllib.error.URLError(TimeoutError('idle'))
+            return receipt
+
+        with patch.object(client, 'client', lambda ca: None), patch.object(client, 'request', answer):
+            client.transport_replay(dict(recipe, download=None), None, idle_failure)
+
+    def test_the_short_idle_control_upload_and_the_cut_are_judged_by_the_receipt(self):
+        self.replay({'acceptedIds': [self.sample], 'discardedIds': [], 'heldIds': []}, True, stalled=True)
+        with self.assertRaisesRegex(RuntimeError, 'short-idle control upload was not acknowledged'):
+            self.replay({'acceptedIds': [], 'discardedIds': [self.sample], 'heldIds': []}, True, stalled=True)
+        with self.assertRaisesRegex(RuntimeError, 'short-idle control upload was not acknowledged'):
+            self.replay(1, True, stalled=True)
+
+    def test_the_slow_replay_must_accept_the_canary_sample(self):
+        with self.assertRaisesRegex(RuntimeError, 'slow replay did not acknowledge the uploaded row'):
+            self.replay({'acceptedIds': [], 'discardedIds': [self.sample], 'heldIds': []}, False)

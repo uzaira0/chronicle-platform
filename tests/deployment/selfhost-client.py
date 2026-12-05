@@ -45,7 +45,7 @@ PERSIST_WAIT_SECONDS = 420
 EXPORT_RETRY_SECONDS = 30
 UPLOAD_RETRY_INTERVAL_SECONDS = 0.12
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'selfhost'))
-from chronicle_ops.mobile_canary import API_KEY_HEADER, CANARY_ROUTES
+from chronicle_ops.mobile_canary import API_KEY_HEADER, CANARY_ROUTES, accepts_every_row
 DEVICE_HEADER = 'X-Chronicle-Random-Device-Id'
 # Caddy serves the researcher API (/chronicle/v3) at this prefix on the management origin.
 DASHBOARD_API = '/chronicle/api/web'
@@ -673,8 +673,10 @@ def export_download(browser, base, browser_headers, participant, rows):
 
 def transport_replay(recipe, ca, idle_failure=False):
     opener = client(ca)
+    # The canary upload is the exact-receipt sensor route: it answers an UploadReceipt, not a row count.
     upload = recipe['upload']
-    if idle_failure and request(opener, upload['url'], 'POST', upload['body'], upload['headers']) != len(upload['body']):
+    if idle_failure and not accepts_every_row(request(opener, upload['url'], 'POST', upload['body'], upload['headers']),
+                                              upload['body']):
         raise RuntimeError('short-idle control upload was not acknowledged')
     progress = {'bytes_sent': 0}
     started = time.monotonic()
@@ -697,7 +699,7 @@ def transport_replay(recipe, ca, idle_failure=False):
         return
     if idle_failure:
         raise RuntimeError('short upstream idle timeout accepted a stalled upload')
-    if acknowledged != 1:
+    if not accepts_every_row(acknowledged, upload['body']):
         raise RuntimeError('slow replay did not acknowledge the uploaded row')
     download = recipe['download']
     exports = []
