@@ -358,10 +358,18 @@ class OperatorDocTruthTests(unittest.TestCase):
             (ROOT / 'chronicle/app/src/open/assets/approved-module-registry.json').read_text())['modules']}
         supported = re.search(r"supports the pilot's (.+?) modules\.", build)
         self.assertTrue(supported, build)
-        ids = {'app-usage': 'usage_events', 'activity-class': 'in_app_activity_class', 'upload': 'upload_telemetry'}
+        ids = {
+            'app-usage': 'android_usage_events',
+            'activity-class': 'android_usage_events_activity_class',
+            'device-lifecycle': 'android_device_lifecycle',
+            'user-identification': 'android_user_identification',
+            'upload': 'android_upload_diagnostics',
+            'sensor-availability': 'android_sensor_availability',
+            'battery telemetry': 'android_battery',
+        }
         for name in re.split(r',\s*(?:and\s+)?|\s+and\s+', supported.group(1)):
             with self.subTest(module=name):
-                self.assertIn(ids.get(name, name.replace('-', '_').replace(' ', '_')), registry)
+                self.assertIn(ids[name], registry)
         excluded = re.search(r'(.+?) collectors are excluded', build.split('modules.', 1)[1]).group(1)
         for name in ('interaction', 'notification', 'audio'):
             self.assertIn(name, excluded.lower())

@@ -3,10 +3,28 @@
 Release headings use the bundle version: `YYYY.M.D` with no leading zeros (`2026.9.14`),
 matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chronicle update`.
 A release is never named for a day before it is cut, and several can go out on one day: each takes
-the next unused version on or after that day (2026.12.2 and 2026.12.3 were both cut on
+the next unused version on or after that day (2026.12.2, 2026.12.3 and 2026.12.4 were all cut on
 2 December 2026). Each must be newer than every published release, which `scripts/publish-images.sh`
 checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
 follows, and `./chronicle update` would refuse it.
+
+## [2026.12.5]
+
+Server, dashboard and self-host bundle. Update in place from 2026.12.4 with
+`./chronicle update`. The server applies migration V11 during startup. Coordinate the
+server upgrade with Android and iPhone app versions that support per-platform sources.
+
+### Changed
+
+- Studies configure Android and iPhone sources separately. The dashboard shows the
+  source settings and collection status for each platform. Phones upload only sources
+  covered by the participant’s recorded choices and use their own enrollment credentials.
+- The Android app makes data choices easier to review and keeps usage readings during
+  device clock changes. On iPhone, research collectors discard results that arrive
+  after consent changes and respect the study’s collection windows.
+- Monitoring overlay: the Docker socket proxy moves from `tecnativa/docker-socket-proxy`
+  v0.5.0 to 3.4 (HAProxy 3.4.7), which carries the OpenSSL and PCRE2 fixes the old image
+  lacked. Its configuration and the requests it allows are unchanged.
 
 ## [2026.12.4]
 
@@ -21,8 +39,8 @@ internal track, 2 December 2026); iPhone participants with the iPhone app build 
   batch, because the stored value read back as 0.0 and the receipt check compared them as different.
   While 2026.12.2 and 2026.12.3 ran, 22-36% of gyroscope time had holes. The server now compares
   stored floats numerically and, when it refuses rows, names each one and the reason.
-- Devices learn the server's release from a new `X-Chronicle-Server-Release` response header. Android
-  95 re-sends, once per release, the rows an earlier server refused and the device set aside, so those
+- Phones learn the server's release from a new `X-Chronicle-Server-Release` response header. Android
+  95 re-sends, once per release, the rows an earlier server refused and the phone set aside, so those
   readings reach the server after this update.
 - iPhone Screen Time: the server accepts record schema 2 (device and category hour totals, V9). The
   iPhone app no longer holds those totals back.
@@ -31,8 +49,6 @@ internal track, 2 December 2026); iPhone participants with the iPhone app build 
   second time. Stored values, times and zones are never changed; the re-send gets the usual receipt.
 - Enrollment: a code that another attempt already used gets its own 401 code, so the app can say so.
 - Rate limiting: 429 log lines name a per-run client reference and the User-Agent.
-- Study settings: the step counter no longer says "Not available on this build of the Play Store
-  app". Android 95 from Play collects it, so its participants can enroll while it is on.
 
 ### Added
 
