@@ -127,7 +127,10 @@ study feature with its own setting). `communication_log` is split into `android_
   (`POST .../android/collection-ack`) and `IosCollectionAcknowledgment.build` (`POST .../ios/collection-ack`), with
   `acknowledgedSources`, `declinedSources` and `unavailableSources`. Accepted and declined sources must be collected
   by the build; a source may be reported unavailable only when the build lacks it or it is device-dependent
-  (`DeviceCollectionCapability`). The stored `CollectionAcknowledgmentEntry` carries `platform` and `build`.
+  (`DeviceCollectionCapability`). At enrollment every required source must be accepted; reporting one unavailable
+  prevents enrollment, whether the build or the device lacks it. Optional sources may be unavailable. After enrollment,
+  a `SETTINGS_CHANGE` acknowledgment may still report a required source unavailable and collection continues without it.
+  The stored `CollectionAcknowledgmentEntry` carries `platform` and `build`.
 - Acknowledgments, consent epochs, required/halt rules work per source id (`CollectionConsentPolicy.kt`):
   `collectionIsHalted`, `standingRequiredDeclines` and `participantConsentState` take the participant's platforms,
   so an iOS required source does not halt an Android-only participant. With the data-collection feature off, only
@@ -267,8 +270,9 @@ Operation renames: `uploadIosBatteryTelemetry` → `uploadIosBatteryV4` (new rec
 
 - Android flavours are `amazon`, `open`, `research` (the build's own flavour names); Play ships `open`. The earlier
   draft said play/open/research.
-- `deviceDependent` was added: a research phone may lack a sensor or Google Play services, so a source the build
-  collects may still be reported unavailable only when it is device-dependent.
+- `deviceDependent` was added: a research device may lack a sensor or Google Play services, so a source the build
+  collects may still be reported unavailable only when it is device-dependent. If required, it prevents enrollment
+  on that device; if optional, collection continues without it.
 - The build travels on the acknowledgment (`flavour` / `build`), not on `SourceDevice`: stored device JSON has no
   build, a reinstall can change the build, and the acknowledgment is where availability is reported and validated.
 - The enrollment preview takes a required `platform` query parameter, and the manifest's schema version is 2.
