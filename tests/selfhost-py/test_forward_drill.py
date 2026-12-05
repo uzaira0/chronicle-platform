@@ -169,7 +169,8 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             depends_on={'backend': dict(condition='service_started')})
         services['ca-export'] = dict(image=self.edge_image, entrypoint=['/bin/true'], restart='no',
                                     depends_on={'web': dict(condition='service_healthy')})
-        services['restore'] = dict(image=self.pg_image, user='0:0', profiles=['restore'], entrypoint=['bash', '/selfhost/restore.sh'],
+        # As the shipped restore service: the operator's uid (docker-compose.yml CHRONICLE_HOST_UID), not root.
+        services['restore'] = dict(image=self.pg_image, user=f'{os.getuid()}:{os.getgid()}', profiles=['restore'], entrypoint=['bash', '/selfhost/restore.sh'],
             environment=dict(POSTGRES_HOST='postgres', POSTGRES_USER=self.database_user, POSTGRES_DB='chronicle',
                 POSTGRES_PASSWORD=FIXTURE_POSTGRES_PASSWORD, BACKUPS_DIR='/backups', RELEASE_VERSION=version),
             volumes=['./:/selfhost:ro', f'{self.backups}:/backups'],
