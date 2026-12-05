@@ -1,5 +1,6 @@
 """Guarded restore orchestration and recovery."""
 
+from collections import Counter
 from datetime import datetime, timezone
 from enum import Enum
 import errno
@@ -93,7 +94,8 @@ class Restore:
     LOCK_FIELDS = ("owner-pid", "phase", "restore-file")
 
     def __init__(self, root, backups, container_path, digest, timeout, no_start,
-                 assume_yes, terminal=None, owner_pid=None, recovery_owner=None, target_version=None, rollback=False):
+                 assume_yes, terminal=None, owner_pid=None, recovery_owner=None, target_version=None, rollback=False,
+                 keep_file=None):
         self.root = Path(root)
         self.backups = backups
         self.mutation_marker = Path(backups) / RESTORE_MUTATION_MARKER
@@ -107,6 +109,8 @@ class Restore:
         # Only Rollback sets this: restore.sh then proves the older dump keeps every protected fact.
         # Leaving services stopped (no_start) is a separate fact and changes nothing in the restore.
         self.rollback = rollback
+        # An update's own rollback only: the /backups file restore.sh writes facts the restored release cannot hold to.
+        self.keep_file = keep_file
         self.pinned = None
         self.started = time.monotonic()
         self.lock = self.root / RESTORE_LOCK
@@ -381,6 +385,8 @@ class Restore:
         args = ["run", "--rm", "-e", "CHRONICLE_RESTORE_ORCHESTRATED=true"]
         if self.rollback:
             args += ["-e", "CHRONICLE_RESTORE_ROLLBACK=true"]
+        if self.keep_file:
+            args += ["-e", "CHRONICLE_RESTORE_KEEP_FILE=" + self.keep_file]
         manifest = Path.cwd().parent / 'release-manifest.json'
         if manifest.is_file():
             args += ['-e', 'RELEASE_VERSION=' + json.loads(manifest.read_text())['release_version']]
@@ -536,6 +542,34 @@ ROLLBACK_PHASES = ('rollback-restore', 'rollback-restored', 'rollback-down',
 # Journal `operation` of the operator's own rollback. An update's journal has none: resuming it
 # rolls back and then updates again, while resuming this one only finishes the rollback.
 ROLLBACK_OPERATION = 'rollback'
+# Where an update's rollback keeps the facts recorded after the update that the previous release cannot hold
+# (restore.sh writes them to backups/<dump>.kept-facts*.json; the rollback moves them here and names them).
+KEPT_FACTS_DIR = 'rollback-kept-facts'
+KEPT_FACTS_SUFFIX = '.kept-facts'
+
+
+def kept_facts_stem(dump):
+    """backups/pre-upgrade-….sql.gz -> pre-upgrade-….kept-facts: one name per rollback dump, so a resumed rollback
+    finds what an earlier attempt kept."""
+    name = PurePosixPath(str(dump)).name
+    return (name[:-len('.sql.gz')] if name.endswith('.sql.gz') else name) + KEPT_FACTS_SUFFIX
+
+
+def kept_facts_files(state, stem=''):
+    """The kept-facts files in the state directory (of one rollback dump when stem is given), sorted."""
+    folder = Path(state) / OPERATOR_RECEIPTS_DIR / KEPT_FACTS_DIR
+    return sorted(folder.glob(f'{stem}*.json')) if folder.is_dir() else []
+
+
+def describe_kept_facts(path):
+    """'3 facts (2 data_collection_settings_revisions, 1 ios_battery)' for one kept-facts file."""
+    try:
+        facts = json.loads(Path(path).read_text())['facts']
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return f'unreadable ({error})'
+    kinds = Counter(fact.get('kind', '?') if isinstance(fact, dict) else '?' for fact in facts)
+    detail = ', '.join(f'{count} {kind}' for kind, count in sorted(kinds.items()))
+    return f'{len(facts)} fact{"s" if len(facts) != 1 else ""} ({detail})'
 
 
 class Rollback:
@@ -578,13 +612,49 @@ class Rollback:
             print('Rollback keeps the previous release\'s own database volumes; no restore is needed.')
             return
         self.restore_dump()
+        self.keep_facts()
 
     def dump_restore(self):
         manifest = self.previous.parent / 'release-manifest.json'
+        # An update's rollback keeps what the previous release cannot hold; the operator's own rollback refuses it.
+        keep = (None if self.record.get('operation') == ROLLBACK_OPERATION
+                else '/backups/' + kept_facts_stem(self.record['dump']) + '.json')
         return Restore(self.state, str(self.state / 'backups'), self.record['dump'],
                        self.record['sha256'], os.environ.get('RESTORE_START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS),
                        True, self.assume_yes, recovery_owner=str(self.current), rollback=True,
-                       target_version=json.loads(manifest.read_text())['release_version'] if manifest.is_file() else None)
+                       target_version=json.loads(manifest.read_text())['release_version'] if manifest.is_file() else None,
+                       keep_file=keep)
+
+    def keep_facts(self):
+        """Move what restore.sh kept out of the backups directory into the state directory's operator files."""
+        if self.record.get('operation') == ROLLBACK_OPERATION or 'dump' not in self.record:
+            return
+        stem = kept_facts_stem(self.record['dump'])
+        written = sorted((self.state / 'backups').glob(f'{stem}*.json'))
+        if written:
+            folder = self.state / OPERATOR_RECEIPTS_DIR / KEPT_FACTS_DIR
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for path in written:
+                target = folder / path.name
+                if target.exists():  # never replace what an earlier attempt of this rollback kept
+                    target = folder / f'{path.stem}.{time.time_ns()}.json'
+                durable_move(path, target)
+        kept = kept_facts_files(self.state, stem)
+        if kept:
+            self.record['kept_facts'] = [str(path) for path in kept]
+
+    def report_kept_facts(self):
+        kept = self.record.get('kept_facts') or []
+        if not kept:
+            return
+        manifest = self.previous.parent / 'release-manifest.json'
+        try:
+            version = json.loads(manifest.read_text())['release_version']
+        except (OSError, ValueError, KeyError):
+            version = 'the previous release'
+        for path in kept:
+            warn(f'{describe_kept_facts(path)} recorded after the update cannot be held by {version} and were kept, '
+                 f'not restored: {path}. They are not lost; see docs/UPGRADE-ROLLBACK.md#facts-the-previous-release-cannot-hold')
 
     def approve(self):
         """A new rollback checks its dump and asks the operator before its journal exists and before
@@ -653,7 +723,7 @@ class Rollback:
                               or key in {'DASHBOARD_PASSWORD_HASH', 'JWT_SECRET_PREVIOUS_EXPIRES_AT',
                                          'CHRONICLE_ALERT_WEBHOOK_URL', 'CHRONICLE_ALERT_EGRESS'}
                               or key.startswith('BACKUP_KEEP_') or key == 'PRE_OP_BACKUP_KEEP_DAYS'
-                              or key.startswith(('MOBILE_SIGNING_', 'CHRONICLE_REVIEWER_'))})
+                              or key.startswith('CHRONICLE_REVIEWER_')})
         merge_env(self.settings, (self.previous / '.env.example').read_text(), self.previous / '.env',
                   self.state, running_selection(self.settings, self.previous), preserve_images=True)
 
@@ -729,6 +799,7 @@ class Rollback:
         (self.state / STOP_MARKER).unlink(missing_ok=True)
         clear_recovery(self.marker)
         self.report_readiness()
+        self.report_kept_facts()
         return 0
 
 

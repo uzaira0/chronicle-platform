@@ -47,6 +47,11 @@ class QuietHTTP(SimpleHTTPRequestHandler):
 class ForwardUpgradeDrill(schemas.PgTdeFixture):
     database_user = 'testuser'
     network_options = ('-p', '127.0.0.1::5432')
+    # The release the drill installs first; every other bundle also carries a future-only service.
+    first_version = release.UPGRADE_FROM_MINIMUM
+    # SQL run on the database when a failing candidate verification starts: what the candidate recorded after its
+    # migrations committed, before the update fails (test_v11_rollback_drill).
+    inject_sql = None
     bootstrap_deployment = classmethod(deployed.DeploymentCatalogTests.bootstrap_deployment.__func__)
     apply_deployment_migrations = classmethod(deployed.DeploymentCatalogTests.apply_deployment_migrations.__func__)
 
@@ -200,7 +205,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         images = {name: 'fixture/' + name + '@sha256:' + 'a' * 64
                   for name in builder['PLACEHOLDERS'].values()}
         builder['render_bundle'](bundle, args, images, version)
-        future = version != release.UPGRADE_FROM_MINIMUM
+        future = version != self.first_version
         self.configure_compose(bundle / 'selfhost', version, future)
         manifest_path = bundle / 'release-manifest.json'
         manifest = json.loads(manifest_path.read_text())
@@ -271,6 +276,12 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             with urlopen(request, timeout=10) as response:
                 self.assertEqual(200, response.status)
             if version == self.fail_version:
+                if self.inject_sql:
+                    injected = subprocess.run(['docker', 'exec', '-i', self.container, 'psql', '-XqAt', '-v',
+                                               'ON_ERROR_STOP=1', '-U', self.database_user, '-d', 'chronicle'],
+                                              input=self.inject_sql, text=True, capture_output=True, timeout=60)
+                    print(f'drill: recorded after the migrations committed (psql exit {injected.returncode}) '
+                          f'{injected.stderr}', flush=True)
                 raise subprocess.CalledProcessError(1, args)
             return SimpleNamespace(returncode=0, stdout='internal verification passed')
         from chronicle_ops.common import run
@@ -282,19 +293,22 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         request.write_text(json.dumps(dict(work=str(self.work), http=str(self.http), backups=str(self.backups),
                                            container=self.container, classpath=self.classpath, project=self.project,
                                            sources={v: str(p) for v, p in self.sources.items()}, fail_version=self.fail_version,
-                                           kill_after_migration=self.kill_after_migration,
+                                           kill_after_migration=self.kill_after_migration, inject_sql=self.inject_sql,
                                            kill_rollback_phase=getattr(self, 'kill_rollback_phase', None))))
         environment = dict(os.environ, CHRONICLE_DRILL_STATE=str(request),
                            PATH=str(self.work / 'driver-bin') + os.pathsep + os.environ['PATH'])
         result = subprocess.run(['bash', str(host / 'chronicle'), 'update', *arguments],
                                 env=environment, capture_output=True, text=True, timeout=180)
-        print(result.stdout + result.stderr, flush=True)
+        self.last_output = result.stdout + result.stderr
+        print(self.last_output, flush=True)
         if result.returncode == 0:
             self.assertFalse((self.work / 'state' / upgrade.UPGRADE_LOCK).exists())
             self.assertEqual('retained', self.sql('SELECT value FROM public.forward_drill_data WHERE id=1;'))
         return result.returncode
 
-    def test_signed_forward_repair_failure_and_interruption_keep_data(self):
+    def install_first(self, first, second, migrations):
+        """Signed bundles of both releases, each with the migrations `migrations(version, directory)` leaves in its copy
+        of the server's, and the first one's selfhost directory configured as the installed release."""
         self.http = self.work / 'http'
         self.http.mkdir()
         self.backups = self.work / 'state/backups'
@@ -309,18 +323,11 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         python = commands / 'python3'
         python.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' ' + shlex.quote(str(driver)) + ' "$@"\n')
         python.chmod(0o755)
-        first = release.UPGRADE_FROM_MINIMUM
-        second = next_version(first)
         self.sources = {version: self.work / ('source-' + version) for version in (first, second)}
-        for source in self.sources.values():
+        for version, source in self.sources.items():
             target = source / 'chronicle-server/src/main/resources/db/migration'
             shutil.copytree(schemas.ROOT / 'chronicle-server/src/main/resources/db/migration', target)
-        # The next release's migration follows every shipped one.
-        shipped = self.sources[second] / 'chronicle-server/src/main/resources/db/migration'
-        self.shipped_version = max(int(path.name[1:].split('__', 1)[0]) for path in shipped.glob('V*__*.sql'))
-        self.forward_version = self.shipped_version + 1
-        migration = shipped / f'V{self.forward_version}__forward_drill.sql'
-        migration.write_text('ALTER TABLE public.forward_drill_data ADD COLUMN migrated boolean DEFAULT true;\n')
+            migrations(version, target)
         key = self.work / 'drill-signing-key'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True)
         slh_keygen(self.work / 'drill-slh-key', self.work / 'drill-slh-key.pub')
@@ -336,9 +343,26 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         self.sql("CREATE TABLE public.forward_drill_data(id integer PRIMARY KEY, value text); "
                  "INSERT INTO public.forward_drill_data VALUES (1, 'retained');")
         self.addCleanup(self.sql, 'DROP TABLE public.forward_drill_data;')
+        return host
+
+    def test_signed_forward_repair_failure_and_interruption_keep_data(self):
+        first = self.first_version
+        second = next_version(first)
+
+        def forward_migration(version, shipped):
+            # The next release's migration follows every shipped one.
+            self.shipped_version = max(int(path.name[1:].split('__', 1)[0]) for path in shipped.glob('V*__*.sql'))
+            self.forward_version = self.shipped_version + 1
+            if version == second:
+                migration = shipped / f'V{self.forward_version}__forward_drill.sql'
+                migration.write_text('ALTER TABLE public.forward_drill_data ADD COLUMN migrated boolean DEFAULT true;\n')
+
+        host = self.install_first(first, second, forward_migration)
         self.exercise_handoff(host, first, second)
 
-    def exercise_handoff(self, host, first, second):
+    @contextmanager
+    def release_catalog(self, first, second):
+        """Both signed bundles offered by a local release catalog, with the drill's service adapters."""
         handler = functools.partial(QuietHTTP, directory=str(self.http))
         server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -352,22 +376,26 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         try:
             with patch.dict(os.environ, CHRONICLE_RELEASES_URL=url + '/catalog.json',
                             CHRONICLE_RECONCILE_ENABLED='false'), self.service_adapters():
-                self.assertEqual(0, self.invoke(host))
-                active = Path((self.work / 'state' / release.OWNER_FILE).read_text().strip())
-                self.assertEqual('t', self.sql('SELECT migrated FROM public.forward_drill_data;'))
-                self.assertEqual(self.forward_version, self.schema_version())
-                endpoint = self.dc_fixture(active, 'port', 'web', '8080').stdout.strip()
-                with urlopen(Request('http://' + endpoint + '/chronicle/v4/study/x/upload', data=b'fixture')) as response:
-                    self.assertEqual(200, response.status)
-                self.assertIn('future-writer', self.dc_fixture(active, 'ps', '--services').stdout)
-                self.assertEqual(0, self.invoke(active, second))  # same-version repair
-                self.check_cross_version_restore(first)
-                self.check_failure_and_interruption(host, first, second)
+                yield
         finally:
             os.chdir(origin)
             server.shutdown()
             server.server_close()
             thread.join()
+
+    def exercise_handoff(self, host, first, second):
+        with self.release_catalog(first, second):
+            self.assertEqual(0, self.invoke(host))
+            active = Path((self.work / 'state' / release.OWNER_FILE).read_text().strip())
+            self.assertEqual('t', self.sql('SELECT migrated FROM public.forward_drill_data;'))
+            self.assertEqual(self.forward_version, self.schema_version())
+            endpoint = self.dc_fixture(active, 'port', 'web', '8080').stdout.strip()
+            with urlopen(Request('http://' + endpoint + '/chronicle/v4/study/x/upload', data=b'fixture')) as response:
+                self.assertEqual(200, response.status)
+            self.assertIn('future-writer', self.dc_fixture(active, 'ps', '--services').stdout)
+            self.assertEqual(0, self.invoke(active, second))  # same-version repair
+            self.check_cross_version_restore(first)
+            self.check_failure_and_interruption(host, first, second)
 
     @contextmanager
     def service_adapters(self):

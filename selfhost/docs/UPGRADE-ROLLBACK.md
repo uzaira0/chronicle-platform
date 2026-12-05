@@ -247,6 +247,32 @@ Only select the previous release and dump recorded by this operation. Rollback r
 before restarting the previous backend, preserves current credential settings, and verifies
 that release.
 
+### Facts the previous release cannot hold
+
+A rollback replays the dump the update took before it changed anything, and first proves that every
+protected fact of the live database (withdrawals, erasures, collection decisions, enrollment receipts,
+settings revisions) is in that dump. A migration that rewrote such a fact proves it through its own
+rewrite: after the per-platform collection sources migration (V11), each collection decision,
+enrollment receipt and published setting of the dump, rewritten the way V11 rewrote it in place, must
+equal the live one. So an update that fails after V11 has committed rolls back to 2026.12.4 and opens
+participant ingress again.
+
+A fact that exists only in the newer form cannot be held by the previous release: a collection
+decision or receipt naming a source the previous release does not have, a settings revision issued
+after the update, or a row of a table the previous release does not have (for example the iOS source
+tables `ios_motion_activity` and `ios_pedometer`). During an update participant
+ingress and the dashboard are closed, so such facts are rare; when there are any, the update's
+rollback does not refuse and does not drop them. It writes them to
+`CHRONICLE_STATE_DIR/operator-receipts/rollback-kept-facts/<dump>.kept-facts.json` (one JSON object
+per fact: `{"kind": table, "fact": row}`), names the file and its counts in the update's output, and
+the update exits non-zero. Keep the file. Nothing applies it again automatically: a later update
+cannot tell whether a researcher changed the study settings, or a participant withdrew or was erased,
+on the previous release in the meantime, so each kept fact needs a decision (a settings revision is
+issued again from the dashboard; kept rows can be read with `jq`).
+
+Manual rollback refuses a dump that predates any protected fact. Use the full command above
+with the newest eligible dump, or stay on the current release.
+
 ### PostgreSQL major versions
 
 A release that moves to a new PostgreSQL major names new database and TDE keyring volumes in

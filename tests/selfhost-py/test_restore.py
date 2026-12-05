@@ -793,6 +793,94 @@ class RollbackRestoreTests(unittest.TestCase):
         self.assertFalse(Restore(folder, folder, '', 'a' * 64, '17', True, True).rollback)
 
 
+class KeptFactsTests(unittest.TestCase):
+    """An update's rollback keeps the facts the previous release cannot hold in the operator's state directory."""
+
+    def rollback(self, folder, **record):
+        from chronicle_ops.restore import Rollback
+        rollback = Rollback.__new__(Rollback)
+        rollback.state, rollback.current, rollback.assume_yes = Path(folder), Path(folder) / 'candidate', True
+        rollback.previous = Path(folder) / 'releases/2026.12.4/selfhost'
+        rollback.previous.mkdir(parents=True)
+        rollback.record = dict(dump='/backups/pre-upgrade-7.sql.gz', sha256='a' * 64, **record)
+        (rollback.state / 'backups').mkdir()
+        return rollback
+
+    def test_restore_sh_is_told_where_to_write_the_kept_facts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            restore = Restore(folder, folder, '', 'a' * 64, '17', True, True, rollback=True,
+                              keep_file='/backups/pre-upgrade-7.kept-facts.json')
+            restore.pinned = Path(folder) / 'pre-upgrade-7.sql.gz'
+            calls = []
+            with patch.object(Restore, 'enter'), \
+                 patch.object(Restore, 'dc', autospec=True, side_effect=lambda _self, *args: calls.append(args) or (0, '')):
+                restore.restore_database()
+        (args,) = calls
+        self.assertIn('CHRONICLE_RESTORE_KEEP_FILE=/backups/pre-upgrade-7.kept-facts.json', args)
+        self.assertIn('CHRONICLE_RESTORE_ROLLBACK=true', args)
+
+    def test_kept_facts_move_to_operator_receipts_without_replacing_an_earlier_attempts(self):
+        import tempfile
+        from chronicle_ops.restore import KEPT_FACTS_DIR, OPERATOR_RECEIPTS_DIR
+        with tempfile.TemporaryDirectory() as folder:
+            rollback = self.rollback(folder)
+            facts = dict(facts=[dict(kind='ios_battery'), dict(kind='data_collection_settings_revisions'),
+                                dict(kind='ios_battery')])
+            written = rollback.state / 'backups/pre-upgrade-7.kept-facts.json'
+            written.write_text(json.dumps(facts))
+            receipts = rollback.state / OPERATOR_RECEIPTS_DIR / KEPT_FACTS_DIR
+            receipts.mkdir(parents=True)
+            earlier = receipts / written.name
+            earlier.write_text(json.dumps(dict(facts=[dict(kind='ios_pedometer')])))
+            rollback.keep_facts()
+            self.assertFalse(written.exists())
+            kept = [Path(path) for path in rollback.record['kept_facts']]
+            self.assertEqual(2, len(kept))
+            self.assertIn(earlier, kept)
+            self.assertEqual({'ios_pedometer'}, {fact['kind'] for fact in json.loads(earlier.read_text())['facts']})
+            (moved,) = [path for path in kept if path != earlier]
+            self.assertEqual(facts, json.loads(moved.read_text()))
+            (rollback.previous.parent / 'release-manifest.json').write_text(json.dumps(dict(release_version='2026.12.4')))
+            with patch('chronicle_ops.restore.warn') as warned:
+                rollback.report_kept_facts()
+        messages = [call.args[0] for call in warned.call_args_list]
+        self.assertEqual(2, len(messages))
+        self.assertTrue(any(message.startswith('3 facts (1 data_collection_settings_revisions, 2 ios_battery) recorded after '
+                                               'the update cannot be held by 2026.12.4') for message in messages), messages)
+        self.assertTrue(any(message.startswith('1 fact (1 ios_pedometer)') for message in messages), messages)
+
+    def test_the_operators_own_rollback_keeps_nothing_and_reports_nothing(self):
+        import tempfile
+        from chronicle_ops.restore import ROLLBACK_OPERATION
+        with tempfile.TemporaryDirectory() as folder:
+            rollback = self.rollback(folder, operation=ROLLBACK_OPERATION)
+            (rollback.state / 'backups/pre-upgrade-7.kept-facts.json').write_text('{"facts": []}')
+            rollback.keep_facts()
+            with patch('chronicle_ops.restore.warn') as warned:
+                rollback.report_kept_facts()
+            self.assertNotIn('kept_facts', rollback.record)
+            self.assertFalse(warned.called)
+            self.assertIsNone(rollback.dump_restore().keep_file)
+
+    def test_a_report_without_a_release_manifest_or_a_readable_file_still_names_the_path(self):
+        import tempfile
+        from chronicle_ops.restore import describe_kept_facts
+        with tempfile.TemporaryDirectory() as folder:
+            rollback = self.rollback(folder)
+            unreadable = Path(folder) / 'pre-upgrade-7.kept-facts.json'
+            unreadable.write_text('not json')
+            rollback.record['kept_facts'] = [str(unreadable)]
+            with patch('chronicle_ops.restore.warn') as warned:
+                rollback.report_kept_facts()
+            (message,) = [call.args[0] for call in warned.call_args_list]
+            self.assertIn('cannot be held by the previous release', message)
+            self.assertIn(str(unreadable), message)
+            self.assertTrue(message.startswith('unreadable ('), message)
+            unreadable.write_text(json.dumps(dict(facts=['not a fact'])))
+            self.assertEqual('1 fact (1 ?)', describe_kept_facts(unreadable))
+
+
 class PinnedCopyTests(unittest.TestCase):
     def test_private_copy_is_owner_only_byte_identical_and_named_for_pruning(self):
         import tempfile

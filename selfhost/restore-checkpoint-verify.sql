@@ -1,8 +1,218 @@
 -- Generated from selfhost/restore-checkpoint-verify.sql.template by scripts/generate-chronicle-contracts.py.
+-- Session copies of V11__per_platform_collection_sources.sql's collection rewrite functions.
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_source_id_map_v3()
+    RETURNS TABLE (platform text, old_id text, new_id text)
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT * FROM (VALUES
+        ('android', 'usage_events', 'android_usage_events'),
+        ('android', 'in_app_activity_class', 'android_usage_events_activity_class'),
+        ('android', 'device_lifecycle', 'android_device_lifecycle'),
+        ('android', 'user_identification', 'android_user_identification'),
+        ('android', 'upload_telemetry', 'android_upload_diagnostics'),
+        ('android', 'sensor_availability', 'android_sensor_availability'),
+        ('android', 'questionnaire', 'android_questionnaire'),
+        ('android', 'battery_telemetry', 'android_battery'),
+        ('android', 'sensor_accelerometer', 'android_sensor_accelerometer'),
+        ('android', 'sensor_gyroscope', 'android_sensor_gyroscope'),
+        ('android', 'sensor_magnetometer', 'android_sensor_magnetometer'),
+        ('android', 'sensor_gravity', 'android_sensor_gravity'),
+        ('android', 'sensor_linear_acceleration', 'android_sensor_linear_acceleration'),
+        ('android', 'sensor_rotation_vector', 'android_sensor_rotation_vector'),
+        ('android', 'sensor_step_counter', 'android_sensor_step_counter'),
+        ('android', 'sensor_light', 'android_sensor_light'),
+        ('android', 'sensor_proximity', 'android_sensor_proximity'),
+        ('android', 'sensor_significant_motion', 'android_sensor_significant_motion'),
+        ('android', 'sensor_tilt_detector', 'android_sensor_tilt_detector'),
+        ('android', 'sensor_screen_orientation', 'android_sensor_screen_orientation'),
+        ('android', 'interaction_events', 'android_accessibility_interaction'),
+        ('android', 'audio_activity', 'android_audio_activity'),
+        ('android', 'audio_content', 'android_audio_content'),
+        ('android', 'notification_activity', 'android_notification_activity'),
+        ('android', 'sleep', 'android_sleep_segments'),
+        ('android', 'activity_recognition', 'android_activity_recognition'),
+        ('android', 'health_connect', 'android_health_connect'),
+        ('android', 'connectivity_state', 'android_connectivity'),
+        ('android', 'app_network_usage', 'android_app_network_usage'),
+        ('android', 'device_settings', 'android_device_settings'),
+        ('android', 'app_inventory', 'android_app_inventory'),
+        ('android', 'interaction_content', 'android_accessibility_content'),
+        ('android', 'location', 'android_location'),
+        ('android', 'communication_log', 'android_call_log'),
+        ('android', 'communication_log', 'android_sms_log'),
+        ('ios', 'usage_events', 'ios_screen_time'),
+        ('ios', 'battery_telemetry', 'ios_battery')
+    ) AS mapping(platform, old_id, new_id)
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_source_ids_v3(source_platform text, ids jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT CASE WHEN ids IS NULL THEN NULL ELSE COALESCE((
+        SELECT jsonb_agg(DISTINCT mapping.new_id ORDER BY mapping.new_id)
+        FROM jsonb_array_elements_text(ids) AS old(id)
+        JOIN pg_temp.chronicle_collection_source_id_map_v3() AS mapping
+          ON mapping.platform = source_platform AND mapping.old_id = old.id
+    ), '[]'::jsonb) END
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_source_entry_v3(new_id text, module jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT jsonb_build_object(
+               'enabled', (module ->> 'enabled')::boolean,
+               'required', COALESCE((module ->> 'required')::boolean, false),
+               'consentEpoch', COALESCE((module ->> 'consentEpoch')::integer, 1))
+        || CASE WHEN new_id IN ('android_battery', 'android_health_connect', 'android_connectivity',
+                                'android_app_network_usage', 'android_device_settings')
+            THEN jsonb_build_object('collectionCadence', jsonb_build_object(
+                'intervalSeconds', COALESCE((module -> 'collectionCadence' ->> 'intervalSeconds')::bigint, 900),
+                'jitterSeconds', COALESCE((module -> 'collectionCadence' ->> 'jitterSeconds')::bigint, 0)))
+            ELSE '{}'::jsonb END
+        || CASE WHEN new_id = 'android_health_connect' AND jsonb_typeof(module -> 'healthConnectRecordTypes') = 'array'
+            THEN jsonb_build_object('healthConnectRecordTypes', module -> 'healthConnectRecordTypes')
+            ELSE '{}'::jsonb END
+        || CASE WHEN new_id LIKE 'android\_sensor\_%' AND new_id <> 'android_sensor_availability'
+                 AND jsonb_typeof(module -> 'sensorPolicy') = 'object'
+            THEN jsonb_build_object('sensorPolicy', jsonb_build_object(
+                -- The sensor of android_sensor_<name>: <name> in lower camel case, as AndroidSensorType spells it.
+                'sensors', jsonb_build_array(lower(left(replace(initcap(replace(substr(new_id, 16), '_', ' ')), ' ', ''), 1))
+                    || substr(replace(initcap(replace(substr(new_id, 16), '_', ' ')), ' ', ''), 2)),
+                'samplingRateHz', COALESCE((module -> 'sensorPolicy' ->> 'samplingRateHz')::integer, 5),
+                'dutyCycleActiveSeconds', COALESCE((module -> 'sensorPolicy' ->> 'dutyCycleActiveSeconds')::integer, 30),
+                'dutyCyclePeriodSeconds', COALESCE((module -> 'sensorPolicy' ->> 'dutyCyclePeriodSeconds')::integer, 300)))
+            ELSE '{}'::jsonb END
+        || CASE WHEN new_id = 'android_accessibility_interaction' AND jsonb_typeof(module -> 'interactionPolicy') = 'object'
+            THEN jsonb_build_object('interactionPolicy', jsonb_build_object(
+                'gridRows', COALESCE((module -> 'interactionPolicy' ->> 'gridRows')::integer, 4),
+                'gridCols', COALESCE((module -> 'interactionPolicy' ->> 'gridCols')::integer, 3),
+                'captureClicks', COALESCE((module -> 'interactionPolicy' ->> 'captureClicks')::boolean, true),
+                'captureScrolls', COALESCE((module -> 'interactionPolicy' ->> 'captureScrolls')::boolean, true),
+                'captureElementPosition',
+                    COALESCE((module -> 'interactionPolicy' ->> 'captureElementPosition')::boolean, true)))
+            ELSE '{}'::jsonb END
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_settings_v3(setting jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT CASE
+        WHEN setting IS NULL OR jsonb_typeof(setting) <> 'object' OR setting ? 'android' THEN setting
+        ELSE jsonb_build_object(
+            '@class', 'com.openlattice.chronicle.collection.CollectionSettings',
+            'android', jsonb_build_object('sources', COALESCE((
+                SELECT jsonb_object_agg(mapping.new_id, pg_temp.chronicle_collection_source_entry_v3(mapping.new_id, module.value))
+                FROM jsonb_each(CASE WHEN jsonb_typeof(setting -> 'modules') = 'object'
+                                     THEN setting -> 'modules' ELSE '{}'::jsonb END) AS module(old_id, value)
+                JOIN pg_temp.chronicle_collection_source_id_map_v3() AS mapping
+                  ON mapping.platform = 'android' AND mapping.old_id = module.old_id
+                WHERE jsonb_typeof(module.value -> 'enabled') = 'boolean'
+            ), '{}'::jsonb)),
+            'ios', jsonb_build_object('sources',
+                COALESCE((
+                    SELECT jsonb_build_object('ios_screen_time', jsonb_build_object(
+                        'enabled', (module.value ->> 'enabled')::boolean,
+                        'required', COALESCE((module.value ->> 'required')::boolean, false),
+                        'consentEpoch', COALESCE((module.value ->> 'consentEpoch')::integer, 1)))
+                    FROM jsonb_each(CASE WHEN jsonb_typeof(setting -> 'modules') = 'object'
+                                         THEN setting -> 'modules' ELSE '{}'::jsonb END) AS module(old_id, value)
+                    WHERE module.old_id = 'usage_events' AND jsonb_typeof(module.value -> 'enabled') = 'boolean'
+                ), '{}'::jsonb)),
+            'version', 3,
+            'settingsVersion', COALESCE((setting ->> 'settingsVersion')::integer, 1))
+    END
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_decision_v3(
+    study uuid, participant text, evidence_key uuid, acknowledged jsonb, declined jsonb, unavailable jsonb)
+    RETURNS TABLE (platform text, build text, acknowledged_modules jsonb, declined_modules jsonb,
+                   unavailable_modules jsonb)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    WITH decided AS (
+        SELECT CASE WHEN COALESCE(
+                   (SELECT key_device.device_type
+                    FROM public.api_keys mobile_key
+                    JOIN public.devices key_device
+                      ON key_device.study_id = mobile_key.study_id
+                     AND key_device.random_device_id = mobile_key.random_device_id
+                    WHERE mobile_key.key_id = evidence_key),
+                   (SELECT 'Ios' FROM public.devices device
+                    WHERE device.study_id = study AND device.participant_id = participant
+                    HAVING bool_and(device.device_type = 'Ios'))) = 'Ios'
+               THEN 'ios' ELSE 'android' END AS platform
+    ), mapped AS (
+        SELECT decided.platform,
+               pg_temp.chronicle_collection_source_ids_v3(decided.platform, acknowledged) AS acknowledged_modules,
+               pg_temp.chronicle_collection_source_ids_v3(decided.platform, declined) AS declined_modules,
+               pg_temp.chronicle_collection_source_ids_v3(decided.platform, unavailable) AS unavailable_modules
+        FROM decided
+    )
+    SELECT mapped.platform,
+           CASE
+               WHEN mapped.platform = 'android'
+                    AND (mapped.acknowledged_modules || mapped.declined_modules) ?| ARRAY[
+                        'android_accessibility_interaction', 'android_audio_activity', 'android_audio_content',
+                        'android_notification_activity', 'android_sleep_segments', 'android_activity_recognition',
+                        'android_health_connect'] THEN 'research'
+               WHEN mapped.platform = 'android' THEN 'open'
+               WHEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(mapped.acknowledged_modules || mapped.declined_modules)
+                                AS chosen(source_id)
+                            WHERE chosen.source_id <> 'ios_screen_time') THEN 'research'
+               ELSE 'app_store'
+           END,
+           mapped.acknowledged_modules, mapped.declined_modules, mapped.unavailable_modules
+    FROM mapped
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_receipt_v3(study uuid, enrolling_device uuid, enabled jsonb, required jsonb)
+    RETURNS TABLE (enrollment_enabled_modules jsonb, enrollment_required_modules jsonb)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT CASE WHEN enabled IS NULL THEN enabled
+                ELSE pg_temp.chronicle_collection_source_ids_v3(receipt.platform, enabled) END,
+           CASE WHEN enabled IS NULL THEN required
+                ELSE pg_temp.chronicle_collection_source_ids_v3(receipt.platform, required) END
+    FROM (SELECT CASE WHEN (SELECT device.device_type FROM public.devices device
+                            WHERE device.study_id = study AND device.random_device_id = enrolling_device) = 'Ios'
+                      THEN 'ios' ELSE 'android' END AS platform) receipt
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.chronicle_collection_ios_battery_record_v3(sample_id text) RETURNS uuid
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'public'
+AS $$
+    SELECT CASE WHEN sample_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN sample_id::uuid
+                ELSE md5('ios_battery:' || sample_id)::uuid END
+$$;
+
+-- A checkpoint taken after V11 (its acknowledgments name a platform) proves facts against a backup from before V11
+-- (they do not) through V11's own rewrite: each acknowledgment, enrollment receipt and published setting of the
+-- backup, rewritten as V11 rewrote it in place, must hold the checkpoint's fact. The settings ledger V11 left as
+-- issued, and every other protected table, compare as they are.
+-- Facts that exist only in V11 form (a decision, receipt or settings revision recorded after the update) cannot be
+-- held by such a backup. An update's own rollback (restore.sh made pg_temp.rollback_kept_facts) keeps each of them
+-- there for the operator file instead of refusing; any other rollback refuses as before.
 DO $$
 DECLARE expected record; actual_digest TEXT; pair record;
         captured BIGINT; unresolved_continuity BIGINT; predicate TEXT;
+        rewritten BOOLEAN; keeping BOOLEAN; unresolved_rows TEXT;
 BEGIN
+    rewritten := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                         WHERE attrelid = to_regclass('chronicle_restore_continuity.participant_collection_acknowledgment')
+                           AND attname = 'platform' AND NOT attisdropped)
+        AND to_regclass('public.participant_collection_acknowledgment') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                        WHERE attrelid = to_regclass('public.participant_collection_acknowledgment')
+                          AND attname = 'platform' AND NOT attisdropped);
+    keeping := rewritten AND to_regclass('pg_temp.rollback_kept_facts') IS NOT NULL;
     IF (SELECT count(*) FROM chronicle_restore_continuity.checkpoint) <> 1 THEN
         RAISE EXCEPTION 'Incomplete continuity checkpoint';
     END IF;
@@ -159,13 +369,23 @@ SELECT value INTO actual_digest FROM digest;
             predicate := predicate || ' AND target.participation_status = ''NOT_ENROLLED''';
         ELSIF pair.source_name = 'data_collection_settings_revisions' THEN
             predicate := predicate || ' AND target.study_modules = source.study_modules';
+        ELSIF pair.source_name = 'published_data_collection_settings' AND rewritten THEN
+            predicate := 'target.study_id = source.study_id AND pg_temp.chronicle_collection_settings_v3(target.settings -> ''DataCollection'') = source.setting AND target.modules = source.study_modules';
         ELSIF pair.source_name = 'published_data_collection_settings' THEN
             predicate := 'target.study_id = source.study_id AND target.settings -> ''DataCollection'' = source.setting AND target.modules = source.study_modules';
+        ELSIF pair.source_name = 'participant_collection_acknowledgment' AND rewritten THEN
+            predicate := '(to_jsonb(target) || (SELECT to_jsonb(decided) FROM pg_temp.chronicle_collection_decision_v3(target.study_id, target.participant_id, target.evidence_api_key_id, target.acknowledged_modules, target.declined_modules, target.unavailable_modules) decided)) @> to_jsonb(source)';
+        ELSIF pair.source_name = 'enrollment_invitations' AND rewritten THEN
+            predicate := '(to_jsonb(target) || (SELECT to_jsonb(receipt) FROM pg_temp.chronicle_collection_receipt_v3(target.study_id, target.enrollment_random_device_id, target.enrollment_enabled_modules, target.enrollment_required_modules) receipt)) @> to_jsonb(source)';
         END IF;
-        EXECUTE format('SELECT count(*) FROM chronicle_restore_continuity.%I source WHERE NOT EXISTS
-            (SELECT 1 FROM public.%I target WHERE %s)', pair.source_name, pair.target_name, predicate)
-        INTO unresolved_continuity;
-        IF unresolved_continuity <> 0 THEN
+        unresolved_rows := format('FROM chronicle_restore_continuity.%I source WHERE NOT EXISTS
+            (SELECT 1 FROM public.%I target WHERE %s)', pair.source_name, pair.target_name, predicate);
+        EXECUTE 'SELECT count(*) ' || unresolved_rows INTO unresolved_continuity;
+        IF unresolved_continuity <> 0 AND keeping AND pair.source_name IN ('participant_collection_acknowledgment',
+                'enrollment_invitations', 'data_collection_settings_revisions', 'published_data_collection_settings') THEN
+            EXECUTE format('INSERT INTO pg_temp.rollback_kept_facts (kind, fact) SELECT %L, to_jsonb(source) ',
+                pair.source_name) || unresolved_rows;
+        ELSIF unresolved_continuity <> 0 THEN
             RAISE EXCEPTION 'selected rollback backup predates % protected continuity fact(s)', unresolved_continuity;
         END IF;
     END LOOP;

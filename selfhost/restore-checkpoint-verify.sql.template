@@ -1,7 +1,25 @@
+@COLLECTION_REWRITE_FUNCTIONS_SQL@
+
+-- A checkpoint taken after V11 (its acknowledgments name a platform) proves facts against a backup from before V11
+-- (they do not) through V11's own rewrite: each acknowledgment, enrollment receipt and published setting of the
+-- backup, rewritten as V11 rewrote it in place, must hold the checkpoint's fact. The settings ledger V11 left as
+-- issued, and every other protected table, compare as they are.
+-- Facts that exist only in V11 form (a decision, receipt or settings revision recorded after the update) cannot be
+-- held by such a backup. An update's own rollback (restore.sh made pg_temp.rollback_kept_facts) keeps each of them
+-- there for the operator file instead of refusing; any other rollback refuses as before.
 DO $$
 DECLARE expected record; actual_digest TEXT; pair record;
         captured BIGINT; unresolved_continuity BIGINT; predicate TEXT;
+        rewritten BOOLEAN; keeping BOOLEAN; unresolved_rows TEXT;
 BEGIN
+    rewritten := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                         WHERE attrelid = to_regclass('chronicle_restore_continuity.participant_collection_acknowledgment')
+                           AND attname = 'platform' AND NOT attisdropped)
+        AND to_regclass('public.participant_collection_acknowledgment') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                        WHERE attrelid = to_regclass('public.participant_collection_acknowledgment')
+                          AND attname = 'platform' AND NOT attisdropped);
+    keeping := rewritten AND to_regclass('pg_temp.rollback_kept_facts') IS NOT NULL;
     IF (SELECT count(*) FROM chronicle_restore_continuity.checkpoint) <> 1 THEN
         RAISE EXCEPTION 'Incomplete continuity checkpoint';
     END IF;
@@ -52,13 +70,23 @@ SELECT value INTO actual_digest FROM digest;
             predicate := predicate || ' AND target.participation_status = ''NOT_ENROLLED''';
         ELSIF pair.source_name = 'data_collection_settings_revisions' THEN
             predicate := predicate || ' AND target.study_modules = source.study_modules';
+        ELSIF pair.source_name = 'published_data_collection_settings' AND rewritten THEN
+            predicate := 'target.study_id = source.study_id AND pg_temp.chronicle_collection_settings_v3(target.settings -> ''DataCollection'') = source.setting AND target.modules = source.study_modules';
         ELSIF pair.source_name = 'published_data_collection_settings' THEN
             predicate := 'target.study_id = source.study_id AND target.settings -> ''DataCollection'' = source.setting AND target.modules = source.study_modules';
+        ELSIF pair.source_name = 'participant_collection_acknowledgment' AND rewritten THEN
+            predicate := '(to_jsonb(target) || (SELECT to_jsonb(decided) FROM pg_temp.chronicle_collection_decision_v3(target.study_id, target.participant_id, target.evidence_api_key_id, target.acknowledged_modules, target.declined_modules, target.unavailable_modules) decided)) @> to_jsonb(source)';
+        ELSIF pair.source_name = 'enrollment_invitations' AND rewritten THEN
+            predicate := '(to_jsonb(target) || (SELECT to_jsonb(receipt) FROM pg_temp.chronicle_collection_receipt_v3(target.study_id, target.enrollment_random_device_id, target.enrollment_enabled_modules, target.enrollment_required_modules) receipt)) @> to_jsonb(source)';
         END IF;
-        EXECUTE format('SELECT count(*) FROM chronicle_restore_continuity.%I source WHERE NOT EXISTS
-            (SELECT 1 FROM public.%I target WHERE %s)', pair.source_name, pair.target_name, predicate)
-        INTO unresolved_continuity;
-        IF unresolved_continuity <> 0 THEN
+        unresolved_rows := format('FROM chronicle_restore_continuity.%I source WHERE NOT EXISTS
+            (SELECT 1 FROM public.%I target WHERE %s)', pair.source_name, pair.target_name, predicate);
+        EXECUTE 'SELECT count(*) ' || unresolved_rows INTO unresolved_continuity;
+        IF unresolved_continuity <> 0 AND keeping AND pair.source_name IN ('participant_collection_acknowledgment',
+                'enrollment_invitations', 'data_collection_settings_revisions', 'published_data_collection_settings') THEN
+            EXECUTE format('INSERT INTO pg_temp.rollback_kept_facts (kind, fact) SELECT %L, to_jsonb(source) ',
+                pair.source_name) || unresolved_rows;
+        ELSIF unresolved_continuity <> 0 THEN
             RAISE EXCEPTION 'selected rollback backup predates % protected continuity fact(s)', unresolved_continuity;
         END IF;
     END LOOP;

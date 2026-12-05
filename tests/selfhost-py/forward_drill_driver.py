@@ -22,6 +22,7 @@ fixture.kill_rollback_phase = request.get('kill_rollback_phase')
 fixture.classpath = request['classpath']
 fixture.fail_version = request['fail_version']
 fixture.kill_after_migration = request['kill_after_migration']
+fixture.inject_sql = request.get('inject_sql')
 fixture.environment, fixture.stopped = [], False
 with fixture.service_adapters():
     sys.exit(run_cli(sys.argv[3:]))

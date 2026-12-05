@@ -97,6 +97,28 @@ fi
 verify_restore_dump "$RESTORE_FILE" "${CHRONICLE_RESTORE_TRUSTED_SHA256:-}" || exit "$?"
 
 echo "  ok   ${RESTORE_FILE} passes its gzip integrity check"
+
+# An update's own rollback (chronicle_ops Rollback for an update journal, never the operator's ./chronicle rollback)
+# names a file in the backups directory for facts recorded after the update that the restored release cannot hold:
+# rows of tables this backup has none of, and protected collection facts restore-checkpoint-verify.sql cannot prove
+# against it. They are written there, never dropped and never a reason to refuse the rollback.
+KEEP_FILE="${CHRONICLE_RESTORE_KEEP_FILE:-}"
+KEEP_PARTIAL=""
+BACKUP_TABLES=""
+if [[ -n "$KEEP_FILE" ]]; then
+  if [[ "${CHRONICLE_RESTORE_ROLLBACK:-false}" != true || ! "$KEEP_FILE" =~ ^${BACKUPS_DIR}/[A-Za-z0-9][A-Za-z0-9._-]*\.json$ ]]; then
+    echo "  FAIL CHRONICLE_RESTORE_KEEP_FILE must name a .json file directly in ${BACKUPS_DIR} of a rollback restore" >&2
+    exit "$EXIT_REJECTED_BEFORE_MUTATION"
+  fi
+  KEEP_PARTIAL="${KEEP_FILE}.partial"
+  /bin/rm -f -- "$KEEP_PARTIAL"
+  # The tables this backup creates; a live table it lacks is copied aside before the schema is replaced.
+  BACKUP_TABLES=$(gzip -dc "$RESTORE_FILE" | sed -nE 's/^CREATE (UNLOGGED )?TABLE public\.([a-z0-9_]+) .*/\2/p' | sort -u | paste -sd, -)
+  if [[ -z "$BACKUP_TABLES" ]]; then
+    echo "  FAIL could not list the tables ${RESTORE_FILE} creates; nothing was changed" >&2
+    exit "$EXIT_REJECTED_BEFORE_MUTATION"
+  fi
+fi
 psql_q -c "$CATALOG_GATE_SQL" >/dev/null || exit "$EXIT_REJECTED_BEFORE_MUTATION"
 
 # ---------------------------------------------------------------------------------------
@@ -231,6 +253,24 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM chronicle
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity
  WHERE datname = current_database() AND pid <> pg_backend_pid();
 SQL
+if [[ "$application_schema_exists" == t && -n "$KEEP_FILE" ]]; then
+cat <<SQL
+CREATE TEMP TABLE rollback_kept_facts (kind text NOT NULL, fact jsonb NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE rollback_kept_live (source_table text NOT NULL, fact jsonb NOT NULL) ON COMMIT DROP;
+SELECT set_config('app.is_admin', 'true', true);
+DO \$\$
+DECLARE live record;
+BEGIN
+    FOR live IN SELECT c.relname FROM pg_catalog.pg_class c
+                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+                  AND c.relname <> ALL (string_to_array('${BACKUP_TABLES}', ','))
+                ORDER BY c.relname LOOP
+        EXECUTE format('INSERT INTO pg_temp.rollback_kept_live (source_table, fact) SELECT %L, to_jsonb(kept) FROM public.%I kept',
+                       live.relname, live.relname);
+    END LOOP;
+END \$\$;
+SQL
+fi
 echo "$RESTORE_PREPARE_SQL"
 
 # ---------------------------------------------------------------------------------------
@@ -286,6 +326,25 @@ SQL
 if [[ "${CHRONICLE_RESTORE_ROLLBACK:-false}" == true ]]; then
   echo "  --   verifying rollback backup already contains protected continuity evidence" >&2
   cat "$RESTORE_SQL_DIR/restore-checkpoint-verify.sql"
+  if [[ -n "$KEEP_FILE" ]]; then
+    # ios_battery rows V11 moved out of battery_telemetry rows this backup still holds are not kept: they are restored.
+    cat <<'SQL'
+INSERT INTO pg_temp.rollback_kept_facts (kind, fact)
+SELECT live.source_table, live.fact FROM pg_temp.rollback_kept_live live
+WHERE to_regclass('public.' || quote_ident(live.source_table)) IS NULL
+  AND NOT (live.source_table = 'ios_battery' AND EXISTS (
+      SELECT 1 FROM public.battery_telemetry battery
+      WHERE battery.study_id = (live.fact ->> 'study_id')::uuid AND battery.participant_id = live.fact ->> 'participant_id'
+        AND pg_temp.chronicle_collection_ios_battery_record_v3(battery.sample_id) = (live.fact ->> 'record_id')::uuid));
+SQL
+    printf '\\o %s\n' "$KEEP_PARTIAL"
+    cat <<'SQL'
+SELECT json_build_object('facts', COALESCE(json_agg(json_build_object('kind', kind, 'fact', fact) ORDER BY kind, fact::text),
+                                           '[]'::json))::text
+FROM pg_temp.rollback_kept_facts;
+\o
+SQL
+  fi
 fi
 fi
 cat <<SQL
@@ -299,8 +358,19 @@ COMMIT;
 SQL
 } | psql_q >/dev/null; then
   echo "  ok   restore, containment and database privileges committed together"
+  if [[ -n "$KEEP_PARTIAL" && -s "$KEEP_PARTIAL" ]]; then
+    kept=$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["facts"]))' "$KEEP_PARTIAL")
+    if [[ "$kept" == 0 ]]; then
+      /bin/rm -f -- "$KEEP_PARTIAL"
+    else
+      [[ ! -e "$KEEP_FILE" ]] || KEEP_FILE="$(mktemp --suffix=.json "${KEEP_FILE%.json}.XXXXXX")"
+      /bin/mv -f -- "$KEEP_PARTIAL" "$KEEP_FILE"
+      echo "  ok   ${kept} fact(s) recorded after the update that the restored release cannot hold are kept in ${KEEP_FILE}"
+    fi
+  fi
 else
   restore_status=("${PIPESTATUS[@]}")
+  [[ -z "$KEEP_PARTIAL" ]] || /bin/rm -f -- "$KEEP_PARTIAL"
   echo "  FAIL restore transaction did not complete; safety dump: ${SAFETY_DUMP}" >&2
   if [[ "${restore_status[1]}" == 3 || "${restore_status[1]}" == 0 ]]; then
     echo "       the live database was preserved; the current release can resume" >&2

@@ -579,7 +579,7 @@ def apply_candidate(previous):
     from .upgrade import recover_update, upgrade
     from .reconcile import UPGRADE_LOCK, RECOVERY_FILE
     from .release import FRONT_DOOR_FILE, cleanup_releases, current_owner, is_staging_directory, releases_root
-    from .restore import ROLLBACK_OPERATION
+    from .restore import ROLLBACK_OPERATION, describe_kept_facts, kept_facts_files
     from .common import require
     previous, candidate = Path(previous).resolve(), Path.cwd().resolve()
     settings = read_env(previous / '.env')
@@ -591,7 +591,11 @@ def apply_candidate(previous):
         data = json.loads((record if record.exists() else handoff).read_text())
         require(same_path(data['previous'], previous) and same_path(data['owner'], candidate),
                 'candidate does not match the verified update handoff')
+        kept_before = set(kept_facts_files(state))
         recovered = recover_update(state)
+        # Facts the recovery's rollback kept because the previous release cannot hold them: the run exits non-zero
+        # however it ends, so they are seen.
+        kept = [path for path in kept_facts_files(state) if path not in kept_before]
         if not recovered:
             status = upgrade(previous, candidate)
         elif Path(recovered).resolve() == candidate:
@@ -630,6 +634,11 @@ def apply_candidate(previous):
                 warn(f'release cleanup incomplete: {error}; retry ./chronicle cleanup --releases-dir {shlex.quote(str(releases))} --apply')
             if discard and wrapper.exists():
                 shutil.rmtree(wrapper)
+        if kept and not status:
+            for path in kept:
+                warn(f'the rollback before this update kept {describe_kept_facts(path)} that the previous release '
+                     f'could not hold: {path}. They are not lost; see docs/UPGRADE-ROLLBACK.md#facts-the-previous-release-cannot-hold')
+            return 1
         return status
     finally:
         release_operation_lock(descriptor)

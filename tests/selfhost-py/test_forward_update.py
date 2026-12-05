@@ -283,7 +283,7 @@ class InterruptedUpdateTests(unittest.TestCase):
 class InterruptedUpdateRerunTests(unittest.TestCase):
     """The operator only ever runs ./chronicle update: one rerun after a killed update must finish it."""
 
-    def rerun(self, phase, recovered, **journal):
+    def rerun(self, phase, recovered, keeps=None, **journal):
         from chronicle_ops.update import apply_candidate
         from chronicle_ops.upgrade import UPGRADE_LOCK
         from chronicle_ops.reconcile import RECOVERY_FILE
@@ -304,6 +304,11 @@ class InterruptedUpdateRerunTests(unittest.TestCase):
         def recover(state_dir):  # the real recovery clears the journal and serves `recovered`
             (Path(state_dir) / UPGRADE_LOCK / RECOVERY_FILE).unlink()
             Path(state_dir, UPGRADE_LOCK).rmdir()
+            if keeps:  # its rollback kept facts the previous release cannot hold
+                from chronicle_ops.restore import KEPT_FACTS_DIR, OPERATOR_RECEIPTS_DIR
+                folder = Path(state_dir) / OPERATOR_RECEIPTS_DIR / KEPT_FACTS_DIR
+                folder.mkdir(parents=True)
+                (folder / 'pre-upgrade-7.kept-facts.json').write_text(json.dumps(dict(facts=keeps)))
             return {'previous': previous, 'candidate': candidate}[recovered]
         calls = []
         def upgrade(old, new):
@@ -327,6 +332,16 @@ class InterruptedUpdateRerunTests(unittest.TestCase):
                 status, calls, previous, candidate = self.rerun(phase, 'previous')
                 self.assertEqual(0, status)
                 self.assertEqual([(previous, candidate, candidate)], calls)
+
+    def test_a_rerun_whose_recovery_kept_facts_updates_but_exits_non_zero_naming_them(self):
+        from chronicle_ops.upgrade import PREPARED
+        with patch('chronicle_ops.update.warn') as warned:
+            status, calls, previous, candidate = self.rerun(PREPARED, 'previous', keeps=[dict(kind='ios_battery')])
+        self.assertEqual(1, status)
+        self.assertEqual([(previous, candidate, candidate)], calls)
+        (message,) = [call.args[0] for call in warned.call_args_list]
+        self.assertIn('kept 1 fact (1 ios_battery) that the previous release could not hold', message)
+        self.assertIn('pre-upgrade-7.kept-facts.json', message)
 
     def test_rerun_after_a_kill_after_the_commit_only_finishes_it(self):
         from chronicle_ops.upgrade import COMMITTED
