@@ -3,6 +3,8 @@
 # vulnerability whose fix is younger than that goes through a person: add the exact version here with
 # the reviewer, what was checked, and an expiry no more than 30 days ahead. An OSV MAL- advisory can
 # never be excepted. Remove entries once their wait has passed; an expired entry fails the gate.
+# One kind of entry stays after the wait: an image whose registry gives no publication time (GHCR). The gate
+# refuses such a pin at any age without an entry, so keep it while the pin stays and renew it before it expires.
 #
 # [[exception]]
 # ecosystem = "npm"
@@ -11,3 +13,11 @@
 # reviewer = "who reviewed it"
 # note = "CVE id, why it is reachable, what in the diff was read"
 # expires = 2026-12-01
+
+[[exception]]
+ecosystem = "oci"
+name = "ghcr.io/google/cadvisor"
+version = "v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916"
+reviewer = "release maintainer, 2026-12-06 (owner's standing ruling of 2026-12-01)"
+note = "GHCR gives no registry timestamp, so only the publisher dates this image: GitHub release v0.61.1, published 2026-11-18T20:46:56Z (api.github.com/repos/google/cadvisor/releases/tags/v0.61.1, read 2026-12-06), past the 14-day wait since 2026-12-02. The pin is the OCI index, like every other third-party pin; its linux/amd64 manifest is sha256:9def5b7a01cbf75bad93197bacc08f8e9139223c02083c940dbbd4811a48fb1b (docker buildx imagetools inspect, 2026-12-06), the image the 2026.12.7 release scan reads. The v0.61.0...v0.61.1 compare was read on 2026-12-02: a bootstrap build fix, two sysinfo cache-count fixes and the cgroups dependency bump; no change to the flags or mounts Chronicle uses."
+expires = 2026-12-30
