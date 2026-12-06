@@ -229,11 +229,11 @@ esac
                                source_date_epoch=1700000000, **{image.component + '_image':
                                f'fixture/{image.component}@sha256:' + 'a' * 64 for image in SOURCE_IMAGES})
         validate = builder['validate_inputs']
-        for platform in ('linux/arm64', 'linux/amd64/v3', ''):
+        for built_for in ('linux/arm64', 'linux/amd64/v3', ''):
             def inspect(command, **kwargs):
                 odd = command[-1] == args.grafana_image
-                return subprocess.CompletedProcess(command, 0, stdout=f"{tree} {platform if odd else 'linux/amd64'}\n")
-            with self.subTest(platform=platform), patch.dict(validate.__globals__, subprocess=SimpleNamespace(run=inspect)), \
+                return subprocess.CompletedProcess(command, 0, stdout=f"{tree} {built_for if odd else 'linux/amd64'}\n")
+            with self.subTest(platform=built_for), patch.dict(validate.__globals__, subprocess=SimpleNamespace(run=inspect)), \
                     self.assertRaises(SystemExit) as refused:
                 validate(args)
             self.assertIn('grafana image is built for', str(refused.exception.code))
