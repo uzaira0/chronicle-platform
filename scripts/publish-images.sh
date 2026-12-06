@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prerequisites: authenticated gh, Docker/BuildKit with a running daemon, git, python3,
+# Prerequisites: authenticated gh, Docker/BuildKit with a running daemon, git, python3, Bun, JDK and Android SDK,
 # trivy, syft, gitleaks, rg, jq, initialized source submodules, a public root remote named public, and GHCR_TOKEN:
 # a dedicated token with only write:packages (never the operator's general gh token). Run from the
 # main session under CAP_MEM=12G cap: CAP_MEM=12G cap scripts/publish-images.sh <release>
@@ -443,7 +443,7 @@ if [[ -z "$dry_run" ]]; then
     exit 1
   }
   command -v ssh-keygen >/dev/null || { echo 'error: missing tool: ssh-keygen' >&2; exit 1; }
-  for tool in docker gh git python3 trivy syft jq rg cosign openssl; do
+  for tool in docker gh git python3 trivy syft jq rg cosign openssl bun; do
     command -v "$tool" >/dev/null || { echo "error: missing tool: $tool" >&2; exit 1; }
   done
   # The build tars the working tree but the release attests git rev-parse HEAD, so a dirty
@@ -486,6 +486,16 @@ stamp 'dependency age gate'
 capture dependency_base git -C "$root" describe --tags --abbrev=0 --match 'published-*' "$revision^"
 run python3 "$root/scripts/check-dependency-age.py" --root "$root" --base "${CHRONICLE_DEPENDENCY_BASE:-$dependency_base}" \
   --report "$root/build/releases/dependency-age-${release#v}.txt"
+stamp 'Android upload and export replay'
+(
+  if [[ ${CHRONICLE_RELEASE_SLH_PASSPHRASE_FD:-} =~ ^[0-9]+$ ]]; then
+    exec {CHRONICLE_RELEASE_SLH_PASSPHRASE_FD}<&-
+  fi
+  unset CHRONICLE_RELEASE_SLH_PASSPHRASE_FD CHRONICLE_RELEASE_SIGNING_KEY CHRONICLE_RELEASE_SLH_SIGNING_KEY \
+    CHRONICLE_IMAGE_SIGNING_KEY COSIGN_PASSWORD
+  run bun install --cwd "$root/chronicle-web" --frozen-lockfile --ignore-scripts
+  run bash "$root/scripts/local-ci.sh" android-replay
+)
 # Fetch the vulnerability DBs first so a slow or failed download shows up before any build.
 stamp 'trivy db download'
 run trivy image --quiet --download-db-only

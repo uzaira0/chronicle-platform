@@ -182,6 +182,10 @@ last_build=$(grep -n 'docker build ' <<<"$publish_plan" | tail -1 | cut -d: -f1)
 [[ -n "$first_scan" && -n "$last_build" && "$first_scan" -lt "$last_build" ]] \
   || fail "publish builds every image before scanning any"
 grep -Fq -- '--severity HIGH,CRITICAL --exit-code 1' "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" || fail "publish scan does not gate HIGH and CRITICAL"
+replay_line=$(grep -n -m 1 'bash .*scripts/local-ci.sh android-replay' <<<"$publish_plan" | cut -d: -f1 || true)
+first_build=$(grep -n -m 1 'docker build ' <<<"$publish_plan" | cut -d: -f1)
+[[ -n "$replay_line" && "$replay_line" -lt "$first_build" ]] \
+  || fail "release cut must gate the Android upload and export replay before building images"
 # A dedicated write:packages token, never the operator's general gh token.
 ! grep -Fq 'gh auth token' "$ROOT_DIR/scripts/publish-images.sh" || fail "publish logs in to GHCR with the general gh token"
 grep -Fq 'printf %s "$ghcr_token" | docker login ghcr.io' <<<"$publish_plan" \
