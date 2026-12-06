@@ -6,7 +6,7 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "d60f8c602caf4c3520402253ab6a4a1c89195f347c2f2697754a8cbf05637149"
+      "sha256": "c1e92e9c9795b0da4495b717053abfade67be8ef118a81a28c5407e7b06cf31c"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
@@ -51,7 +51,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_usage_events_activity_class",
@@ -62,7 +63,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
         "requestSchema": "ChronicleData",
         "table": "chronicle_usage_events",
-        "exportType": "AndroidUsageEventsActivityClass",
+        "exportType": "AndroidUsageEvents",
         "rows": "The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).",
         "privacyClass": "BEHAVIORAL_METADATA",
         "consentGated": true,
@@ -78,7 +79,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_device_lifecycle",
@@ -89,7 +91,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
         "requestSchema": "ChronicleData",
         "table": "chronicle_usage_events",
-        "exportType": "AndroidDeviceLifecycle",
+        "exportType": "AndroidUsageEvents",
         "rows": "Rows with app_package_name 'android' and a device-lifecycle interaction_type: Battery Charging, Battery Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On, Power Save Mode Off.",
         "privacyClass": "DEVICE_STATE_METADATA",
         "consentGated": true,
@@ -105,7 +107,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_user_identification",
@@ -116,7 +119,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
         "requestSchema": "ChronicleData",
         "table": "chronicle_usage_events",
-        "exportType": "AndroidUserIdentification",
+        "exportType": "AndroidUsageEvents",
         "rows": "The username column of android_usage_events rows (ChronicleUsageEvent.user).",
         "privacyClass": "LOCAL_PARTICIPANT_LABEL",
         "consentGated": true,
@@ -132,7 +135,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_upload_diagnostics",
@@ -159,7 +163,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_sensor_availability",
@@ -185,7 +190,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_questionnaire",
@@ -211,7 +217,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_battery",
@@ -240,7 +247,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_sensor_accelerometer",
@@ -251,7 +259,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorAccelerometer",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is accelerometer.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -268,7 +276,8 @@
           "research"
         ],
         "androidSensorType": "accelerometer",
-        "sensorDisplayOrder": 0
+        "sensorDisplayOrder": 0,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_gyroscope",
@@ -279,7 +288,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorGyroscope",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is gyroscope.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -296,7 +305,8 @@
           "research"
         ],
         "androidSensorType": "gyroscope",
-        "sensorDisplayOrder": 5
+        "sensorDisplayOrder": 5,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_magnetometer",
@@ -307,7 +317,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorMagnetometer",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is magnetometer.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -324,7 +334,8 @@
           "research"
         ],
         "androidSensorType": "magnetometer",
-        "sensorDisplayOrder": 6
+        "sensorDisplayOrder": 6,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_gravity",
@@ -335,7 +346,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorGravity",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is gravity.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -352,7 +363,8 @@
           "research"
         ],
         "androidSensorType": "gravity",
-        "sensorDisplayOrder": 7
+        "sensorDisplayOrder": 7,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_linear_acceleration",
@@ -363,7 +375,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorLinearAcceleration",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is linearAcceleration.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -380,7 +392,8 @@
           "research"
         ],
         "androidSensorType": "linearAcceleration",
-        "sensorDisplayOrder": 8
+        "sensorDisplayOrder": 8,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_rotation_vector",
@@ -391,7 +404,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorRotationVector",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is rotationVector.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -408,7 +421,8 @@
           "research"
         ],
         "androidSensorType": "rotationVector",
-        "sensorDisplayOrder": 9
+        "sensorDisplayOrder": 9,
+        "sensorSampling": "continuous"
       },
       {
         "id": "android_sensor_step_counter",
@@ -419,7 +433,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorStepCounter",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is stepCounter.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -436,7 +450,8 @@
           "research"
         ],
         "androidSensorType": "stepCounter",
-        "sensorDisplayOrder": 4
+        "sensorDisplayOrder": 4,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_sensor_light",
@@ -447,7 +462,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorLight",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is light.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -464,7 +479,8 @@
           "research"
         ],
         "androidSensorType": "light",
-        "sensorDisplayOrder": 1
+        "sensorDisplayOrder": 1,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_sensor_proximity",
@@ -475,7 +491,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorProximity",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is proximity.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -492,7 +508,8 @@
           "research"
         ],
         "androidSensorType": "proximity",
-        "sensorDisplayOrder": 2
+        "sensorDisplayOrder": 2,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_sensor_significant_motion",
@@ -503,7 +520,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorSignificantMotion",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is significantMotion.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -520,7 +537,8 @@
           "research"
         ],
         "androidSensorType": "significantMotion",
-        "sensorDisplayOrder": 10
+        "sensorDisplayOrder": 10,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_sensor_tilt_detector",
@@ -531,7 +549,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorTiltDetector",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is tiltDetector.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -548,7 +566,8 @@
           "research"
         ],
         "androidSensorType": "tiltDetector",
-        "sensorDisplayOrder": 11
+        "sensorDisplayOrder": 11,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_sensor_screen_orientation",
@@ -559,7 +578,7 @@
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
         "table": "android_sensor_data",
-        "exportType": "AndroidSensorScreenOrientation",
+        "exportType": "AndroidSensor",
         "rows": "Rows whose sensor_type is screenOrientation.",
         "privacyClass": "PHYSICAL_TELEMETRY",
         "consentGated": true,
@@ -576,7 +595,8 @@
           "research"
         ],
         "androidSensorType": "screenOrientation",
-        "sensorDisplayOrder": 3
+        "sensorDisplayOrder": 3,
+        "sensorSampling": "onChange"
       },
       {
         "id": "android_accessibility_interaction",
@@ -603,7 +623,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_audio_activity",
@@ -628,7 +649,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_audio_content",
@@ -653,7 +675,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_notification_activity",
@@ -678,7 +701,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_sleep_segments",
@@ -703,7 +727,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_activity_recognition",
@@ -728,7 +753,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_health_connect",
@@ -756,7 +782,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_connectivity",
@@ -785,7 +812,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_app_network_usage",
@@ -813,7 +841,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_device_settings",
@@ -842,7 +871,8 @@
           "research"
         ],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_app_inventory",
@@ -865,7 +895,8 @@
         "options": [],
         "flavours": [],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_accessibility_content",
@@ -888,7 +919,8 @@
         "options": [],
         "flavours": [],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_location",
@@ -911,7 +943,8 @@
         "options": [],
         "flavours": [],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_call_log",
@@ -934,7 +967,8 @@
         "options": [],
         "flavours": [],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       },
       {
         "id": "android_sms_log",
@@ -957,7 +991,8 @@
         "options": [],
         "flavours": [],
         "androidSensorType": null,
-        "sensorDisplayOrder": null
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
       }
     ],
     "activeAndroidCollectionSources": [
@@ -1571,24 +1606,10 @@
     ],
     "participantDataTypes": [
       "AndroidUsageEvents",
-      "AndroidUsageEventsActivityClass",
-      "AndroidDeviceLifecycle",
-      "AndroidUserIdentification",
       "AndroidUploadDiagnostics",
       "AndroidSensorAvailability",
       "AndroidBattery",
-      "AndroidSensorAccelerometer",
-      "AndroidSensorGyroscope",
-      "AndroidSensorMagnetometer",
-      "AndroidSensorGravity",
-      "AndroidSensorLinearAcceleration",
-      "AndroidSensorRotationVector",
-      "AndroidSensorStepCounter",
-      "AndroidSensorLight",
-      "AndroidSensorProximity",
-      "AndroidSensorSignificantMotion",
-      "AndroidSensorTiltDetector",
-      "AndroidSensorScreenOrientation",
+      "AndroidSensor",
       "AndroidAccessibilityInteraction",
       "AndroidAudioActivity",
       "AndroidAudioContent",

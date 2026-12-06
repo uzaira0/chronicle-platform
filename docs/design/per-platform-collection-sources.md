@@ -28,14 +28,13 @@ and section 10 the decisions this document did not settle before implementation.
 
 ## 2. The rule
 
-Every collection source is exactly one platform API on exactly one platform, and maps to exactly one upload endpoint,
-one request schema, one table, and one export type that no other source or platform uses. Its id starts with the
-platform and names the API. A study's data-collection setting has an `android` section and an `ios` section; each
-section accepts only its own platform's ids. Nothing is shared across platforms except the consent machinery.
+Each collection source belongs to one platform. Its id starts with that platform's name, and each study settings
+section accepts only its own platform's ids. Android and iOS use separate upload endpoints, request schemas, tables,
+and download types.
 
-Android sources that ride one existing upload (the four usage-event sources on `POST .../android`, the twelve sensor
-sources on `POST .../android/sensors/receipt`) keep that one endpoint and table and name their part of it in the
-ontology's `rows` annotation; each still has its own export type. Nothing is shared across platforms.
+Within a platform, sources that write to the same table share its download. The four Android usage sources share
+`AndroidUsageEvents`, and the twelve Android sensor sources share `AndroidSensor`. Each source still describes its
+rows or columns in the ontology and has its own consent decision.
 
 ## 3. One source of truth
 
@@ -153,7 +152,7 @@ study feature with its own setting). `communication_log` is split into `android_
 
 - Web: a Data collection page with an Android section and an iOS section. Each row shows the source name, the API in
   plain words, what one row records, the permission the participant grants, which build can collect it, and the
-  required/optional/off control plus its options. EN and ES. Participant views and exports per source. The root
+  required/optional/off control plus its options. EN and ES. Participant views and downloads by table. The root
   guard (`tests/security/domain-contract-guardrails.sh`) expects `study-constants.ts` to expose
   `AndroidCollectionSource` and `IosCollectionSource`, a `COLLECTION_SOURCE_PRESENTATION` table whose `value`s are
   `ANDROID_COLLECTION_SOURCE.<NAME>` / `IOS_COLLECTION_SOURCE.<NAME>` covering exactly the active sources, defaults
@@ -235,9 +234,9 @@ Export types (`ParticipantDataType` at c33ed128) to new export types:
 
 | old | new |
 |---|---|
-| `UsageEvents` | split by row: `AndroidUsageEvents`, `AndroidUsageEventsActivityClass` (the activity_class column), `AndroidDeviceLifecycle` (device-lifecycle rows), `AndroidUserIdentification` (the username column) |
+| `UsageEvents` | `AndroidUsageEvents` |
 | `IOSScreenTime` | `IosScreenTime` |
-| `AndroidSensor` | one per sensor: `AndroidSensorAccelerometer` ... `AndroidSensorScreenOrientation` |
+| `AndroidSensor` | `AndroidSensor` |
 | `SensorAvailability` | `AndroidSensorAvailability` |
 | `BatteryTelemetry` | `AndroidBattery` (iOS rows: `IosBattery`) |
 | `InteractionEvents` | `AndroidAccessibilityInteraction` |
@@ -278,8 +277,9 @@ Operation renames: `uploadIosBatteryTelemetry` → `uploadIosBatteryV4` (new rec
 - The enrollment preview takes a required `platform` query parameter, and the manifest's schema version is 2.
 - `IosObservation` (notification, launch_snapshot) is shared by the screen-state and battery records.
 - Policy defaults are ontology constants, and `HealthConnectRecordType` moved into the ontology.
-- The usage export is split into four export types (one per usage-event source), and the sensor export into one per
-  sensor, because each source has its own export type.
+- `AndroidUsageEvents` contains the complete Android usage table, including lifecycle rows and optional fields.
+  `AndroidSensor` contains all Android sensor samples and accepts an optional `sensorTypes` filter. Each usage or
+  sensor upload emits one data-submission webhook event with its download type and stored row count.
 - `CollectionSettings.version` must be 3; no reader accepts version 2.
 - Consent and halt functions take the participant's platforms; the data-collection feature switch keeps only the
   `OPERATIONAL_DIAGNOSTICS` sources on.

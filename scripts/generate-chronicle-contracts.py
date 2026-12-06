@@ -451,7 +451,8 @@ def render_typescript_sources(contract: dict) -> list[str]:
         lines.append(f"export type {prefix}CollectionSourceContract = CollectionSourceContract<{prefix}CollectionSource> & {{")
         lines.append(f"  readonly {membership}: readonly {membership_type}[];")
         if platform == "android":
-            lines += ["  readonly androidSensorType: AndroidSensorType | null;", "  readonly sensorDisplayOrder: number | null;"]
+            lines += ["  readonly androidSensorType: AndroidSensorType | null;", "  readonly sensorDisplayOrder: number | null;",
+                      "  readonly sensorSampling: 'continuous' | 'onChange' | null;"]
         lines += ["};", "", f"export const {upper}_COLLECTION_SOURCE_CONTRACTS = ["]
         for source in sources:
             lines.append("  {")
@@ -461,6 +462,7 @@ def render_typescript_sources(contract: dict) -> list[str]:
             if platform == "android":
                 lines.append(f"    androidSensorType: {ts_value(source['androidSensorType'])},")
                 lines.append(f"    sensorDisplayOrder: {ts_value(source['sensorDisplayOrder'])},")
+                lines.append(f"    sensorSampling: {ts_value(source['sensorSampling'])},")
             lines.append("  },")
         lines.extend([f"] as const satisfies readonly {prefix}CollectionSourceContract[];", ""])
     return lines
@@ -684,6 +686,7 @@ def collection_sources(schema: dict, platform: str) -> list[dict[str, Any]]:
         if platform == "android":
             source["androidSensorType"] = annotation(body, "androidSensorType")
             source["sensorDisplayOrder"] = annotation_int(body, "sensorDisplayOrder")
+            source["sensorSampling"] = annotation(body, "sensorSampling")
             source["registry"] = annotation_value(body, "registry") or {}
         sources.append(source)
     return sources
@@ -706,7 +709,7 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
     problems = []
     privacy_defaults = {entry["name"]: entry["defaultEnabled"] for entry in privacy_classes(schema)}
     option_platforms = {value: annotation(body, "platform") for value, body in enum_value_bodies(schema, "CollectionSourceOption")}
-    data_types = dict(enum_value_bodies(schema, "ParticipantDataType"))
+    data_types = {value for value, _ in enum_values(schema, "ParticipantDataType")}
     sensor_types = [value for value, _ in enum_values(schema, "AndroidSensorType")]
     api = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))
     for source in sources:
@@ -741,8 +744,8 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
         elif source["producesRows"] != all(row_fields) or (not source["producesRows"] and any(row_fields)):
             problems.append(f"{identifier}: uploadPath, requestSchema, table and exportType are all set exactly when "
                             "the source produces rows")
-        if source["exportType"] and annotation(data_types.get(source["exportType"], {}), "source") != identifier:
-            problems.append(f"{identifier}: ParticipantDataType {source['exportType']} must name it as its source")
+        if source["exportType"] and source["exportType"] not in data_types:
+            problems.append(f"{identifier}: unknown ParticipantDataType {source['exportType']}")
         if source["uploadPath"]:
             operation = (api["paths"].get(source["uploadPath"]) or {}).get("post")
             if operation is None:
@@ -760,11 +763,15 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
                     problems.append(f"{identifier}: {flavour} registry keys must be {ANDROID_REGISTRY_KEYS}")
             if source["androidSensorType"] and source["androidSensorType"] not in sensor_types:
                 problems.append(f"{identifier}: unknown AndroidSensorType {source['androidSensorType']}")
+            if source["androidSensorType"]:
+                if source["sensorSampling"] not in ("continuous", "onChange"):
+                    problems.append(f"{identifier}: sensorSampling must be continuous or onChange")
+            elif source["sensorSampling"] is not None:
+                problems.append(f"{identifier}: only hardware sensors may declare sensorSampling")
     mapped_sensors = [source["androidSensorType"] for source in sources if source.get("androidSensorType")]
     if sorted(mapped_sensors) != sorted(sensor_types):
         problems.append("Every AndroidSensorType must map to exactly one Android source")
-    # One endpoint, schema, table and export type per source. Android sources that ride a shared upload or table name
-    # their part of it in `rows`; nothing is ever shared across platforms.
+    # Sources may share an upload or table within their platform. Each table has one download.
     for field in ("uploadPath", "requestSchema", "table", "exportType"):
         owners: dict[str, list[dict[str, Any]]] = {}
         for source in sources:
@@ -774,14 +781,18 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
             if len(group) == 1:
                 continue
             names = [source["id"] for source in group]
-            if field == "exportType" or len({source["platform"] for source in group}) > 1:
-                problems.append(f"{field} {value} is shared by {names}")
-            elif not all(source["rows"] for source in group) or len({source["rows"] for source in group}) != len(group):
+            if len({source["platform"] for source in group}) > 1:
+                problems.append(f"{field} {value} is shared across platforms by {names}")
+            if field == "table" and len({source["exportType"] for source in group}) != 1:
+                problems.append(f"table {value} must use one export type for {names}")
+            if field == "exportType" and len({source["table"] for source in group}) != 1:
+                problems.append(f"exportType {value} must refer to one table for {names}")
+            if field != "exportType" and (not all(source["rows"] for source in group)
+                                          or len({source["rows"] for source in group}) != len(group)):
                 problems.append(f"{field} {value} is shared by {names}; each must name its own part in `rows`")
-    for data_type, body in data_types.items():
-        owner = annotation(body, "source")
-        if owner and not any(source["id"] == owner and source["exportType"] == data_type for source in sources):
-            problems.append(f"ParticipantDataType {data_type} names source {owner}, which does not export it")
+    source_exports = {source["exportType"] for source in sources if source["exportType"]}
+    for data_type in sorted(data_types - source_exports - {"AppUsageSurvey"}):
+        problems.append(f"ParticipantDataType {data_type} has no collection source")
     # The device upload paths are exactly the sources' paths plus the consent acknowledgment.
     source_paths = {source["uploadPath"] for source in sources if source["uploadPath"]}
     for path, operations in api["paths"].items():
@@ -1072,8 +1083,7 @@ def collection_source_outputs(schema: dict) -> dict[Path, str]:
         schema, "CollectionPrivacyClass", "collection",
         parameters=(("defaultEnabled", "Boolean", lambda value, body: str(annotation_bool(body, "defaultEnabled")).lower()),))
     outputs[MODELS_KOTLIN / "study/ParticipantDataType.kt"] = render_simple_enum(
-        schema, "ParticipantDataType", "study",
-        parameters=(("sourceId", "String?", lambda value, body: kotlin_nullable_string(annotation(body, "source"))),))
+        schema, "ParticipantDataType", "study")
     outputs.update(android_registry_outputs(sources))
     outputs[SOURCE_ID_RULE] = render_source_id_rule(sources)
     return outputs

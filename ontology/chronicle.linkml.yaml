@@ -411,156 +411,54 @@ enums:
       Ios:
         description: iOS source device.
   ParticipantDataType:
-    description: 'Researcher export and download types: one per row-producing collection source, plus the app usage survey.'
+    description: 'Researcher download types for platform-specific storage tables, plus the app usage survey.'
     permissible_values:
       AndroidUsageEvents:
-        description: Rows of the android_usage_events source.
-        annotations:
-          source: {value: android_usage_events}
-      AndroidUsageEventsActivityClass:
-        description: Rows of the android_usage_events_activity_class source.
-        annotations:
-          source: {value: android_usage_events_activity_class}
-      AndroidDeviceLifecycle:
-        description: Rows of the android_device_lifecycle source.
-        annotations:
-          source: {value: android_device_lifecycle}
-      AndroidUserIdentification:
-        description: Rows of the android_user_identification source.
-        annotations:
-          source: {value: android_user_identification}
+        description: The complete Android usage table for preprocessing, including lifecycle rows and every column.
       AndroidUploadDiagnostics:
         description: Rows of the android_upload_diagnostics source.
-        annotations:
-          source: {value: android_upload_diagnostics}
       AndroidSensorAvailability:
         description: Rows of the android_sensor_availability source.
-        annotations:
-          source: {value: android_sensor_availability}
       AndroidBattery:
         description: Rows of the android_battery source.
-        annotations:
-          source: {value: android_battery}
-      AndroidSensorAccelerometer:
-        description: Rows of the android_sensor_accelerometer source.
-        annotations:
-          source: {value: android_sensor_accelerometer}
-      AndroidSensorGyroscope:
-        description: Rows of the android_sensor_gyroscope source.
-        annotations:
-          source: {value: android_sensor_gyroscope}
-      AndroidSensorMagnetometer:
-        description: Rows of the android_sensor_magnetometer source.
-        annotations:
-          source: {value: android_sensor_magnetometer}
-      AndroidSensorGravity:
-        description: Rows of the android_sensor_gravity source.
-        annotations:
-          source: {value: android_sensor_gravity}
-      AndroidSensorLinearAcceleration:
-        description: Rows of the android_sensor_linear_acceleration source.
-        annotations:
-          source: {value: android_sensor_linear_acceleration}
-      AndroidSensorRotationVector:
-        description: Rows of the android_sensor_rotation_vector source.
-        annotations:
-          source: {value: android_sensor_rotation_vector}
-      AndroidSensorStepCounter:
-        description: Rows of the android_sensor_step_counter source.
-        annotations:
-          source: {value: android_sensor_step_counter}
-      AndroidSensorLight:
-        description: Rows of the android_sensor_light source.
-        annotations:
-          source: {value: android_sensor_light}
-      AndroidSensorProximity:
-        description: Rows of the android_sensor_proximity source.
-        annotations:
-          source: {value: android_sensor_proximity}
-      AndroidSensorSignificantMotion:
-        description: Rows of the android_sensor_significant_motion source.
-        annotations:
-          source: {value: android_sensor_significant_motion}
-      AndroidSensorTiltDetector:
-        description: Rows of the android_sensor_tilt_detector source.
-        annotations:
-          source: {value: android_sensor_tilt_detector}
-      AndroidSensorScreenOrientation:
-        description: Rows of the android_sensor_screen_orientation source.
-        annotations:
-          source: {value: android_sensor_screen_orientation}
+      AndroidSensor:
+        description: All Android sensor samples, optionally filtered by sensor type.
       AndroidAccessibilityInteraction:
         description: Rows of the android_accessibility_interaction source.
-        annotations:
-          source: {value: android_accessibility_interaction}
       AndroidAudioActivity:
         description: Rows of the android_audio_activity source.
-        annotations:
-          source: {value: android_audio_activity}
       AndroidAudioContent:
         description: Rows of the android_audio_content source.
-        annotations:
-          source: {value: android_audio_content}
       AndroidNotificationActivity:
         description: Rows of the android_notification_activity source.
-        annotations:
-          source: {value: android_notification_activity}
       AndroidSleepSegments:
         description: Rows of the android_sleep_segments source.
-        annotations:
-          source: {value: android_sleep_segments}
       AndroidActivityRecognition:
         description: Rows of the android_activity_recognition source.
-        annotations:
-          source: {value: android_activity_recognition}
       AndroidHealthConnect:
         description: Rows of the android_health_connect source.
-        annotations:
-          source: {value: android_health_connect}
       AndroidConnectivity:
         description: Rows of the android_connectivity source.
-        annotations:
-          source: {value: android_connectivity}
       AndroidAppNetworkUsage:
         description: Rows of the android_app_network_usage source.
-        annotations:
-          source: {value: android_app_network_usage}
       AndroidDeviceSettings:
         description: Rows of the android_device_settings source.
-        annotations:
-          source: {value: android_device_settings}
       IosScreenTime:
         description: Rows of the ios_screen_time source.
-        annotations:
-          source: {value: ios_screen_time}
       IosScreenState:
         description: Rows of the ios_screen_state source.
-        annotations:
-          source: {value: ios_screen_state}
       IosMotionActivity:
         description: Rows of the ios_motion_activity source.
-        annotations:
-          source: {value: ios_motion_activity}
       IosPedometer:
         description: Rows of the ios_pedometer source.
-        annotations:
-          source: {value: ios_pedometer}
       IosBattery:
         description: Rows of the ios_battery source.
-        annotations:
-          source: {value: ios_battery}
       IosNetworkPath:
         description: Rows of the ios_network_path source.
-        annotations:
-          source: {value: ios_network_path}
       IosSoundClassification:
         description: Rows of the ios_sound_classification source.
-        annotations:
-          source: {value: ios_sound_classification}
       IosUserIdentification:
         description: Rows of the ios_user_identification source.
-        annotations:
-          source: {value: ios_user_identification}
       AppUsageSurvey: {description: 'Participant answers to the app usage survey; a study feature, not a collection source.'}
   ParticipationStatus:
     description: Participant enrollment/collection status values mirrored from chronicle-models.
@@ -816,8 +714,7 @@ enums:
         annotations:
           enumName: {value: SKIN_TEMPERATURE}
   AndroidCollectionSource:
-    description: Android collection sources. Each is one Android API with its own export type. Sources that share an upload
-      path or table name their part of it in `rows`.
+    description: Android collection sources. Sources that share a table share its download and describe their own rows or columns.
     permissible_values:
       android_usage_events:
         description: Foreground app transitions plus screen-interactive and keyguard events, one row per UsageEvents.Event.
@@ -868,7 +765,7 @@ enums:
           requestSchema: {value: ChronicleData}
           table: {value: chronicle_usage_events}
           rows: {value: The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).}
-          exportType: {value: AndroidUsageEventsActivityClass}
+          exportType: {value: AndroidUsageEvents}
           privacyClass: {value: BEHAVIORAL_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -911,7 +808,7 @@ enums:
           rows: {value: 'Rows with app_package_name ''android'' and a device-lifecycle interaction_type: Battery Charging, Battery
               Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On,
               Power Save Mode Off.'}
-          exportType: {value: AndroidDeviceLifecycle}
+          exportType: {value: AndroidUsageEvents}
           privacyClass: {value: DEVICE_STATE_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'true'}
@@ -951,7 +848,7 @@ enums:
           requestSchema: {value: ChronicleData}
           table: {value: chronicle_usage_events}
           rows: {value: The username column of android_usage_events rows (ChronicleUsageEvent.user).}
-          exportType: {value: AndroidUserIdentification}
+          exportType: {value: AndroidUsageEvents}
           privacyClass: {value: LOCAL_PARTICIPANT_LABEL}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1128,7 +1025,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is accelerometer.}
-          exportType: {value: AndroidSensorAccelerometer}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1141,6 +1038,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: accelerometer}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '0'}
           registry:
             value:
@@ -1160,7 +1058,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is gyroscope.}
-          exportType: {value: AndroidSensorGyroscope}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1173,6 +1071,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: gyroscope}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '5'}
           registry:
             value:
@@ -1192,7 +1091,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is magnetometer.}
-          exportType: {value: AndroidSensorMagnetometer}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1205,6 +1104,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: magnetometer}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '6'}
           registry:
             value:
@@ -1224,7 +1124,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is gravity.}
-          exportType: {value: AndroidSensorGravity}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1237,6 +1137,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: gravity}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '7'}
           registry:
             value:
@@ -1256,7 +1157,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is linearAcceleration.}
-          exportType: {value: AndroidSensorLinearAcceleration}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1269,6 +1170,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: linearAcceleration}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '8'}
           registry:
             value:
@@ -1288,7 +1190,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is rotationVector.}
-          exportType: {value: AndroidSensorRotationVector}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1301,6 +1203,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: rotationVector}
+          sensorSampling: {value: continuous}
           sensorDisplayOrder: {value: '9'}
           registry:
             value:
@@ -1320,7 +1223,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is stepCounter.}
-          exportType: {value: AndroidSensorStepCounter}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1333,6 +1236,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: stepCounter}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '4'}
           registry:
             value:
@@ -1352,7 +1256,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is light.}
-          exportType: {value: AndroidSensorLight}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1365,6 +1269,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: light}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '1'}
           registry:
             value:
@@ -1384,7 +1289,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is proximity.}
-          exportType: {value: AndroidSensorProximity}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1397,6 +1302,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: proximity}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '2'}
           registry:
             value:
@@ -1416,7 +1322,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is significantMotion.}
-          exportType: {value: AndroidSensorSignificantMotion}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1429,6 +1335,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: significantMotion}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '10'}
           registry:
             value:
@@ -1448,7 +1355,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is tiltDetector.}
-          exportType: {value: AndroidSensorTiltDetector}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1461,6 +1368,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: tiltDetector}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '11'}
           registry:
             value:
@@ -1481,7 +1389,7 @@ enums:
           requestSchema: {value: AndroidSensorSample}
           table: {value: android_sensor_data}
           rows: {value: Rows whose sensor_type is screenOrientation.}
-          exportType: {value: AndroidSensorScreenOrientation}
+          exportType: {value: AndroidSensor}
           privacyClass: {value: PHYSICAL_TELEMETRY}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1494,6 +1402,7 @@ enums:
           flavours:
             value: [open, research]
           androidSensorType: {value: screenOrientation}
+          sensorSampling: {value: onChange}
           sensorDisplayOrder: {value: '3'}
           registry:
             value:

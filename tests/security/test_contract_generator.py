@@ -81,9 +81,28 @@ class ContractGeneratorTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         for source in sources:
             self.assertTrue(source['id'].startswith(source['platform'] + '_'), source['id'])
+        sensors = {s['androidSensorType']: s['sensorSampling'] for s in sources if s.get('androidSensorType')}
+        self.assertEqual(
+            {'accelerometer', 'gyroscope', 'magnetometer', 'gravity', 'linearAcceleration', 'rotationVector'},
+            {sensor for sensor, cadence in sensors.items() if cadence == 'continuous'},
+        )
+        self.assertEqual(
+            {'stepCounter', 'light', 'proximity', 'significantMotion', 'tiltDetector', 'screenOrientation'},
+            {sensor for sensor, cadence in sensors.items() if cadence == 'onChange'},
+        )
         ios = {source['id']: source for source in sources if source['platform'] == 'ios'}
         self.assertEqual(['ios_screen_time'], [i for i, source in ios.items() if 'app_store' in source['builds']])
         self.assertFalse(ios['ios_healthkit']['active'])
+
+    def test_android_sources_sharing_a_table_share_the_download(self):
+        sources = contracts.all_collection_sources(contracts.load_schema())
+        for table, export, source_count in (
+            ('chronicle_usage_events', 'AndroidUsageEvents', 4),
+            ('android_sensor_data', 'AndroidSensor', 12),
+        ):
+            group = [source for source in sources if source['table'] == table]
+            self.assertEqual(source_count, len(group))
+            self.assertEqual({('android', export)}, {(source['platform'], source['exportType']) for source in group})
 
     def test_collection_source_contract_rejects_planted_drift(self):
         """Each mutation breaks one rule the source contract promises; the validator must name it."""
@@ -131,6 +150,18 @@ class ContractGeneratorTest(unittest.TestCase):
             ('collectionCadence is accepted exactly by interval-gated sources',
              ontology(lambda s: source_body(s, 'android', 'android_battery')['annotations']
                       .update({'intervalGated': {'value': 'false'}}))),
+            ('table chronicle_usage_events must use one export type',
+             ontology(lambda s: source_body(s, 'android', 'android_user_identification')['annotations']
+                      .update({'exportType': {'value': 'AndroidBattery'}}))),
+            ('table android_sensor_data is shared across platforms',
+             ontology(lambda s: source_body(s, 'ios', 'ios_battery')['annotations']
+                      .update({'table': {'value': 'android_sensor_data'}}))),
+            ('exportType AndroidSensor is shared across platforms',
+             ontology(lambda s: source_body(s, 'ios', 'ios_battery')['annotations']
+                      .update({'exportType': {'value': 'AndroidSensor'}}))),
+            ('exportType AndroidBattery must refer to one table',
+             ontology(lambda s: source_body(s, 'android', 'android_sensor_availability')['annotations']
+                      .update({'exportType': {'value': 'AndroidBattery'}}))),
         ]
         for message, run in cases:
             with self.subTest(message=message):
