@@ -4144,19 +4144,6 @@
    }
   },
   {
-   "column": 5,
-   "line": 68,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/download/DataDownloadService.kt",
-   "rule": "TooManyFunctions",
-   "sha256": "2db0dcc70f780f68bfa452f450aa287e2b2137da0686c45a0a78b4e26414c066",
-   "span": {
-    "endColumn": 6,
-    "endLine": 341,
-    "startColumn": 5,
-    "startLine": 68
-   }
-  },
-  {
    "column": 52,
    "line": 16,
    "path": "chronicle/app/src/main/java/com/openlattice/chronicle/ui/CopyResolver.kt",
@@ -5562,19 +5549,6 @@
   },
   {
    "column": 9,
-   "line": 729,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
-   "rule": "LoopWithTooManyJumpStatements",
-   "sha256": "10c22bcf4c768b515be4e94bcafc71bf3e8fb5f70b2584bcc8c7533217f2e7f9",
-   "span": {
-    "endColumn": 12,
-    "endLine": 729,
-    "startColumn": 9,
-    "startLine": 729
-   }
-  },
-  {
-   "column": 9,
    "line": 786,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreContinuityReconcilerTest.kt",
    "rule": "LongMethod",
@@ -6970,11 +6944,6 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 884,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
-   "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
    "line": 89,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/deletion/ParticipantErasureTest.kt",
    "text": "@Suppress(\"NestedBlockDepth\")"
@@ -6998,11 +6967,6 @@
    "line": 91,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/rls/RLSConnectionCustomizer.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 910,
-   "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/CollectionModuleCoverageMatrixTest.kt",
-   "text": "@Suppress(\"UNCHECKED_CAST\")"
   },
   {
    "line": 92,

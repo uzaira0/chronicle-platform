@@ -123,7 +123,6 @@
     <ID>LongParameterList:StudyApi.kt$StudyApi$( @Path(STUDY_ID) studyId: UUID, @Query("participantId") participantId: String? = null, @Query("randomDeviceId") randomDeviceId: UUID? = null, @Query("from") fromDay: LocalDate? = null, @Query("to") toDay: LocalDate? = null, @Query("moduleFamily") moduleFamily: String? = null, @Query("issueCode") issueCode: String? = null, @Query("cursor") cursor: String? = null, @Query("limit") limit: Int = 50, )</ID>
     <ID>LongParameterList:StudyService.kt$StudyService$( private val storageResolver: StorageResolver, private val authorizationService: AuthorizationManager, private val candidateService: CandidateManager, private val enrollmentService: EnrollmentManager, private val surveysManager: SurveysManager, private val idGenerationService: HazelcastIdGenerationService, private val studyLimitsMgr: StudyLimitsManager, override val auditingManager: AuditingManager, hazelcast: HazelcastInstance, private val participantStatsCache: ParticipantStatsCache, private val webhookService: WebhookService, )</ID>
     <ID>LongParameterList:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, )</ID>
-    <ID>LoopWithTooManyJumpStatements:CollectionModuleCoverageMatrixTest.kt$CollectionModuleCoverageMatrixTest$for</ID>
     <ID>LoopWithTooManyJumpStatements:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$for</ID>
     <ID>MaxLineLength:EnrollmentDecisionTest.kt$EnrollmentDecisionTest$assertEquals("", activity.findViewById&lt;com.google.android.material.textfield.TextInputEditText&gt;(R.id.participantIdText).text.toString())</ID>
     <ID>MaxLineLength:EnrollmentResponseDeserializerTest.kt$EnrollmentResponseDeserializerTest$val json = """{"chronicleId":"550e8400-e29b-41d4-a716-446655440000","enrollmentId":"4d254a0f-7840-49c6-995d-28082ceb5a59","apiKey":"ck_abc12345_xyzkeyvalue"}"""</ID>
@@ -338,7 +337,6 @@
     <ID>TooManyFunctions:CollectionLoopCoordinator.kt$CollectionLoopCoordinator</ID>
     <ID>TooManyFunctions:CollectionStateMachine.kt$CollectionStateMachine</ID>
     <ID>TooManyFunctions:DataDeletionOrchestrator.kt$DataDeletionOrchestrator : AuditingComponent</ID>
-    <ID>TooManyFunctions:DataDownloadService.kt$DataDownloadService$Companion</ID>
     <ID>TooManyFunctions:DataSharingFragment.kt$DataSharingFragment : Fragment</ID>
     <ID>TooManyFunctions:DistributionRestrictedRuntime.kt$DistributionRestrictedRuntime</ID>
     <ID>TooManyFunctions:EnrollmentManager.kt$EnrollmentManager</ID>
