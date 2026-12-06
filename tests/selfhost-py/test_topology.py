@@ -1152,8 +1152,9 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
         self.assertEqual(json.loads(captured['payload']), body)
 
     def test_transfer_contract_rejects_truncation_changed_content_and_accepted_idle_gap(self):
-        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{}]},
+        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{'id': 'fixture-sample'}]},
                   'download': {'url': 'https://fixture.example/export', 'headers': {}}}
+        receipt = {'acceptedIds': ['fixture-sample'], 'discardedIds': []}
         def response(payload):
             result = io.BytesIO(payload); result.status = 200
             return result
@@ -1161,20 +1162,20 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
             opener = SimpleNamespace(open=lambda *args, **kwargs: next(downloads))
             downloads = iter((response(b'abcdef'), response(second)))
             with patch.object(client, 'LARGE_EXPORT_BYTES', 6), patch.object(client, 'TRANSFER_CHUNK_BYTES', 2), \
-                 patch.object(client, 'client', return_value=opener), patch.object(client, 'request', return_value=1), \
+                 patch.object(client, 'client', return_value=opener), patch.object(client, 'request', return_value=receipt), \
                  patch.object(client.time, 'sleep'):
                 if succeeds:
                     client.transport_replay(recipe, None)
                 else:
                     with self.assertRaises(RuntimeError): client.transport_replay(recipe, None)
-        with patch.object(client, 'request', return_value=1):
+        with patch.object(client, 'request', return_value=receipt):
             with self.assertRaisesRegex(RuntimeError, 'accepted a stalled upload'):
                 client.transport_replay(recipe, None, idle_failure=True)
 
     def test_short_idle_requires_control_and_body_progress_before_timeout_or_reset(self):
         import ssl
         import urllib.error
-        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{}]}}
+        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{'id': 'fixture-sample'}]}}
         tls_write_reset = ssl.SSLError(5, '[SYS] unknown error')
         tls_write_reset.library = 'SYS'
         errors = ((client.socket.gaierror('DNS failed'), False),
@@ -1194,7 +1195,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                     def open_request(request, timeout):
                         calls.append(request)
                         if isinstance(request.data, bytes):
-                            response = io.BytesIO(b'1'); response.status = 200
+                            response = io.BytesIO(b'{"acceptedIds": ["fixture-sample"]}'); response.status = 200
                             response.headers = {'Content-Type': 'application/json'}
                             return response
                         if sent:
