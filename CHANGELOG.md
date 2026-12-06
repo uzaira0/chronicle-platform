@@ -8,6 +8,26 @@ the next unused version on or after that day (2026.12.2, 2026.12.3 and 2026.12.4
 checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
 follows, and `./chronicle update` would refuse it.
 
+## [2026.12.7]
+
+Server and dashboard fix with two monitoring image updates, updated in place from 2026.12.6 with
+`./chronicle update`. No database migrations and no operator step. The download fault of 2026.12.5 and
+2026.12.6 left columns and rows out of the downloaded files only: stored data, uploads and consent
+records were not affected, and a download made after this update is complete.
+
+### Fixed
+
+- The main Android app usage download includes `activity_class`, `username`, and device lifecycle rows again.
+  Versions 2026.12.5 and 2026.12.6 omitted those columns and rows, which broke the Android usage preprocessors.
+- Versions 2026.12.5 and 2026.12.6 added three subset usage downloads, split the Android sensor download into twelve,
+  and sent a webhook event per source in usage and sensor uploads. This release removes all fifteen subset downloads,
+  restores one `AndroidSensor` download with optional `sensorTypes`, and sends one event per usage or sensor upload.
+- Data collection settings show “Recorded when it changes” for Android sensors that report events without a
+  configured sampling rate or duty cycle.
+- Self-host monitoring uses cAdvisor v0.61.1, which includes fixes for the zlib and Kerberos advisories in the previous image.
+- The Fluent Bit monitoring image carries Debian's fixed Kerberos libraries (krb5 1.21.3-5+deb13u2) in
+  place of the ones the Fluent Bit 5.2.0 image ships.
+
 ## [2026.12.6]
 
 Server and dashboard fix, updated in place from 2026.12.5 with `./chronicle update`. No database
