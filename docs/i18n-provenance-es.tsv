@@ -850,3 +850,7 @@ web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.
 web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_pedometer	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
 web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_sound_classification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
 web	chronicle-web/src/modern/i18n/en/translation.json	catalog.source_permission.ios_user_identification	drafted in BAND wording, per-platform sources lane 2026-12-03, back-translated	BAND review
+web	chronicle-web/src/modern/i18n/es/translation.json	sensors_card.on_change	back-translation: Recorded when it changes	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	download_modal.android_usage_contents	back-translation: Includes device lifecycle events, the activity class and the username. Fields the study does not collect are left blank.	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidusageevents	back-translation: Android usage events	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidsensor	back-translation: Android sensors	needs-review

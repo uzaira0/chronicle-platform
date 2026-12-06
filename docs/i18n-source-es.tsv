@@ -252,6 +252,8 @@ chronicle-web/src/modern/i18n/es/translation.json	catalog.android_sensor.screeno
 chronicle-web/src/modern/i18n/es/translation.json	catalog.android_sensor.significantmotion	7ec087c73c091a4f
 chronicle-web/src/modern/i18n/es/translation.json	catalog.android_sensor.stepcounter	c9fb871ab731daf2
 chronicle-web/src/modern/i18n/es/translation.json	catalog.android_sensor.tiltdetector	ac6bef6a0b9517cf
+chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidsensor	e307cb0cb87e48c6
+chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidusageevents	91de999c8033fe59
 chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.appusagesurvey	16e8dd819bde58eb
 chronicle-web/src/modern/i18n/es/translation.json	catalog.diagnostic_family.activity_recognition	81fff71569c19eeb
 chronicle-web/src/modern/i18n/es/translation.json	catalog.diagnostic_family.app_network	039f077560115ee1
@@ -612,6 +614,7 @@ chronicle-web/src/modern/i18n/es/translation.json	device_type_options.2	63dceb88
 chronicle-web/src/modern/i18n/es/translation.json	device_type_options.3	76ed42d22129dc35
 chronicle-web/src/modern/i18n/es/translation.json	device_type_options.4	115c6ac8bb942e3e
 chronicle-web/src/modern/i18n/es/translation.json	dont_know	2ba2e08e96669fda
+chronicle-web/src/modern/i18n/es/translation.json	download_modal.android_usage_contents	86e5ec8328770b65
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.data_type	51fb172a8d569d88
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.date_range_hint	6dfb3644e15fa253
 chronicle-web/src/modern/i18n/es/translation.json	download_modal.description_many	7b6a698310fc140b
@@ -1189,6 +1192,7 @@ chronicle-web/src/modern/i18n/es/translation.json	sensors_card.cycle_active	9aa9
 chronicle-web/src/modern/i18n/es/translation.json	sensors_card.cycle_suffix	c501935a6b2b247d
 chronicle-web/src/modern/i18n/es/translation.json	sensors_card.hz	a6a2ea0842bc1bff
 chronicle-web/src/modern/i18n/es/translation.json	sensors_card.not_configured	22bafcfec04c4f5a
+chronicle-web/src/modern/i18n/es/translation.json	sensors_card.on_change	42118fd70ee7b7cf
 chronicle-web/src/modern/i18n/es/translation.json	sensors_card.sound_window	2368a7eb1cb4d6b5
 chronicle-web/src/modern/i18n/es/translation.json	sensors_card.title	76140e34f635bb94
 chronicle-web/src/modern/i18n/es/translation.json	session.auth_network_failed	59ade12484f85eca
