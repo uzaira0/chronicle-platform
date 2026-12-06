@@ -85,11 +85,10 @@ class ReleaseDockerfileTests(unittest.TestCase):
                     self.assertTrue(all('=' in w for w in sections['pin'] + sections['upgrade']))
                     self.assertTrue(call.stage_from and '@sha256:' in call.stage_from, call.stage_from)
         # backend (builder apt, runtime apk), frontend, caddy, grafana, backup (builder apt, runtime dnf),
-        # postgres (dnf). The backup and postgres runtime stages had no dnf-upgrade-aged.sh call from
+        # fluentbit, postgres (dnf). The backup and postgres runtime stages had no dnf-upgrade-aged.sh call from
         # 2026-11-16, when the 18.7.1-1 base shipped every build the calls pinned, to 2026-11-20, when Red Hat's
-        # fixed krb5-libs had aged. The fluentbit image's Debian stage (one apt call) went on 2026-11-26 with
-        # Fluent Bit 5.2.0, which carries the builds it unpacked: 8 calls.
-        self.assertEqual(8, calls)
+        # fixed krb5-libs had aged. Fluentbit's Debian stage downloads the four fixed krb5 packages.
+        self.assertEqual(9, calls)
 
     def test_each_helper_exists_and_is_posix_sh(self):
         for helper in os_packages.HELPERS:
@@ -338,6 +337,11 @@ class LookupTests(unittest.TestCase):
 
 
 class ProposalTests(unittest.TestCase):
+    def test_command_line_help_runs_under_this_interpreter(self):
+        result = subprocess.run([sys.executable, pins_tool.__file__, '--help'],
+                                capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(0, result.returncode, result.stderr)
+
     BASE = os_packages.parse_apk_database(apkindex(
         {'P': 'musl', 'V': '1.2.6-r3', 'p': 'so:libc.musl-x86_64.so.1=1'},
         {'P': 'tzdata', 'V': '2026e-r0'}, {'P': 'busybox', 'V': '1.37.0-r31', 'p': '/bin/sh'}))
@@ -649,7 +653,7 @@ class ApkHelperTests(unittest.TestCase):
 @unittest.skipUnless(docker_ready(), 'needs a running Docker daemon')
 class AptHelperTests(unittest.TestCase):
     """apt-install-aged.sh --https: the snapshot over HTTPS, through HTTPS_PROXY (the sandbox's proxy
-    admits only CONNECT to port 443), in a pinned bare Debian 13 base, with no network."""
+    admits only CONNECT to port 443), in fluentbit's pinned Debian base, with no network."""
 
     def test_https_points_every_snapshot_source_at_https_and_apt_at_the_proxy(self):
         base = DEBIAN_13_SLIM

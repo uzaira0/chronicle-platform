@@ -1,6 +1,11 @@
-"""Pinned images that tests run and no shipped Dockerfile uses."""
+"""Pinned images shared with shipped Dockerfiles."""
+
+import re
+from pathlib import Path
 
 # A bare Debian 13: root by default, apt, no CA bundle and no /usr/lib/ssl (the apt helper's CA test
-# depends on that). The tests took it from the Debian stage of selfhost/Dockerfile.fluentbit until that
-# stage went on 2026-11-26 (Fluent Bit 5.2.0 ships the four builds it unpacked); same digest.
-DEBIAN_13_SLIM = 'debian:13-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4'
+# depends on that). Read fluentbit's stage so the tests use the same base as its package resolver.
+DEBIAN_13_SLIM = re.search(
+    r'^FROM (debian:13-slim@sha256:[0-9a-f]{64}) AS',
+    (Path(__file__).resolve().parents[2] / 'selfhost/Dockerfile.fluentbit').read_text(), re.MULTILINE,
+).group(1)

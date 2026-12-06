@@ -53,6 +53,7 @@ import os_packages
 
 spec = importlib.util.spec_from_file_location('check_dependency_age', HERE / 'check-dependency-age.py')
 policy = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = policy
 spec.loader.exec_module(policy)
 
 

@@ -229,7 +229,7 @@ class CaddyLogRedactionTests(unittest.TestCase):
     def fluent_bit(self, raw):
         """The shipped parser and Lua filters, fed the way Docker's fluentd driver wraps a line: {"log": line}."""
         import yaml
-        # The vendor image selfhost/Dockerfile.fluentbit builds from; that file adds only a USER line.
+        # The vendor parent of selfhost/Dockerfile.fluentbit, which replaces four Debian krb5 libraries.
         image = yaml.safe_load((ROOT / "toolchain-manifest.yaml").read_text())["selfhost_images"]["fluent_bit"]
         source = self.folder / "caddy-raw.log"
         source.write_text("".join(line + "\n" for line in raw))

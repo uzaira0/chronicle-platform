@@ -503,7 +503,8 @@ fluentbit="ghcr.io/$login/chronicle-selfhost-fluentbit:$release"
 # Build from a tar of tracked files. The directory walk of the checkout (hundreds of MB of
 # untracked build output) starves the BuildKit session healthcheck on a loaded host and
 # dockerd cancels the build; the tracked tree is a few tens of MB.
-# Release images are linux/amd64 on every build host (the 2026.11.2 images were;
+# Release images are linux/amd64 on every build host (the 2026.11.2 images were; fluentbit's Debian
+# stage unpacks krb5 libraries for the build architecture;
 # .trivyignore.yaml purls name arch=x86_64). An unpinned build on an
 # arm64 Mac produced arm64 images. scan-selfhost-release-images.sh scans the same platform.
 release_platform=linux/amd64
