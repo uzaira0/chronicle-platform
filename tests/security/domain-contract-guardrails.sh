@@ -85,15 +85,15 @@ with tempfile.TemporaryDirectory(prefix="chronicle-contract-") as directory:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
 
-    def check(expected_status, path=None):
+    def check(expected_status, *paths):
         result = subprocess.run([sys.executable, "-s", str(scratch / generator), "--check"],
                                 cwd=scratch, capture_output=True, text=True, check=False)
         assert result.returncode == expected_status, (
-            f"{path}: expected exit {expected_status}, got {result.returncode}\n" + result.stdout + result.stderr)
-        if path is not None:
+            f"{paths}: expected exit {expected_status}, got {result.returncode}\n" + result.stdout + result.stderr)
+        for path in paths:
             assert f"{path} is stale" in result.stderr, result.stderr
             print(f"PASS contract --check: {path} drift rejected (exit {result.returncode})")
-        else:
+        if not paths:
             print("PASS contract --check: clean scratch copy accepted (exit 0)")
 
     check(0)
@@ -113,14 +113,15 @@ with tempfile.TemporaryDirectory(prefix="chronicle-contract-") as directory:
         target.write_text(original)
         check(0)
 
-    for output in sorted(outputs.keys() - contracts.UPLOAD_LIMIT_ADAPTERS.keys()):
-        path = output.relative_to(root)
-        target = scratch / path
-        original = target.read_text()
-        target.write_text(original + "\n")
-        check(1, path)
-        target.write_text(original)
-        check(0)
+    paths = [output.relative_to(root) for output in sorted(outputs.keys() - contracts.UPLOAD_LIMIT_ADAPTERS.keys())]
+    originals = {path: (scratch / path).read_text() for path in paths}
+    for path, original in originals.items():
+        (scratch / path).write_text(original + "\n")
+    # Every mutated output must be diagnosed, even though one generator run checks all of them.
+    check(1, *paths)
+    for path, original in originals.items():
+        (scratch / path).write_text(original)
+    check(0)
 PY
 pass "Default contract check rejects drift in every generated output, upload adapter and ontology constant"
 
@@ -240,9 +241,8 @@ pass_msg("chronicle-web participation-status guard is driven by the generated ar
 # Consent entries now use the generated OpenAPI wire type, whose trigger enum is
 # compared with LinkML by contract-drift-diff.py. Require the actual query's alias
 # and use; the removed private CollectionConsentTrigger alias had no caller.
-if not re.search(
-    r"^import type \{ components \} from '@/types/chronicle-api\.generated';", ops, re.M,
-) or not re.search(
+wire_imports = re.findall(r"^import type \{([^}]+)\} from '@/types/chronicle-api\.generated';", ops, re.M)
+if not any("components" in {binding.strip() for binding in members.split(",")} for members in wire_imports) or not re.search(
     r"^export type CollectionAcknowledgmentEntry = "
     r"components\['schemas'\]\['CollectionAcknowledgmentEntry'\]", ops, re.M,
 ):

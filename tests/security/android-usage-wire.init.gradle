@@ -1,0 +1,11 @@
+gradle.projectsEvaluated {
+    def server = gradle.rootProject.project(':chronicle-server')
+    server.tasks.register('checkAndroidUsageWire', JavaExec) {
+        dependsOn server.tasks.named('classes')
+        classpath = server.sourceSets.main.runtimeClasspath
+        mainClass = server.providers.gradleProperty('androidUsageWireTest')
+        args server.providers.gradleProperty('androidUsageWireFixture').get()
+        workingDir = server.projectDir
+        systemProperty 'log4j2.configurationFile', server.file('src/test/resources/log4j2.properties').toURI().toString()
+    }
+}

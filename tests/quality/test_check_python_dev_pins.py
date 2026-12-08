@@ -74,6 +74,17 @@ class UnpinnedImportTests(unittest.TestCase):
         root, files = self.tree({'scripts/a.py': 'import requests\nimport yaml\n', 'tests/c.py': 'import requests.adapters\n'})
         self.assertEqual(pins.unpinned_imports(root, files, {'pyyaml'}), {'requests': ['scripts/a.py', 'tests/c.py']})
 
+    def test_android_replay_uses_only_its_own_hashed_requirements(self):
+        probe = 'tests/research/replay_android_download.py'
+        script = 'scripts/a.py'
+        root, _ = self.tree({
+            probe: 'import pyarrow.ipc\nimport openpyxl\n',
+            script: 'import pyarrow\n',
+            'tests/research/android-replay-requirements.txt': 'pyarrow==26.0.1 \\\n    --hash=sha256:aaaa\n',
+        })
+        self.assertEqual(pins.unpinned_imports(root, [probe, script], {'openpyxl'}),
+                         {'openpyxl': [probe], 'pyarrow': [script]})
+
     def test_python39_discovers_stdlib_without_accepting_installed_third_party_modules(self):
         root, files = self.tree({'scripts/a.py': 'import sys, json, _ssl, openpyxl, requests\n'})
         with mock.patch.object(pins.sys, 'stdlib_module_names', None, create=True):

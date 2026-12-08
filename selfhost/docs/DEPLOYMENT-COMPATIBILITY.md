@@ -53,12 +53,13 @@ is encrypted.
 
 ## Container network and client IPs
 
-The base Compose file creates two fixed-subnet networks (docs/NETWORK-EGRESS.md):
+The base Compose file creates four fixed-subnet networks (docs/NETWORK-EGRESS.md):
 
 - the edge bridge on `CHRONICLE_SUBNET` (default `172.28.0.0/16`), which carries only the web
   proxy's published ports;
-- the internal `core` network on `CHRONICLE_CORE_PREFIX.0/24`, which carries web, the backend,
-  PostgreSQL and backups. Web holds `CHRONICLE_CORE_PREFIX.2`, outside the range Docker hands
+- three internal networks cut from `CHRONICLE_CORE_PREFIX.0/24`: `core` carries web and the
+  backend, `ingress` the published ports' path into web, and `database` PostgreSQL, the backend
+  and backups. Web holds `CHRONICLE_CORE_PREFIX.2`, outside the range Docker hands
   out, and the backend's `CHRONICLE_TRUSTED_PROXY_CIDRS` is that one address; Compose derives
   both from the prefix, so no other container can claim a forwarded client address. The startup
   guard accepts only a private /24 prefix, and `./chronicle verify` fails when the running core
@@ -142,8 +143,14 @@ The dashboard is the frontend image of the same release; it is never mixed acros
 
 | Server release | Android app | Dashboard | Install path |
 |---|---|---|---|
-| Reset baseline (first release after 2026.10.9) and later | Minimum versionCode **80**, versionName `2026.10.31-internal.open.1`, Play **internal** track; later builds using the same enrollment contract are supported. The server checks no app version. | The frontend image of the same release | Fresh install from 2026.10.9 or earlier, with every phone enrolled again; `./chronicle update` in place between post-reset releases |
+| Android usage identity V2 (this release) | Minimum versionCode **101**, versionName `2026.12.5-internal.open.5`, Play **internal** track. Usage uploads require a build that sends device-scoped usage identity V2. | The frontend image of the same release | `./chronicle update` in place from a supported post-reset release |
+| Reset baseline (first release after 2026.10.9) through 2026.12.7 | Minimum versionCode **80**, versionName `2026.10.31-internal.open.1`, Play **internal** track. Use a build with the legacy usage upload contract. | The frontend image of the same release | Fresh install from 2026.10.9 or earlier and enroll every phone again. Upgrade in place between post-reset releases. |
 | 2026.10.9 and earlier | The pre-reset builds of that release | The frontend image of the same release | No upgrade path to the reset baseline: fresh install, and pre-reset backups do not restore |
+
+Update the server before distributing a build that sends usage identity V2, then update the enrolled
+phones in the same rollout. The upgraded server requires V2 for new usage uploads from those phones.
+Build 101 keeps its V2 usage rows queued when the older server rejects the request body. After upgrading
+the server, confirm the existing queue drains from the same enrollment.
 
 Use the app and server shipped with the reset baseline together. Restore backups into the
 same or a newer post-reset release. A newer backup cannot restore into an older release.

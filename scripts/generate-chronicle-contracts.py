@@ -869,6 +869,7 @@ def domain_contract(schema: dict) -> dict[str, Any]:
         "contracts": {
             "synchronousExportLimits": synchronous_export_limits(schema),
             "enrollmentLockedSettings": list(enrollment_locked_fields(schema)),
+            "participantDeviceAlreadyEnrolledCode": schema["constants"]["PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE"]["value"],
             "collectionPlatforms": [value for value, _ in enum_values(schema, "CollectionPlatform")],
             **platform_contract(sources, "android", schema),
             **platform_contract(sources, "ios", schema),
@@ -880,6 +881,8 @@ def domain_contract(schema: dict) -> dict[str, Any]:
             "androidSensorMappings": android_sensor_mappings(sources),
             "studyFeatures": [value for value, _ in enum_values(schema, "StudyFeature")],
             "participantDataTypes": [value for value, _ in enum_values(schema, "ParticipantDataType")],
+            "researchExports": research_exports(schema, sources),
+            "timeUseDiaryExports": time_use_diary_exports(schema),
             "participationStatuses": [value for value, _ in enum_values(schema, "ParticipationStatus")],
             "studyLifecycleStatuses": [value for value, _ in enum_values(schema, "StudyLifecycleStatus")],
             "consentTriggers": [value for value, _ in enum_values(schema, "ConsentTrigger")],
@@ -903,6 +906,136 @@ def domain_contract(schema: dict) -> dict[str, Any]:
 
 def render_domain_json(schema: dict) -> str:
     return json.dumps(domain_contract(schema), indent=2) + "\n"
+
+
+RESEARCH_FIELD_TYPES = {"text", "integer", "number", "boolean", "instant", "day", "array", "json"}
+
+
+def research_exports(schema: dict, sources: list[dict[str, Any]]) -> dict[str, Any]:
+    exports = {}
+    for dataset, body in enum_value_bodies(schema, "ParticipantDataType"):
+        fields = annotation_value(body, "exportFields")
+        typed_only = annotation_value(body, "typedExportFields") or []
+        range_field = annotation(body, "rangeField")
+        if not isinstance(fields, list) or not fields or not isinstance(typed_only, list):
+            raise ValueError(f"{dataset}: missing or invalid research export field list")
+        names = set()
+        for field in fields + typed_only:
+            if (not isinstance(field, dict) or not re.fullmatch(r"[a-z][a-z0-9_]*", field.get("name", ""))
+                    or field.get("type") not in RESEARCH_FIELD_TYPES or field["name"] in names
+                    or not isinstance(field.get("nullable", False), bool)
+                    or set(field) - {"name", "type", "nullable", "unit"}):
+                raise ValueError(f"{dataset}: invalid or duplicate export field {field!r}")
+            names.add(field["name"])
+        if range_field not in {field["name"] for field in fields if field["type"] in {"instant", "day"}}:
+            raise ValueError(f"{dataset}: invalid export range field {range_field!r}")
+        exports[dataset] = {
+            "rangeField": range_field,
+            "filters": annotation_value(body, "filters") or [],
+            "sources": [source["id"] for source in sources if source["exportType"] == dataset],
+            "fields": fields,
+            "typedOnlyFields": typed_only,
+        }
+    return exports
+
+
+DIARY_TYPED_COLUMN_TYPES = {"integer", "number"}
+
+
+def time_use_diary_exports(schema: dict) -> dict[str, Any]:
+    """Diary downloads keep chronicle-api's column titles; only the columns named here are numbers, the rest text."""
+    exports = {}
+    for dataset, body in enum_value_bodies(schema, "TimeUseDiaryDownloadDataType"):
+        columns = annotation_value(body, "typedColumns")
+        if not isinstance(columns, list) or not columns:
+            raise ValueError(f"{dataset}: missing or invalid typedColumns")
+        names = set()
+        for column in columns:
+            if (not isinstance(column, dict) or not isinstance(column.get("name"), str) or not column["name"].strip()
+                    or column.get("type") not in DIARY_TYPED_COLUMN_TYPES or column["name"] in names
+                    or not isinstance(column.get("nullable", False), bool)
+                    or set(column) - {"name", "type", "nullable", "unit"}):
+                raise ValueError(f"{dataset}: invalid or duplicate typed column {column!r}")
+            names.add(column["name"])
+        exports[dataset] = {"typedColumns": columns}
+    return exports
+
+
+def time_use_diary_export_outputs(schema: dict) -> dict[Path, str]:
+    lines = generated_header("//") + [
+        "",
+        "package com.openlattice.chronicle.generated",
+        "",
+        "import com.openlattice.chronicle.timeusediary.TimeUseDiaryDownloadDataType",
+        "",
+        "internal data class TimeUseDiaryTypedColumn(val title: String, val type: ResearchFieldType, val nullable: Boolean)",
+        "",
+        "/** Diary download columns written as numbers; every other column of a diary download is text. */",
+        "internal object TimeUseDiaryExportContracts {",
+        "    private val typedColumns = mapOf(",
+    ]
+    for dataset, export in time_use_diary_exports(schema).items():
+        lines.append(f"        TimeUseDiaryDownloadDataType.{dataset} to listOf(")
+        for column in export["typedColumns"]:
+            lines.append(f"            TimeUseDiaryTypedColumn({kotlin_string(column['name'])}, ResearchFieldType.{column['type'].upper()}, "
+                         f"{'true' if column.get('nullable', False) else 'false'}),")
+        lines.append("        ),")
+    lines.extend([
+        "    )",
+        "",
+        "    fun typedColumns(type: TimeUseDiaryDownloadDataType): List<TimeUseDiaryTypedColumn> = typedColumns.getValue(type)",
+        "}",
+        "",
+    ])
+    return {ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/generated/TimeUseDiaryExportContracts.kt":
+            "\n".join(lines)}
+
+
+def research_export_outputs(schema: dict) -> dict[Path, str]:
+    lines = generated_header("//") + [
+        "",
+        "package com.openlattice.chronicle.generated",
+        "",
+        "import com.openlattice.chronicle.study.ParticipantDataType",
+        "",
+        "internal enum class ResearchFieldType { " + ", ".join(sorted(RESEARCH_FIELD_TYPES)).upper() + " }",
+        "",
+        "internal data class ResearchExportField(val name: String, val type: ResearchFieldType)",
+        "",
+        "internal data class ResearchExportProjection(",
+        "    val rangeField: String,",
+        "    val fields: List<ResearchExportField>,",
+        "    val typedOnlyFields: List<ResearchExportField> = emptyList(),",
+        ")",
+        "",
+        "internal object ResearchExportContracts {",
+        "    private val projections = mapOf(",
+    ]
+    for dataset, export in research_exports(schema, all_collection_sources(schema)).items():
+        lines.extend([
+            f"        ParticipantDataType.{dataset} to ResearchExportProjection(",
+            f"            rangeField = {kotlin_string(export['rangeField'])},",
+        ])
+        for key in ("fields", "typedOnlyFields"):
+            if not export[key]:
+                continue
+            lines.append(f"            {key} = exportFields(")
+            for field in export[key]:
+                lines.append(f"                {kotlin_string(field['name'])} to ResearchFieldType.{field['type'].upper()},")
+            lines.append("            ),")
+        lines.append("        ),")
+    lines.extend([
+        "    )",
+        "",
+        "    private fun exportFields(vararg fields: Pair<String, ResearchFieldType>): List<ResearchExportField> =",
+        "        fields.map { (name, type) -> ResearchExportField(name, type) }",
+        "",
+        "    fun projection(type: ParticipantDataType): ResearchExportProjection = projections.getValue(type)",
+        "}",
+        "",
+    ])
+    return {ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/generated/ResearchExportContracts.kt":
+            "\n".join(lines)}
 
 
 def expected_outputs(schema: dict) -> dict[Path, str]:
@@ -1161,7 +1294,8 @@ def consent_policy_outputs(schema: dict) -> dict[Path, str]:
     attempts = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
         "public object EnrollmentAttemptContracts {"]
     attempts += [f"    public const val {name}: String = {json.dumps(schema['constants'][name]['value'])}"
-                 for name in ("ENROLLMENT_CANCELLED_CODE", "ENROLLMENT_CODE_ALREADY_USED_CODE", "ENROLLMENT_STUDY_CHANGED_CODE")]
+                 for name in ("ENROLLMENT_CANCELLED_CODE", "ENROLLMENT_CODE_ALREADY_USED_CODE", "ENROLLMENT_STUDY_CHANGED_CODE",
+                              "PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE")]
     attempts += ["}", ""]
     metadata = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
         "public object SessionMetadataFields {",
@@ -1260,7 +1394,7 @@ def all_outputs(schema: dict) -> dict[Path, str]:
         "chronicle-server/src/test/resources/participant-form-windows.json",
         "chronicle-web/src/modern/generated/participant-form-windows.json",
     )}
-    return expected_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_source_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs(schema) | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs()
+    return expected_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_source_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs(schema) | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs() | research_export_outputs(schema) | time_use_diary_export_outputs(schema)
 
 
 def check_outputs(outputs: dict[Path, str]) -> int:

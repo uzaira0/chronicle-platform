@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Hold the Python tooling to requirements-dev.txt.
+"""Verify the hashed requirements for each Python environment.
 
-scripts/ and tests/ import two third-party packages (PyYAML, openpyxl). Generated contracts and gate
-results depend on their versions, so the lock pins each one with hashes and this check fails when:
+Generated contracts and gate results depend on their package versions. The host uses
+requirements-dev.txt and the Android replay probe runs in a separate environment. This check fails when:
 
 - an entry in requirements-dev.txt is not `name==version` with at least one --hash;
 - the python3 that runs the gate has a different version installed, or none;
@@ -28,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_FILE = 'requirements-dev.txt'
+ISOLATED_LOCKS = {'tests/research/replay_android_download.py': 'tests/research/android-replay-requirements.txt'}
 INSTALL_HINT = ('uv pip install --system --break-system-packages --python "$(command -v python3)" '
                 '--require-hashes -r requirements-dev.txt')
 # Import name -> distribution name where they differ.
@@ -46,7 +47,7 @@ def normalize(name: str) -> str:
     return re.sub(r'[-_.]+', '-', name).lower()
 
 
-def parse_lock(text: str) -> dict[str, tuple[str, int]]:
+def parse_lock(text: str, label: str = LOCK_FILE) -> dict[str, tuple[str, int]]:
     """{distribution: (version, hash count)}; every entry must be an exact pin with a hash."""
     entries: dict[str, tuple[str, int]] = {}
     current: str | None = None
@@ -62,12 +63,12 @@ def parse_lock(text: str) -> dict[str, tuple[str, int]]:
         requirement = line.rstrip('\\').strip()
         match = REQUIREMENT.match(requirement)
         if not match:
-            raise ValueError(f'{LOCK_FILE}: {requirement} is not an exact name==version pin')
+            raise ValueError(f'{label}: {requirement} is not an exact name==version pin')
         current = normalize(match.group(1))
         entries[current] = (match.group(2), 0)
     unhashed = sorted(name for name, (_, hashes) in entries.items() if hashes == 0)
     if unhashed:
-        raise ValueError(f'{LOCK_FILE}: {", ".join(unhashed)} has no --hash; regenerate with --generate-hashes')
+        raise ValueError(f'{label}: {", ".join(unhashed)} has no --hash; regenerate with --generate-hashes')
     return entries
 
 
@@ -120,10 +121,13 @@ def unpinned_imports(root: Path, files: list[str], pinned: set[str]) -> dict[str
     pinned = {normalize(name) for name in pinned}
     found: dict[str, set[str]] = {}
     for name in files:
+        file_pins = pinned
+        if lock := ISOLATED_LOCKS.get(name):
+            file_pins = set(parse_lock((root / lock).read_text(encoding='utf-8'), lock))
         for module in _imports((root / name).read_text(encoding='utf-8')):
             if module in stdlib or module in local or module in MACHINE_MODULES:
                 continue
-            if normalize(IMPORT_DISTRIBUTION.get(module, module)) not in pinned:
+            if normalize(IMPORT_DISTRIBUTION.get(module, module)) not in file_pins:
                 found.setdefault(module, set()).add(name)
     return {module: sorted(names) for module, names in sorted(found.items())}
 
@@ -141,12 +145,14 @@ def machine_module_problems(environ: dict[str, str] | None = None) -> list[str]:
 def main() -> int:
     try:
         lock = parse_lock((ROOT / LOCK_FILE).read_text(encoding='utf-8'))
+        unpinned = unpinned_imports(ROOT, tracked_python_files(ROOT), set(lock))
     except (OSError, ValueError) as error:
         print(f'[fail] {error}', file=sys.stderr)
         return 1
     problems = version_problems(lock) + machine_module_problems()
-    for module, names in unpinned_imports(ROOT, tracked_python_files(ROOT), set(lock)).items():
-        problems.append(f'{module} is imported by {", ".join(names)} but {LOCK_FILE} does not pin it')
+    for module, names in unpinned.items():
+        for name in names:
+            problems.append(f'{module} is imported by {name} but {ISOLATED_LOCKS.get(name, LOCK_FILE)} does not pin it')
     for problem in problems:
         print(f'[fail] {problem}', file=sys.stderr)
     if not problems:

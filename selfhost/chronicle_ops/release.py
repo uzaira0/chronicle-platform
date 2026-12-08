@@ -58,7 +58,7 @@ platform_re = re.compile(r"^linux/[a-z0-9]+(?:/v[0-9]+)?$")
 def manifest_platform(manifest):
     """The OS/architecture a release's images run on, from its manifest."""
     return manifest.get(PLATFORM_KEY, RELEASE_PLATFORM)
-ANDROID_COMPATIBILITY = dict(minimum_version_code=80, version_name="2026.10.31-internal.open.1", play_track="internal")
+ANDROID_COMPATIBILITY = dict(minimum_version_code=101, version_name="2026.12.5-internal.open.5", play_track="internal")
 MIGRATIONS_KEY = "migrations"
 FRESH_INSTALL_REQUIRED = "fresh install required for pre-reset releases; see docs/UPGRADE-ROLLBACK.md"
 OWNER_FILE = ".chronicle-owner"

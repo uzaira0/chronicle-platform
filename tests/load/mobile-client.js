@@ -93,6 +93,8 @@ export function generateUsageEventBatch(count, studyId, participantId) {
       // One millisecond apart: the cycled package and type alone repeat a stored row every six events.
       timestamp: new Date(now + i).toISOString(),
       clientEventId: newNonce(),
+      usageIdentityVersion: 2,
+      uncertainReread: false,
       timezone: 'America/New_York',
       user: 'user0',
       applicationLabel: packages[i % packages.length].split('.').pop(),

@@ -182,6 +182,7 @@ def batches(study, participant, now):
     sample = {'id': str(uuid.uuid4()), 'timestamp': now, 'timezone': 'America/Santiago'}
     return {
         'usage': [{'@class': 'com.openlattice.chronicle.android.ChronicleUsageEvent', 'clientEventId': sample['id'], 'studyId': study,
+                   'usageIdentityVersion': 2, 'uncertainReread': False,
                    'participantId': participant, 'appPackageName': 'org.chronicle.smoke', 'interactionType': 'Activity Resumed',
                    'timestamp': now, 'timezone': sample['timezone'], 'user': 'synthetic', 'applicationLabel': 'Smoke'}],
         'sensors': [dict(sample, sensor='accelerometer', x=1.0, y=2.0, z=3.0, accuracy=3)],

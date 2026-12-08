@@ -6,7 +6,7 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "c1e92e9c9795b0da4495b717053abfade67be8ef118a81a28c5407e7b06cf31c"
+      "sha256": "66eb54b6284058e3218b6065c1a2a2a1ae0c64917edfdf623912b2d00fe20e9a"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
@@ -21,6 +21,7 @@
       "ParticipantPolicy",
       "Withdrawal"
     ],
+    "participantDeviceAlreadyEnrolledCode": "PARTICIPANT_DEVICE_ALREADY_ENROLLED",
     "collectionPlatforms": [
       "android",
       "ios"
@@ -1630,6 +1631,2043 @@
       "IosUserIdentification",
       "AppUsageSurvey"
     ],
+    "researchExports": {
+      "AndroidUsageEvents": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "sources": [
+          "android_usage_events",
+          "android_usage_events_activity_class",
+          "android_device_lifecycle",
+          "android_user_identification"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "activity_class",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "interaction_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "timezone",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "username",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "application_label",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "client_event_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "random_device_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uncertain_reread",
+            "type": "boolean",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": [
+          {
+            "name": "timezone_provenance",
+            "type": "text"
+          }
+        ]
+      },
+      "AndroidUploadDiagnostics": {
+        "rangeField": "diagnostic_day",
+        "filters": [],
+        "sources": [
+          "android_upload_diagnostics"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "diagnostic_day",
+            "type": "day"
+          },
+          {
+            "name": "module_family",
+            "type": "text"
+          },
+          {
+            "name": "issue_code",
+            "type": "text"
+          },
+          {
+            "name": "occurrence_count",
+            "type": "integer"
+          },
+          {
+            "name": "first_occurred_at",
+            "type": "instant"
+          },
+          {
+            "name": "last_occurred_at",
+            "type": "instant"
+          },
+          {
+            "name": "http_status",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "error_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          },
+          {
+            "name": "capture_hold_reason",
+            "type": "text",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidSensorAvailability": {
+        "rangeField": "reported_at",
+        "filters": [],
+        "sources": [
+          "android_sensor_availability"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "available_sensors",
+            "type": "array"
+          },
+          {
+            "name": "screen_width_pixels",
+            "type": "integer",
+            "nullable": true,
+            "unit": "px"
+          },
+          {
+            "name": "screen_height_pixels",
+            "type": "integer",
+            "nullable": true,
+            "unit": "px"
+          },
+          {
+            "name": "screen_density_dpi",
+            "type": "integer",
+            "nullable": true,
+            "unit": "dpi"
+          },
+          {
+            "name": "display_rotation",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_xdpi",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "screen_ydpi",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "interaction_pointer_capture_capability",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "reported_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidBattery": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_battery"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "level_percent",
+            "type": "integer",
+            "unit": "percent"
+          },
+          {
+            "name": "charging_state",
+            "type": "text"
+          },
+          {
+            "name": "plug_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "health",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "temperature_deci_c",
+            "type": "integer",
+            "nullable": true,
+            "unit": "deci-celsius"
+          },
+          {
+            "name": "voltage_millivolts",
+            "type": "integer",
+            "nullable": true,
+            "unit": "mV"
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          },
+          {
+            "name": "low_power_mode",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "random_device_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "device_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidSensor": {
+        "rangeField": "sample_timestamp",
+        "filters": [
+          "sensorTypes"
+        ],
+        "sources": [
+          "android_sensor_accelerometer",
+          "android_sensor_gyroscope",
+          "android_sensor_magnetometer",
+          "android_sensor_gravity",
+          "android_sensor_linear_acceleration",
+          "android_sensor_rotation_vector",
+          "android_sensor_step_counter",
+          "android_sensor_light",
+          "android_sensor_proximity",
+          "android_sensor_significant_motion",
+          "android_sensor_tilt_detector",
+          "android_sensor_screen_orientation"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_id",
+            "type": "text"
+          },
+          {
+            "name": "sensor_type",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "x",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "y",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "z",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "w",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "values",
+            "type": "json"
+          },
+          {
+            "name": "accuracy",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidAccessibilityInteraction": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_accessibility_interaction"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "text"
+          },
+          {
+            "name": "grid_rows",
+            "type": "integer"
+          },
+          {
+            "name": "grid_cols",
+            "type": "integer"
+          },
+          {
+            "name": "grid_row",
+            "type": "integer"
+          },
+          {
+            "name": "grid_col",
+            "type": "integer"
+          },
+          {
+            "name": "element_role",
+            "type": "text"
+          },
+          {
+            "name": "foreground_package",
+            "type": "text"
+          },
+          {
+            "name": "position_source",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "node_bounds_left",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "node_bounds_top",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "node_bounds_right",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "node_bounds_bottom",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "display_id",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "raw_x",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "raw_y",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_width",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_height",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "normalized_x",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "normalized_y",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "scroll_delta_x",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "scroll_delta_y",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "event_time_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "episode_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "dwell_millis_since_prev",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "orientation",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_density_dpi",
+            "type": "integer",
+            "nullable": true,
+            "unit": "dpi"
+          },
+          {
+            "name": "scroll_velocity_x",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "scroll_velocity_y",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "scroll_reversed",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidAudioActivity": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_audio_activity"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "text"
+          },
+          {
+            "name": "audio_active",
+            "type": "boolean"
+          },
+          {
+            "name": "audio_package",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "content_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "playback_state",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "output_route",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "route_connected",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "media_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "max_media_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "ringer_mode",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "dnd_active",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "call_active",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidAudioContent": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_audio_content"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "audio_package",
+            "type": "text"
+          },
+          {
+            "name": "title",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "artist",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "album",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "duration_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "position_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidNotificationActivity": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_notification_activity"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "text"
+          },
+          {
+            "name": "package_name",
+            "type": "text"
+          },
+          {
+            "name": "category",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "ongoing",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "importance",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidSleepSegments": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_sleep_segments"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "text"
+          },
+          {
+            "name": "segment_start_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "segment_end_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "segment_status",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "confidence",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "light",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "motion",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidActivityRecognition": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_activity_recognition"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "activity_type",
+            "type": "text"
+          },
+          {
+            "name": "confidence",
+            "type": "integer"
+          },
+          {
+            "name": "transition_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidHealthConnect": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_health_connect"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "metric_type",
+            "type": "text"
+          },
+          {
+            "name": "metric_value",
+            "type": "number"
+          },
+          {
+            "name": "unit",
+            "type": "text"
+          },
+          {
+            "name": "start_millis",
+            "type": "integer",
+            "unit": "ms"
+          },
+          {
+            "name": "end_millis",
+            "type": "integer",
+            "unit": "ms"
+          },
+          {
+            "name": "source_package",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidConnectivity": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_connectivity"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "text"
+          },
+          {
+            "name": "transport",
+            "type": "text"
+          },
+          {
+            "name": "connected",
+            "type": "boolean"
+          },
+          {
+            "name": "metered",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "validated",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidAppNetworkUsage": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_app_network_usage"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "package_name",
+            "type": "text"
+          },
+          {
+            "name": "network_type",
+            "type": "text"
+          },
+          {
+            "name": "rx_bytes",
+            "type": "integer",
+            "unit": "byte"
+          },
+          {
+            "name": "tx_bytes",
+            "type": "integer",
+            "unit": "byte"
+          },
+          {
+            "name": "bucket_start_millis",
+            "type": "integer",
+            "unit": "ms"
+          },
+          {
+            "name": "bucket_end_millis",
+            "type": "integer",
+            "unit": "ms"
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidDeviceSettings": {
+        "rangeField": "sample_timestamp",
+        "filters": [],
+        "sources": [
+          "android_device_settings"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "sample_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "dark_mode",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "font_scale",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "accessibility_enabled",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "dnd_active",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "battery_saver",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "thermal_status",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "auto_rotate",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "location_services_enabled",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "storage_free_bytes",
+            "type": "integer",
+            "nullable": true,
+            "unit": "byte"
+          },
+          {
+            "name": "storage_total_bytes",
+            "type": "integer",
+            "nullable": true,
+            "unit": "byte"
+          },
+          {
+            "name": "screen_brightness",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_brightness_auto",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "media_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "media_volume_max",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "ring_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "ring_volume_max",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "notification_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "notification_volume_max",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "alarm_volume",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "alarm_volume_max",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "ringer_mode",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosScreenTime": {
+        "rangeField": "observation_start",
+        "filters": [],
+        "sources": [
+          "ios_screen_time"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "row_kind",
+            "type": "text"
+          },
+          {
+            "name": "captured_at",
+            "type": "instant"
+          },
+          {
+            "name": "observation_start",
+            "type": "instant"
+          },
+          {
+            "name": "observation_end",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "app_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "bundle_identifier",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "web_domain",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "category_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "duration_seconds",
+            "type": "integer",
+            "unit": "s"
+          },
+          {
+            "name": "notification_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "pickup_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "first_pickup_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "longest_activity_start",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "longest_activity_end",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "pickups_without_app_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_time_updated_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "device_model",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosScreenState": {
+        "rangeField": "recorded_at",
+        "filters": [],
+        "sources": [
+          "ios_screen_state"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "kind",
+            "type": "text"
+          },
+          {
+            "name": "state",
+            "type": "text"
+          },
+          {
+            "name": "observed_by",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosMotionActivity": {
+        "rangeField": "start_date",
+        "filters": [],
+        "sources": [
+          "ios_motion_activity"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "start_date",
+            "type": "instant"
+          },
+          {
+            "name": "confidence",
+            "type": "text"
+          },
+          {
+            "name": "stationary",
+            "type": "boolean"
+          },
+          {
+            "name": "walking",
+            "type": "boolean"
+          },
+          {
+            "name": "running",
+            "type": "boolean"
+          },
+          {
+            "name": "automotive",
+            "type": "boolean"
+          },
+          {
+            "name": "cycling",
+            "type": "boolean"
+          },
+          {
+            "name": "unknown",
+            "type": "boolean"
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosPedometer": {
+        "rangeField": "bin_start",
+        "filters": [],
+        "sources": [
+          "ios_pedometer"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "bin_start",
+            "type": "instant"
+          },
+          {
+            "name": "bin_end",
+            "type": "instant"
+          },
+          {
+            "name": "steps",
+            "type": "integer"
+          },
+          {
+            "name": "distance_meters",
+            "type": "number",
+            "nullable": true,
+            "unit": "m"
+          },
+          {
+            "name": "floors_ascended",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "floors_descended",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "average_active_pace",
+            "type": "number",
+            "nullable": true,
+            "unit": "s/m"
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosBattery": {
+        "rangeField": "recorded_at",
+        "filters": [],
+        "sources": [
+          "ios_battery"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "nullable": true,
+            "unit": "fraction"
+          },
+          {
+            "name": "state",
+            "type": "text"
+          },
+          {
+            "name": "low_power_mode",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "observed_by",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosNetworkPath": {
+        "rangeField": "recorded_at",
+        "filters": [],
+        "sources": [
+          "ios_network_path"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "status",
+            "type": "text"
+          },
+          {
+            "name": "interfaces",
+            "type": "array"
+          },
+          {
+            "name": "is_expensive",
+            "type": "boolean"
+          },
+          {
+            "name": "is_constrained",
+            "type": "boolean"
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosSoundClassification": {
+        "rangeField": "window_start",
+        "filters": [],
+        "sources": [
+          "ios_sound_classification"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "window_start",
+            "type": "instant"
+          },
+          {
+            "name": "window_seconds",
+            "type": "integer",
+            "unit": "s"
+          },
+          {
+            "name": "labels",
+            "type": "json"
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "IosUserIdentification": {
+        "rangeField": "prompted_at",
+        "filters": [],
+        "sources": [
+          "ios_user_identification"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "record_id",
+            "type": "text"
+          },
+          {
+            "name": "recorded_at",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "prompted_at",
+            "type": "instant"
+          },
+          {
+            "name": "answered_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "answer",
+            "type": "text"
+          },
+          {
+            "name": "prompt_trigger",
+            "type": "text"
+          },
+          {
+            "name": "threshold_minutes",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "producer_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AppUsageSurvey": {
+        "rangeField": "survey_date",
+        "filters": [],
+        "sources": [],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "submission_date",
+            "type": "instant"
+          },
+          {
+            "name": "application_label",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "app_package_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "timezone",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "users",
+            "type": "array",
+            "nullable": true
+          },
+          {
+            "name": "survey_date",
+            "type": "day",
+            "nullable": true
+          },
+          {
+            "name": "answer_lag_seconds",
+            "type": "integer",
+            "nullable": true,
+            "unit": "s"
+          }
+        ],
+        "typedOnlyFields": []
+      }
+    },
+    "timeUseDiaryExports": {
+      "DayTime": {
+        "typedColumns": [
+          {
+            "name": "Counter",
+            "type": "integer"
+          },
+          {
+            "name": "Duration(Min)",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          }
+        ]
+      },
+      "NightTime": {
+        "typedColumns": [
+          {
+            "name": "Daytime_Hours",
+            "type": "integer",
+            "unit": "h"
+          },
+          {
+            "name": "Sleep_Hours",
+            "type": "integer",
+            "unit": "h"
+          }
+        ]
+      },
+      "Summarized": {
+        "typedColumns": [
+          {
+            "name": "primary_bathroom_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_bathroom_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_childcare_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_childcare_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_eating_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_eating_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_media_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_media_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_media_coviewers_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_media_coviewers_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_other_at_home_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_other_at_home_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_play_inside_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_play_inside_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_play_outside_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_play_outside_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "primary_reading_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "primary_reading_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "adultMedia_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "adultMedia_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "bgAudioDay_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "bgAudioDay_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "bgMediaDay_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "bgMediaDay_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "bgTvDay_mins",
+            "type": "integer",
+            "nullable": true,
+            "unit": "min"
+          },
+          {
+            "name": "bgTvDay_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_1hfromsleeping_blocks",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "screen_during_Eating_proportion",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "screen_during_Playing_proportion",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "screen_during_sleeping_proportion",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
+    },
     "participationStatuses": [
       "ENROLLED",
       "NOT_ENROLLED",

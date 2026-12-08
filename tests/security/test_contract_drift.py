@@ -3,9 +3,12 @@ import importlib.util
 import inspect
 import json
 import re
+import runpy
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -85,6 +88,44 @@ class ContractDriftTest(unittest.TestCase):
         drift.failures.clear()
         drift.check_api_literal_unions("export type Scope = components['schemas']['Scope'];")
         self.assertEqual([], drift.failures)
+
+    def test_android_usage_wire_uses_the_newest_published_server_source(self):
+        usage = runpy.run_path(str(ROOT / "tests/security/android-usage-wire-contract.py"))
+        pages = [[{"tag_name": "2026.12.6", "draft": False}, {"tag_name": "2026.12.8", "draft": True}],
+                 [{"tag_name": "2026.12.7", "draft": False}]]
+        revision = "a" * 40
+        github = Mock(side_effect=[pages, {"release": "2026.12.7", "sourceRevision": revision}])
+        with patch.dict(usage["published_server"].__globals__, github_json=github):
+            self.assertEqual(("2026.12.7", revision), usage["published_server"]())
+        self.assertIn("chronicle-image-sboms-2026.12.7.json", github.call_args.args)
+
+    def test_android_usage_wire_validates_the_bundle_against_the_pinned_client(self):
+        usage = runpy.run_path(str(ROOT / "tests/security/android-usage-wire-contract.py"))
+        source = usage["client_source"]
+        platform, android, tree, other = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+        for expected_commit, expected_tree, error in (
+            (android, tree, None),
+            (other, tree, "differs from platform gitlink"),
+            (android, other, "differs from the pinned Git tree"),
+        ):
+            with self.subTest(error=error), patch.dict(
+                source.__globals__, git=Mock(side_effect=[platform, f"160000 commit {android}\tchronicle", tree]),
+            ):
+                if error is None:
+                    self.assertEqual((platform, android), source(ROOT, platform, expected_commit, expected_tree))
+                else:
+                    with self.assertRaisesRegex(ValueError, error):
+                        source(ROOT, platform, expected_commit, expected_tree)
+
+    def test_android_usage_wire_command_requires_both_android_pins(self):
+        for flag in ("--android-revision", "--android-tree"):
+            with self.subTest(flag=flag):
+                result = subprocess.run([
+                    sys.executable, "-B", str(ROOT / "tests/security/android-usage-wire-contract.py"),
+                    "--client-revision", "HEAD", flag, "0" * 40,
+                ], check=False, cwd=ROOT, capture_output=True, text=True, timeout=10)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn("--android-revision and --android-tree must be provided together", result.stderr)
 
 
 if __name__ == '__main__':

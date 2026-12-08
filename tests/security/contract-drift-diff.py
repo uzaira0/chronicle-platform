@@ -119,7 +119,7 @@ def check_upload_diagnostics(root, spec):
             mobile_catalogs.update(UploadDestinationIssue=destination, UploadFailureIssue=android)
         mobile = set()
         for name, source in mobile_catalogs.items():
-            local = re.search(rf"enum class {name}\s*\{{(.*?)\}}", source, re.DOTALL)
+            local = re.search(rf"enum class {name}\s*(?:\([^)]*\)\s*)?\{{(.*?)\}}", source, re.DOTALL)
             if not local:
                 raise ValueError(f"incomplete Android diagnostic catalog: {name}")
             mobile.update(re.findall(r"\b[A-Z][A-Z_]+\b", local.group(1)))

@@ -174,12 +174,13 @@ setup_network_policy
             self.assertTrue('rotate-secret ' + secret.name in guide, secret.name)
             self.assertTrue('rotate-secret --yes ' + secret.name in smoke, secret.name)
 
-    def test_reset_compatibility_has_a_numeric_minimum_and_matches_release_metadata(self):
+    def test_current_android_compatibility_matches_release_metadata(self):
         from chronicle_ops.release import ANDROID_COMPATIBILITY
         guide = (ROOT / 'selfhost/docs/DEPLOYMENT-COMPATIBILITY.md').read_text()
-        self.assertIn('versionCode **' + str(ANDROID_COMPATIBILITY['minimum_version_code']) + '**', guide)
-        self.assertIn(ANDROID_COMPATIBILITY['version_name'], guide)
-        self.assertIn(ANDROID_COMPATIBILITY['play_track'], guide)
+        [current] = [line for line in guide.splitlines() if line.startswith('| Android usage identity V2 (this release) |')]
+        self.assertIn('versionCode **' + str(ANDROID_COMPATIBILITY['minimum_version_code']) + '**', current)
+        self.assertIn(ANDROID_COMPATIBILITY['version_name'], current)
+        self.assertIn('Play **' + ANDROID_COMPATIBILITY['play_track'] + '** track', current)
 
     def test_compose_guard_receives_every_security_input_it_validates(self):
         import yaml

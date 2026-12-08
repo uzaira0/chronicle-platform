@@ -1,0 +1,4 @@
+username,event_timestamp,date,timezone,app_package_name,application_label,interaction_type,start_timestamp,stop_timestamp,app_usage_end_reason,duration_seconds,duration_minutes,device_block
+Study participant,2026-10-30 09:15:00-03:00,2026-10-30,America/Santiago,cl.banco.app,Banco,App Usage,10-30-2026 09:15:00,10-30-2026 09:15:00,same_app_stop_event,,,usage-device-a
+Study participant,2026-10-30 09:15:00-03:00,2026-10-30,America/Santiago,cl.banco.app,Banco,End of Usage Missing,10-30-2026 09:15:00,,no_end_found,,,usage-device-a
+Study participant,2026-10-30 09:15:00-03:00,2026-10-30,America/Santiago,cl.banco.app,Banco,End of Usage Missing,10-30-2026 09:15:00,,no_end_found,,,usage-device-b
