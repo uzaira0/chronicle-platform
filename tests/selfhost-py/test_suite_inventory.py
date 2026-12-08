@@ -2,6 +2,7 @@
 import importlib
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,16 @@ def write(root, name, text):
 
 
 class SuiteInventoryTests(unittest.TestCase):
+    def test_a_quoted_message_spanning_lines_is_one_command(self):
+        # tests/security/deploy-migration-failclosed.sh fails with a message that names
+        # restore-chronicle.sh on its first line and closes its quote three lines later.
+        statement = 'fail "$label: the printed restore command runs restore-chronicle.sh with\n  $received\nnot\n  $expected"\nnext_command'
+        self.assertEqual(['fail', '$label: the printed restore command runs restore-chronicle.sh with\n  $received\nnot\n  $expected'],
+                         suites.command_words(statement))
+        self.assertEqual(['bash', '$ROOT_DIR/scripts/x.sh', 'a b'], suites.command_words('bash "$ROOT_DIR/scripts/x.sh" "a b"\ncat <<EOF\nit\'s\nEOF'))
+        with self.assertRaises(ValueError):
+            suites.command_words('fail "never closed\nstill open')
+
     def test_missing_dispatch_or_orphaned_files_fail_independently_of_iterator_names(self):
         for iterator in ('suite', 'candidate', 'script'):
             with self.subTest(iterator=iterator), tempfile.TemporaryDirectory() as directory:
@@ -75,6 +86,17 @@ print(json.dumps({'suites':[{'file':name}]}))
                     ci_path.write_text(ci.replace('fast_jobs=(browser)', 'fast_jobs=()'))
                     self.assertIn(normal, suites.coverage(root))
 
+    def test_drill_table_owns_dynamic_shell_reachability(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = write(root, 'selfhost-release-smoke.sh', 'drill_alpha() { echo proof; }\n')
+            driver = write(root, 'selfhost_smoke.py', "DRILLS = [dict(function='drill_alpha')]\n")
+            self.assertEqual([None, 'drill_alpha'], suites.layers.smoke_entry_points(script))
+            commands = suites.reachable_commands(script, suites.layers.smoke_entry_points(script), {})
+            self.assertEqual(['echo proof'], [node['text'] for node in commands])
+            driver.write_text('DRILLS = []\n')
+            self.assertEqual([], suites.reachable_commands(script, suites.layers.smoke_entry_points(script), {}))
+
     def test_unread_setting_detection_includes_property_references_and_safe_navigation(self):
         for field in ('deviceUsageThresholdInSeconds', 'otherThreshold', 'alternate_setting'):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
@@ -109,4 +131,57 @@ class SubmodulePreflightTests(unittest.TestCase):
                     (root / name / relative).mkdir(parents=True)
             self.assertEqual([], run_suite.missing_inputs(root))
         self.assertEqual([], run_suite.missing_inputs(ROOT))
-        self.assertIn('git submodule update --init', run_suite.preflight_message([('chronicle-server', 'src')]))
+        self.assertIn('git worktree add', run_suite.preflight_message([('chronicle-server', 'src')]))
+
+
+class HostProcessIsolationTests(unittest.TestCase):
+    def run_probe(self, body):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            commands = root / 'commands'
+            ambient_home = root / 'ambient-home'
+            ambient_home.mkdir()
+            fallback = root / 'unguarded-command'
+            for name in ('crontab', 'launchctl', 'systemctl', 'timedatectl', 'logger'):
+                command = write(commands, name, '#!/bin/sh\n: > "$UNGUARDED_COMMAND"\n')
+                command.chmod(0o700)
+            write(root / 'cases', 'test_probe.py',
+                  'import os, subprocess, tempfile, unittest\nfrom pathlib import Path\n'
+                  'class Probe(unittest.TestCase):\n    def test_probe(self):\n' + body)
+            environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'],
+                               HOME=str(ambient_home), TMPDIR=str(root),
+                               XDG_CACHE_HOME=str(root / 'ambient-cache'),
+                               UNGUARDED_COMMAND=str(fallback), CHRONICLE_RECONCILE_ENABLED='true')
+            environment.pop('UV_CACHE_DIR', None)
+            result = subprocess.run([sys.executable, str(ROOT / 'tests/selfhost-py/run_suite.py'),
+                                     'discover', '-s', str(root / 'cases')],
+                                    env=environment, capture_output=True, text=True, timeout=60)
+            self.assertFalse(fallback.exists(), 'a test reached an unguarded host command')
+            self.assertEqual([], list(ambient_home.iterdir()))
+            return result
+
+    def test_refused_host_commands_fail_the_suite_even_if_the_test_ignores_their_status(self):
+        result = self.run_probe('''        for command in ('crontab -', 'launchctl load', 'systemctl start',
+                        'timedatectl set-ntp', 'logger fixture'):
+            subprocess.run(command.split(), input='', text=True, capture_output=True)
+''')
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        for name in ('crontab', 'launchctl', 'systemctl', 'timedatectl', 'logger'):
+            self.assertIn(name, result.stderr)
+        self.assertIn('Unexpected host actions in operator tests', result.stderr)
+
+    def test_the_harness_defaults_to_disabled_and_a_test_can_opt_in_with_its_own_crontab(self):
+        result = self.run_probe('''        self.assertEqual(os.environ['CHRONICLE_RECONCILE_ENABLED'], 'false')
+        self.assertTrue(Path.home().is_relative_to(Path(os.environ['TMPDIR'])))
+        self.assertTrue(Path(os.environ['XDG_CACHE_HOME']).is_relative_to(Path.home()))
+        ambient = Path(os.environ['UNGUARDED_COMMAND']).parent
+        self.assertEqual(ambient / 'ambient-cache/uv', Path(os.environ['UV_CACHE_DIR']))
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / 'crontab'
+            fake.write_text('#!/bin/sh\\nprintf "fixture crontab\\\\n"\\n')
+            fake.chmod(0o700)
+            os.environ['PATH'] = directory + os.pathsep + os.environ['PATH']
+            os.environ['CHRONICLE_RECONCILE_ENABLED'] = 'true'
+            self.assertEqual(subprocess.check_output(['crontab', '-l'], text=True), 'fixture crontab\\n')
+''')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)

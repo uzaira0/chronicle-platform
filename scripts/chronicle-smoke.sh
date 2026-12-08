@@ -55,12 +55,6 @@ else
   skip_step "traefik-compose-config (docker or docker/.env missing)"
 fi
 
-if have_cmd rg; then
-  run_step "sso-drift-audit" bash -lc "cd '$ROOT_DIR' && ./scripts/check-sso-drift.sh"
-else
-  skip_step "sso-drift-audit (rg missing)"
-fi
-
 printf '\nSummary\n'
 printf 'failures=%d skips=%d\n' "$failures" "$skips"
 

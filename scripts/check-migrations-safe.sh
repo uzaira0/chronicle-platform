@@ -98,6 +98,15 @@ for file in "${migrations_files[@]}"; do
     function token() {
       if (word != "") { words[++n] = toupper(word); lines[n] = wordline; word = "" }
     }
+    # A literal RAISE EXCEPTION hint is displayed to the operator. Function arguments still get scanned.
+    function exception_hint(   i,j) {
+      i = n
+      while (i > 3 && words[i-1] == "|" && words[i-2] == "|" && words[i-3] == "<string>") i -= 3
+      if (i < 7 || words[i-1] != "=" || words[i-2] != "HINT" || words[i-3] != "USING") return 0
+      for (j=1; j+2<i-3; j++)
+        if (words[j] == "RAISE" && words[j+1] == "EXCEPTION" && words[j+2] == "<string>") return 1
+      return 0
+    }
     BEGIN { header = 1; quote = sprintf("%c", 39) }
     {
       # Only a real leading line comment, before SQL, can record approval.
@@ -116,7 +125,7 @@ for file in "${migrations_files[@]}"; do
           if (c == quoted) {
             if (substr($0,p+1,1) == quoted) { literal = literal c; p++ }
             else {
-              if (quoted == quote) literal_sql(literal,literal_line)
+              if (quoted == quote && !exception_hint()) literal_sql(literal,literal_line)
               quoted = ""
             }
           } else literal = literal c
@@ -128,7 +137,7 @@ for file in "${migrations_files[@]}"; do
         header = 0
         if (c == quote || c == "\"") {
           token(); quoted = c; literal = ""; literal_line = NR
-          words[++n] = "<quoted>"; lines[n] = NR; continue
+          words[++n] = c == quote ? "<string>" : "<identifier>"; lines[n] = NR; continue
         }
         # Dollar-quoted function bodies are scanned as SQL, including their statements.
         if (c == "$" && match(substr($0,p), /^\$([A-Za-z_][A-Za-z_0-9]*)?\$/)) {

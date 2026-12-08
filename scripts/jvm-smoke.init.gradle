@@ -1,0 +1,24 @@
+// Gradle can schedule requested tasks out of argument order, even with --no-parallel.
+gradle.projectsEvaluated {
+    def webBackend = gradle.startParameter.systemPropertiesArgs['chronicle.coverage.job'] == 'web-e2e'
+    if (!webBackend) {
+        def tasks = gradle.startParameter.taskNames.collect { gradle.rootProject.tasks.getByPath(it) }
+        tasks.drop(1).eachWithIndex { task, index ->
+            task.mustRunAfter(tasks[index])
+        }
+    }
+    def job = webBackend ? 'web-e2e' : 'jvm-smoke'
+    def directory = gradle.rootProject.layout.buildDirectory.dir("coverage/${job}")
+    def projects = webBackend ? [':'] : [':chronicle-api', ':chronicle-server', ':rhizome-client']
+    projects.each { path ->
+        def project = gradle.rootProject.findProject(path)
+        if (project == null) return
+        project.tasks.named('test', Test) {
+            jacoco.destinationFile = directory.get().file("${project.name}.exec").asFile
+        }
+        project.tasks.named('jacocoTestReport') {
+            reports.xml.outputLocation.set(directory.map { it.file("${project.name}.xml") })
+            reports.html.outputLocation.set(directory.map { it.dir("${project.name}-html") })
+        }
+    }
+}

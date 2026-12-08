@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import tempfile
 import unittest
@@ -22,6 +23,41 @@ def function(path, name):
         raise AssertionError('missing function ' + name)
     return match.group()
 
+
+def fixture_git(repository, *args):
+    return subprocess.check_output([
+        'git', '-C', str(repository), '-c', 'user.name=Gate Fixture', '-c', 'user.email=gate@example.invalid',
+        '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', *args,
+    ], text=True).strip()
+
+
+def gitleaks_checkout(root):
+    root.mkdir()
+    fixture_git(root, 'init', '-q')
+    config = root / '.gitmodules'
+    config.write_bytes((ROOT / '.gitmodules').read_bytes())
+    fixture_git(root, 'add', '.gitmodules')
+    for line in fixture_git(root, 'config', '-f', str(config), '--get-regexp', r'^submodule\..*\.path$').splitlines():
+        name = line.split(maxsplit=1)[1]
+        module = root / name
+        module.mkdir(parents=True)
+        fixture_git(module, 'init', '-q')
+        (module / 'fixture.txt').write_text('clean candidate\n')
+        fixture_git(module, 'add', 'fixture.txt')
+        fixture_git(module, 'commit', '-qm', 'candidate')
+        revision = fixture_git(module, 'rev-parse', 'HEAD')
+        fixture_git(root, 'update-index', '--add', '--cacheinfo', f'160000,{revision},{name}')
+    fixture_git(root, 'commit', '-qm', 'pin candidate components')
+
+
+def scan_gitleaks_job(root):
+    return subprocess.run(
+        ['bash', '-c', 'source "$1"; ROOT_DIR="$2"; job_gitleaks', 'gitleaks-fixture',
+         str(ROOT / 'scripts/local-ci.sh'), str(root)],
+        check=False, text=True, capture_output=True, timeout=60,
+    )
+
+
 class GateRegressions(unittest.TestCase):
     def test_W64_only_audited_fixture_fingerprints_are_baselined(self):
         approved={
@@ -38,7 +74,6 @@ class GateRegressions(unittest.TestCase):
             self.assertTrue(set(rows).issubset(entries),name)
             combined.extend(entries)
         with tempfile.TemporaryDirectory() as d:
-            import secrets
             fixture=Path(d)/'fresh.txt';fixture.write_text('api_key = "'+secrets.token_hex(32)+'"\n')
             ignore=Path(d)/'accepted-fingerprints';ignore.write_text('\n'.join(combined)+'\n')
             report=Path(d)/'redacted-findings.json'
@@ -46,6 +81,37 @@ class GateRegressions(unittest.TestCase):
                 '--report-format','json','--report-path',str(report),str(fixture)],capture_output=True)
             self.assertEqual(scan.returncode,1,scan.stderr.decode())
             self.assertIn('generic-api-key',{r['RuleID'] for r in json.loads(report.read_text())})
+
+    def test_gitleaks_requires_the_pinned_ios_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'candidate'
+            gitleaks_checkout(root)
+            (root / 'chronicle-ios').rename(Path(directory) / 'uninitialized-ios')
+            result = scan_gitleaks_job(root)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('gitleaks could not scan: chronicle-ios', result.stderr)
+
+    def test_gitleaks_scans_pinned_history_regardless_of_unrelated_refs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'candidate'
+            gitleaks_checkout(root)
+            server = root / 'chronicle-server'
+            clean_pin = fixture_git(server, 'rev-parse', 'HEAD')
+            fixture_git(server, 'switch', '-qc', 'unrelated-history')
+            (server / 'synthetic.txt').write_text(f'api_key = "{secrets.token_hex(32)}"\n')
+            fixture_git(server, 'add', 'synthetic.txt')
+            fixture_git(server, 'commit', '-qm', 'synthetic detector fixture')
+            unrelated = fixture_git(server, 'rev-parse', 'HEAD')
+            fixture_git(server, 'switch', '-q', '--detach', clean_pin)
+
+            result = scan_gitleaks_job(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            fixture_git(root, 'update-index', '--cacheinfo', f'160000,{unrelated},chronicle-server')
+            fixture_git(root, 'commit', '-qm', 'pin the synthetic detector fixture')
+            result = scan_gitleaks_job(root)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('gitleaks found leaks in: chronicle-server', result.stderr)
 
     def test_W69_always_recorded_inventory_matches_schema(self):
         doc=(ROOT/'selfhost/docs/UNINSTALL-DATA-DELETION.md').read_text()
@@ -72,27 +138,30 @@ class GateRegressions(unittest.TestCase):
             self.assertEqual(Path(d+'/calls').read_text().splitlines(),['verify'])
 
     def test_W59_shipped_gate_coverage(self):
-        methods = '\n'.join(function('scripts/local-ci.sh',n) for n in ('deployment_files','job_dockerfile_lint','job_iac_scan'))
         with tempfile.TemporaryDirectory() as d:
             fixture = Path(d)
             for name in ('docker/Dockerfile.backend','docker/Dockerfile.frozen','selfhost/Dockerfile.caddy','selfhost/overlays/sample.yml','selfhost/entrypoint.sh'):
                 p=fixture/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('clean')
-            stub = '''set -euo pipefail
+            stub = '''source "$1"
+ROOT_DIR="$2"
 ensure_hadolint() { :; }; prepare_checkov_runtime() { :; }; require_cmd() { :; }
-report_path() { printf '%s/%s' "$ROOT_DIR" "$2"; }
 scanner() { for a in "$@"; do [[ ! -f "$a" ]] || ! rg -q VIOLATION "$a" || return 1; done; }
 hadolint() { scanner "$@"; }; shellcheck() { scanner "$@"; }
-conftest() { scanner "$@"; }; checkov() { scanner "$@"; }
+conftest() { scanner "$@"; }
+checkov() {
+  local output="${!#}"
+  scanner "$@" || return 1
+  printf '%s\\n' '{"check_type":"dockerfile","results":{"failed_checks":[]},"summary":{"resource_count":2,"failed":0}}' \
+    >"${output#console,}"
+}
 '''
-            env={**os.environ,'ROOT_DIR':d}
             def run():
-                return subprocess.run(['bash','-c',stub+methods+'\njob_dockerfile_lint\njob_iac_scan'],env=env,capture_output=True)
+                return subprocess.run(['bash','-eu','-s','--',str(ROOT/'scripts/local-ci.sh'),d],
+                                      input=stub+'\njob_dockerfile_lint\njob_iac_scan\n',text=True,capture_output=True)
             self.assertEqual(run().returncode,0)
-            # Every docker/ input is frozen; selfhost inputs remain enforced.
-            for name in ('docker/Dockerfile.backend','docker/Dockerfile.frozen'):
-                (fixture/name).write_text('VIOLATION')
-                self.assertEqual(run().returncode,0,name)
-            for name in ('selfhost/Dockerfile.caddy','selfhost/overlays/sample.yml','selfhost/entrypoint.sh'):
+            (fixture/'docker/Dockerfile.frozen').write_text('VIOLATION')
+            self.assertEqual(run().returncode,0)
+            for name in ('docker/Dockerfile.backend','selfhost/Dockerfile.caddy','selfhost/overlays/sample.yml','selfhost/entrypoint.sh'):
                 p=fixture/name;p.write_text('VIOLATION')
                 self.assertNotEqual(run().returncode,0,name)
                 p.write_text('clean')
@@ -118,15 +187,19 @@ hadolint() { printf '%s\\n' "$*" >>"$CALLS"; }
                 env={**os.environ, 'ROOT_DIR': str(fixture), 'CALLS': str(calls)}, cwd=elsewhere, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             seen = calls.read_text().splitlines()
-            self.assertEqual(len(seen), 2, seen)
+            self.assertEqual(len(seen), 3, seen)
             for call in seen:
                 self.assertIn(f'--config {fixture}/.hadolint.yaml ', call)
-                self.assertTrue(call.endswith(f'{fixture}/selfhost/Dockerfile.caddy'), call)
+        self.assertEqual([call.rsplit(' ', 1)[1] for call in seen],
+                         [str(fixture/'selfhost/Dockerfile.caddy'), str(fixture/'docker/Dockerfile.backend'),
+                          str(fixture/'selfhost/Dockerfile.caddy')])
 
     def test_W63_local_requests_have_absolute_deadlines(self):
         source=(ROOT/'scripts/local-ci.sh').read_text()
-        # Every actual curl call must bound the transfer as well as the connection.
-        calls=re.findall(r'^[ \t]*[^#\n]*?\bcurl[ \t]+((?:[^\n]*\\\n)*[^\n]*)',source,re.M)
+        # Every actual curl call must bound the transfer as well as the connection. An array of command
+        # names (release_commands=(... curl ...), checked with require_cmd) names curl without calling it.
+        calls=re.findall(r'^(?![ \t]*[A-Za-z_][A-Za-z0-9_]*=\()[ \t]*[^#\n]*?\bcurl[ \t]+((?:[^\n]*\\\n)*[^\n]*)',
+                         source,re.M)
         self.assertGreaterEqual(len(calls),5)
         for call in calls:
             self.assertRegex(call,r'--max-time\s+[1-9][0-9]*')

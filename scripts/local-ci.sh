@@ -31,7 +31,28 @@ security_jobs=(engineering gitleaks dependency-age gradle-depcheck bun-audit dep
 containers_jobs=(selfhost dockerfile-lint iac-scan container-structure upload-body-limit-edge android-replay route-surface-edge fluent-bit-config)
 # shellcheck disable=SC2034 # job_group_members reads this array through indirect expansion.
 all_jobs=(fast security containers contract-drift parity k6-benchmarks)
-job_groups=(fast security containers all)
+# Run shared prerequisites once before the jobs that also invoke them.
+# shellcheck disable=SC2034 # job_group_members reads this array through indirect expansion.
+release_jobs=(preflight detekt bun-audit all selfhost-restore migration-lint image-gate web-mutation)
+# Stage 0 of `release`: checks of seconds to minutes. On 7 Dec 2026 seven release runs each failed on
+# one of these (deps-freshness, a missing pmd, two tests/quality tests) after 4 to 22 minutes of heavy
+# jobs. They run first and once, and any failure stops the release before the heavy jobs start.
+release_stage0_jobs=(preflight release-tools unit-fast deps-freshness dependency-age gitleaks detekt bun-audit)
+# Every command a release job requires on PATH (require_cmd), checked by release-tools in stage 0.
+# tests/quality/test_local_ci_batching.py derives this set from the jobs `release` reaches.
+release_commands=(bun checkov conftest curl diff-cover docker flock git gitleaks java jq k6 python3 ruff rustup
+  semgrep shellcheck trivy unzip uv uvx yq)
+# shellcheck disable=SC2034 # Checked by tests/quality/test_local_ci_batching.py.
+release_exclusions=(
+  android-instrumented # Requires an attached Android device.
+  ios-verify           # Requires an Xcode host and iOS simulator.
+  selfhost-browser     # Requires a deployed archive and its dashboard credentials.
+  http-security        # Requires an already enrolled disposable self-host fixture.
+  http-smoke-stack     # Requires separately supplied study and API fixtures on a disposable host.
+  depcheck-locks       # Operator command for servicing a shared database, including lock removal.
+  gate-tools           # Tool provisioning entry point for the dependency gate.
+)
+job_groups=(fast security containers all release)
 
 job_group_members() {
   local group="${1}_jobs[*]"
@@ -44,6 +65,8 @@ Usage: scripts/local-ci.sh <job> [job...]
 
 Fast jobs:
   preflight             Validate local toolchain and workspace basics
+  release-tools         Every command the release jobs require is on PATH; pinned tools downloaded
+  unit-fast             tests/quality and tests/security unit tests and the engineering source checks
   route-surface-edge    Public/retired routes across pinned Caddy, Nginx and Traefik
   engineering           Native ast-grep and Semgrep defect rules and tests
   architecture          Source ownership, dependency boundaries, negative fixtures
@@ -54,7 +77,7 @@ Fast jobs:
   diff-coverage         Require 80% coverage of changed executable lines per repository
   duplication           Reject new production clones against the CPD baseline
   migration-lint        Squawk only SQL migrations added since the base
-  web                   chronicle-web audit, checks, tests, build, size
+  web                   chronicle-web audit, typechecks, lint, tests, and build
   web-a11y              chronicle-web axe WCAG 2 A/AA scans in Chromium (Playwright)
   web-e2e               Every browser spec against the isolated Testcontainers backend
   api-probes            Cross-study/admin/export authorization probes and GET Schemathesis against that backend
@@ -106,7 +129,7 @@ Slow/specialized jobs:
   k6-benchmarks         Every load script against explicitly enrolled synthetic devices
   ios-verify            iOS contract freshness + simulator test suite (macOS)
 
-Groups:
+Groups (release runs every listed job and prints a status and wall-time table):
 EOF
   local group
   for group in "${job_groups[@]}"; do
@@ -354,6 +377,15 @@ require_cmd() {
     printf '[local-ci] missing required command: %s (%s)\n' "$cmd" "$hint" >&2
     exit 127
   fi
+}
+
+require_bun() {
+  if command -v bun >/dev/null 2>&1; then
+    return 0
+  fi
+  local version
+  version="$(yq -r '.bun // ""' "$ROOT_DIR/toolchain-manifest.yaml" 2>/dev/null)" || version=""
+  require_cmd bun "install Bun ${version:-as pinned in toolchain-manifest.yaml}"
 }
 
 require_jdk21() {
@@ -706,7 +738,7 @@ ensure_hadolint() {
 }
 
 ensure_ast_grep() {
-  local bin="$LOCAL_BIN_DIR/ast-grep" version="0.51.0" expected
+  local bin="$LOCAL_BIN_DIR/ast-grep" version="0.51.3" expected
   expected="ast-grep $version"
   if [[ -x "$bin" ]] && tool_has_version "$bin" "$expected"; then
     hash -r
@@ -749,22 +781,12 @@ ensure_ast_grep() {
 }
 
 prepare_checkov_runtime() {
-  if command -v checkov >/dev/null 2>&1 && checkov --version >/dev/null 2>&1; then
-    return 0
-  fi
-
-  local expat_lib="/opt/homebrew/opt/expat/lib"
-  if command -v checkov >/dev/null 2>&1 &&
-    [[ -d "$expat_lib" ]] &&
-    DYLD_LIBRARY_PATH="$expat_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" checkov --version >/dev/null 2>&1; then
-    export DYLD_LIBRARY_PATH="$expat_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-    log "using Homebrew expat for local Checkov Python runtime"
-    return 0
-  fi
-
-  # No unpinned pip bootstrap at gate time: the operator installs the pinned release.
   require_cmd checkov "install Checkov 3.3.0, for example: pipx install checkov==3.3.0"
-  checkov --version
+  # Homebrew Checkov's Python needs this expat before it can start on macOS.
+  local expat_lib="/opt/homebrew/opt/expat/lib"
+  if [[ -d "$expat_lib" ]]; then
+    export DYLD_LIBRARY_PATH="$expat_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+  fi
 }
 
 ensure_pmd() {
@@ -841,6 +863,45 @@ ensure_bearer_rules() {
   touch "$staging/.verified"
   rm -rf "$dir"
   mv "$staging" "$dir"
+}
+
+ensure_squawk() {
+  local version="2.67.0"
+  local bin="$LOCAL_BIN_DIR/squawk"
+  if [[ -x "$bin" ]]; then
+    return 0
+  fi
+  ensure_dir "$LOCAL_BIN_DIR"
+  local os arch sha tmp
+  os="$(machine_os)"
+  arch="$(machine_arch)"
+  sha="$(pinned_tool_sha256 squawk "$version" "$os-$arch")"
+  tmp="$(gate_tool_temp)"
+  # The release names amd64 binaries x64.
+  download_asset "https://github.com/sbdchd/squawk/releases/download/v${version}/squawk-${os}-${arch/amd64/x64}" "$tmp"
+  sha256_check "$sha" "$tmp"
+  mv "$tmp" "$bin"
+  chmod +x "$bin"
+}
+
+ensure_schemathesis() {
+  local version="4.34.1"
+  local bin="$LOCAL_BIN_DIR/schemathesis"
+  if [[ -x "$bin" ]]; then
+    return 0
+  fi
+  require_cmd uv "install uv"
+  ensure_dir "$LOCAL_BIN_DIR"
+  local sha directory wheel
+  sha="$(pinned_tool_sha256 schemathesis "$version" any)"
+  directory="$(gate_tool_temp -d)"
+  wheel="$directory/schemathesis-${version}-py3-none-any.whl"
+  download_asset "https://files.pythonhosted.org/packages/py3/s/schemathesis/schemathesis-${version}-py3-none-any.whl" "$wheel"
+  sha256_check "$sha" "$wheel"
+  # The verified wheel, in its own uv tool environment under LOCAL_BIN_DIR; its command lands beside the other tools.
+  UV_TOOL_DIR="$LOCAL_BIN_DIR/uv-tools" UV_TOOL_BIN_DIR="$LOCAL_BIN_DIR" \
+    uv tool install --quiet --force --python '>=3.12,<3.14' "$wheel" || return
+  rm -rf "$directory"
 }
 
 ensure_osv_scanner() {
@@ -948,12 +1009,10 @@ job_engineering() {
   ensure_ast_grep
   require_cmd ruff "install Ruff"
   require_cmd shellcheck "install ShellCheck"
-  python3 -m unittest discover -s "$ROOT_DIR/tests/quality" -p 'test_*.py' || return
-  python3 -m unittest discover -s "$ROOT_DIR/tests/security" -p 'test_*.py' || return
-  python3 "$ROOT_DIR/scripts/check-python-shell.py" || return
-  python3 "$ROOT_DIR/scripts/check-machine-paths.py" || return
+  run_job unit-fast || return
+  run_unit_tests quality slow || return
+  run_unit_tests security slow || return
   require_semgrep_pin || return
-  python3 "$ROOT_DIR/scripts/generate-engineering-rules.py" --check || return
   for project in "$ROOT_DIR" "$ROOT_DIR/chronicle" "$ROOT_DIR/chronicle-server" "$ROOT_DIR/chronicle-web"; do
     (cd "$project" && ast-grep scan --config sgconfig.yml \
       --globs '!**/lint/**' --globs '!tests/security/fixtures/**' --globs '!docker/**' --globs '!k8s/**' \
@@ -973,6 +1032,81 @@ job_engineering() {
     --exclude '**/.git/**' --exclude 'chronicle-ios/**' --exclude '.claude/**' --exclude 'docker/**' --exclude 'k8s/**' \
     --exclude '**/lint/**' --exclude 'tests/security/fixtures/**' \
     --exclude 'tests/security/semgrep-tests/**' --exclude 'chronicle-web/vendor/**' "$ROOT_DIR"
+}
+
+# tests/quality and tests/security modules that take 10 s or more (seconds measured 7 Dec 2026). unit-fast
+# runs every other module in release stage 0; engineering runs these after it. The dated-review checks
+# that sank release runs (test_deps_freshness_github_cache 19 s, test_gate_evidence 40 s) stay in stage 0.
+slow_unit_tests=(
+  quality/test_os_package_pins                # 187
+  quality/test_dependency_gate_runner         # 69
+  quality/test_check_dependency_age           # 26; the dependency-age job runs in stage 0
+  quality/test_api_probe_credential_transport # 18
+  quality/test_diff_coverage_reports          # 18
+  quality/test_build_isolation                # 16
+  quality/test_selfhost_smoke_parallel        # 13
+  quality/test_topology_probe_network         # 12
+  security/test_contract_generator            # 17
+  security/test_publish_gate                  # 10
+)
+
+unit_test_modules() { # <quality|security> <fast|slow>: the module names of that part, one per line
+  local path module listed slow
+  for path in "$ROOT_DIR/tests/$1"/test_*.py; do
+    module="$(basename "$path" .py)"
+    slow=fast
+    for listed in "${slow_unit_tests[@]}"; do
+      [[ "$listed" != "$1/$module" ]] || slow=slow
+    done
+    [[ "$slow" != "$2" ]] || printf '%s\n' "$module"
+  done
+}
+
+run_unit_tests() { # <quality|security> <fast|slow>: as `unittest discover -s tests/<part>`, for those modules
+  local -a modules=()
+  mapfile -t modules < <(unit_test_modules "$1" "$2")
+  ((${#modules[@]})) || return 0
+  PYTHONPATH="$ROOT_DIR/tests/$1${PYTHONPATH:+:$PYTHONPATH}" python3 -m unittest "${modules[@]}"
+}
+
+job_unit_fast() {
+  # The unit tests and source checks engineering ran after detekt; `release` runs them in stage 0.
+  run_unit_tests quality fast || return
+  run_unit_tests security fast || return
+  python3 "$ROOT_DIR/scripts/check-bun-script-references.py" || return
+  python3 "$ROOT_DIR/scripts/check-python-shell.py" || return
+  python3 "$ROOT_DIR/scripts/check-machine-paths.py" || return
+  python3 "$ROOT_DIR/scripts/generate-engineering-rules.py" --check
+}
+
+job_release_tools() {
+  # Reports every missing command at once, before any release job starts.
+  local command
+  local -a missing=()
+  for command in "${release_commands[@]}"; do
+    command -v "$command" >/dev/null 2>&1 || missing+=("$command")
+  done
+  if ((${#missing[@]})); then
+    printf '[local-ci] missing release commands: %s\n' "${missing[*]}" >&2
+    return 127
+  fi
+  release_pinned_tools
+}
+
+release_pinned_tools() {
+  # The checksum-pinned tools release jobs download into LOCAL_BIN_DIR, fetched here instead of minutes in.
+  ensure_detekt || return
+  ensure_ast_grep || return
+  ensure_pmd || return
+  ensure_bearer || return
+  ensure_bearer_rules || return
+  ensure_osv_scanner || return
+  ensure_grype || return
+  ensure_syft || return
+  ensure_hadolint || return
+  ensure_squawk || return
+  ensure_schemathesis || return
+  ensure_container_structure_test
 }
 
 job_architecture() {
@@ -1006,13 +1140,34 @@ job_diff_coverage() {
     args=(--base "$CHRONICLE_DIFF_BASE")
   fi
   bash "$ROOT_DIR/tests/quality/diff-coverage-selftest.sh" || return
-  # The fast group's own producers: jvm-smoke writes server JaCoCo, web writes chronicle-web lcov.
-  (cd "$ROOT_DIR" && scripts/diff-coverage.py "${args[@]}" --require chronicle-server=jacoco --require chronicle-web=lcov --require chronicle=jacoco --require .=cobertura)
+  python3 "$ROOT_DIR/tests/quality/test_diff_coverage_reports.py" || return
+  (cd "$ROOT_DIR" && scripts/diff-coverage.py "${args[@]}" --gate-reports)
+}
+
+run_coverage_job() {
+  local job="$1" directory="$ROOT_DIR/build/coverage/$1" source current status
+  shift
+  mkdir -p "$directory" || return $?
+  : > "$directory/source" || return $?
+  source="$(cd "$ROOT_DIR" && scripts/diff-coverage.py --coverage-source "$job")" || return $?
+  # A conditional invocation would disable errexit inside the producer.
+  "$@"
+  status=$?
+  [[ "$status" == 0 ]] || return "$status"
+  current="$(cd "$ROOT_DIR" && scripts/diff-coverage.py --coverage-source "$job")" || return $?
+  if [[ "$source" != "$current" ]]; then
+    log "coverage source changed during $job; rerun $job"
+    return 1
+  fi
+  printf '%s\n' "$source" > "$directory/source.new" && mv "$directory/source.new" "$directory/source"
 }
 
 job_duplication() {
   require_cmd python3
-  require_cmd pmd "put PMD $PMD_VERSION on PATH"
+  # The pinned PMD (job_pmd's): check-duplication.py runs `pmd cpd` from PATH.
+  require_jdk21
+  ensure_pmd || return
+  local PATH="$LOCAL_BIN_DIR/pmd-${PMD_VERSION}/bin:$PATH"
   local args=()
   if [[ "${CHRONICLE_DUPLICATION_UPDATE_BASELINE:-0}" == "1" ]]; then
     args=(--update-baseline)
@@ -1024,7 +1179,7 @@ job_duplication() {
 job_migration_lint() {
   require_cmd git
   require_cmd python3
-  require_cmd squawk "install squawk 2.67.0 and put it on PATH"
+  ensure_squawk || return
   local server_dir="$ROOT_DIR/chronicle-server" base file status=0 count=0
   base="${CHRONICLE_MIGRATION_BASE:-}"
   if [[ -n "$base" ]]; then
@@ -1055,7 +1210,7 @@ job_selfhost_python() {
     if python="$(command -v "python3.$minor")"; then break; fi
   done
   [[ -n "$python" ]] || { echo "selfhost-python requires a local Python 3.9–3.13" >&2; return 1; }
-  local coverage_dir="$ROOT_DIR/build/coverage"
+  local coverage_dir="$ROOT_DIR/build/coverage/selfhost-python"
   local CHRONICLE_TEST_TOOL_PYTHON
   CHRONICLE_TEST_TOOL_PYTHON="$(command -v python3)"
   export CHRONICLE_TEST_TOOL_PYTHON
@@ -1098,22 +1253,23 @@ job_contract_drift() {
 }
 
 job_web() {
-  require_cmd bun "install Bun 1.3.x"
-  ensure_ast_grep
+  require_bun
+  ensure_ast_grep || return $?
   # CHRONICLE_WEB_AUDIT=0: the dependency gate runs this job with no network after a separate
   # install, and runs bun-audit in its security step.
-  [[ "${CHRONICLE_WEB_AUDIT:-1}" == 0 ]] || run_job bun-audit
+  [[ "${CHRONICLE_WEB_AUDIT:-1}" == 0 ]] || run_job bun-audit || return $?
   log "web check"
-  (cd "$WEB_DIR" && bun run check)
+  (cd "$WEB_DIR" && bun run check) || return $?
   log "web modern tests"
   # Fixed startup zone: with TZ unset, Bun applies a test's later TZ assignment wrongly once another test deleted TZ.
-  (cd "$WEB_DIR" && TZ=UTC bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src/modern scripts)
+  (cd "$WEB_DIR" && TZ=UTC bun test --coverage --coverage-reporter=text --coverage-reporter=lcov \
+    --coverage-dir="$ROOT_DIR/build/coverage/web" src/modern scripts) || return $?
   log "k6 probe self-tests"
-  (cd "$ROOT_DIR" && bun test tests/security/k6-race-conditions.test.ts)
+  (cd "$ROOT_DIR" && bun test tests/security/k6-race-conditions.test.ts) || return $?
   log "OpenAPI type generation check"
-  (cd "$WEB_DIR" && bun run check:api-types)
+  (cd "$WEB_DIR" && bun run check:api-types) || return $?
   log "contract drift detection"
-  (cd "$WEB_DIR" && bun test src/modern/state/contract-drift.test.ts)
+  (cd "$WEB_DIR" && bun test src/modern/state/contract-drift.test.ts) || return $?
   log "web build"
   (cd "$WEB_DIR" && bun run build)
 }
@@ -1125,7 +1281,7 @@ job_web_e2e() {
 }
 
 job_api_probes() {
-  require_cmd schemathesis "install schemathesis 4.x"
+  ensure_schemathesis || return
   bash "$ROOT_DIR/tests/security/backend-api-probes.sh"
 }
 
@@ -1137,7 +1293,7 @@ job_selfhost_browser() {
 }
 
 job_web_a11y() {
-  require_cmd bun "install Bun 1.3.x"
+  require_bun
   local args=()
   # The theme-menu and mobile-nav scans need the signed-in shell, so a backend harness
   # (CHRONICLE_BACKEND_URL, see chronicle-web/README.md). Without one, scan every route that
@@ -1162,22 +1318,11 @@ job_web_a11y() {
 
 job_jvm_smoke() {
   require_jdk21
-  log "Gradle project listing"
-  gradle projects
-  log "OpenAPI spec validation"
-  gradle :chronicle-api:validateOpenApiSpec --build-cache
-  log "chronicle-api tests"
-  gradle :chronicle-api:test --build-cache
-  log "shared models and rhizome tests"
-  gradle :chronicle-models:test :rhizome:test :rhizome-client:test --build-cache
-  log "rhizome documentation archive"
-  gradle :rhizome:javadocJar --build-cache
-  log "chronicle-server tests"
-  gradle :chronicle-server:test --build-cache
-  log "JaCoCo report"
-  gradle :chronicle-server:jacocoTestReport --build-cache
-  log "server Checkstyle and SpotBugs, rhizome SpotBugs"
-  gradle :chronicle-server:check :rhizome:spotbugsMain --build-cache
+  log "Gradle projects, OpenAPI, JVM suites, JaCoCo, Checkstyle and SpotBugs"
+  gradle projects --build-cache --no-parallel --init-script "$ROOT_DIR/scripts/jvm-smoke.init.gradle" \
+    :chronicle-api:validateOpenApiSpec :chronicle-api:test \
+    :chronicle-models:test :rhizome:test :rhizome-client:test :rhizome:javadocJar \
+    :chronicle-server:test :chronicle-server:jacocoTestReport :chronicle-server:check :rhizome:spotbugsMain || return $?
   job_pit
 }
 
@@ -1201,30 +1346,56 @@ job_repo_automation() {
 }
 
 job_dead_code() {
-  require_cmd bun "install Bun 1.3.x"
+  require_bun
   (cd "$WEB_DIR" && bun run dead-code)
 }
 
-job_security_layers() {
+job_security_layers() (
   # SCA is owned by web/bun-audit, license by license-compliance; live fixtures have dedicated jobs.
-  local layer failed=()
+  local work work_parent layer index
+  local -a layers=() pids=() running=() failed=()
   # The sast and inventory layers run ast-grep from PATH; LOCAL_BIN_DIR is first on it.
-  ensure_ast_grep
+  ensure_ast_grep || return $?
+  # Source freshness checks exclude build directories, including fixtures placed under them.
+  work="$(mktemp -d "${TMPDIR:-/tmp}/chronicle-security-layers.XXXXXX")" || return $?
+  work_parent="${work%/*}"
+  trap 'trap "" INT TERM; wait; rm -rf -- "${work_parent:?}"/"${work##*/}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   for layer in sast secrets iac deploy auth injection crypto collection compliance; do
-    bash "$ROOT_DIR/tests/security/run-all-security.sh" "$layer" \
-      "${LOCAL_REPORT_DIR:-$ROOT_DIR/tests/security/reports}/$layer" || failed+=("$layer")
+    mkdir "$work/$layer" || return $?
+    # Bash cannot reset an inherited ignored signal. Deployment fixtures send real interrupts.
+    TMPDIR="$work/$layer" \
+    SEMGREP_SETTINGS_FILE="$work/$layer/settings.yml" SEMGREP_LOG_FILE="$work/$layer/semgrep.log" \
+    SEMGREP_VERSION_CACHE_PATH="$work/$layer/semgrep_version" \
+      /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(INT QUIT); exec { $ARGV[0] } @ARGV or die "exec: $!\n"' \
+        bash "$ROOT_DIR/tests/security/run-all-security.sh" "$layer" \
+        "${LOCAL_REPORT_DIR:-$ROOT_DIR/tests/security/reports}/$layer" >"$work/$layer.log" 2>&1 &
+    layers+=("$layer")
+    pids+=("$!")
+    mapfile -t running < <(jobs -pr)
+    while (( ${#running[@]} >= 3 )); do
+      # Bash retains each PID's status for the ordered waits below.
+      wait -n || :
+      mapfile -t running < <(jobs -pr)
+    done
+  done
+  for index in "${!pids[@]}"; do
+    wait "${pids[index]}" || failed+=("${layers[index]}")
+    cat "$work/${layers[index]}.log"
   done
   [[ ${#failed[@]} -eq 0 ]] || { log "security layers failed: ${failed[*]}"; return 1; }
-}
+)
 
 job_dependency_sbom() {
   require_jdk21
-  gradle :chronicle-server:cyclonedxBom
+  gradle --build-cache :chronicle-server:cyclonedxBom
 }
 
-# Inventory selfhost, including nested overlays and init scripts; docker/ and k8s/ are frozen.
+# Inventory the shipped backend Dockerfile and selfhost, including nested overlays and init scripts.
 deployment_files() {
   {
+    printf '%s\n' "$ROOT_DIR/docker/Dockerfile.backend"
     rg --files --hidden "$ROOT_DIR/selfhost" \
       -g 'Dockerfile*' -g '*.sh' -g chronicle -g 'docker-compose*.yml' -g 'docker-compose*.yaml' \
       -g '**/selfhost/overlays/*.yml' -g '**/selfhost/overlays/*.yaml'
@@ -1233,43 +1404,95 @@ deployment_files() {
 
 job_dockerfile_lint() {
   ensure_hadolint
-  local target
+  local target targets
+  targets="$(deployment_files)" || return $?
   while IFS= read -r target; do
     [[ "${target##*/}" == Dockerfile* ]] || continue
     # Named, because Hadolint looks for .hadolint.yaml in the working directory only.
     hadolint --config "$ROOT_DIR/.hadolint.yaml" "$target" || return $?
-  done < <(deployment_files)
+  done <<<"$targets"
 }
 
-job_iac_scan() {
-  prepare_checkov_runtime
+job_iac_scan() (
+  prepare_checkov_runtime || return $?
   require_cmd shellcheck
   require_cmd conftest
   # Scan every target and report all failures together, so one red file cannot hide the rest.
-  local target
-  local -a failed=()
+  local target targets work checkov_status=0 docker_failures shell_status=0 shell_output
+  local -a failed=() dockerfiles=() shell_files=() shell_failures=()
+  targets="$(deployment_files)" || return $?
+  work="$(gate_tool_temp -d)" || return $?
+  trap 'rm -rf -- "${ROOT_DIR:?}"/build/tool-downloads/"${work##*/}"' EXIT
   conftest verify --policy "$ROOT_DIR/tests/security/policies" || failed+=("conftest verify")
   while IFS= read -r target; do
     case "${target##*/}" in
       Dockerfile*)
-        checkov -f "$target" --framework dockerfile --quiet --skip-download || failed+=("$target") ;;
+        dockerfiles+=("$target") ;;
       *.sh|chronicle)
-        shellcheck -S warning "$target" || failed+=("$target") ;;
+        shell_files+=("$target") ;;
       *.yml|*.yaml)
+        # A parse error aborts Conftest's whole batch before it reports policy failures in other files.
         conftest test "$target" --policy "$ROOT_DIR/tests/security/policies" || failed+=("$target") ;;
     esac
-  done < <(deployment_files)
+  done <<<"$targets"
+  if (( ${#dockerfiles[@]} )); then
+    checkov -f "${dockerfiles[@]}" --framework dockerfile --quiet --skip-download \
+      -o cli -o json --output-file-path "console,$work/checkov.json" || checkov_status=$?
+    if docker_failures="$(python3 - "$work/checkov.json" "$checkov_status" "${dockerfiles[@]}" <<'PY'
+import json
+import sys
+
+path, status, *targets = sys.argv[1:]
+report = json.load(open(path, encoding="utf-8"))
+findings = report["results"]["failed_checks"]
+failed = {entry["file_path"] for entry in findings}
+if (report["check_type"] != "dockerfile" or status != str(int(bool(failed)))
+        or report["summary"]["resource_count"] != len(targets)
+        or report["summary"]["failed"] != len(findings) or failed.difference(targets)):
+    sys.exit("iac-scan: Checkov did not return complete per-file results")
+for target in targets:
+    if target in failed:
+        print(target)
+PY
+    )"; then
+      while IFS= read -r target; do
+        [[ -z "$target" ]] || failed+=("$target")
+      done <<<"$docker_failures"
+    else
+      printf 'iac-scan: Checkov could not attribute its results (exit %s)\n' "$checkov_status" >&2
+      failed+=("${dockerfiles[@]}")
+    fi
+  fi
+  if (( ${#shell_files[@]} )); then
+    shellcheck -S warning --format gcc "${shell_files[@]}" >"$work/shellcheck.log" || shell_status=$?
+    shell_output=$'\n'"$(<"$work/shellcheck.log")"
+    if (( shell_status == 1 )); then
+      for target in "${shell_files[@]}"; do
+        if [[ "$shell_output" == *$'\n'"$target":[0-9]* ]]; then
+          shell_failures+=("$target")
+        fi
+      done
+    fi
+    if (( shell_status == 0 || ${#shell_failures[@]} )); then
+      cat "$work/shellcheck.log"
+      failed+=("${shell_failures[@]}")
+    else
+      # A ShellCheck invocation error can prevent it from reporting individual file results.
+      for target in "${shell_files[@]}"; do
+        shellcheck -S warning "$target" || failed+=("$target")
+      done
+    fi
+  fi
   ((${#failed[@]} == 0)) && return 0
   printf 'iac-scan: %d target(s) failed:\n' "${#failed[@]}" >&2
   printf '  %s\n' "${failed[@]}" >&2
   return 1
-}
+)
 
 job_license_compliance() {
   require_jdk21
-  gradle :chronicle-server:checkLicense
-  bash "$ROOT_DIR/tests/security/run-all-security.sh" license \
-    "${LOCAL_REPORT_DIR:-$ROOT_DIR/tests/security/reports}/license"
+  CHRONICLE_LICENSE_COMPLIANCE=1 bash "$ROOT_DIR/tests/security/run-all-security.sh" license \
+    "${LOCAL_REPORT_DIR:-$ROOT_DIR/tests/security/reports}/license" || return $?
   run_job bun-audit
   # The allowlist that checkLicense reads must not admit a GPL-incompatible single license.
   python3 "$ROOT_DIR/tests/selfhost-py/test_license_allowlist.py"
@@ -1297,14 +1520,16 @@ job_upload_body_limit_edge() (
   build_selfhost_serving_image || return $?
   (cd "$ROOT_DIR/chronicle" && ./gradlew --no-daemon :app:testOpenDebugUnitTest --rerun \
     --tests '*CollectedRequestBatcherTest.maximumBodiesUseTheRealRetrofitBytesAndExportForCaddy') || return $?
-  gradle :chronicle-server:uploadBodyLimitEdgeTest
+  gradle --build-cache :chronicle-server:uploadBodyLimitEdgeTest
 )
 
 # The bytes the real Android client sends, captured by its unit tests, replayed into the server, its export and the web
 # survey page; the web invitation is produced first for the Android handoff consumer (EnrollmentHandoffUriTest).
 job_android_replay() (
+  require_cmd uv
+  require_cmd rustup
   require_cmd docker
-  require_cmd bun "install Bun 1.3.x"
+  require_bun
   require_jdk21
   local work
   mkdir -p "$ROOT_DIR/chronicle-server/build" || return $?
@@ -1314,11 +1539,18 @@ job_android_replay() (
   export CHRONICLE_ENROLLMENT_HANDOFF_FIXTURE="$work/enrollment-handoff.json"
   export CHRONICLE_ANDROID_ENROLL_DIR="$work/enroll" CHRONICLE_ANDROID_PILOT_UPLOAD_DIR="$work/pilot-upload"
   export CHRONICLE_ANDROID_IDENTITY_DIR="$work/identity" CHRONICLE_ANDROID_SURVEY_DIR="$work/survey"
+  bash "$ROOT_DIR/tests/research/prepare_android_replay.sh" "$work" || return $?
+  export CHRONICLE_ANDROID_REPLAY_PROBE="$ROOT_DIR/tests/research/replay_android_download.py"
+  export CHRONICLE_ANDROID_REPLAY_PYTHON="$work/downloader-env/bin/python"
+  export CHRONICLE_ANDROID_REPLAY_DOWNLOADER_SOURCE="$work/downloader"
+  export CHRONICLE_ANDROID_REPLAY_RUNTIME="$work/preprocess"
   (cd "$WEB_DIR" && bun test src/modern/routes/public-enrollment-page.test.tsx) || return $?
   (cd "$ROOT_DIR/chronicle" && ./gradlew --no-daemon :app:testOpenDebugUnitTest --rerun \
     --tests '*EnrollmentWireContractTest' --tests '*PilotUploadFixtureTest' --tests '*IdentityLabelUploadJourneyTest' \
     --tests '*SurveyReminderTapJourneyTest' --tests '*EnrollmentHandoffUriTest') || return $?
-  gradle :chronicle-server:androidReplayTest || return $?
+  (cd "$ROOT_DIR/chronicle-server" && \
+    CHRONICLE_TEST_HTTP_PORT="${CHRONICLE_TEST_HTTP_PORT:-$(free_ports 1)}" \
+    ./gradlew --no-daemon -PdevelopmentMode=true :androidReplayTest) || return $?
   (cd "$WEB_DIR" && bun test src/modern/app/android-survey-replay.test.tsx)
 )
 
@@ -1362,47 +1594,108 @@ job_container_structure() {
   require_cmd docker
   require_cmd python3
   ensure_container_structure_test
-  docker build -f "$ROOT_DIR/docker/Dockerfile.backend" -t chronicle-backend:test "$ROOT_DIR"
-  structure_test chronicle-backend:test "$ROOT_DIR/tests/container/backend.yaml"
+  local platform=linux/amd64
+  docker build --platform "$platform" -f "$ROOT_DIR/docker/Dockerfile.backend" -t chronicle-backend:test "$ROOT_DIR"
+  structure_test chronicle-backend:test "$ROOT_DIR/tests/container/backend.yaml" --platform "$platform"
   for component in frontend caddy backup; do
     local context="$ROOT_DIR" serving=()
     [[ "$component" != backup ]] || context="$ROOT_DIR/selfhost"
     [[ "$component" != caddy ]] || serving=(--build-context chronicle-selfhost-frontend:release=docker-image://chronicle-selfhost-frontend:test)
-    docker build -f "$ROOT_DIR/selfhost/Dockerfile.$component" "${serving[@]}" -t "chronicle-selfhost-$component:test" "$context"
+    docker build --platform "$platform" -f "$ROOT_DIR/selfhost/Dockerfile.$component" "${serving[@]}" -t "chronicle-selfhost-$component:test" "$context"
     if [[ "$component" == caddy ]]; then
       SELFHOST_CADDY_TEST_IMAGE="chronicle-selfhost-$component:test" \
         CADDY_BODY_TEST_LOG_DIR="$(report_path "$ROOT_DIR/tests/security/reports/caddy-body-limit" caddy-body-limit)" \
         python3 -s "$ROOT_DIR/tests/deployment/test_caddy_body_limit.py"
     fi
-    structure_test "chronicle-selfhost-$component:test" "$ROOT_DIR/tests/container/selfhost-$component.yaml"
+    structure_test "chronicle-selfhost-$component:test" "$ROOT_DIR/tests/container/selfhost-$component.yaml" --platform "$platform"
   done
 }
 
-# Release images exactly as publish-images.sh builds them: linux/amd64, from the committed HEAD through
-# chronicle_ops.images (same context, Dockerfile and gitlinks), then container-structure-test, the
-# SSH-server, listener and image-policy checks and the release trivy scan (vulnerabilities and
-# secrets). CHRONICLE_IMAGE_GATE_COMPONENTS picks the images (default: all); caddy brings frontend,
+# CHRONICLE_IMAGE_GATE_RELEASE builds all seven images exactly as publish-images.sh builds them.
+# Without a release name CHRONICLE_IMAGE_GATE_BASE selects images touched between that commit and
+# HEAD. CHRONICLE_IMAGE_GATE_COMPONENTS picks the images explicitly (default: all); caddy brings frontend,
 # whose output it serves. CHRONICLE_IMAGE_GATE_RUNTIME=1 also scans and checks the third-party runtime
 # images of the release inventory and, when every component was built, fails on a .trivyignore.yaml
 # entry that suppressed nothing in any image. CHRONICLE_IMAGE_GATE_SOURCE builds
 # another repository (the dependency gate runner's candidate) with this checkout's image inventory,
 # structure tests, SSH check and scanner: nothing from that repository runs on the host, only its
 # committed tree goes to the builds (which run inside BuildKit).
-job_image_gate() {
+job_image_gate() (
   require_cmd docker
   require_cmd python3
   require_cmd trivy
   ensure_container_structure_test
+  local release="${CHRONICLE_IMAGE_GATE_RELEASE:-}" base="${CHRONICLE_IMAGE_GATE_BASE:-}"
+  local source="${CHRONICLE_IMAGE_GATE_SOURCE:-$ROOT_DIR}"
   local requested=" ${CHRONICLE_IMAGE_GATE_COMPONENTS:-backend frontend caddy backup grafana fluentbit postgres} "
+  if [[ -n "$release" ]]; then
+    [[ "$release" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,110}$ ]] || {
+      printf '[local-ci] image-gate: invalid release build name\n' >&2
+      return 2
+    }
+    require_cmd jq
+  elif [[ -n "$base" ]]; then
+    local selected
+    if selected="$(python3 "$ROOT_DIR/scripts/dependency-gate-runner.py" --image-gate-base "$base" --image-gate-source "$source")"; then
+      requested=" ${selected:-none} "
+    else
+      log 'image-gate: cannot resolve development inputs, selecting all seven images'
+      requested=" backend frontend caddy backup grafana fluentbit postgres "
+    fi
+    log "image-gate: selected$requested"
+  fi
   [[ "$requested" != *" caddy "* || "$requested" == *" frontend "* ]] || requested+="frontend "
+  log 'image-gate: download Trivy databases'
   trivy image --quiet --download-db-only
   trivy image --quiet --download-java-db-only
-  local revision component context dockerfile tag config image_failed=0 extra source="${CHRONICLE_IMAGE_GATE_SOURCE:-$ROOT_DIR}"
+  local revision component context dockerfile tag config image_failed=0 extra
   local reports built=" "
   revision="$(git -C "$source" rev-parse HEAD)"
   # A fresh directory per run: a report left by an earlier run would hide a stale ignore entry.
   mkdir -p "$ROOT_DIR/build"
   reports="$(mktemp -d "$ROOT_DIR/build/image-gate-trivy-${revision:0:16}.XXXXXX")"
+  if [[ -n "$release" ]]; then
+    # shellcheck source=scripts/release-image-lib.sh
+    source "$ROOT_DIR/scripts/release-image-lib.sh"
+    local tree metadata id image_check_failures=() completed=()
+    local -A tags ids
+    tree="$(git -C "$source" rev-parse "$revision^{tree}")" || return
+    metadata="$(release_image_metadata_dir "$release" "$revision")"
+    for component in "${RELEASE_IMAGE_ORDER[@]}"; do
+      if [[ -n "${CHRONICLE_DEPENDENCY_DISK_FLOOR:-}" ]]; then
+        python3 "$ROOT_DIR/scripts/dependency-gate-runner.py" --check-disk || return 1
+      fi
+      log "image-gate: build $component"
+      tag="$(release_image_tag "$release" "$revision" "$component")"
+      if release_build_component "$ROOT_DIR" "$source" "$revision" "$release" "$tree" "$component" &&
+         id="$(release_image_id "$tag" "$metadata/$component.metadata.json" "$revision" "$tree" "$release")"; then
+        completed+=("$component")
+        tags[$component]=$tag
+        ids[$component]=$id
+        built+="$component "
+      else
+        image_check_failures+=("$tag: build or BuildKit metadata")
+      fi
+    done
+    release_gate_check() {
+      local component=$1 config
+      log "image-gate: check $component"
+      config="$ROOT_DIR/tests/container/selfhost-$component.yaml"
+      [[ "$component" != backend ]] || config="$ROOT_DIR/tests/container/backend.yaml"
+      if [[ -f "$config" ]]; then
+        image_check "${tags[$component]}" 'container structure' structure_test "${ids[$component]}" "$config" --platform linux/amd64
+      fi
+      release_check_image "$ROOT_DIR" "${tags[$component]}" "$component" "${ids[$component]}" "$reports"
+    }
+    log 'image-gate: check first-party images'
+    release_parallel_images "$reports" release_gate_check "${completed[@]}"
+    log 'image-gate: first-party checks complete'
+    if (( ${#image_check_failures[@]} )); then
+      printf '[local-ci] image-gate failed:\n' >&2
+      printf '  %s\n' "${image_check_failures[@]}" >&2
+      image_failed=1
+    fi
+  else
   # Component order of chronicle_ops.images.SOURCE_IMAGES puts frontend before caddy.
   while read -r component context dockerfile; do
     [[ "$requested" == *" $component "* ]] || continue
@@ -1439,6 +1732,7 @@ for image in SOURCE_IMAGES:
     print(image.component, context, os.path.relpath('selfhost/' + image.dockerfile, context))
 PY_IMAGE_GATE
   )
+  fi
   if [[ "${CHRONICLE_IMAGE_GATE_RUNTIME:-0}" == 1 ]]; then
     CHRONICLE_TRIVY_REPORT_DIR="$reports" bash "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" --inventory "$source/selfhost" || image_failed=1
     selfhost_python "$ROOT_DIR/scripts/check-runtime-images.py" --inventory "$source/selfhost" || image_failed=1
@@ -1449,7 +1743,7 @@ PY_IMAGE_GATE
     fi
   fi
   return "$image_failed"
-}
+)
 
 write_ci_smoke_files() {
   local env_file="$1"
@@ -1472,7 +1766,7 @@ write_ci_smoke_tls() {
   printf '%s' 'ci-hz-client' > "$secrets_dir/hazelcast_client_password"
   printf '%s' 'ci-metrics-password-not-for-production-32-bytes' > "$secrets_dir/chronicle_security_metrics_password"
   mkdir -p "$certs_dir/ca" "$certs_dir/server"
-  openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes -days 1 \
     -subj "/CN=Chronicle local smoke CA" \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
     -addext 'subjectKeyIdentifier=hash' \
@@ -1500,11 +1794,11 @@ DNS.1=postgres
 DNS.2=localhost
 IP.1=127.0.0.1
 EOF
-  openssl req -new -newkey rsa:2048 -nodes \
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes \
     -config "$certs_dir/server/server.cnf" \
     -keyout "$certs_dir/server/server.key" \
     -out "$certs_dir/server/server.csr" >/dev/null 2>&1
-  openssl x509 -req -days 1 \
+  openssl x509 -req -days 1 -sha384 \
     -in "$certs_dir/server/server.csr" \
     -CA "$certs_dir/ca/ca.crt" \
     -CAkey "$certs_dir/ca/ca.key" \
@@ -1570,7 +1864,7 @@ services:
       - "$certs_dir/server/server.crt:/etc/postgres-ssl-src/server.crt:ro"
       - "$certs_dir/server/server.key:/etc/postgres-ssl-src/server.key:ro"
       - "$certs_dir/ca/ca.crt:/etc/postgres-ssl-src/ca.crt:ro"
-      - ./postgres-ssl/pg_hba-ssl.conf:/data/db/pg_hba.conf:ro
+      - ./postgres-ssl/pg_hba-ssl.conf:/etc/postgres-ssl-src/pg_hba.conf:ro
   chronicle-backend:
     ports:
       - "${backend_port}:40320"
@@ -1767,7 +2061,7 @@ job_k6_benchmarks() {
 job_pit() {
   require_jdk21
   log "server PIT mutation tests"
-  gradle :chronicle-server:pitest
+  gradle --build-cache :chronicle-server:pitest
 }
 
 job_fuzz() {
@@ -1802,8 +2096,8 @@ PY
 
 job_parity() {
   require_jdk21
-  require_cmd bun "install Bun 1.3.x"
-  gradle :chronicle-server:test --tests "*ParityTest"
+  require_bun
+  gradle --build-cache :chronicle-server:test --tests "*ParityTest"
   (cd "$WEB_DIR" && bun install --frozen-lockfile --ignore-scripts && bun test src/modern/test/parity.test.ts)
 }
 
@@ -1839,7 +2133,8 @@ job_android_unit() {
     coverage_tasks+=(":${module##*/}:createDebugUnitTestCoverageReport")
   done
   (cd "$ROOT_DIR/chronicle" && ./gradlew -I "$ROOT_DIR/scripts/android-coverage.init.gradle" -I scripts/test-workmanager-runtime.gradle verifyWorkManagerRuntime testDebugUnitTest :app:testOpenDebugUnitTest :app:testResearchDebugUnitTest :app:testAmazonDebugUnitTest "${coverage_tasks[@]}" -Proborazzi.test.verify=true --no-daemon --build-cache) || android_status=1
-  return "$android_status"
+  [[ "$android_status" == 0 ]] || return "$android_status"
+  (cd "$ROOT_DIR" && python3 scripts/diff-coverage.py --snapshot-android)
 }
 
 job_android_instrumented() {
@@ -1847,7 +2142,7 @@ job_android_instrumented() {
   require_cmd adb "install Android platform-tools"
   # Debug and test packages only; the installed release app is never replaced or uninstalled.
   [[ "$(adb get-state 2>/dev/null)" == device ]] || { log "android-instrumented: no device attached (set ANDROID_SERIAL)"; return 2; }
-  (cd "$ROOT_DIR/chronicle" && ./gradlew connectedDebugAndroidTest --no-daemon) || return $?
+  (cd "$ROOT_DIR/chronicle" && ./gradlew connectedDebugAndroidTest --no-daemon --build-cache) || return $?
   "$ROOT_DIR/tests/check-android-upload-tls.sh"
 }
 
@@ -1877,43 +2172,48 @@ job_ios_verify() {
 }
 
 job_gitleaks() {
-  # Local twin of each repo's gitleaks.yml "Scan for secrets" workflow (full
-  # git-history scan). The private repos get no free Actions minutes, so this
-  # is the proof gate that actually runs. Known historical/false-positive
-  # fingerprints live in tests/security/gitleaks-ignore/<name>.gitleaksignore;
-  # only NEW findings fail the job.
+  # Scan the candidate's history, including every component pinned by its Git tree.
+  # Ignore fingerprints live in tests/security/gitleaks-ignore/<name>.gitleaksignore.
   require_cmd gitleaks "install gitleaks (brew install gitleaks)"
-  local repo name ignore toplevel failed=() unscanned=()
-  for repo in . chronicle chronicle-api chronicle-ios chronicle-models \
-    chronicle-server chronicle-web rhizome rhizome-client; do
-    name="$repo"
-    [[ "$repo" == "." ]] && name="chronicle-platform-root"
-    if [[ "$repo" == chronicle-ios && ! -e "$ROOT_DIR/$repo/.git" && \
-          "$(git config -f "$ROOT_DIR/.gitmodules" --get submodule.chronicle-ios.update)" == none ]]; then
-      log "gitleaks: chronicle-ios is outside the initialized module scope (update=none)"
-      continue
+  local root_revision
+  root_revision="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')" || return
+  {
+    printf '160000 commit %s\t.\0' "$root_revision"
+    git -C "$ROOT_DIR" ls-tree --full-tree -r -z "$root_revision"
+  } | {
+    local entry repo revision name ignore toplevel failed=() unscanned=()
+    while IFS=$'\t' read -r -d '' entry repo; do
+      [[ "$entry" == '160000 commit '* ]] || continue
+      revision="${entry##* }"
+      name="$repo"
+      [[ "$repo" == "." ]] && name="chronicle-platform-root"
+      ignore="$ROOT_DIR/tests/security/gitleaks-ignore/$name.gitleaksignore"
+      [[ -f "$ignore" ]] || ignore="/dev/null"
+      log "gitleaks: $name at $revision"
+      toplevel="$(git -C "$ROOT_DIR/$repo" rev-parse --show-toplevel 2>/dev/null || true)"
+      if [[ -z "$toplevel" || "$(cd "$toplevel" && pwd -P)" != "$(cd "$ROOT_DIR/$repo" && pwd -P)" ]]; then
+        printf '[local-ci] gitleaks: %s is not a git checkout\n' "$name" >&2
+        unscanned+=("$name")
+        continue
+      fi
+      if ! git -C "$ROOT_DIR/$repo" cat-file -e "$revision^{commit}" 2>/dev/null; then
+        printf '[local-ci] gitleaks: %s is missing pinned commit %s\n' "$name" "$revision" >&2
+        unscanned+=("$name")
+        continue
+      fi
+      if ! (cd "$ROOT_DIR/$repo" && \
+        gitleaks git --no-banner --redact --gitleaks-ignore-path "$ignore" --log-opts="$revision" . </dev/null); then
+        failed+=("$name")
+      fi
+    done
+    if ((${#failed[@]} > 0)); then
+      printf '[local-ci] gitleaks found leaks in: %s\n' "${failed[*]}" >&2
     fi
-    ignore="$ROOT_DIR/tests/security/gitleaks-ignore/$name.gitleaksignore"
-    [[ -f "$ignore" ]] || ignore="/dev/null"
-    log "gitleaks: $name"
-    toplevel="$(git -C "$ROOT_DIR/$repo" rev-parse --show-toplevel 2>/dev/null || true)"
-    if [[ -z "$toplevel" || "$(cd "$toplevel" && pwd -P)" != "$(cd "$ROOT_DIR/$repo" && pwd -P)" ]]; then
-      printf '[local-ci] gitleaks: %s is not a git checkout\n' "$name" >&2
-      unscanned+=("$name")
-      continue
+    if ((${#unscanned[@]} > 0)); then
+      printf '[local-ci] gitleaks could not scan: %s\n' "${unscanned[*]}" >&2
     fi
-    if ! (cd "$ROOT_DIR/$repo" && \
-      gitleaks git --no-banner --redact --gitleaks-ignore-path "$ignore" .); then
-      failed+=("$name")
-    fi
-  done
-  if ((${#failed[@]} > 0)); then
-    printf '[local-ci] gitleaks found leaks in: %s\n' "${failed[*]}" >&2
-  fi
-  if ((${#unscanned[@]} > 0)); then
-    printf '[local-ci] gitleaks could not scan: %s\n' "${unscanned[*]}" >&2
-  fi
-  ((${#failed[@]} + ${#unscanned[@]} == 0))
+    ((${#failed[@]} + ${#unscanned[@]} == 0))
+  }
 }
 
 job_depcheck_locks() {
@@ -2078,15 +2378,15 @@ job_fluent_bit_config() {
 }
 
 job_bun_audit() {
-  require_cmd bun "install Bun 1.3.x"
+  require_bun
   bash "$ROOT_DIR/tests/security/run-all-security.sh" sca \
     "${LOCAL_REPORT_DIR:-$ROOT_DIR/tests/security/reports}/sca"
 }
 
-job_detekt() {
-  ensure_detekt
-  ensure_ast_grep
-  local sarif_report all_sarif_report html_report android_sources fresh
+job_detekt() (
+  ensure_detekt || return $?
+  ensure_ast_grep || return $?
+  local sarif_report all_sarif_report html_report android_sources work
   android_sources="$(printf '%s,' "$ROOT_DIR"/chronicle/*/src)"
   sarif_report="$(report_path "$ROOT_DIR/detekt-results.sarif" "detekt-results.sarif")"
   all_sarif_report="$(report_path "$ROOT_DIR/detekt-all-results.sarif" "detekt-all-results.sarif")"
@@ -2094,20 +2394,33 @@ job_detekt() {
   local -a detekt=(java -jar "$LOCAL_BIN_DIR/detekt-cli-1.23.7-all.jar"
     --input "$ROOT_DIR/chronicle-server/src,$ROOT_DIR/chronicle-api/src,$ROOT_DIR/rhizome/src,${android_sources%,}"
     --base-path "$ROOT_DIR" --excludes '**/build/**,**/.gradle/**' --config "$ROOT_DIR/detekt.yml" --build-upon-default-config)
-  local status=0 filtered_status=0 all_status=0
-  "${detekt[@]}" --baseline "$ROOT_DIR/detekt-baseline.xml" --report "sarif:$sarif_report" --report "html:$html_report" || filtered_status=$?
+  local status=0 filtered_status=0 all_status=0 fresh_status=0 filtered_pid all_pid fresh_pid
+  work="$(gate_tool_temp -d)" || return $?
+  trap 'trap "" INT TERM; wait; rm -rf -- "${ROOT_DIR:?}"/build/tool-downloads/"${work##*/}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  export TMPDIR="$work"
+  "${detekt[@]}" --baseline "$ROOT_DIR/detekt-baseline.xml" --report "sarif:$sarif_report" \
+    --report "html:$html_report" >"$work/filtered.log" 2>&1 &
+  filtered_pid=$!
+  "${detekt[@]}" --report "sarif:$all_sarif_report" >"$work/all.log" 2>&1 &
+  all_pid=$!
+  # Detekt reads an existing --baseline before writing it, so the path must not exist yet.
+  "${detekt[@]}" --baseline "$work/baseline.xml" --create-baseline >/dev/null 2>"$work/fresh.log" &
+  fresh_pid=$!
+  wait "$filtered_pid" || filtered_status=$?
+  wait "$all_pid" || all_status=$?
+  wait "$fresh_pid" || fresh_status=$?
+  cat "$work/filtered.log" "$work/all.log" "$work/fresh.log"
   if [[ "$filtered_status" != 0 && "$filtered_status" != 2 ]]; then return "$filtered_status"; fi
-  "${detekt[@]}" --report "sarif:$all_sarif_report" || all_status=$?
   if [[ "$all_status" != 0 && "$all_status" != 2 ]]; then return "$all_status"; fi
   status="$filtered_status"
   # The ast-grep ensure_ast_grep resolved (LOCAL_BIN_DIR is first on PATH); the check refuses any other version.
   CHRONICLE_AST_GREP="$(command -v ast-grep)" python3 "$ROOT_DIR/scripts/check-detekt-waiver-source.py" \
     --all-sarif "$all_sarif_report" --filtered-sarif "$sarif_report" || status=1
   # A stale baseline entry would admit a new finding with the same signature, so it fails too.
-  # detekt reads an existing --baseline file before writing it, so the path must not exist yet.
-  fresh="$(gate_tool_temp -d)"
-  "${detekt[@]}" --baseline "$fresh/baseline.xml" --create-baseline >/dev/null || { rm -rf -- "$fresh"; return 1; }
-  python3 - "$ROOT_DIR/detekt-baseline.xml" "$fresh/baseline.xml" <<'PY' || status=$?
+  [[ "$fresh_status" == 0 ]] || return 1
+  python3 - "$ROOT_DIR/detekt-baseline.xml" "$work/baseline.xml" <<'PY' || status=$?
 import sys
 import xml.etree.ElementTree as ET
 committed, current = ({node.text for node in ET.parse(path).getroot().iter("ID")} for path in sys.argv[1:3])
@@ -2115,9 +2428,8 @@ for entry in sorted(committed - current):
     print(f"STALE detekt-baseline.xml entry: {entry}")
 sys.exit(1 if committed - current else 0)
 PY
-  rm -rf -- "$fresh"
   return "$status"
-}
+)
 
 job_gate_tools() {
   # The dependency gate runner's tools step: every checksum-pinned tool the security and web jobs
@@ -2131,6 +2443,8 @@ job_gate_tools() {
   ensure_osv_scanner
   ensure_grype
   ensure_syft
+  ensure_squawk
+  ensure_schemathesis
   "$LOCAL_BIN_DIR/grype" db update
 }
 
@@ -2143,21 +2457,39 @@ job_pmd() {
     -f text
 }
 
-job_bearer() {
-  ensure_bearer
-  ensure_bearer_rules
-  local sarif_report all_report no_waivers status=0 all_status=0
+job_bearer() (
+  ensure_bearer || return $?
+  ensure_bearer_rules || return $?
+  local sarif_report all_report work rules filtered_pid all_pid status=0 all_status=0
   sarif_report="$(report_path "$ROOT_DIR/bearer-results.sarif" "bearer-results.sarif")"
   all_report="$(report_path "$ROOT_DIR/build/bearer-all-findings.json" "bearer-all-findings.json")"
-  ensure_dir "$(dirname "$all_report")"
+  ensure_dir "$(dirname "$all_report")" || return $?
+  rules="$(bearer_rules_dir)" || return $?
+  work="$(gate_tool_temp -d)" || return $?
+  trap 'trap "" INT TERM; wait; rm -rf -- "${ROOT_DIR:?}"/build/tool-downloads/"${work##*/}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # Bearer's detection cache key omits the ignore file, so concurrent scans need separate temp directories.
+  mkdir "$work/waived" "$work/unwaived" || return $?
+  printf '{}\n' >"$work/no-waivers.json" || return $?
   # The rules are the pinned bearer-rules release (ensure_bearer_rules), so neither scan makes a network call:
   # with default rules and the version check both off, bearer skips its version API and the GitHub lookup.
-  BEARER_SCANNER=sast \
+  TMPDIR="$work/waived" BEARER_SCANNER=sast \
     BEARER_FORMAT=sarif \
     BEARER_OUTPUT="$sarif_report" \
     BEARER_HIDE_PROGRESS_BAR=true \
     BEARER_DISABLE_VERSION_CHECK=true \
-    bearer scan "$ROOT_DIR" --disable-default-rules --external-rule-dir "$(bearer_rules_dir)" || status=$?
+    bearer scan "$ROOT_DIR" --disable-default-rules --external-rule-dir "$rules" >"$work/filtered.log" 2>&1 &
+  filtered_pid=$!
+  # Waivers follow finding positions. Scan without them too so the checker can compare the reviewed statements.
+  TMPDIR="$work/unwaived" BEARER_SCANNER=sast BEARER_HIDE_PROGRESS_BAR=true BEARER_DISABLE_VERSION_CHECK=true \
+    bearer scan "$ROOT_DIR" \
+    --disable-default-rules --external-rule-dir "$rules" \
+    --ignore-file "$work/no-waivers.json" --format json --output "$all_report" --exit-code 0 >"$work/all.log" 2>&1 &
+  all_pid=$!
+  wait "$filtered_pid" || status=$?
+  wait "$all_pid" || all_status=$?
+  cat "$work/filtered.log" "$work/all.log"
   # 1 is a scan that found something bearer.ignore does not waive; any other status is a scan that did not finish.
   if [[ "$status" != 0 && "$status" != 1 ]]; then return "$status"; fi
   python3 - "$sarif_report" <<'PY' || return
@@ -2172,19 +2504,10 @@ for run in doc.get("runs", []):
         run["results"] = []
 path.write_text(json.dumps(doc, indent=2) + "\n")
 PY
-  # bearer.ignore waives a finding by its position among the findings of its file, so a flagged statement
-  # added above a waived one takes over its waiver. The second scan applies no waiver, and the check
-  # compares what each waiver covers now with the statement recorded when it was reviewed.
-  no_waivers="$(gate_tool_temp)"
-  printf '{}\n' >"$no_waivers"
-  BEARER_SCANNER=sast BEARER_HIDE_PROGRESS_BAR=true BEARER_DISABLE_VERSION_CHECK=true bearer scan "$ROOT_DIR" \
-    --disable-default-rules --external-rule-dir "$(bearer_rules_dir)" \
-    --ignore-file "$no_waivers" --format json --output "$all_report" --exit-code 0 || all_status=$?
-  rm -f -- "$no_waivers"
   if [[ "$all_status" != 0 ]]; then return "$all_status"; fi
   python3 "$ROOT_DIR/scripts/check-bearer-waivers.py" --findings "$all_report" || status=1
   return "$status"
-}
+)
 
 job_osv() {
   ensure_osv_scanner
@@ -2214,6 +2537,7 @@ job_osv() {
 }
 
 job_grype() {
+  python3 "$ROOT_DIR/tests/quality/test_scanner_exceptions.py" || return $?
   ensure_grype
   local fail_on="${GRYPE_FAIL_ON-high}"
   local sarif_report
@@ -2252,7 +2576,7 @@ job_linkml_ssot() {
 }
 
 job_web_mutation() {
-  require_cmd bun "install Bun 1.3.x"
+  require_bun
   (cd "$WEB_DIR" && bun run test:mutate)
 }
 
@@ -2262,7 +2586,7 @@ run_job() {
     [[ "$completed" != "$1" ]] || return 0
   done
   case "$1" in
-    fast|security|containers|all) ;;
+    fast|security|containers|all|release) ;;
     *)
       if [[ "${CHRONICLE_LOCAL_CI_KEEP_GOING:-0}" == "1" ]]; then
         local status
@@ -2298,10 +2622,76 @@ run_job_group() {
   done
 }
 
+expand_job_group() {
+  local job
+  local -a members
+  read -r -a members <<<"$(job_group_members "$1")"
+  for job in "${members[@]}"; do
+    case "$job" in
+      fast|security|containers|all) expand_job_group "$job" ;;
+      *) printf '%s\n' "$job" ;;
+    esac
+  done
+}
+
+release_job_names() {
+  {
+    local job
+    for job in "${release_stage0_jobs[@]}"; do printf '%s\n' "$job"; done
+    expand_job_group release
+  } | awk '!seen[$0]++'
+}
+
+print_release_summary() {
+  local index
+  printf '\n%-26s %-12s %s\n' 'Job' 'Status' 'Wall time'
+  for index in "${!release_names[@]}"; do
+    printf '%-26s %-12s %ss\n' "${release_names[index]}" \
+      "${release_statuses[index]:-did not run}" "${release_times[index]:-0}"
+  done
+}
+
+run_release() (
+  local index job started status resolved result=0 stage0
+  # shellcheck disable=SC2034 # print_release_summary reads these arrays.
+  local -a release_names=() release_statuses=() release_times=()
+  resolved="$(release_job_names)" || return $?
+  [[ -n "$resolved" ]] || { log "release job list is empty"; return 2; }
+  mapfile -t release_names <<<"$resolved"
+  stage0="$(for job in "${release_stage0_jobs[@]}"; do printf '%s\n' "$job"; done | awk '!seen[$0]++' | grep -c .)" || true
+  trap 'print_release_summary; exit 130' INT
+  trap 'print_release_summary; exit 143' TERM
+  for index in "${!release_names[@]}"; do
+    job="${release_names[index]}"
+    started="$SECONDS"
+    status=0
+    log "release job: $job"
+    set +e
+    (set -e; CHRONICLE_LOCAL_CI_KEEP_GOING=0 run_job "$job")
+    status=$?
+    set -e
+    release_times[index]=$((SECONDS - started))
+    case "$status" in
+      0) release_statuses[index]=passed ;;
+      126|127) release_statuses[index]='did not run'; result=1 ;;
+      *) release_statuses[index]=failed; result=1 ;;
+    esac
+    completed_jobs+=("$job")
+    if [[ "$result" != 0 && "$index" -lt "$stage0" && "$index" -eq $((stage0 - 1)) ]]; then
+      log "release stage 0 failed; the remaining release jobs did not start" >&2
+      break
+    fi
+  done
+  print_release_summary
+  return "$result"
+)
+
 dispatch_job() {
   case "$1" in
     preflight) job_preflight ;;
     engineering) job_engineering ;;
+    unit-fast) job_unit_fast ;;
+    release-tools) job_release_tools ;;
     architecture) job_architecture ;;
     migration-safety) job_migration_safety ;;
     selfhost-restore) job_selfhost_restore ;;
@@ -2309,19 +2699,19 @@ dispatch_job() {
     diff-coverage) job_diff_coverage ;;
     duplication) job_duplication ;;
     migration-lint) job_migration_lint ;;
-    web) job_web ;;
+    web) run_coverage_job web job_web ;;
     web-a11y) job_web_a11y ;;
     web-e2e) job_web_e2e ;;
     api-probes) job_api_probes ;;
     selfhost-browser) job_selfhost_browser ;;
     k6-benchmarks) job_k6_benchmarks ;;
-    jvm-smoke) job_jvm_smoke ;;
+    jvm-smoke) run_coverage_job jvm-smoke job_jvm_smoke ;;
     repo-automation) job_repo_automation ;;
     linkml-ssot) job_linkml_ssot ;;
     dead-code) job_dead_code ;;
     security-layers) job_security_layers ;;
     dependency-sbom) job_dependency_sbom ;;
-    selfhost-python) job_selfhost_python ;;
+    selfhost-python) run_coverage_job selfhost-python job_selfhost_python ;;
     selfhost) job_selfhost ;;
     dockerfile-lint) job_dockerfile_lint ;;
     iac-scan) job_iac_scan ;;
@@ -2336,7 +2726,7 @@ dispatch_job() {
     pit) job_pit ;;
     fuzz) job_fuzz ;;
     parity) job_parity ;;
-    android-unit) job_android_unit ;;
+    android-unit) run_coverage_job android-unit job_android_unit ;;
     android-instrumented) job_android_instrumented ;;
     ios-verify) job_ios_verify ;;
     gitleaks) job_gitleaks ;;
@@ -2355,6 +2745,7 @@ dispatch_job() {
     gate-tools) job_gate_tools ;;
     web-mutation) job_web_mutation ;;
     fast|security|containers|all) run_job_group "$1" ;;
+    release) run_release ;;
     -h|--help|help) usage ;;
     *) printf '[local-ci] unknown job: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
   esac

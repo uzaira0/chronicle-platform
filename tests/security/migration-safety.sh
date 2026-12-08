@@ -81,6 +81,23 @@ for sql in \
 done
 printf '%s\n' "DELETE FROM fixture_1 WHERE note = '-- /* text */';" > "$DANGEROUS"
 assert_gate pass 'comment syntax inside SQL string' '^PASS additive-only \(b\)$'
+cat > "$DANGEROUS" <<'SQL'
+DO $$ BEGIN
+    RAISE EXCEPTION 'wrong index' USING HINT = 'Inspect it, then '
+        || 'DROP INDEX CONCURRENTLY fixture_idx and retry.';
+END $$;
+SQL
+assert_gate pass 'operator SQL example in a literal exception hint' '^PASS additive-only \(b\)$'
+cat >> "$DANGEROUS" <<'SQL'
+DO $$ BEGIN EXECUTE 'DROP INDEX fixture_idx'; END $$;
+SQL
+assert_gate fail 'dynamic DROP INDEX remains subject to approval' '^FAIL additive-only: .*V12__destructive.sql:5: DROP INDEX$'
+cat > "$DANGEROUS" <<'SQL'
+DO $$ BEGIN
+    RAISE EXCEPTION 'wrong index' USING HINT = report_query('DROP INDEX fixture_idx');
+END $$;
+SQL
+assert_gate fail 'SQL passed to a function inside a hint remains checked' '^FAIL additive-only: .*V12__destructive.sql:2: DROP INDEX$'
 rm "$DANGEROUS"
 
 printf 'CREATE TABLE backfill (id INTEGER);\n' > "$MIGRATIONS/V3__backfill.sql"

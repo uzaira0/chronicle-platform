@@ -30,10 +30,13 @@ job_bearer
 '''
 # Records the arguments and the version-check setting of every call, and writes an empty SARIF report
 # for the call that asks for one through BEARER_OUTPUT.
-END_OF_CALL = '--end-of-call--'
 FAKE_BEARER = '''#!/bin/sh
-{ printf '%s\\n' "$@"; printf '%s\\n' ''' + END_OF_CALL + '''; } >> "$FAKE_BEARER_ARGS"
-printf '%s\\n' "${BEARER_DISABLE_VERSION_CHECK:-unset}" >> "$FAKE_BEARER_VERSION_CHECK"
+case " $* " in
+  *' --ignore-file '*) scan=unwaived ;;
+  *) scan=waived ;;
+esac
+printf '%s\\n' "$@" > "$FAKE_BEARER_ARGS.$scan"
+printf '%s\\n' "${BEARER_DISABLE_VERSION_CHECK:-unset}" >> "$FAKE_BEARER_VERSION_CHECK.$scan"
 if [ -n "${BEARER_OUTPUT:-}" ]; then echo '{"runs": [{"results": null}]}' > "$BEARER_OUTPUT"; fi
 '''
 
@@ -61,14 +64,15 @@ class BearerRulesTests(unittest.TestCase):
             result = subprocess.run(['bash', '-s', str(ROOT / 'scripts/local-ci.sh')], input=DRIVER,
                                     capture_output=True, text=True, timeout=120, check=False, env=environment)
             self.assertEqual(0, result.returncode, result.stderr)
-            calls = [call.strip().split('\n') for call in files['args'].read_text().split(END_OF_CALL) if call.strip()]
+            scans = ('waived', 'unwaived')
+            calls = [files['args'].with_suffix(f'.{scan}').read_text().splitlines() for scan in scans]
             rules = base / 'bin' / f'bearer-rules-{version}'
-            self.assertEqual(2, len(calls), calls)
             for args in calls:
                 self.assertIn('--disable-default-rules', args)
                 self.assertEqual(str(rules), args[args.index('--external-rule-dir') + 1])
-            self.assertEqual(['--ignore-file' in args for args in calls], [False, True], 'the second scan applies no waiver')
-            self.assertEqual(['true', 'true'], files['version-check'].read_text().split())
+            self.assertEqual([False, True], ['--ignore-file' in args for args in calls], 'only the unwaived scan sets an ignore file')
+            for scan in scans:
+                self.assertEqual(['true'], files['version-check'].with_suffix(f'.{scan}').read_text().splitlines())
             # Every language archive of the pinned release, each checked against its committed digest.
             self.assertEqual(sorted(f'https://github.com/Bearer/bearer-rules/releases/download/{version}/{language}.tar.gz'
                                     for language in digests), sorted(files['downloads'].read_text().split()))

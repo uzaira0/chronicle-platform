@@ -71,6 +71,32 @@ class TestEntrypointsTest(unittest.TestCase):
             (nested.parent / "__init__.py").write_text("")
             self.assertEqual({path}, checker(root, [node]))
 
+    def test_unittest_batches_claim_only_the_selected_modules(self):
+        functions = CHECK.layers.function_inventory(CHECK.layers.shell_nodes(ROOT / "scripts/local-ci.sh"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            ci = root / "scripts/local-ci.sh"
+            ci.parent.mkdir()
+            tests = {}
+            for part in ("quality", "security"):
+                for speed in ("fast", "slow"):
+                    path = root / "tests" / part / f"test_{speed}.py"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+                    tests[part, speed] = path
+            contents = '\n'.join((
+                'slow_unit_tests=(quality/test_slow # comment\nsecurity/test_slow)',
+                functions['unit_test_modules']['text'], functions['run_unit_tests']['text'],
+                'run_unit_tests quality fast', 'run_unit_tests security slow',
+            ))
+            ci.write_text(contents)
+            nodes = CHECK.layers.shell_nodes(ci, ("command",))
+            self.assertEqual({tests['quality', 'slow'], tests['security', 'fast']},
+                             CHECK.script_test_coverage(root, nodes))
+            ci.write_text(contents.replace('python3 -m unittest', ':'))
+            self.assertEqual(set(tests.values()),
+                             CHECK.script_test_coverage(root, CHECK.layers.shell_nodes(ci, ("command",))))
+
     def test_load_loop_globs_cover_imported_helpers_without_hiding_unselected_modules(self):
         scratch = ROOT / "build/operator-test-runs"
         scratch.mkdir(parents=True, exist_ok=True)

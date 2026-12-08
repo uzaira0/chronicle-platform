@@ -169,7 +169,7 @@
   "rule": "python_lang_os_command_injection",
   "file": "scripts/diff-coverage.py",
   "above": [
-   "import xml.etree.ElementTree as ET",
+   "}",
    "def git(repo, *arguments, required=True):"
   ],
   "statement": [
@@ -180,8 +180,8 @@
   "rule": "python_lang_os_command_injection",
   "file": "scripts/diff-coverage.py",
   "above": [
-   "command += [\"--exclude\", *(str(repo / p) for p in exclusions)]",
-   "print(f\"[diff-coverage] {repo}: base={base}, {len(reports)} report(s)\", flush=True)"
+   "for report in reports:",
+   "print(f\"[diff-coverage] using {Path(report).relative_to(root)}\", flush=True)"
   ],
   "statement": [
    "failed = subprocess.run(command, cwd=repo).returncode != 0 or failed"

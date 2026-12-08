@@ -29,6 +29,12 @@ def run_web_bun_audit(directory, audit_json='{}', audit_status=0):
     guardrail.chmod(0o755)
     (fixture / 'chronicle-web').mkdir()
     (fixture / 'chronicle-web/package.json').write_text('{}')
+    (fixture / 'scripts').mkdir()
+    coverage_source = fixture / 'scripts/diff-coverage.py'
+    coverage_source.write_text('#!/bin/sh\n'
+                               '[ "$#" = 2 ] && [ "$1" = --coverage-source ] && [ "$2" = web ] || exit 2\n'
+                               'printf "%s\\n" fixture-revision\n')
+    coverage_source.chmod(0o755)
     (fixture / 'audit.json').write_text(audit_json)
     bun = fixture / 'bun'
     bun.write_text('#!/bin/bash\necho "bun $*" >>"$SCA_CALLS"\n[ "$1" = audit ] || { printf "{}\\n"; exit 0; }\n'
@@ -65,8 +71,11 @@ class GateEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = run_web_bun_audit(directory)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            coverage = Path(directory) / 'build/coverage/web'
+            self.assertEqual('fixture-revision\n', (coverage / 'source').read_text())
             events = (Path(directory) / 'calls.log').read_text().splitlines()
-            self.assertIn('bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src/modern scripts', events)
+            self.assertIn('bun test --coverage --coverage-reporter=text --coverage-reporter=lcov '
+                          f'--coverage-dir={coverage} src/modern scripts', events)
             self.assertIn('bun test src/modern/state/contract-drift.test.ts', events)
             self.assertEqual(['guardrails', 'bun install --frozen-lockfile --ignore-scripts', 'bun audit --audit-level=high --json'],
                              [event for event in events if event == 'guardrails' or event.startswith(('bun install', 'bun audit'))])
@@ -105,17 +114,18 @@ class GateEvidenceTests(unittest.TestCase):
             runner, ci, smoke = (fixture / name for name in ('runner.sh', 'ci.sh', 'smoke.sh'))
             smoke.write_text('')
             runner.write_text('run_security_layer_first() { :; }\nrun_security_layer_second() { :; }\n')
-            for layers, dispatched, grouped, expected in (
-                    ('first second', True, True, 0), ('first', True, True, 1),
-                    ('first second', False, True, 1), ('first second missing', True, True, 1),
-                    ('first second', True, False, 1)):
-                with self.subTest(layers=layers, dispatched=dispatched, grouped=grouped):
+            for layers, dispatched, grouped, launcher, expected in (
+                    ('first second', True, True, '', 0), ('first', True, True, '', 1),
+                    ('first second', False, True, '', 1), ('first second missing', True, True, '', 1),
+                    ('first second', True, False, '', 1),
+                    ('first second', True, True, "/usr/bin/perl -e 'exit 0' ", 1)):
+                with self.subTest(layers=layers, dispatched=dispatched, grouped=grouped, launcher=launcher):
                     ci.write_text('fast_jobs=()\nsecurity_jobs=()\ncontainers_jobs=(entry)\n'
                                   'run_job() { dispatch_job "$1"; }\n'
                                   'job_empty() { :; }\njob_entry() { run_job '
                                   + ('layer-scan' if grouped else 'empty') + '; }\n'
                                   'job_layers() {\nfor layer in ' + layers + '; do\n'
-                                  'bash "$ROOT_DIR/tests/security/run-all-security.sh" "$layer" reports\ndone\n}\n'
+                                  f'{launcher}bash "$ROOT_DIR/tests/security/run-all-security.sh" "$layer" reports\ndone\n}}\n'
                                   'dispatch_job() { case "$1" in\nentry) job_entry ;;\nempty) job_empty ;;\nlayer-scan) '
                                   + ('job_layers' if dispatched else ':') + ' ;;\nesac\n}\n')
                     self.assert_layer_coverage(runner, ci, smoke, expected)
@@ -147,7 +157,10 @@ class GateEvidenceTests(unittest.TestCase):
             tool = fixture / 'checkov'
             tool.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >>"$IAC_CALLS"\n'
                             '[[ "$*" != *--soft-fail* ]] || exit 91\n'
-                            '[[ "$*" != *dockerfile* ]] || exit "$DOCKERFILE_STATUS"\n')
+                            '[[ "$DOCKERFILE_STATUS" == 0 ]] || exit "$DOCKERFILE_STATUS"\n'
+                            'output="${!#}"\n'
+                            'printf \'%s\\n\' \'{"check_type":"dockerfile","results":{"failed_checks":[]},'
+                            '"summary":{"resource_count":1,"failed":0}}\' >"${output#console,}"\n')
             tool.chmod(0o755)
             script = ('source "$1"\nROOT_DIR="$2"\n'
                       'deployment_files() { printf "%s\\n" "$ROOT_DIR/Dockerfile"; }\n'
@@ -165,7 +178,8 @@ class GateEvidenceTests(unittest.TestCase):
                         # A failed target never passes; the job reports every failed target, then exits 1.
                         self.assertEqual(1 if dockerfile else 0, result.returncode, result.stdout + result.stderr)
                         scans = calls.read_text().splitlines()
-                        self.assertIn('--framework dockerfile --quiet --skip-download', scans[1])
+                        self.assertEqual(len(scans), 1)
+                        self.assertIn('--framework dockerfile --quiet --skip-download', scans[0])
 
     def test_server_secret_exception_allows_only_the_exact_fixture(self):
         with tempfile.TemporaryDirectory() as directory:

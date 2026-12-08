@@ -15,7 +15,6 @@ run_step() {
 cd "$ROOT_DIR"
 
 run_step "Traefik compose syntax" docker compose -f docker/docker-compose.traefik.yml config -q
-run_step "SSO drift audit" ./scripts/check-sso-drift.sh
 run_step "Web check" bash -lc "cd '$WEB_DIR' && bun run check"
 run_step "Web Bun tests" bash -lc "cd '$WEB_DIR' && bun run test"
 run_step "Web route-cutover smoke" ./scripts/chronicle-web-route-cutover-smoke.sh

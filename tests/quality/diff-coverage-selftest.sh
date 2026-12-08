@@ -87,6 +87,18 @@ report 1
 "$ROOT_DIR/scripts/diff-coverage.py" --base "$BASE" --require .=lcov > result.log 2>&1 || { cat result.log >&2; exit 1; }
 printf 'PASS: Playwright helpers under e2e/ are test code\n'
 
+cp "$ROOT_DIR/chronicle-web/.diff-coverage-waivers" .diff-coverage-waivers
+mkdir -p lint/i18n/cases
+printf 'export const fixture = <span>Example</span>;\n' > lint/i18n/cases/coverage-fixture.tsx
+printf 'export default {};\n' > playwright.coverage-fixture.config.ts
+report 1
+"$ROOT_DIR/scripts/diff-coverage.py" --base "$BASE" --require .=lcov > result.log 2>&1 || { cat result.log >&2; exit 1; }
+printf 'PASS: Web lint fixtures and Playwright configs use their own gates\n'
+printf 'export const application = 1;\n' > src/coverage-fixture.ts
+report 1
+expect_failure 'new Web application source still requires coverage' 'changed source src/coverage-fixture.ts is absent'
+rm .diff-coverage-waivers lint/i18n/cases/coverage-fixture.tsx playwright.coverage-fixture.config.ts src/coverage-fixture.ts
+
 git add -A && git -c user.name=QualitySelftest -c user.email=quality-selftest@example.invalid commit --quiet -m modules
 rm -f coverage/lcov.info
 jacoco() { # module, class: one covered line 2 in package p

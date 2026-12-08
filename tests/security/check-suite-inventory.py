@@ -25,6 +25,19 @@ def reachable_commands(path, entry_points, jobs):
             None in reached and not any(layers.contains(function, node) for function in functions.values())]
 
 
+def command_words(statement):
+    """The words of a statement's command line: its first line, extended by the following lines
+    while a quoted string is still open (a message spanning lines). A here-document body or a
+    second command after the line is not read."""
+    lines = statement.splitlines() or ['']
+    for end in range(1, len(lines) + 1):
+        try:
+            return shlex.split('\n'.join(lines[:end]))
+        except ValueError:
+            continue
+    raise ValueError(f'unbalanced quoting in: {lines[0]}')
+
+
 def gate_commands(root):
     ci = root / 'scripts/local-ci.sh'
     nodes = layers.shell_nodes(ci)
@@ -35,11 +48,11 @@ def gate_commands(root):
         if match:
             selected.update(job for job in shlex.split(match[1]) if job in jobs)
     release = root / 'tests/smoke/selfhost-release-smoke.sh'
-    commands = reachable_commands(release, [None], {})
+    commands = reachable_commands(release, layers.smoke_entry_points(release), {})
     for node in commands:
         if '/scripts/local-ci.sh' not in node['text']:
             continue
-        args = shlex.split(node['text'].replace('\\\n', '').splitlines()[0])
+        args = command_words(node['text'].replace('\\\n', ''))
         for index, arg in enumerate(args[:-1]):
             if arg.endswith('/scripts/local-ci.sh'):
                 selected.add(args[index + 1])
@@ -55,10 +68,9 @@ def script_invocations(root):
         node = pending.pop()
         statement = node['text'].replace('\\\n', '')
         commands.append(node)
-        invocation = statement.splitlines()[0]
-        if '.sh' not in invocation or statement.startswith('for '):
+        if '.sh' not in statement.splitlines()[0] or statement.startswith('for '):
             continue
-        for arg in shlex.split(invocation):
+        for arg in command_words(statement):
             resolved = arg.replace('${ROOT_DIR}', str(root)).replace('$ROOT_DIR', str(root))
             path = Path(resolved)
             if path.suffix == '.sh' and path.is_file() and path not in visited:
@@ -167,6 +179,26 @@ def parser_corpora(root, commands):
     return missing
 
 
+def batched_unit_tests(root, nodes):
+    ci = root / 'scripts/local-ci.sh'
+    commands = {tuple(command_words(node['text'].replace('\\\n', ''))) for node in nodes
+                if node['file'] == str(ci) and re.match(r'^(?:run_unit_tests\s|unit_test_modules\s|PYTHONPATH=)',
+                                                      node['text'])}
+    dispatch = ('PYTHONPATH=$ROOT_DIR/tests/$1${PYTHONPATH:+:$PYTHONPATH}',
+                'python3', '-m', 'unittest', '${modules[@]}')
+    if dispatch not in commands or ('unit_test_modules', '$1', '$2') not in commands:
+        return set()
+    for node in layers.shell_nodes(ci, ('variable_assignment',)):
+        assignment = re.fullmatch(r'slow_unit_tests=\((.*)\)', node['text'], re.S)
+        if assignment:
+            slow = set(shlex.split(assignment[1].replace('\\\n', ''), comments=True))
+            break
+    else:
+        return set()
+    return {path for part in ('quality', 'security') for path in (root / 'tests' / part).glob('test_*.py')
+            if ('run_unit_tests', part, 'slow' if f'{part}/{path.stem}' in slow else 'fast') in commands}
+
+
 def script_test_coverage(root, nodes):
     candidates = {path for directory in ("tests", "scripts", "chronicle/scripts")
                   for path in (root / directory).rglob("test*.py")
@@ -175,7 +207,7 @@ def script_test_coverage(root, nodes):
                       for path in (root / directory).rglob("*")
                       if path.name.endswith((".test.ts", ".test.tsx")) and "fixtures" not in path.relative_to(root).parts)
     candidates.update((root / "chronicle/scripts").glob("test*.gradle"))
-    owned, sources = set(), {}
+    owned, sources = batched_unit_tests(root, nodes), {}
 
     def expand(value, cwd):
         value = value.replace("${ROOT_DIR}", str(root)).replace("$ROOT_DIR", str(root))

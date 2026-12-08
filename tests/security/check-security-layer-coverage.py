@@ -4,11 +4,14 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import shlex
 import subprocess
 import sys
 
 GATE_GROUPS = ('fast', 'security', 'containers')
+SIGNAL_RESET = ('/usr/bin/perl', '-e',
+                r'$SIG{$_} = "DEFAULT" for qw(INT QUIT); exec { $ARGV[0] } @ARGV or die "exec: $!\n"')
 
 
 def shell_nodes(path, kinds=('function_definition', 'command', 'for_statement',
@@ -51,9 +54,22 @@ def dispatched_jobs(nodes, functions):
     for node in nodes:
         labels = re.match(r'([\w|_-]+)\)', node['text'])
         if labels and contains(dispatch, node):
-            calls = {match[1] for member in nodes if contains(node, member)
-                     if (match := re.match(r'(\w+)(?:\s|$)', member['text'])) and match[1] in functions}
-            for label in labels[1].split('|'):
+            names = labels[1].split('|')
+            calls = set()
+            for member in nodes:
+                if not contains(node, member):
+                    continue
+                match = re.match(r'(\w+)(?:\s|$)', member['text'])
+                if not match or match[1] not in functions:
+                    continue
+                called = match[1]
+                calls.add(called)
+                if called == 'run_coverage_job':
+                    _, job, producer = shlex.split(member['text'])
+                    if job not in names or producer not in functions:
+                        raise ValueError(f'{job}: invalid coverage producer {producer}')
+                    calls.add(producer)
+            for label in names:
                 jobs[label] = calls
     return jobs
 
@@ -74,7 +90,7 @@ def call_graph(nodes, jobs):
                 bindings[loop[1]] = shlex.split(loop[2].replace('\\\n', '').rstrip(';'))
         for node in members:
             statement = node['text'].replace('\\\n', '')
-            command = re.match(r'(?:\w+=\S+\s+)*(\w+)(?:\s|$)', statement)
+            command = re.match(r'(?:\w+=\S+\s+)*([\w/]+)(?:\s|$)', statement)
             if not command:
                 continue
             called = command[1]
@@ -84,11 +100,15 @@ def call_graph(nodes, jobs):
                     edges[name].update(jobs.get(arguments[1], set()))
             elif called in functions:
                 edges[name].add(called)
-            if called != 'bash' or 'run-all-security.sh' not in node['text']:
+            if called not in ('bash', SIGNAL_RESET[0]) or 'run-all-security.sh' not in statement:
                 continue
             arguments = shlex.split(statement)
-            while re.match(r'\w+=', arguments[0]):
+            while arguments and re.match(r'\w+=', arguments[0]):
                 arguments.pop(0)
+            if tuple(arguments[:3]) == SIGNAL_RESET:
+                arguments = arguments[3:]
+            if len(arguments) < 3 or arguments[0] != 'bash' or Path(arguments[1]).name != 'run-all-security.sh':
+                continue
             layer = arguments[2]
             if layer.startswith('$'):
                 variable = layer.removeprefix('$').strip('{}')
@@ -112,6 +132,12 @@ def reachable_layers(edges, owned, entry_points):
     return reached
 
 
+def smoke_entry_points(release_smoke):
+    driver = release_smoke.with_name('selfhost_smoke.py')
+    return [None, *([drill['function'] for drill in runpy.run_path(str(driver))['DRILLS']
+                    if drill.get('function')] if driver.exists() else [])]
+
+
 def coverage(runner, local_ci, release_smoke):
     layer_nodes, ci_nodes, smoke_nodes = shell_nodes(runner), shell_nodes(local_ci), shell_nodes(release_smoke)
     layers = {name.removeprefix('run_security_layer_').replace('_', '-')
@@ -123,7 +149,7 @@ def coverage(runner, local_ci, release_smoke):
             raise ValueError(f'gate job is not dispatched: {job}')
         entry_points.update(jobs[job])
     reached = reachable_layers(*call_graph(ci_nodes, jobs), entry_points)
-    reached.update(reachable_layers(*call_graph(smoke_nodes, {}), [None]))
+    reached.update(reachable_layers(*call_graph(smoke_nodes, {}), smoke_entry_points(release_smoke)))
     if not layers:
         raise ValueError('missing security layer definitions')
     return layers - reached, reached - layers

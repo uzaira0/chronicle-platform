@@ -338,9 +338,10 @@ class PinnedAstGrepTest(unittest.TestCase):
 
     def test_the_detekt_job_hands_the_check_its_resolved_ast_grep(self):
         text = (ROOT / "scripts/local-ci.sh").read_text()
-        job = text[text.index("job_detekt() {"):]
-        job = job[:job.index("\n}\n")]
-        self.assertIn('CHRONICLE_AST_GREP="$(command -v ast-grep)" python3 "$ROOT_DIR/scripts/check-detekt-waiver-source.py"', job)
+        job = re.search(r"^job_detekt\(\) [({]\n(.*?)^[)}]$", text, re.M | re.S)
+        self.assertIsNotNone(job)
+        self.assertIn('CHRONICLE_AST_GREP="$(command -v ast-grep)" python3 "$ROOT_DIR/scripts/check-detekt-waiver-source.py"',
+                      job[1])
 
 if __name__ == "__main__":
     unittest.main()

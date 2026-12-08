@@ -33,8 +33,12 @@ export CHRONICLE_DIRECT_BACKEND_URL="$CHRONICLE_BACKEND_URL"
 CHRONICLE_INTERNAL_WEB_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 export CHRONICLE_INTERNAL_WEB_SECRET
 export CHRONICLE_PROXY_BASE_URL="http://127.0.0.1:$free_proxy"
-./gradlew :chronicle-server:test --tests '*PlaywrightBackendServer*' --no-daemon \
-  -Dchronicle.playwright.backend=true -Dchronicle.playwright.backend.doneFile="$done_file" &
+(
+  cd "$ROOT_DIR/chronicle-server"
+  exec ./gradlew -PdevelopmentMode=true :test --tests '*PlaywrightBackendServer*' --no-daemon \
+    --init-script "$ROOT_DIR/scripts/jvm-smoke.init.gradle" -Dchronicle.coverage.job=web-e2e \
+    -Dchronicle.playwright.backend=true -Dchronicle.playwright.backend.doneFile="$done_file"
+) &
 backend_pid=$!
 until curl -q --noproxy '*' --silent --fail --connect-timeout 3 --max-time 10 \
     "$CHRONICLE_BACKEND_URL/chronicle/internal/health/ready" >/dev/null; do
@@ -46,5 +50,14 @@ until curl -q --noproxy '*' --silent --fail --connect-timeout 3 --max-time 10 \
 done
 cd "$ROOT_DIR/chronicle-web"
 # Bounded so Chromium workers, Gradle and the backend JVM fit one 10 GiB heavy-job cap.
-bunx playwright test --project=desktop-chromium --workers="${CHRONICLE_E2E_WORKERS:-4}" \
-  --output "$parent/web-e2e-results" "$@"
+workers="${CHRONICLE_E2E_WORKERS:-4}"
+browser_status=0
+bunx playwright test --project=desktop-chromium --workers="$workers" \
+  --output "$parent/web-e2e-results" "$@" || browser_status=$?
+if [[ "$#" == 0 ]]; then
+  visual_status=0
+  bunx playwright test e2e/visual-regression.spec.ts --project=desktop-firefox --project=mobile-chrome \
+    --workers="$workers" --output "$parent/web-e2e-results/visual" || visual_status=$?
+  if [[ "$browser_status" == 0 ]]; then browser_status=$visual_status; fi
+fi
+exit "$browser_status"

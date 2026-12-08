@@ -7,9 +7,6 @@ mkdir -p "$WORK_DIR"
 RUN_DIR=$(mktemp -d "${WORK_DIR}/run.XXXXXX")
 trap 'rm -rf -- "$RUN_DIR"' EXIT
 SMOKE="$ROOT_DIR/tests/smoke/selfhost-release-smoke.sh"
-fail() { echo "FAIL: $*" >&2; exit 1; }
-
-sed -n '/^run_container_security_audit() {/,/^}/p' "$SMOKE" >"$RUN_DIR/audit-function.sh"
 
 mkdir -p "$RUN_DIR/repo/tests/security"
 cat >"$RUN_DIR/repo/tests/security/container-security-tests.sh" <<'SH'
@@ -23,7 +20,8 @@ echo 'FAIL: synthetic container audit finding'
 exit 9
 SH
 chmod +x "$RUN_DIR/repo/tests/security/container-security-tests.sh"
-source "$RUN_DIR/audit-function.sh"
+# shellcheck source=tests/smoke/selfhost-release-smoke.sh
+source "$SMOKE"
 ROOT_DIR="$RUN_DIR/repo"
 PROJECT=operator-w57-fixture
 container_security_audit='unset'

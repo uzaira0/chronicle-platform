@@ -16,12 +16,20 @@ TIMEOUT_RUNNER = ROOT / 'scripts/local-ci-timeout.py'
 
 
 class LocalCiRunnerTests(unittest.TestCase):
+    def fake_coverage_source(self, root, job):
+        command = root / 'scripts/diff-coverage.py'
+        command.write_text('#!/bin/sh\n'
+                           f'[ "$#" -eq 2 ] && [ "$1" = --coverage-source ] && [ "$2" = {job} ] || exit 2\n'
+                           'printf "%s\\n" fixture-revision\n')
+        command.chmod(0o755)
+        return root / 'build/coverage' / job / 'source'
+
     def fake_toolchain(self, fixture, names):
         calls = fixture / 'calls'
         semgrep_pin = subprocess.run(['yq', '-r', '.semgrep', str(ROOT / 'toolchain-manifest.yaml')],
-                                    capture_output=True, text=True, check=True).stdout.strip() if 'semgrep' in names else ''
+                                    capture_output=True, text=True, check=True, timeout=60).stdout.strip() if 'semgrep' in names else ''
         ast_grep_pin = subprocess.run(['yq', '-r', '.gate_tools."ast-grep".version', str(ROOT / 'toolchain-manifest.yaml')],
-                                    capture_output=True, text=True, check=True).stdout.strip() if 'ast-grep' in names else ''
+                                    capture_output=True, text=True, check=True, timeout=60).stdout.strip() if 'ast-grep' in names else ''
         for name in names:
             tool = fixture / name
             tool.write_text('''#!/bin/bash
@@ -230,6 +238,7 @@ sys.exit(7 if failed.is_file() and args[-1] == failed.read_text() else 0)
                 target = fixture / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, target)
+            stamp = self.fake_coverage_source(fixture, 'jvm-smoke')
             calls = fixture / 'gradle-calls.jsonl'
             wrapper = fixture / 'gradlew'
             wrapper.write_text('#!' + sys.executable + '\n' + """import json, os, sys
@@ -253,12 +262,15 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                                  capture=True, stderr=subprocess.PIPE, timeout=15)
                     recorded = [json.loads(line) for line in calls.read_text().splitlines()]
                     documentation = [args for args in recorded if ':rhizome:javadocJar' in args]
-                    self.assertEqual([['--no-daemon', ':rhizome:javadocJar', '--build-cache']], documentation)
+                    self.assertEqual([recorded[0]], documentation)
+                    self.assertIn('--build-cache', recorded[0])
                     self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual('' if status else 'fixture-revision\n', stamp.read_text())
                     if status:
-                        self.assertEqual(documentation[0], recorded[-1])
+                        self.assertEqual(documentation, recorded)
                     else:
-                        self.assertIn(['--no-daemon', ':chronicle-server:pitest'], recorded)
+                        self.assertEqual(documentation + [['--no-daemon', '--build-cache', ':chronicle-server:pitest']],
+                                         recorded)
 
     def test_tool_installer_leaves_stdout_to_the_caller(self):
         # Callers capture `ensure_<tool>; command -v <tool>` and scripts such as write-image-sboms.sh promise
@@ -278,7 +290,7 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                 bundle.add(payload, arcname='syft')
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             version = subprocess.run(['yq', '-r', '.gate_tools.syft.version', str(ROOT / 'toolchain-manifest.yaml')],
-                                     capture_output=True, text=True, check=True).stdout.strip()
+                                     capture_output=True, text=True, check=True, timeout=60).stdout.strip()
             (fixture / 'toolchain-manifest.yaml').write_text(json.dumps({'gate_tools': {'syft': {
                 'version': version, 'sha256': {platform: digest for platform in
                     ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')},
@@ -331,6 +343,7 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
             for name in ('scripts/local-ci.sh', 'tests/security/lib/selfhost-python.sh'):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, root / name)
+            stamp = self.fake_coverage_source(root, 'selfhost-python')
             fixture = root / 'bin'
             fixture.mkdir()
             calls = self.fake_toolchain(fixture, ('python3', 'python3.9', 'python3.11', 'docker', 'flock'))
@@ -345,50 +358,74 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                                           DOCKER_HOST='unix:///fixture-engine.sock', CHRONICLE_LOCAL_CI_KEEP_GOING=keep_going),
                                  capture=True, stderr=subprocess.PIPE, timeout=30)
                     self.assertEqual(1 if keep_going == '1' else 5, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual('', stamp.read_text())
                     coverage = calls.read_text().splitlines()[-1]
                     self.assertIn('coverage run', coverage)
                     self.assertIn(f'--python {fixture / "python3.9"} ', coverage)
 
     def test_gitleaks_refuses_a_repository_that_is_not_its_own_checkout(self):
-        # An uninitialized submodule is an empty directory: git walks up to the root repository,
-        # so a scan there reads the root history with the submodule's ignore file.
         import shutil
         repos = ('chronicle', 'chronicle-api', 'chronicle-ios', 'chronicle-models', 'chronicle-server',
                  'chronicle-web', 'rhizome', 'rhizome-client')
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
+
+            def git(repo, *args):
+                return subprocess.check_output(
+                    ['git', '-C', str(repo), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                     '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', *args],
+                    text=True, timeout=10).strip()
+
             for name in ('scripts/local-ci.sh', 'tests/security/lib/selfhost-python.sh'):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, root / name)
             fixture = root / 'bin'
             fixture.mkdir()
             calls = fixture / 'calls'
-            (fixture / 'gitleaks').write_text('#!/bin/bash\nprintf \'%s\\n\' "$(pwd -P)" >>"$FIXTURE_CALLS"\n')
+            (fixture / 'gitleaks').write_text(
+                '#!/bin/bash\nprintf \'%s %s\\n\' "$(pwd -P)" "$*" >>"$FIXTURE_CALLS"\n')
             (fixture / 'gitleaks').chmod(0o755)
-            run(['git', 'init', '--quiet', str(root)], capture=True, timeout=10)
-            for repo in repos:
-                (root / repo).mkdir()
-                if repo not in ('chronicle-ios', 'chronicle-api'):
-                    run(['git', 'init', '--quiet', str(root / repo)], capture=True, timeout=10)
+            git(root, 'init', '--quiet')
+            pins = {}
+            for name in repos:
+                repo = root / name
+                repo.mkdir()
+                git(repo, 'init', '--quiet')
+                git(repo, 'commit', '--quiet', '--allow-empty', '-m', f'Pin {name}')
+                pins[name] = git(repo, 'rev-parse', 'HEAD')
+                git(root, 'update-index', '--add', '--cacheinfo', f'160000,{pins[name]},{name}')
+                git(repo, 'commit', '--quiet', '--allow-empty', '-m', f'Advance {name}')
             (root / '.gitmodules').write_text('[submodule \"chronicle-ios\"]\n\tupdate = none\n')
+            git(root, 'add', '.gitmodules')
+            git(root, 'commit', '--quiet', '-m', 'Pin every checkout')
+            pins['.'] = git(root, 'rev-parse', 'HEAD')
+
+            # Git walks from the empty iOS directory up to the root. The API checkout has
+            # its own Git directory, but cannot resolve the commit recorded by the root.
+            ios_git, api_git = root / 'chronicle-ios/.git', root / 'chronicle-api/.git'
+            ios_git.rename(fixture / 'ios.git')
+            api_git.rename(fixture / 'api.git')
+            git(root / 'chronicle-api', 'init', '--quiet')
             environment = dict(os.environ, CHRONICLE_LOCAL_BIN_DIR=str(fixture), FIXTURE_CALLS=str(calls))
-            calls.write_text('')
-            result = run(['bash', str(root / 'scripts/local-ci.sh'), 'gitleaks'], env=environment,
-                         capture=True, stderr=subprocess.PIPE, timeout=30)
-            self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertIn('chronicle-api is not a git checkout', result.stdout + result.stderr)
-            self.assertIn('gitleaks could not scan: chronicle-api', result.stderr)
-            self.assertNotIn('found leaks', result.stderr)
-            scanned = calls.read_text().splitlines()
-            self.assertNotIn(str(root / 'chronicle-ios'), scanned)
-            self.assertEqual(7, len(scanned))
-            run(['git', 'init', '--quiet', str(root / 'chronicle-api')], capture=True, timeout=10)
-            calls.write_text('')
-            result = run(['bash', str(root / 'scripts/local-ci.sh'), 'gitleaks'], env=environment,
-                         capture=True, stderr=subprocess.PIPE, timeout=30)
-            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertEqual(sorted([str(root)] + [str(root / repo) for repo in repos if repo != 'chronicle-ios']),
-                             sorted(calls.read_text().splitlines()))
+            for missing in (('chronicle-api', 'chronicle-ios'), ()):
+                if not missing:
+                    api_git.rename(fixture / 'incomplete-api.git')
+                    (fixture / 'api.git').rename(api_git)
+                    (fixture / 'ios.git').rename(ios_git)
+                with self.subTest(missing=missing):
+                    calls.write_text('')
+                    result = run(['bash', str(root / 'scripts/local-ci.sh'), 'gitleaks'], env=environment,
+                                 capture=True, stderr=subprocess.PIPE, timeout=30)
+                    self.assertEqual(int(bool(missing)), result.returncode, result.stdout + result.stderr)
+                    if missing:
+                        self.assertIn('chronicle-ios is not a git checkout', result.stderr)
+                        self.assertIn(f'chronicle-api is missing pinned commit {pins["chronicle-api"]}', result.stderr)
+                        self.assertIn('gitleaks could not scan: chronicle-api chronicle-ios', result.stderr)
+                        self.assertNotIn('found leaks', result.stderr)
+                    self.assertCountEqual([
+                        f'{root / name} git --no-banner --redact --gitleaks-ignore-path /dev/null --log-opts={pin} .'
+                        for name, pin in pins.items() if name not in missing
+                    ], calls.read_text().splitlines())
 
     def test_help_lists_every_fast_group_member(self):
         result = run(['bash', str(ROOT / 'scripts/local-ci.sh'), '--help'],
@@ -411,8 +448,8 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                     self.assertEqual(result.returncode, 0, result.stderr)
                     recorded = calls.read_text().splitlines()
                     self.assertTrue(recorded)
-                    self.assertEqual(['java detekt filtered', 'java detekt all', 'java detekt fresh'],
-                                     [line for line in recorded if line.startswith('java ')])
+                    self.assertCountEqual(['java detekt filtered', 'java detekt all', 'java detekt fresh'],
+                                          [line for line in recorded if line.startswith('java ')])
                     version_check = recorded.index('ast-grep --version')
                     metadata_check = next(index for index, line in enumerate(recorded) if 'check-detekt-waiver-source.py' in line)
                     self.assertLess(version_check, recorded.index('java detekt filtered'))
@@ -424,20 +461,20 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                         env=dict(environment, CHRONICLE_LOCAL_CI_KEEP_GOING=keep_going),
                         capture=True, stderr=subprocess.PIPE, timeout=10)
                     self.assertEqual(0, once.returncode, once.stderr)
-                    self.assertEqual(calls.read_text().splitlines(), recorded)
+                    self.assertCountEqual(calls.read_text().splitlines(), recorded)
 
     def test_detekt_reports_findings_and_scanner_errors_without_masking_them(self):
-        cases = (({}, 0, ['filtered', 'all', 'fresh']),
-                 ({'filtered': 2, 'all': 2}, 2, ['filtered', 'all', 'fresh']),
-                 ({'all': 2}, 0, ['filtered', 'all', 'fresh']),
-                 ({'filtered': 3}, 3, ['filtered']),
-                 ({'all': 3}, 3, ['filtered', 'all']),
-                 ({'metadata': 7}, 1, ['filtered', 'all', 'fresh']),
-                 ({'fresh': 3}, 1, ['filtered', 'all', 'fresh']))
+        cases = (({}, 0, True),
+                 ({'filtered': 2, 'all': 2}, 2, True),
+                 ({'all': 2}, 0, True),
+                 ({'filtered': 3}, 3, False),
+                 ({'all': 3}, 3, False),
+                 ({'metadata': 7}, 1, True),
+                 ({'fresh': 3}, 1, True))
         with tempfile.TemporaryDirectory() as folder:
             fixture = Path(folder)
             calls, environment = self.fake_engineering_toolchain(fixture)
-            for settings, status, phases in cases:
+            for settings, status, checked in cases:
                 with self.subTest(settings=settings):
                     (fixture / 'detekt-fixture.json').write_text(json.dumps(settings))
                     calls.write_text('')
@@ -445,16 +482,16 @@ sys.exit(int(os.environ['DOCS_FIXTURE_STATUS']) if ':rhizome:javadocJar' in sys.
                                  capture=True, stderr=subprocess.PIPE, timeout=10)
                     self.assertEqual(status, result.returncode, result.stdout + result.stderr)
                     recorded = calls.read_text().splitlines()
-                    self.assertEqual(['java detekt ' + phase for phase in phases],
-                                     [line for line in recorded if line.startswith('java ')])
-                    self.assertEqual('fresh' in phases, any('check-detekt-waiver-source.py' in line for line in recorded))
+                    self.assertCountEqual(['java detekt filtered', 'java detekt all', 'java detekt fresh'],
+                                          [line for line in recorded if line.startswith('java ')])
+                    self.assertEqual(checked, any('check-detekt-waiver-source.py' in line for line in recorded))
 
     def test_bearer_compares_every_waiver_with_a_scan_that_applies_none(self):
-        cases = (({}, 0, ['waived', 'all'], True),
-                 ({'waived': 1}, 1, ['waived', 'all'], True),
-                 ({'waived': 3}, 3, ['waived'], False),
-                 ({'all': 2}, 2, ['waived', 'all'], False),
-                 ({'check': 7}, 1, ['waived', 'all'], True))
+        cases = (({}, 0, True),
+                 ({'waived': 1}, 1, True),
+                 ({'waived': 3}, 3, False),
+                 ({'all': 2}, 2, False),
+                 ({'check': 7}, 1, True))
         with tempfile.TemporaryDirectory() as folder:
             fixture = Path(folder)
             calls = fixture / 'calls'
@@ -493,7 +530,7 @@ printf '%s\\n' 'unexpected fixture download' >&2
 exit 91
 ''')
             rules_pin = subprocess.run(['yq', '-r', '.gate_tools."bearer-rules".version', str(ROOT / 'toolchain-manifest.yaml')],
-                                       capture_output=True, text=True, check=True).stdout.strip()
+                                       capture_output=True, text=True, check=True, timeout=60).stdout.strip()
             rules = fixture / f'bearer-rules-{rules_pin}'
             rules.mkdir()
             (rules / '.verified').touch()
@@ -501,7 +538,7 @@ exit 91
             for tool in ('bearer', 'python3', 'curl'):
                 (fixture / tool).chmod(0o755)
             reports = fixture / 'reports'
-            for settings, status, phases, checked in cases:
+            for settings, status, checked in cases:
                 with self.subTest(settings=settings):
                     calls.write_text('')
                     result = run(['bash', str(ROOT / 'scripts/local-ci.sh'), 'bearer'], capture=True, stderr=subprocess.PIPE,
@@ -515,14 +552,12 @@ exit 91
                              f'bearer all scan {ROOT} {pinned_rules} --ignore-file <no waivers> --format json '
                              f'--output {reports}/bearer-all-findings.json --exit-code 0']
                     check = f'python3 {ROOT}/scripts/check-bearer-waivers.py --findings {reports}/bearer-all-findings.json'
-                    self.assertEqual(scans[:len(phases)] + [check] * checked,
-                                     [line for line in recorded if line.startswith('bearer ') or 'check-bearer-waivers' in line])
-                    if 'all' in phases:
-                        # The scan the waivers are compared with read an ignore file that waives nothing.
-                        waivers, content = (fixture / 'no-waivers').read_text().split('\n', 1)
-                        self.assertEqual('{}\n', content)
-                        self.assertEqual(ROOT / 'build/tool-downloads', Path(waivers).parent)
-                        self.assertFalse(Path(waivers).exists())
+                    self.assertCountEqual(scans, [line for line in recorded if line.startswith('bearer ')])
+                    self.assertEqual([check] * checked, [line for line in recorded if 'check-bearer-waivers' in line])
+                    waivers, content = (fixture / 'no-waivers').read_text().split('\n', 1)
+                    self.assertEqual('{}\n', content)
+                    self.assertEqual(ROOT / 'build/tool-downloads', Path(waivers).parent.parent)
+                    self.assertFalse(Path(waivers).parent.exists())
                     if settings.get('waived', 0) in (0, 1):
                         self.assertEqual({'runs': [{'results': []}]}, json.loads((reports / 'bearer-results.sarif').read_text()))
 
@@ -630,7 +665,7 @@ sys.exit(json.loads(os.environ['OSV_FIXTURE']).get(phase, 0))
                         self.assertEqual(result.returncode, (1 if keep_going == '1' else status) if status else 0,
                                          result.stderr)
                         commands = calls.read_text().splitlines()
-                        build = (f'docker build -f {ROOT / "selfhost/Dockerfile.caddy"} --build-context '
+                        build = (f'docker build --platform linux/amd64 -f {ROOT / "selfhost/Dockerfile.caddy"} --build-context '
                                  f'chronicle-selfhost-frontend:release=docker-image://chronicle-selfhost-frontend:test -t chronicle-selfhost-caddy:test {ROOT}')
                         index = commands.index(build)
                         self.assertEqual(commands[index + 1],
@@ -641,7 +676,7 @@ sys.exit(json.loads(os.environ['OSV_FIXTURE']).get(phase, 0))
                             self.assertEqual(commands[-1], commands[index + 1])
                         else:
                             tagged = next(line for line in commands if line.startswith('docker tag chronicle-selfhost-backup:test '))
-                            self.assertIn(f'container-structure-test test --save --image {tagged.split()[-1]} '
+                            self.assertIn(f'container-structure-test test --save --platform linux/amd64 --image {tagged.split()[-1]} '
                                           f'--config {ROOT / "tests/container/selfhost-backup.yaml"}', commands)
 
     def structure_test_fixture(self, fixture):
@@ -687,6 +722,9 @@ if [[ -n "$tag" && " $* " == *" --image $tag "* ]]; then exit "${STRUCTURE_TEST_
                     self.assertEqual(status, result.returncode, result.stderr)
                     commands = calls.read_text().splitlines()
                     tested = images[:images.index(failing) + 1] if failing else images
+                    builds = [line for line in commands if line.startswith('docker build ')]
+                    self.assertEqual(len(tested), len(builds), commands)
+                    self.assertTrue(all(line.startswith('docker build --platform linux/amd64 ') for line in builds), builds)
                     self.assertEqual([line.split()[2] for line in commands if line.startswith('docker tag ')], list(tested))
                     for image in tested:
                         start = next(index for index, line in enumerate(commands) if line.startswith(f'docker tag {image} '))
@@ -694,7 +732,7 @@ if [[ -n "$tag" && " $* " == *" --image $tag "* ]]; then exit "${STRUCTURE_TEST_
                         self.assertRegex(tag, r'^chronicle-structure-test:[0-9]+-[0-9]+-[0-9]+$')
                         config = 'backend' if image == 'chronicle-backend:test' else image.split(':')[0].removeprefix('chronicle-')
                         self.assertEqual(commands[start + 1:start + 5], [
-                            f'container-structure-test test --save --image {tag} --config {ROOT / "tests/container"}/{config}.yaml',
+                            f'container-structure-test test --save --platform linux/amd64 --image {tag} --config {ROOT / "tests/container"}/{config}.yaml',
                             f'docker ps -a --no-trunc --filter ancestor={tag} --format {{{{.ID}}}} {{{{.Image}}}}',
                             'docker rm --force --volumes aaaa cccc',
                             f'docker image rm {tag}'])

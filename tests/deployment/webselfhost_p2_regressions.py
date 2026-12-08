@@ -10,6 +10,7 @@ import inspect
 import os
 import re
 import runpy
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -75,11 +76,13 @@ def check_w12() -> None:
 
 
 def check_w49() -> None:
-    expected = "oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a"
-    assert f"FROM {expected} AS builder" in read("selfhost/Dockerfile.frontend")
+    toolchain = yaml.safe_load(read("toolchain-manifest.yaml"))
+    image = toolchain["bun_images"]["alpine"]
+    expected = f'{image["image"]}@{image["index_digest"]}'
+    assert f"FROM --platform=$BUILDPLATFORM {expected} AS builder" in read("selfhost/Dockerfile.frontend")
     package = json.loads(read("chronicle-web/package.json"))
-    assert package.get("engines", {}).get("bun") == "1.4.4"
-    assert package.get("devDependencies", {}).get("bun-types") == "1.4.4"
+    assert package.get("engines", {}).get("bun") == toolchain["bun"]
+    assert package.get("devDependencies", {}).get("bun-types") == toolchain["bun"]
     assert "bun" not in package.get("devDependencies", {}), "the bun npm placeholder would shadow the runtime"
 
 
@@ -98,8 +101,16 @@ def check_w47() -> None:
     assert "!chronicle-web/LICENSE" in read(".dockerignore")
     assert read("LICENSE").lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
     assert read("chronicle-web/LICENSE").lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
-    publisher = read("scripts/publish-images.sh")
-    assert publisher.count('SOURCE_REF=$release') == 3
+    release = "1.2.3"
+    plan = subprocess.run(["bash", str(ROOT / "scripts/publish-images.sh"), release, "--dry-run"],
+                          check=True, capture_output=True, text=True).stdout.splitlines()
+    source_arg = " --build-arg SOURCE_REF="
+    for component in ("backend", "frontend", "caddy"):
+        builds = [line for line in plan
+                  if " docker build " in line and f" -t chronicle-release-{component}:{release}-" in line]
+        assert len(builds) == 1, component
+        build = builds[0]
+        assert build.count(source_arg) == 1 and f"{source_arg}{release} " in build, (component, build)
 
 
 def check_w50() -> None:
@@ -350,7 +361,8 @@ def check_w67() -> None:
     # still run, and require_image_checks then fails naming each failure before the source check and
     # the push. The shipped functions run here against recording stand-ins for the four checks.
     publish = read("scripts/publish-images.sh")
-    gate = publish[publish.index("# Nothing reaches the registry with"):publish.index("build_component() {")]
+    gate = re.search(r"(?ms)^require_image_checks\(\) \{\n.*?^\}\n", publish)
+    assert gate is not None
     SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="W67-gate-", dir=SCRATCH_DIR) as temporary:
         fixture = Path(temporary)
@@ -370,19 +382,19 @@ def check_w67() -> None:
         harness.write_text(
             "set -euo pipefail\n"
             "dry_run=''\n"
-            f"root={fixture}\n"
-            f"trivy_reports={fixture}/reports\n"
-            "stamp() { :; }\n"
-            'run() { "$@"; }\n'
-            + gate +
-            "scan_image tag-a a\n"
-            "scan_image tag-b b\n"
-            "if declare -F require_image_checks >/dev/null; then require_image_checks; fi\n"
+            f"root={shlex.quote(str(fixture))}\n"
+            'trivy_reports="$root/reports"\n'
+            f"source {shlex.quote(str(ROOT / 'scripts/release-image-lib.sh'))}\n"
+            + gate[0] +
+            "image_check_failures=()\n"
+            'scan_image() { release_check_image "$root" "$1" "${1#tag-}" "$1" "$trivy_reports"; }\n'
+            'release_parallel_images "$root" scan_image tag-a tag-b\n'
+            "require_image_checks\n"
             "echo reached-push\n", encoding="utf-8")
         every_check = [f"{name} {argument}" for tag, component in (("tag-a", "a"), ("tag-b", "b"))
                        for name, argument in (("check-image-no-ssh-server.sh", tag), ("check-image-listeners.sh", tag),
                                               ("check-image-policy.py", f"{component}={tag}"),
-                                              ("scan-selfhost-release-images.sh", tag))]
+                                              ("scan-selfhost-release-images.sh", f"--local-report-reference {tag} {tag}"))]
         for failing, named in (("", []),
                                ("check-image-no-ssh-server.sh tag-a", ["tag-a: SSH server"]),
                                ("check-image-listeners.sh tag-a,scan-selfhost-release-images.sh tag-b",
@@ -391,7 +403,7 @@ def check_w67() -> None:
             gate_calls.write_text("", encoding="utf-8")
             result = subprocess.run(["bash", str(harness)], capture_output=True, text=True,
                                     env=dict(os.environ, GATE_CALLS=str(gate_calls), GATE_FAIL=failing))
-            assert gate_calls.read_text(encoding="utf-8").splitlines() == every_check, (failing, result.stderr)
+            assert sorted(gate_calls.read_text(encoding="utf-8").splitlines()) == sorted(every_check), (failing, result.stderr)
             assert result.returncode == (1 if named else 0), (failing, result.stderr)
             assert ("reached-push" in result.stdout) == (not named), (failing, result.stdout)
             if named:

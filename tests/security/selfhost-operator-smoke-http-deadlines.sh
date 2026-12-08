@@ -9,11 +9,9 @@ trap 'rm -rf -- "$RUN_DIR"' EXIT
 SMOKE="$ROOT_DIR/tests/smoke/selfhost-release-smoke.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-sed -n '/^bounded_curl() {/,/^}/p; /^cleanup() {/,/^}/p' "$SMOKE" >"$RUN_DIR/functions.sh"
-
 mkdir -p "$RUN_DIR/bin" "$RUN_DIR/evidence"
-FUNCTIONS_FILE="$RUN_DIR/functions.sh"
 EVIDENCE_DIR="$RUN_DIR/evidence"
+touch "$EVIDENCE_DIR/crontab-before"
 cat >"$RUN_DIR/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -30,8 +28,13 @@ status=0
 env "PATH=$RUN_DIR/bin:$PATH" "CURL_ARGS_FILE=$RUN_DIR/curl-args" \
   "RUN_DIR=$EVIDENCE_DIR" "BUNDLE=" "OLD_BUNDLE=" "NEW_BUNDLE=" "PROJECT=" \
   "SMOKE_PASSED=false" "TLS_PROXY_CONTAINER=" "UPDATE_SERVER_PID=" "REDIRECT_SERVER_PID=" "DOCKER_EVENT_PIDS=" \
-  timeout 2 bash -c 'set -Eeuo pipefail; source "$1"; trap cleanup EXIT; bounded_curl -fsS http://fixture.invalid/hung' \
-  _ "$FUNCTIONS_FILE" >"$RUN_DIR/timeout.out" 2>&1 || status=$?
+  timeout 2 bash -s -- "$SMOKE" >"$RUN_DIR/timeout.out" 2>&1 <<'HTTP_PROBE' || status=$?
+set -Eeuo pipefail
+source "$1"
+operator_crontab() { :; }
+trap cleanup EXIT
+bounded_curl -fsS http://fixture.invalid/hung
+HTTP_PROBE
 [[ $status -eq 28 ]] || fail "a stalled synthetic endpoint did not end with curl timeout 28 (got $status)"
 grep -Fq -- '--connect-timeout 5 --max-time 15' "$RUN_DIR/curl-args" ||
   fail 'bounded curl did not pass both absolute deadlines'

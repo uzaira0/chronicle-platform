@@ -1,18 +1,36 @@
 """deployment-semgrep.sh gives the same answer from any checkout path and working directory, and
 names a tool it cannot find."""
+import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SECURITY = Path("tests/security")
 
 
 class DeploymentSemgrepFixturesTest(unittest.TestCase):
+    def test_repository_scan_checks_source_and_ignores_task_work_directories(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder)
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            shutil.copy2(ROOT / ".semgrepignore", checkout)
+            work = checkout / ".work" / "copy"
+            work.mkdir(parents=True)
+            for directory in (checkout, work):
+                (directory / "source.py").write_text("print(42)\n")
+            subprocess.run(["git", "add", "source.py"], cwd=folder, check=True)
+            result = subprocess.run(
+                ["semgrep", "scan", "--disable-version-check", "--metrics", "off", "--no-git-ignore", "--json",
+                 "--lang", "python", "--pattern", "print(42)", "."],
+                cwd=folder, capture_output=True, text=True, timeout=60, check=False,
+            )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["source.py"], sorted(row["path"] for row in json.loads(result.stdout)["results"]))
+
     def test_a_long_checkout_path_does_not_hide_the_rule_ids(self):
         # Semgrep's text report prefixes each rule id with the dotted path of the rules directory as
         # seen from the working directory and wraps at a fixed width. Started from outside the

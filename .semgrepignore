@@ -1,4 +1,5 @@
 # Scan source and tests. Native scanner fixtures are excluded by the engineering job.
+/.work/
 **/.git/**
 **/.venv/**
 **/dist/**

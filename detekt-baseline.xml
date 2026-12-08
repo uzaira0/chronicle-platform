@@ -13,21 +13,10 @@
     <ID>ComplexCondition:SingleEnrollmentPolicy.kt$!enrolled.enabled &amp;&amp; !enrolled.enrollmentSetupComplete &amp;&amp; enrolled.enrollmentIssuedAtEpochMillis == null &amp;&amp; enrolled.apiKey == null</ID>
     <ID>ComplexCondition:SingleEnrollmentPolicy.kt$sameIdentity &amp;&amp; !enrolled.enabled &amp;&amp; !enrolled.enrollmentSetupComplete &amp;&amp; enrolled.enrollmentIssuedAtEpochMillis == null</ID>
     <ID>ComplexCondition:SsrfValidator.kt$SsrfValidator$address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress</ID>
-    <ID>ComplexCondition:StartOnBoot.kt$StartOnBoot$context == null || intent == null || (intent.action != ACTION_BOOT_COMPLETED &amp;&amp; intent.action != ACTION_MY_PACKAGE_REPLACED)</ID>
     <ID>ComplexCondition:StorageAdmission.kt$StorageAdmission$decisionGeneration == generation &amp;&amp; !paused &amp;&amp; prefs.getString(SCOPE, null) == scope &amp;&amp; prefs.getBoolean(PAUSED, false) &amp;&amp; prefs.getBoolean(EPISODE_RECORDED, false)</ID>
     <ID>ComplexCondition:StudyModuleAuthorization.kt$scheme != "https" || host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null || (!uri.path.isNullOrEmpty() &amp;&amp; uri.path != "/") || (uri.port != -1 &amp;&amp; uri.port !in 1..65535)</ID>
     <ID>ComplexCondition:TargetUserRouterLockOrderTest.kt$TargetUserRouterLockOrderTest$Thread.currentThread().name == "fresh-router" &amp;&amp; method.name == "getString" &amp;&amp; args?.get(0) == STUDY_ID &amp;&amp; hooked.compareAndSet(false, true)</ID>
     <ID>CyclomaticComplexMethod:ConcurrentEditFilter.kt$ConcurrentEditFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDeletionAccountabilityIsAtomicDurableAndRetrySafe()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDiagnosticUploadWaitsForDeletionBeforeReadingErasureCutoff()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDurableWebhookRetryUsesStableDeliveryIdentity()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testLastActiveAclOwnerConstraintSerializesCompetingDeletes()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testParticipantErasureDeletesPendingPausedAndTerminalScopedJobs()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyErasureCancellationRestoresOnlyWorkflowRevocations()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationFailsClosedOnUnsafeLateTableIdentifier()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationReconcilesTablesCreatedDuringQuarantine()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyParticipantRowsAreHiddenFromApplicationRoleDuringStudyQuarantine()</ID>
-    <ID>CyclomaticComplexMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun assertStudyDiagnosticErasure(resumeVerifiedDiagnostics: Boolean)</ID>
     <ID>CyclomaticComplexMethod:InteractionCollectionService.kt$InteractionCollectionService$override fun onAccessibilityEvent(event: AccessibilityEvent?)</ID>
     <ID>CyclomaticComplexMethod:InteractionCollectionService.kt$InteractionCollectionService$private fun scrollKinematics( eventType: InteractionEventType, scrollDeltaX: Int?, scrollDeltaY: Int?, dwellMillisSincePrev: Long?, ): ScrollKinematics</ID>
     <ID>CyclomaticComplexMethod:LayoutChecks.kt$LayoutChecks$private fun checkView(view: View, root: View, bars: Rect, issues: MutableList&lt;String&gt;)</ID>
@@ -37,8 +26,6 @@
     <ID>CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
     <ID>CyclomaticComplexMethod:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
-    <ID>CyclomaticComplexMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun bindControls(view: View)</ID>
-    <ID>CyclomaticComplexMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun renderRefresh(view: View, state: SettingsRefreshState)</ID>
     <ID>CyclomaticComplexMethod:StorageAdmission.kt$StorageAdmission$fun allowed(context: Context, usableBytes: Long): Boolean</ID>
     <ID>CyclomaticComplexMethod:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
     <ID>CyclomaticComplexMethod:Utils.kt$Utils$@JvmStatic fun normalizeTrustedServerUrl(url: String): String?</ID>
@@ -54,36 +41,11 @@
     <ID>ForbiddenComment:UploadPolicy.kt$UploadPolicy$// TODO: Add battery level check (skip upload below threshold)</ID>
     <ID>ForbiddenComment:UploadPolicy.kt$UploadPolicy$// TODO: Add wifi-only check (respect user preference for metered data)</ID>
     <ID>FunctionOnlyReturningConstant:AppNetworkEnrollmentPersistenceTest.kt$AppNetworkEnrollmentPersistenceTest.EmptyStats$@Implementation fun hasNextBucket(): Boolean</ID>
-    <ID>InstanceOfCheckForException:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$exception is DeletionLeaseLostException</ID>
     <ID>InstanceOfCheckForException:DatabaseKeyManager.kt$DatabaseKeyManager$e is LocalStoreRecoveryRequiredException</ID>
     <ID>InstanceOfCheckForException:SensorDataContractTest.kt$SensorDataContractTest$e !is T</ID>
-    <ID>LargeClass:CollectionLoopCoordinator.kt$CollectionLoopCoordinator</ID>
-    <ID>LargeClass:DataDeletionOrchestrator.kt$DataDeletionOrchestrator : AuditingComponent</ID>
-    <ID>LargeClass:DataSharingFragment.kt$DataSharingFragment : Fragment</ID>
-    <ID>LargeClass:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest</ID>
     <ID>LargeClass:HazelcastAuthorizationService.kt$HazelcastAuthorizationService : AuthorizationManager</ID>
-    <ID>LargeClass:RestoreContinuityReconciler.kt$RestoreContinuityReconciler</ID>
-    <ID>LargeClass:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest</ID>
     <ID>LargeClass:SensorRuntimeControllerTest.kt$SensorRuntimeControllerTest</ID>
-    <ID>LargeClass:StudyControllerTest.kt$StudyControllerTest</ID>
     <ID>LongMethod:CreateReceiptFilterTest.kt$CreateReceiptFilterTest$@Test fun lostCreateResponsesReplayAcrossFilterInstancesWithoutIssuingAnotherCredential()</ID>
-    <ID>LongMethod:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$private fun completeOperation(claim: ClaimedDeletion, participantId: String?)</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testActiveJobHoldsLeaseFenceUntilTerminalCommit()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDeletionAccountabilityIsAtomicDurableAndRetrySafe()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDiagnosticUploadWaitsForDeletionBeforeReadingErasureCutoff()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDurableWebhookRetryUsesStableDeliveryIdentity()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testErasedDiagnosticReplayWithAheadClockCannotResurrectAfterPurge()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testLastActiveAclOwnerConstraintSerializesCompetingDeletes()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testParticipantErasureDeletesPendingPausedAndTerminalScopedJobs()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyCancellationAndLifecycleMutationRollBackTogether()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyErasureCancellationRestoresOnlyWorkflowRevocations()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationFailsClosedOnUnsafeLateTableIdentifier()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationReconcilesTablesCreatedDuringQuarantine()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyParticipantRowsAreHiddenFromApplicationRoleDuringStudyQuarantine()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyQuarantineAndLifecycleMutationRollBackTogether()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testUploadBufferDrainExcludesDeletionBlockedRowsEvenWithoutRls()</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun assertStudyDiagnosticErasure(resumeVerifiedDiagnostics: Boolean)</ID>
-    <ID>LongMethod:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun sweepWebhookErasure(inFlight: Boolean)</ID>
     <ID>LongMethod:HzAuthzTest.kt$HzAuthzTest$@Test fun expiredAceIsExcludedFromEveryAuthorizationReadAndOwnerPath()</ID>
     <ID>LongMethod:InteractionCollectionService.kt$InteractionCollectionService$override fun onAccessibilityEvent(event: AccessibilityEvent?)</ID>
     <ID>LongMethod:InteractionGridReducerTest.kt$InteractionGridReducerTest$@Test fun entryMapsToWireEventPreservingFields()</ID>
@@ -101,15 +63,10 @@
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `older restore cannot roll back collection authority or resurrect enrollment invitations`()</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
-    <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$private fun seedAlreadyProtectedPublicState()</ID>
     <ID>LongMethod:RuntimePermissionBreakpointTest.kt$RuntimePermissionBreakpointTest$@Test fun platformPermissionStateMatchesCapabilityState()</ID>
     <ID>LongMethod:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
-    <ID>LongMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun bindControls(view: View)</ID>
-    <ID>LongMethod:SettingsHomeFragment.kt$SettingsHomeFragment$private fun renderRefresh(view: View, state: SettingsRefreshState)</ID>
     <ID>LongMethod:StorageAdmission.kt$StorageAdmission$fun allowed(context: Context, usableBytes: Long): Boolean</ID>
     <ID>LongMethod:StudyControllerTest.kt$StudyControllerTest$@Test fun testPausedAndCompletedBatchUploadsReachPerRecordAdmission()</ID>
-    <ID>LongMethod:StudyControllerTest.kt$StudyControllerTest$private fun mobileUploadCalls( studyId: UUID, participantId: String, sourceRandomDeviceId: String, capturedAt: OffsetDateTime? = OffsetDateTime.parse("2026-07-12T03:10:17Z"), includeAcknowledgment: Boolean = true, ): List&lt;Pair&lt;String, () -&gt; Unit&gt;&gt;</ID>
-    <ID>LongMethod:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `queued study finalizer and another study drain follow one table lock order`()</ID>
     <ID>LongMethod:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `study finalization completes while another study holds a sensor writer lock`()</ID>
     <ID>LongMethod:StudyLifecycleService.kt$StudyLifecycleService$public open fun cloneStudy(studyId: UUID, userId: String, request: StudyCloneRequest): UUID</ID>
     <ID>LongMethod:StudyService.kt$StudyService$override fun registerParticipant(connection: Connection, studyId: UUID, participant: Participant): UUID</ID>
@@ -126,12 +83,8 @@
     <ID>LoopWithTooManyJumpStatements:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$for</ID>
     <ID>MaxLineLength:EnrollmentDecisionTest.kt$EnrollmentDecisionTest$assertEquals("", activity.findViewById&lt;com.google.android.material.textfield.TextInputEditText&gt;(R.id.participantIdText).text.toString())</ID>
     <ID>MaxLineLength:EnrollmentResponseDeserializerTest.kt$EnrollmentResponseDeserializerTest$val json = """{"chronicleId":"550e8400-e29b-41d4-a716-446655440000","enrollmentId":"4d254a0f-7840-49c6-995d-28082ceb5a59","apiKey":"ck_abc12345_xyzkeyvalue"}"""</ID>
-    <ID>MaxLineLength:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$ VALUES ('</ID>
-    <ID>MaxLineLength:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$statement.setString(3, """{"@type":"EmptyJobDefinition","studyId":"${fixture.studyId}","participantIds":["${fixture.participantId}"]}""")</ID>
-    <ID>MaxLineLength:ResearchErasureFence.kt$ResearchErasureFence.Companion$"${owner.id}:${owner.createdAt}:${owner.enrollmentIssuedAtEpochMillis}:${owner.studyId}:${owner.participantId}:${owner.sourceRandomDeviceId}".toByteArray(Charsets.UTF_8)</ID>
     <ID>MaxLineLength:ServerSweepConcurrencyTest.kt$ServerSweepConcurrencyTest$ VALUES ('</ID>
     <ID>MaxLineLength:TestChronicleDataSerialization.kt$TestChronicleDataSerialization$val json = """[{"@class":"${ExtractedUsageEvent::class.java.name}","appPackageName":"com.example.app","interactionType":"Activity Resumed","timestamp":"2026-07-09T12:34:56Z","timezone":"UTC","user":"0","applicationLabel":"Example"}]"""</ID>
-    <ID>NestedBlockDepth:AndroidUsageErasureReplayTest.kt$AndroidUsageErasureReplayTest$private fun withFixture(bufferedOnly: Boolean = false, block: (Fixture) -&gt; Unit)</ID>
     <ID>NestedBlockDepth:AuthTokenControllerTest.kt$AuthTokenControllerTest$@Test fun logoutRejectsCapturedCookieAndBearerReplay()</ID>
     <ID>NestedBlockDepth:ChronicleContractTestSchema.kt$ChronicleContractTestSchema$fun waitForQueryReady(container: PostgreSQLContainer&lt;*&gt;, timeout: Duration = Duration.ofMinutes(2))</ID>
     <ID>NestedBlockDepth:ChronicleDataAssetRegistryTest.kt$ChronicleDataAssetRegistryTest$@Test fun purgeObservationExpressionsMatchPersistedColumns()</ID>
@@ -139,33 +92,6 @@
     <ID>NestedBlockDepth:DatabaseKeyManager.kt$DatabaseKeyManager$private fun verifyRecoveryArtifact(artifact: File, key: SecretKey): ByteArray</ID>
     <ID>NestedBlockDepth:DeletionStudyFenceTest.kt$DeletionStudyFenceTest$@Test fun quarantineWaitsForWritersAndCompetingDeletions()</ID>
     <ID>NestedBlockDepth:ExternalCallbackCrashRegressionTest.kt$ExternalCallbackCrashRegressionTest$@Test fun privacyPolicyTapReportsMissingBrowserWithoutCrashing()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testActiveJobHoldsLeaseFenceUntilTerminalCommit()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testCollectedPurgeKeepsExchangedEnrollmentCodeThatWithdrawalErases()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDeletionAccountabilityIsAtomicDurableAndRetrySafe()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDiagnosticErasureTombstonesSupportNonBypassOwnerAndTransactionalRollback()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testDiagnosticUploadWaitsForDeletionBeforeReadingErasureCutoff()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testErasedDiagnosticReplayWithAheadClockCannotResurrectAfterPurge()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testErasurePredicatesUseUuidAndTextStudyIndexes()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testInstallingKeyMaterialWaitsForAnotherDeviceThatOwnsTheSameHash()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testLastActiveAclOwnerConstraintSerializesCompetingDeletes()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testParticipantErasureDeletesPendingPausedAndTerminalScopedJobs()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testResearcherKeyRotationRollsBackRevocationOnReplacementFailure()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyCancellationAndLifecycleMutationRollBackTogether()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationFailsClosedOnUnsafeLateTableIdentifier()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyFinalizationReconcilesTablesCreatedDuringQuarantine()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyParticipantRowsAreHiddenFromApplicationRoleDuringStudyQuarantine()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testStudyQuarantineAndLifecycleMutationRollBackTogether()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testSweepDeviceQuarantineAndErasureRespectCollectedPurgeVersusWithdrawal()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testSweepFinalVerificationDoesNotInvertStudyRevisionWriters()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testSweepRepeatedPurgeCutoffIsDurableAndLeavesWithWithdrawal()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testTombstonedOrRevokedDeviceKeyMaterialIsNeverInstalledAgain()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testUploadBufferDrainExcludesDeletionBlockedRowsEvenWithoutRls()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$@Test fun testV107AcceptsEveryDiagnosticFamilyAndIssueCodePair()</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun assertStudyDiagnosticErasure(resumeVerifiedDiagnostics: Boolean)</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun readJobState(jobId: UUID): PersistedJobState?</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun sweepParticipantAssetErasure(finding: String)</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun tombstoneExpiry(rawKey: String): OffsetDateTime?</ID>
-    <ID>NestedBlockDepth:FlywayMigrationCorpusTest.kt$FlywayMigrationCorpusTest$private fun tombstoneKind(rawKey: String): String?</ID>
     <ID>NestedBlockDepth:HazelcastIdNetworkDeadlineTest.kt$HazelcastIdNetworkDeadlineTest$@Test fun `live Hazelcast connection with stalled network cannot exceed the consumer deadline`()</ID>
     <ID>NestedBlockDepth:JobService.kt$JobService$@Suppress("TooGenericExceptionCaught") private fun executeNextJob()</ID>
     <ID>NestedBlockDepth:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager$internal fun eraseForScope(root: File, digest: String?, preserveDiagnostics: Boolean = true)</ID>
@@ -182,15 +108,12 @@
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `older backup preserves manual pause completion and study archive`()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
-    <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$private fun tombstoneExpiry(): java.time.OffsetDateTime?</ID>
-    <ID>NestedBlockDepth:ResultSetAdapters.kt$ResultSetAdapters.Companion$internal fun forEachUsageEventChunk(rs: ResultSet, consume: (List&lt;UsageEventQueueEntry&gt;) -&gt; Unit)</ID>
     <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
     <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun runScheduledFlush()</ID>
     <ID>NestedBlockDepth:ServerSweepConcurrencyTest.kt$ServerSweepConcurrencyTest$@Test fun filteredAppsReadAndReloadRespectDurableStudyErasure()</ID>
     <ID>NestedBlockDepth:StorageResolver.kt$StorageResolver$public fun resolveDataSourceName(studyId: UUID): String</ID>
     <ID>NestedBlockDepth:StudyControllerTest.kt$StudyControllerTest$@Test fun testPausedAndCompletedBatchUploadsReachPerRecordAdmission()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `a study arriving after the fence census waits for the next drain`()</ID>
-    <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `queued study finalizer and another study drain follow one table lock order`()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `study finalization completes while another study holds a sensor writer lock`()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$private fun awaitFinalizationBarrier(connection: Connection, applicationName: String)</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$private fun awaitQueryLock(connection: Connection, applicationName: String, queryPattern: String)</ID>
@@ -200,7 +123,6 @@
     <ID>NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$private fun awaitBlocked(name: String)</ID>
     <ID>NestedBlockDepth:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
     <ID>NestedBlockDepth:WebhookService.kt$WebhookService$public fun getDeliveries(studyId: UUID, webhookId: UUID): List&lt;WebhookDeliveryInfo&gt;</ID>
-    <ID>ReturnCount:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$fun sync(): Boolean</ID>
     <ID>ReturnCount:ConcurrentEditFilter.kt$ConcurrentEditFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:CreateReceiptFilter.kt$CreateReceiptFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$@Suppress("TooGenericExceptionCaught") public open fun publishPendingDeletionAuditEvents(limit: Int = MAX_AUDIT_PUBLISH_BATCH): Int</ID>
@@ -230,7 +152,6 @@
     <ID>SwallowedException:SensorSettings.kt$SensorSettings$e: IllegalArgumentException</ID>
     <ID>SwallowedException:Utils.kt$Utils$e: IllegalArgumentException</ID>
     <ID>SwallowedException:WebhookService.kt$WebhookService$ex: SSLException</ID>
-    <ID>ThrowsCount:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$@Suppress("TooGenericExceptionCaught") private fun eraseAndVerify(claim: ClaimedDeletion)</ID>
     <ID>ThrowsCount:DatabaseKeyManager.kt$DatabaseKeyManager$fun getPassphrase(context: Context, allowCreate: Boolean): ByteArray</ID>
     <ID>ThrowsCount:HazelcastIdGenerationService.kt$HazelcastIdGenerationService$public open fun getNextId(): UUID</ID>
     <ID>ThrowsCount:ParticipantFormAccessController.kt$ParticipantFormAccessController$@PostMapping( path = [ "/v3/study/{studyId}/participant/{participantId}/form-access-codes", "/chronicle/v3/study/{studyId}/participant/{participantId}/form-access-codes", "/v4/study/{studyId}/participant/{participantId}/form-access-codes", "/chronicle/v4/study/{studyId}/participant/{participantId}/form-access-codes", ] ) public fun createAccessCode( @PathVariable studyId: UUID, @PathVariable participantId: String, @Valid @RequestBody request: CreateParticipantFormAccessCodeRequest, authentication: Authentication, response: HttpServletResponse, ): ParticipantFormAccessCodeResponse</ID>
@@ -306,7 +227,6 @@
     <ID>TooGenericExceptionCaught:SensorDataContractTest.kt$SensorDataContractTest$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:SensorRuntimeController.kt$SensorRuntimeController$error: Exception</ID>
     <ID>TooGenericExceptionCaught:SensorRuntimeController.kt$SensorRuntimeController$error: RuntimeException</ID>
-    <ID>TooGenericExceptionCaught:ServerEnrollmentActivity.kt$ServerEnrollmentActivity$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerEnrollmentActivity.kt$ServerEnrollmentActivity$error: Exception</ID>
     <ID>TooGenericExceptionCaught:SleepActivityCaptureController.kt$SleepActivityCaptureController$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SleepActivityReceiver.kt$SleepActivityReceiver$e: Exception</ID>
@@ -334,15 +254,9 @@
     <ID>TooGenericExceptionThrown:FakeTargetUserStore.kt$FakeTargetUserStore$throw RuntimeException("simulated userQueue write failure")</ID>
     <ID>TooManyFunctions:AndroidSweepReworkRegressionTest.kt$AndroidSweepReworkRegressionTest</ID>
     <ID>TooManyFunctions:ChronicleStudyApi.kt$ChronicleStudyApi</ID>
-    <ID>TooManyFunctions:CollectionLoopCoordinator.kt$CollectionLoopCoordinator</ID>
-    <ID>TooManyFunctions:CollectionStateMachine.kt$CollectionStateMachine</ID>
-    <ID>TooManyFunctions:DataDeletionOrchestrator.kt$DataDeletionOrchestrator : AuditingComponent</ID>
-    <ID>TooManyFunctions:DataSharingFragment.kt$DataSharingFragment : Fragment</ID>
-    <ID>TooManyFunctions:DistributionRestrictedRuntime.kt$DistributionRestrictedRuntime</ID>
     <ID>TooManyFunctions:EnrollmentManager.kt$EnrollmentManager</ID>
     <ID>TooManyFunctions:EnrollmentSettings.kt$EnrollmentSettings</ID>
     <ID>TooManyFunctions:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager</ID>
-    <ID>TooManyFunctions:ResearchPersistenceGate.kt$ResearchPersistenceGate</ID>
     <ID>TooManyFunctions:SensorRuntimeController.kt$SensorRuntimeController : Discardable</ID>
     <ID>TooManyFunctions:SensorRuntimeControllerTest.kt$SensorRuntimeControllerTest</ID>
     <ID>TooManyFunctions:SensorSampleDao.kt$SensorSampleDao : BoundedQueueWriter</ID>
@@ -350,7 +264,6 @@
     <ID>TooManyFunctions:SsrfException.kt$SsrfException$Companion</ID>
     <ID>TooManyFunctions:StorageQueue.kt$StorageQueue : BoundedQueueWriter</ID>
     <ID>TooManyFunctions:StudyManager.kt$StudyManager</ID>
-    <ID>TooManyFunctions:StudyService.kt$StudyService : StudyManagerAuditingComponent</ID>
     <ID>TooManyFunctions:UploadDiagnosticDao.kt$LocalDataQuarantineDao</ID>
     <ID>TooManyFunctions:UploadDiagnosticDao.kt$UploadDiagnosticDao : BoundedQueueWriter</ID>
     <ID>TooManyFunctions:UploadServerDao.kt$UploadServerDao</ID>

@@ -71,7 +71,8 @@ run_hadolint_scan() {
   return "$status"
 }
 
-# docker/ and k8s/ are frozen and unscanned.
+# This Dockerfile lint pass walks selfhost/. Release image and dependency checks
+# also exercise the shared backend Dockerfile in docker/.
 discover_dockerfiles() {
   python3 - "$ROOT_DIR/selfhost" <<'PY'
 import os
@@ -149,7 +150,7 @@ run_deployment_semgrep() {
     --include '*.sh' --include '*.conf' --include '*.yml' --include '*.yaml' --include 'Dockerfile*' \
     --config "$ROOT_DIR/tests/security/deployment-rules" \
     --exclude '.env*' --exclude '*.pem' \
-    --sarif -o "$report" "$ROOT_DIR/selfhost" "$ROOT_DIR/scripts" || status=$?
+    --sarif -o "$report" "$ROOT_DIR/selfhost" "$ROOT_DIR/scripts" "$ROOT_DIR/docker" || status=$?
   validate_sarif "$report" || return 2
   return "$status"
 }
@@ -266,7 +267,15 @@ run_gitleaks_scan() {
 }
 
 run_license_report() {
-  (cd "$ROOT_DIR" && ./gradlew :chronicle-server:generateLicenseReport --no-daemon) || return $?
+  local -a tasks=()
+  if [ "${CHRONICLE_LICENSE_COMPLIANCE:-0}" = 1 ]; then
+    tasks+=(:chronicle-server:checkLicense)
+  fi
+  tasks+=(:chronicle-server:generateLicenseReport)
+  (cd "$ROOT_DIR" && ./gradlew --no-daemon --build-cache "${tasks[@]}") || {
+    license_gradle_status=$?
+    return "$license_gradle_status"
+  }
   printf '%s\n' '{"passed":true,"note":"Gradle license report generated successfully"}' \
     >"$REPORT_DIR/license.json"
 }
@@ -352,25 +361,89 @@ run_collection_semgrep_dto() {
   [ "$count" -eq 0 ] || return 1
 }
 
-run_collection_ast_grep() {
+run_collection_ast_grep_result() {
   local rule="$1"
+  local status="$2"
   local report="$REPORT_DIR/collection-${rule}.sarif"
   local stderr_report="$REPORT_DIR/collection-${rule}.stderr"
-  local status=0
   local count
-  command -v ast-grep >/dev/null 2>&1 || return 127
-  ast-grep scan --rule "$ROOT_DIR/tests/security/ast-grep/${rule}.yml" \
-    "$ROOT_DIR/chronicle" "$ROOT_DIR/chronicle-models" "$ROOT_DIR/chronicle-server" \
-    --format sarif >"$report" 2>"$stderr_report" || status=$?
+  if [ "$status" -ne 0 ]; then
+    if [ -f "$3" ]; then cat "$3"; fi
+    return "$status"
+  fi
   cat "$stderr_report"
-  # ast-grep 0.45 writes its own version into the SARIF version field.
-  jq '.version = "2.1.0"' "$report" >"$report.tmp" && mv "$report.tmp" "$report" || return 2
-  validate_sarif "$report" || return 2
-  [ "$status" -le 1 ] || return 2
   count="$(sarif_actionable_count "$report")" || return 2
   echo "$rule: $count finding(s)"
   [ "$count" -eq 0 ] || return 1
 }
+
+run_collection_ast_grep_group() (
+  local layer="$1" label="$2"
+  shift 2
+  local rule work scan_stderr="" status=0 scan_status=0
+  if ! command -v ast-grep >/dev/null 2>&1; then
+    status=127
+  elif ! work="$(mktemp -d "$REPORT_DIR/.ast-grep.XXXXXX")"; then
+    status=2
+  else
+    scan_stderr="$work/scan.stderr"
+    trap 'rm -rf -- "${REPORT_DIR:?}"/"${work##*/}"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # --rule resolves scopes from the rule directory. Both directories are outside the scan roots,
+    # so absolute inputs keep the same scopes. Partial scans hide unused suppression hints.
+    mkdir "$work/rules" && printf 'ruleDirs: [rules]\n' >"$work/sgconfig.yml" || status=2
+    for rule in "$@"; do
+      : >"$REPORT_DIR/collection-$rule.sarif" && : >"$REPORT_DIR/collection-$rule.stderr" &&
+        cp "$ROOT_DIR/tests/security/ast-grep/$rule.yml" "$work/rules/" || status=2
+    done
+  fi
+  if [ "$status" -eq 0 ]; then
+    ast-grep scan --config "$work/sgconfig.yml" --off=unused-suppression \
+      "$ROOT_DIR/chronicle" "$ROOT_DIR/chronicle-models" "$ROOT_DIR/chronicle-server" \
+      --format sarif >"$work/scan.sarif" 2>"$scan_stderr" || scan_status=$?
+    python3 - "$work" "$REPORT_DIR" "$scan_status" "$@" <<'PY' || status=2
+import json
+from pathlib import Path
+import re
+import sys
+
+work, output = map(Path, sys.argv[1:3])
+scan_status, *rules = sys.argv[3:]
+stderr = (work / "scan.stderr").read_text()
+if scan_status not in ("0", "1"):
+    for rule in rules:
+        (output / f"collection-{rule}.stderr").write_text(stderr)
+    sys.exit(2)
+
+doc = json.loads((work / "scan.sarif").read_text())
+ids = {rule: set(re.findall(r"^id: ([\w-]+)\s*$", (work / "rules" / f"{rule}.yml").read_text(), re.M))
+       for rule in rules}
+results = [item for run in doc["runs"] for item in run["results"]]
+if (not doc["runs"] or any(rule not in ids[rule] for rule in rules)
+        or {item["ruleId"] for item in results} - set().union(*ids.values())
+        or (scan_status == "1") != any(item.get("level") == "error" for item in results)):
+    sys.exit("ast-grep returned incomplete or unexpected results")
+
+# ast-grep writes its own version in place of the SARIF schema version.
+doc["version"] = "2.1.0"
+summary = re.compile(r"Error: \d+ error\(s\) found in code\.\n"
+                     r"Help: Scan succeeded and found error level diagnostics in the codebase\.\n\n")
+for rule, own_ids in ids.items():
+    runs = [{**run, "results": [item for item in run["results"] if item["ruleId"] in own_ids]}
+            for run in doc["runs"]]
+    errors = sum(item.get("level") == "error" for run in runs for item in run["results"])
+    own_stderr = summary.sub(lambda match: re.sub(r"\d+", str(errors), match[0], count=1) if errors else "", stderr)
+    (output / f"collection-{rule}.sarif").write_text(json.dumps({**doc, "runs": runs}, indent=2) + "\n")
+    (output / f"collection-{rule}.stderr").write_text(own_stderr)
+PY
+  fi
+  for rule in "$@"; do
+    run_security_step "$layer.ast-grep.$rule" "$label: ast-grep $rule" "scanner" \
+      "collection-${rule}.log" "collection-${rule}.sarif" -- \
+      run_collection_ast_grep_result "$rule" "$status" "$scan_stderr"
+  done
+)
 
 auth_api_guardrails() {
     if grep -Eiq 'blocklist check failed.*allowing request|fail[s]? open' \
@@ -547,9 +620,23 @@ run_auth_behavior_tests() {
     "$ROOT_DIR/chronicle-models" "$ROOT_DIR/chronicle-api" "$ROOT_DIR/rhizome" "$ROOT_DIR/rhizome-client"
 }
 
+run_selfhost_topology_fixture() {
+    # The fixture names its two projects from its PID; register both before it creates resources.
+    bash "$ROOT_DIR/tests/deployment/selfhost-topology.sh" "${SELFHOST_TOPOLOGY_SOURCE:-$ROOT_DIR/selfhost}" &
+    local fixture_pid=$!
+    trap 'trap "" TERM INT; wait "$fixture_pid"; exit 143' TERM INT
+    if [[ -n "${SELFHOST_SMOKE_OWNED_PROJECTS:-}" ]]; then
+        printf 'chronicle-topology-%s\nchronicle-topology-%s-clients\n' "$fixture_pid" "$fixture_pid" >>"$SELFHOST_SMOKE_OWNED_PROJECTS"
+    fi
+    local fixture_status=0
+    wait "$fixture_pid" || fixture_status=$?
+    trap - TERM INT
+    return "$fixture_status"
+}
+
 run_security_layer_selfhost_topology() {
     run_security_step "deploy.selfhost-topology" "Deploy: real remote TLS, enrollment and uploads" "guardrail" \
-      "selfhost-topology.txt" "" -- bash "$ROOT_DIR/tests/deployment/selfhost-topology.sh" "${SELFHOST_TOPOLOGY_SOURCE:-$ROOT_DIR/selfhost}"
+      "selfhost-topology.txt" "" -- run_selfhost_topology_fixture
 }
 
 run_security_layer_sast() {
@@ -557,12 +644,13 @@ run_security_layer_sast() {
       "semgrep.log" "semgrep.sarif" -- run_sast_semgrep
     run_security_step "sast.rls" "SAST: focused RLS guardrails" "guardrail" \
       "rls-guardrails.txt" "" -- "$ROOT_DIR/tests/security/run-rls-guardrails.sh" "$REPORT_DIR"
-    for rule in room-migrations-single-owner entity-tags-single-owner notification-post-single-owner foreground-service-single-owner exact-alarm-single-owner usage-access-single-owner sensor-registration-single-owner health-connect-client-single-owner health-connect-read-single-owner notification-listener-access-single-owner media-session-single-owner accessibility-access-single-owner receiver-registration-single-owner activity-recognition-single-owner battery-exemption-single-owner work-stop-reason-single-owner package-label-single-owner network-usage-single-owner pending-intent-mutability-single-owner; do
-      run_security_step "sast.ast-grep.${rule}" \
-        "SAST: ast-grep $rule" "scanner" \
-        "collection-${rule}.log" "collection-${rule}.sarif" -- \
-        run_collection_ast_grep "$rule"
-    done
+    run_collection_ast_grep_group sast SAST \
+      room-migrations-single-owner entity-tags-single-owner notification-post-single-owner \
+      foreground-service-single-owner exact-alarm-single-owner usage-access-single-owner \
+      sensor-registration-single-owner health-connect-client-single-owner health-connect-read-single-owner \
+      notification-listener-access-single-owner media-session-single-owner accessibility-access-single-owner \
+      receiver-registration-single-owner activity-recognition-single-owner battery-exemption-single-owner \
+      work-stop-reason-single-owner package-label-single-owner network-usage-single-owner pending-intent-mutability-single-owner
     run_security_step "sast.single-owner-fixtures" "SAST: single-owner negative fixtures" "guardrail" \
       "single-owner-fixtures.log" "" -- bash "$ROOT_DIR/tests/security/single-owner-fixtures.sh"
     run_security_step "sast.semgrep-rule-fixtures" "SAST: Semgrep rule positive/negative fixtures" "guardrail" \
@@ -659,7 +747,7 @@ run_security_layer_deploy() {
       "gate-regressions.txt" "" -- python3 "$ROOT_DIR/chronicle/scripts/test-gate-regressions.py"
     run_security_step "deploy.selfhost-python" "Deploy: complete self-host Python regression suite" "build" \
       "selfhost-python.txt" "" -- run_selfhost_python_suite discover -s "$ROOT_DIR/tests/selfhost-py"
-    for suite in selfhost-cert-init selfhost-backup-selfcheck selfhost-deployment-audit selfhost-release-source \
+    for suite in selfhost-cert-init postgres-fresh-init restore-identifiers-keyring hetzner-restore-privileges restore-drill-privileges test-project-cleanup selfhost-backup-selfcheck selfhost-deployment-audit selfhost-release-source \
                  selfhost-audit-regressions selfhost-web-lint gitleaks-history-regression; do
       run_security_step "deploy.$suite" "Deploy: $suite regressions" "guardrail" \
         "$suite.txt" "" -- bash "$ROOT_DIR/tests/security/$suite.sh"
@@ -679,8 +767,16 @@ run_security_layer_deploy() {
       "security-runner-self-test.txt" "" -- "$ROOT_DIR/tests/security/security-runner-self-test.sh"
     run_security_step "deploy.production" "Deploy: production deployment guardrails" "guardrail" \
       "deploy-guardrails.txt" "" -- "$ROOT_DIR/tests/security/deploy-guardrails.sh" "$REPORT_DIR"
+    run_security_step "deploy.ansible-host-time" "Deploy: Ansible host time validation" "guardrail" \
+      "ansible-host-time.txt" "" -- python3 "$ROOT_DIR/tests/selfhost-py/test_ansible_host_time.py"
     run_security_step "deploy.db-secret-transport" "Deploy: database client secret-transport contract" "guardrail" \
       "db-secret-transport.txt" "" -- "$ROOT_DIR/tests/security/db-secret-transport-guardrails.sh"
+    run_security_step "deploy.migration-failclosed" "Deploy: deploy.sh fails closed after a committed migration" "guardrail" \
+      "deploy-migration-failclosed.txt" "" -- "$ROOT_DIR/tests/security/deploy-migration-failclosed.sh"
+    run_security_step "deploy.state-lock" "Deploy: the deploy lock binds one record folder, not a host and a path" "guardrail" \
+      "deployment-state-lock.txt" "" -- "$ROOT_DIR/tests/security/deployment-state-lock.sh"
+    run_security_step "deploy.schema-postconditions-database" "Deploy: schema postconditions check the deployment's own database" "guardrail" \
+      "schema-postconditions-database.txt" "" -- "$ROOT_DIR/tests/security/schema-postconditions-database.sh"
     run_security_step "deploy.operator-secret-edge" "Deploy: operator secret files and edge proxy guardrails" "guardrail" \
       "operator-secret-edge-guardrails.txt" "" -- "$ROOT_DIR/tests/security/operator-secret-edge-guardrails.sh"
     run_security_step "deploy.observability" "Deploy: log forwarder redaction and observability guardrails" "guardrail" \
@@ -747,19 +843,11 @@ run_security_layer_collection() {
       "collection-semgrep-dto.log" "collection-semgrep-dto.sarif" -- \
       run_collection_semgrep_dto
 
-    for rule in collection-source-id-no-raw-string \
-                collection-queue-insert-only-in-sink \
-                collection-sensor-insert-only-in-sink \
-                collection-hardware-service-only-via-manager \
-                collection-lifecycle-record-only-via-module \
-                collection-worker-no-direct-sensor-instantiation \
-                collection-settings-service-no-rls-context-call \
-                collection-settings-resolver-only-via-coordinator; do
-      run_security_step "collection.ast-grep.${rule}" \
-        "Collection: ast-grep $rule" "scanner" \
-        "collection-${rule}.log" "collection-${rule}.sarif" -- \
-        run_collection_ast_grep "$rule"
-    done
+    run_collection_ast_grep_group collection Collection \
+      collection-source-id-no-raw-string collection-queue-insert-only-in-sink \
+      collection-sensor-insert-only-in-sink collection-hardware-service-only-via-manager \
+      collection-lifecycle-record-only-via-module collection-worker-no-direct-sensor-instantiation \
+      collection-settings-service-no-rls-context-call collection-settings-resolver-only-via-coordinator
 
     run_security_step "collection.fixture-self-check" \
       "Collection: guardrail fixture self-check" "guardrail" \
@@ -781,6 +869,7 @@ security_runner_main() {
   fi
   LAYER="$1"
   REPORT_DIR="$2"
+  local license_gradle_status=0
   security_runner_init "$LAYER" "$REPORT_DIR"
   trap 'security_runner_exit_trap $?' EXIT
 
@@ -808,6 +897,10 @@ esac
 echo "Layer $LAYER completed. Reports in $REPORT_DIR"
 security_runner_finalize 0
 trap - EXIT
+# local-ci's license-compliance job returns the Gradle policy command's failure status.
+if [ "$LAYER" = license ] && [ "${CHRONICLE_LICENSE_COMPLIANCE:-0}" = 1 ] && [ "$license_gradle_status" -ne 0 ]; then
+  return "$license_gradle_status"
+fi
 return "$SECURITY_RUNNER_EXIT_CODE"
 }
 
