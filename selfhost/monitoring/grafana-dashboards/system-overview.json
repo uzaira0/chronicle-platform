@@ -66,7 +66,7 @@
       "gridPos": {
         "x": 4,
         "y": 0,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -103,9 +103,9 @@
         "uid": "chronicle-victoriametrics"
       },
       "gridPos": {
-        "x": 8,
+        "x": 9,
         "y": 0,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -142,9 +142,9 @@
         "uid": "chronicle-victoriametrics"
       },
       "gridPos": {
-        "x": 12,
+        "x": 14,
         "y": 0,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -183,9 +183,9 @@
         "uid": "chronicle-victoriametrics"
       },
       "gridPos": {
-        "x": 16,
+        "x": 19,
         "y": 0,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -228,9 +228,9 @@
         "uid": "chronicle-victoriametrics"
       },
       "gridPos": {
-        "x": 20,
-        "y": 0,
-        "w": 4,
+        "x": 0,
+        "y": 4,
+        "w": 7,
         "h": 4
       },
       "targets": [
@@ -273,9 +273,9 @@
         "uid": "chronicle-victoriametrics"
       },
       "gridPos": {
-        "x": 0,
-        "y": 20,
-        "w": 6,
+        "x": 7,
+        "y": 4,
+        "w": 8,
         "h": 4
       },
       "targets": [
@@ -310,6 +310,138 @@
       }
     },
     {
+      "id": 23,
+      "title": "Host clock",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "chronicle-victoriametrics"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 4,
+        "w": 9,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "chronicle_host_clock_synchronized",
+          "legendFormat": "Synchronization",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "chronicle-victoriametrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "chronicle_host_clock_offset_seconds",
+          "legendFormat": "Offset",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "chronicle-victoriametrics"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-1": {
+                        "text": "Unavailable",
+                        "color": "gray"
+                      },
+                      "0": {
+                        "text": "Unsynchronized",
+                        "color": "red"
+                      },
+                      "1": {
+                        "text": "Synchronized",
+                        "color": "green"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 99,
+      "title": "Active alerts",
+      "type": "alertlist",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 16
+      },
+      "options": {
+        "show": "current",
+        "sortOrder": 5,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "dashboardTitle": "",
+        "maxItems": 50,
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": true,
+          "normal": false,
+          "error": true
+        }
+      }
+    },
+    {
       "id": 41,
       "title": "Host filesystem free",
       "type": "timeseries",
@@ -319,7 +451,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -350,7 +482,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -369,32 +501,6 @@
           "unit": "bytes"
         },
         "overrides": []
-      }
-    },
-    {
-      "id": 99,
-      "title": "Active alerts",
-      "type": "alertlist",
-      "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 24,
-        "h": 8
-      },
-      "options": {
-        "show": "current",
-        "sortOrder": 1,
-        "dashboardAlerts": false,
-        "alertName": "",
-        "dashboardTitle": "",
-        "maxItems": 50,
-        "stateFilter": {
-          "alerting": true,
-          "pending": true,
-          "noData": true,
-          "normal": false,
-          "error": true
-        }
       }
     }
   ],

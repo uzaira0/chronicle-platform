@@ -56,6 +56,38 @@ dir_bytes() {
   printf '%s' "${usage%%[[:space:]]*}"
 }
 
+host_clock() {
+  python3 - <<'PY_CLOCK'
+import ctypes
+
+
+class Timex(ctypes.Structure):
+    # Linux LP64 struct timex, through status plus the rest of the writable buffer.
+    _fields_ = [
+        ("modes", ctypes.c_uint),
+        ("offset", ctypes.c_long),
+        ("freq", ctypes.c_long),
+        ("maxerror", ctypes.c_long),
+        ("esterror", ctypes.c_long),
+        ("status", ctypes.c_int),
+        ("remaining", ctypes.c_int * 40),
+    ]
+
+
+sample = Timex()  # modes=0 reads the clock without adjusting it.
+try:
+    state = ctypes.CDLL("libc.so.6").adjtimex(ctypes.byref(sample))
+except (OSError, AttributeError):
+    state = -1
+
+if 0 <= state <= 5:
+    sta_nano = 0x2000
+    print(int(state != 5), sample.offset / (1e9 if sample.status & sta_nano else 1e6), sample.maxerror / 1e6)
+else:
+    print(-1)
+PY_CLOCK
+}
+
 certificate_expiry() {
   local expiry
   expiry="$(openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)"
@@ -161,7 +193,7 @@ EOF
 
 collect() {
   local now tmp db_up=0 web_up=0 logs_up=0 internal_cert_expiry backup_epoch=0 backup_valid=0 backups_expected=0
-  local backup_max_age host_clock_synchronized
+  local backup_max_age clock_sample host_clock_synchronized host_clock_offset host_clock_max_error
   local db_size="" connections="" max_connections="" commits="" rollbacks="" deadlocks="" flyway="" tde_expected=0 tde_healthy=0
   local metrics_bytes logs_bytes backups_bytes
   tmp="/metrics/.operational.prom.$$"
@@ -239,20 +271,8 @@ PY_BACKUP
   logs_bytes="$(dir_bytes /observability-data/logs)"
   backups_bytes="$(dir_bytes /backups)"
 
-  host_clock_synchronized="$(python3 - <<'PY_CLOCK'
-import ctypes
-
-try:
-    libc = ctypes.CDLL("libc.so.6")
-    # glibc's ntptimeval contains nine longs on the supported 64-bit Linux targets.
-    # ntp_gettimex always queries the kernel with modes=0.
-    sample = (ctypes.c_long * 9)()
-    state = libc.ntp_gettimex(ctypes.byref(sample))
-except (OSError, AttributeError):
-    state = -1
-print(1 if state in range(5) else 0 if state == 5 else -1)
-PY_CLOCK
-)"
+  clock_sample="$(host_clock)"
+  read -r host_clock_synchronized host_clock_offset host_clock_max_error <<<"$clock_sample"
   now="$(date +%s)"
   # A sample with no value was not measured: drop it rather than let it read as zero.
   awk '/^#/ || NF > 1' >"$tmp" <<EOF
@@ -268,6 +288,12 @@ chronicle_operational_probe_interval_seconds $PROBE_INTERVAL_SECONDS
 # HELP chronicle_host_clock_synchronized Kernel clock synchronization (1 synchronized, 0 unsynchronized, -1 unavailable).
 # TYPE chronicle_host_clock_synchronized gauge
 chronicle_host_clock_synchronized $host_clock_synchronized
+# HELP chronicle_host_clock_offset_seconds Kernel clock offset from its reference in seconds.
+# TYPE chronicle_host_clock_offset_seconds gauge
+chronicle_host_clock_offset_seconds $host_clock_offset
+# HELP chronicle_host_clock_max_error_seconds Kernel clock maximum error in seconds.
+# TYPE chronicle_host_clock_max_error_seconds gauge
+chronicle_host_clock_max_error_seconds $host_clock_max_error
 # HELP chronicle_database_up PostgreSQL accepted an authenticated readiness query.
 # TYPE chronicle_database_up gauge
 chronicle_database_up $db_up

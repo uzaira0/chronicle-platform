@@ -94,6 +94,7 @@ load-test-results.json
 .deploy-state/
 deploy-audit.log
 deploy/ansible/inventory/*.local.ini
+deploy/ansible/inventory/local.ini
 
 # Environment files with real secrets (templates are tracked)
 docker/.env

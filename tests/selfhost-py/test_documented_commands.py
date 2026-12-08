@@ -265,6 +265,32 @@ class OperatorDocTruthTests(unittest.TestCase):
             return subprocess.run(['bash', '-c', 'fixture="$PWD"; source "$1"; cd "$fixture"; ' + script, 'fixture', str(ROOT / 'selfhost/chronicle')],
                                   cwd=folder, env=dict(os.environ, **environment), capture_output=True, text=True, timeout=20)
 
+    def test_clock_and_time_wait_findings_only_warn(self):
+        script = '''
+dc() { :; }
+python3() { :; }
+foreign_project() { :; }
+timedatectl() { printf 'no\n'; }
+systemctl() {
+  [[ "$1" == is-enabled ]] || return 2
+  if [[ "$2" == "$WAIT_UNIT" ]]; then printf 'enabled\n'; else printf 'disabled\n'; return 1; fi
+}
+PROJECT=fixture
+PREFLIGHT_FAILED=0
+chmod 755 .
+preflight_environment
+printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
+'''
+        for unit in ('', 'chrony-wait.service', 'systemd-time-wait-sync.service'):
+            with self.subTest(unit=unit):
+                result = self.launcher(script, WAIT_UNIT=unit)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('preflight-failed=0', result.stdout)
+                message = result.stdout + result.stderr
+                self.assertIn('recorded server times, TLS validity checks and backup schedules', message)
+                self.assertIn('sudo timedatectl set-ntp true', message)
+                self.assertEqual('no time-wait service is enabled' in message, not unit)
+
     def test_requirements_name_every_tool_and_minimum_the_launcher_enforces(self):
         requirements = section((ROOT / 'selfhost/README.md').read_text(), '## Requirements')
         compose = re.search(r'Docker Compose plugin \*\*(\d+)\.(\d+) or newer\*\*', requirements)

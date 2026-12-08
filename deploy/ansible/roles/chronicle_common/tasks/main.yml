@@ -910,11 +910,50 @@
       /usr/sbin/rsyslogd p+i+n+u+g+s+b+acl+xattrs+sha512
   when: chronicle_manage_aide | bool
 
+- name: Read effective chrony configuration
+  ansible.builtin.command: chronyd -p
+  register: chronicle_chrony_config
+  changed_when: false
+  check_mode: false
+
+- name: Limit clock steps to early chrony updates
+  ansible.builtin.blockinfile:
+    path: /etc/chrony.conf
+    marker: "# {mark} CHRONICLE CLOCK STEP LIMIT"
+    block: makestep 1.0 3
+  when: >-
+    chronicle_chrony_config.stdout | regex_findall('(?im)^[ \t]*makestep[ \t]+\S+[ \t]+([+-]?[0-9]+)')
+    | last | default(0) | int <= 0
+
 - name: Keep chrony enabled
   ansible.builtin.service:
     name: chronyd
     state: started
     enabled: true
+
+- name: Create Docker systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Order Docker after time synchronization
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/time-sync.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      After=time-sync.target
+      Wants=time-sync.target
+- name: Enable the chrony synchronization wait
+  ansible.builtin.systemd:
+    name: chrony-wait.service
+    enabled: true
+    daemon_reload: true
 
 - name: Keep SELinux enforcing
   ansible.posix.selinux:

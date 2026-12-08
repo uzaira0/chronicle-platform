@@ -1,8 +1,7 @@
-from pathlib import Path
 import os
 import subprocess
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ('DASHBOARD_BASE_URL', 'INTERNAL_BIND', 'INTERNAL_PORT', 'INTERNAL_HEALTH_URL', 'DOMAIN')
@@ -14,10 +13,42 @@ def probe(script, *args, **settings):
     environment.update(settings, POSTGRES_PASSWORD='fixture', PYTHONPATH=str(ROOT / 'selfhost'),
                        PROBE_SCRIPT=str(ROOT / 'selfhost/monitoring/probe.sh'))
     return subprocess.run(['bash', '-c', 'source "$PROBE_SCRIPT"\n' + script, 'probe', *args],
-                          env=environment, capture_output=True, text=True, check=True).stdout
+                          env=environment, capture_output=True, text=True, check=True, timeout=120).stdout
 
 
 class ProbeTests(unittest.TestCase):
+    def test_kernel_clock_samples(self):
+        stubs = '''
+fixture=("$@")
+python3() {
+  local code
+  code="$(cat)"
+  command python3 - "${fixture[@]}" <<PY_TEST
+import ctypes
+import sys
+from types import SimpleNamespace
+
+def adjtimex(pointer):
+    sample = pointer._obj
+    assert sample.modes == 0
+    sample.offset, sample.maxerror, sample.status = map(int, sys.argv[2:])
+    return int(sys.argv[1])
+
+ctypes.CDLL = lambda *_: SimpleNamespace(adjtimex=adjtimex)
+$code
+PY_TEST
+}
+host_clock
+'''
+        for sample, expected in (
+            (('0', '-50000', '125000', '8192'), '-5e-05 0.125'),
+            (('5', '1000000', '16000000', '0'), '1.0 16.0'),
+            (('-1', '0', '0', '0'), ''),
+        ):
+            with self.subTest(state=sample[0]):
+                status = {'0': '1', '5': '0', '-1': '-1'}[sample[0]]
+                self.assertEqual(probe(stubs, *sample).strip(), ' '.join(filter(None, (status, expected))))
+
     def test_served_certificates_require_trust_identity_and_convert_expiry(self):
         stubs = '''
 DOMAIN=configured
@@ -81,7 +112,7 @@ openssl() { [[ "$1" == s_client ]] && { printf '%s\\n' "$*" >>"$ARGUMENTS_FILE";
                                    PROBE_SCRIPT=str(ROOT / 'selfhost/monitoring/probe.sh'), ARGUMENTS_FILE=str(arguments))
                 arguments.write_text('')
                 subprocess.run(['bash', '-c', 'source "$PROBE_SCRIPT"\n' + stubs + 'public_tls_expiry https://host.test'],
-                               env=environment, capture_output=True, text=True, check=True)
+                               env=environment, capture_output=True, text=True, check=True, timeout=60)
                 self.assertIn(expected, arguments.read_text())
         # The internal check names its own target and never uses the proxy.
         environment = {key: value for key, value in os.environ.items() if key not in SETTINGS}
@@ -89,7 +120,7 @@ openssl() { [[ "$1" == s_client ]] && { printf '%s\\n' "$*" >>"$ARGUMENTS_FILE";
                            PROBE_SCRIPT=str(ROOT / 'selfhost/monitoring/probe.sh'), ARGUMENTS_FILE=str(arguments))
         arguments.write_text('')
         subprocess.run(['bash', '-c', 'source "$PROBE_SCRIPT"\n' + stubs + 'public_tls_expiry https://m.test:8443 ca.crt web:8081'],
-                       env=environment, capture_output=True, text=True, check=True)
+                       env=environment, capture_output=True, text=True, check=True, timeout=60)
         self.assertIn('-connect web:8081', arguments.read_text())
         self.assertNotIn('-proxy', arguments.read_text())
 

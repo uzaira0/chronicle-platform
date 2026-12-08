@@ -535,7 +535,7 @@
                   "type": "prometheus",
                   "uid": "chronicle-victoriametrics"
                 },
-                "expr": "chronicle_host_clock_synchronized",
+                "expr": "(min_over_time(chronicle_host_clock_synchronized[5m]) == bool 0) * (chronicle_host_clock_max_error_seconds >= bool 16)",
                 "instant": true,
                 "intervalMs": 1000,
                 "maxDataPoints": 43200,
@@ -572,7 +572,7 @@
                   "type": "__expr__",
                   "uid": "__expr__"
                 },
-                "expression": "$B < 1",
+                "expression": "$B > 0",
                 "refId": "C",
                 "type": "math"
               }
@@ -580,10 +580,83 @@
           ],
           "noDataState": "OK",
           "execErrState": "Alerting",
-          "for": "15m",
+          "for": "10m",
           "annotations": {
             "summary": "Chronicle host clock synchronization is unconfirmed",
             "runbook_url": "/public/runbooks/index.html#host-clock-unsynchronized"
+          },
+          "labels": {
+            "service": "monitoring",
+            "severity": "warning",
+            "scope": "selfhost"
+          }
+        },
+        {
+          "uid": "host-clock-skew",
+          "title": "Chronicle host clock is off by more than 0.05 s",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "chronicle-victoriametrics",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "chronicle-victoriametrics"
+                },
+                "expr": "(abs(chronicle_host_clock_offset_seconds) > bool 0.05) * ((chronicle_host_clock_offset_seconds * deriv(chronicle_host_clock_offset_seconds[5m])) >= bool 0)",
+                "instant": true,
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "expression": "A",
+                "reducer": "last",
+                "refId": "B",
+                "type": "reduce"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "expression": "$B > 0",
+                "refId": "C",
+                "type": "math"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Alerting",
+          "for": "10m",
+          "annotations": {
+            "summary": "Chronicle host clock offset is outside tolerance and is not shrinking",
+            "runbook_url": "/public/runbooks/index.html#host-clock-skew"
           },
           "labels": {
             "service": "monitoring",
@@ -2199,7 +2272,7 @@
         },
         {
           "uid": "study-retention-ended",
-          "title": "Study retention period ended \u2014 delete the study",
+          "title": "Study retention period ended — delete the study",
           "condition": "C",
           "data": [
             {
@@ -2261,7 +2334,7 @@
           "execErrState": "Alerting",
           "for": "60s",
           "annotations": {
-            "summary": "Retention period ended \u2014 delete the study from the dashboard.",
+            "summary": "Retention period ended — delete the study from the dashboard.",
             "runbook_url": "/public/runbooks/index.html#study-retention-ended"
           },
           "labels": {

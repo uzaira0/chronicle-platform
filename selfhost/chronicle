@@ -387,9 +387,7 @@ preflight_environment() {
     ok "bundle files and directories are readable by the container users"
   fi
 
-  # Signed mobile requests are accepted within a 5-minute window with 30 s of skew, and TLS
-  # validity and scheduled backups also read the clock. An unsynchronized host rejects
-  # uploads with no other visible cause, so say so here.
+  # Recorded server times, TLS validity checks and backup schedules use the host clock.
   local ntp_synced=""
   if command -v timedatectl >/dev/null 2>&1; then
     ntp_synced=$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)
@@ -398,9 +396,14 @@ preflight_environment() {
   fi
   case "$ntp_synced" in
     yes) ok "host clock is NTP-synchronized" ;;
-    no)  warn "host clock is not NTP-synchronized; signed uploads fail beyond 30 s of skew. Run: sudo timedatectl set-ntp true (or enable chronyd)" ;;
-    *)   warn "could not confirm NTP synchronization (no timedatectl or chronyc); keep the host clock within 30 s" ;;
+    no)  warn "host clock is not NTP-synchronized. An unsynchronized clock can make recorded server times, TLS validity checks and backup schedules wrong. Run sudo timedatectl set-ntp true" ;;
+    *)   warn "could not confirm host clock synchronization. On the Docker host, run timedatectl status or chronyc tracking" ;;
   esac
+  if command -v systemctl >/dev/null 2>&1 &&
+      [[ "$(systemctl is-enabled chrony-wait.service 2>/dev/null || true)" != enabled &&
+         "$(systemctl is-enabled systemd-time-wait-sync.service 2>/dev/null || true)" != enabled ]]; then
+    warn "no time-wait service is enabled. Run sudo systemctl enable chrony-wait.service (or systemd-time-wait-sync.service with systemd-timesyncd)"
+  fi
 }
 
 preflight_resources() {

@@ -243,9 +243,13 @@ def test_backup_sbom_inventory() -> None:
                                 capture_output=True, text=True, timeout=30, check=False)
         assert failed.returncode != 0 and not failed.stdout
         assert not list(failed_assets.iterdir()), 'a failed image scan published release assets'
+
+def test_publisher_sbom_image_order() -> None:
+    from chronicle_ops.images import SOURCE_IMAGES
+
     output = publisher_dry_run(RELEASE_FIXTURE_VERSION)
     writer = next(line for line in output.splitlines() if "write-image-sboms.sh " in line)
-    assert "backup_digest" in writer
+    assert re.findall(r"([a-z]+)_digest", writer) == [image.component for image in SOURCE_IMAGES]
 
 
 def test_release_changelog() -> None:
@@ -878,15 +882,24 @@ def test_published_digest_matches_repository() -> None:
     start = source.index("resolve_published_digest() {")
     function = source[start:source.index("\n}\n", start) + 3]
     reference = f"ghcr.io/example/chronicle-selfhost-backup:{RELEASE_FIXTURE_VERSION}"
+    checked_image = "sha256:" + "c" * 64
     expected = reference.rsplit(":", 1)[0] + "@sha256:" + "a" * 64
     foreign = "127.0.0.1:5000/backup@sha256:" + "b" * 64
-    harness = 'set -euo pipefail\ndocker() { printf "%s\\n" "$DIGEST_FIXTURE"; }\n' + function + 'resolve_published_digest "$1"\n'
+    harness = (
+        'set -euo pipefail\n'
+        'docker() { test "$#" -eq 4 && test "$1" = inspect && test "$4" = "$CHECKED_IMAGE" || return 23; '
+        'printf "%s\\n" "$DIGEST_FIXTURE"; }\n'
+        + function + 'resolve_published_digest "$1" "$2"\n'
+    )
     for digests in ([foreign, expected], [foreign]):
-        result = subprocess.run(["bash", "-c", harness, "fixture", reference],
-                                env=dict(os.environ, DIGEST_FIXTURE=json.dumps(digests)), capture_output=True, text=True, timeout=10)
+        result = subprocess.run(["bash", "-c", harness, "fixture", reference, checked_image],
+                                env=dict(os.environ, CHECKED_IMAGE=checked_image, DIGEST_FIXTURE=json.dumps(digests)),
+                                capture_output=True, text=True, timeout=10)
         assert (result.returncode == 0) == (expected in digests), result.stderr
         if expected in digests:
             assert result.stdout.strip() == expected
+        else:
+            assert "missing or ambiguous published repository digest" in result.stderr
     assert source.index("--untracked-files=all") < source.index("stamp push")
 
 
@@ -1104,7 +1117,12 @@ exit 1
         clock_state = {"": 5, "local": 0, "private": -1}[public_trust]
         (run_root / "sitecustomize.py").write_text(
             "import ctypes\nfrom types import SimpleNamespace\nreal = ctypes.CDLL\n"
-            f"ctypes.CDLL = lambda name, *a, **kw: SimpleNamespace(ntp_gettimex=lambda _: {clock_state!r}) "
+            "def adjtimex(pointer):\n"
+            "    assert pointer._obj.modes == 0\n"
+            "    pointer._obj.offset = -125000\n"
+            "    pointer._obj.maxerror = 16000000\n"
+            f"    return {clock_state!r}\n"
+            "ctypes.CDLL = lambda name, *a, **kw: SimpleNamespace(adjtimex=adjtimex) "
             "if name == 'libc.so.6' else real(name, *a, **kw)\n"
         )
         env = os.environ.copy()
@@ -1148,6 +1166,9 @@ exit 1
             metrics = output.read_text(encoding="utf-8")
             expected_clock_sync = {0: 1, 5: 0, -1: -1}[clock_state]
             assert f"chronicle_host_clock_synchronized {expected_clock_sync}" in metrics, metrics
+            samples = {line.split()[0]: line.split()[1] for line in metrics.splitlines() if line and not line.startswith("#")}
+            assert samples.get("chronicle_host_clock_offset_seconds") == ("-0.125" if clock_state >= 0 else None), samples
+            assert samples.get("chronicle_host_clock_max_error_seconds") == ("16.0" if clock_state >= 0 else None), samples
             # The public endpoint is measured only by public-probe, below.
             assert "chronicle_certificate_expiry_timestamp_seconds" not in metrics
             assert "chronicle_public_probe_success" not in metrics
@@ -1321,6 +1342,42 @@ def test_grafana_viewer_lifecycle() -> None:
         tls_fixture.cleanup()
 
 
+def test_host_clock_rule(uid: str) -> None:
+    alerts = json.loads((ROOT / "selfhost/monitoring/grafana-alerting/rules.yml").read_text())
+    rules = {rule["uid"]: rule for group in alerts["groups"] for rule in group["rules"]}
+    rule = rules[uid]
+    models = {row["refId"]: row["model"] for row in rule["data"]}
+    if uid == "host-clock-skew":
+        offset = "chronicle_host_clock_offset_seconds"
+        assert models["A"]["expr"] == f"(abs({offset}) > bool 0.05) * (({offset} * deriv({offset}[5m])) >= bool 0)"
+        assert rule["title"] == "Chronicle host clock is off by more than 0.05 s"
+    else:
+        assert models["A"]["expr"] == (
+            "(min_over_time(chronicle_host_clock_synchronized[5m]) == bool 0)"
+            " * (chronicle_host_clock_max_error_seconds >= bool 16)"
+        )
+        assert rule["title"] == "Chronicle host clock synchronization is unconfirmed"
+    assert models[rule["condition"]]["expression"] == "$B > 0"
+    assert rule["for"] == "10m"
+    assert rule["noDataState"] == "OK"
+
+
+def test_host_clock_dashboard() -> None:
+    dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
+    panels = {panel["title"]: panel for panel in dashboard["panels"]}
+    clock = panels["Host clock"]
+    assert clock["type"] == "stat"
+    assert {target["expr"] for target in clock["targets"]} == {
+        "chronicle_host_clock_synchronized", "chronicle_host_clock_offset_seconds",
+    }
+    assert all(target["instant"] and not target["range"] for target in clock["targets"])
+    alerts = panels["Active alerts"]
+    assert alerts["type"] == "alertlist"
+    assert alerts["options"]["stateFilter"]["firing"]
+    for key in ("dashboardAlerts", "alertName", "dashboardTitle", "alertInstanceLabelFilter", "datasource", "folder"):
+        assert not alerts["options"].get(key), key
+
+
 def test_monitoring_configuration() -> None:
     alerts = json.loads((ROOT / "selfhost/monitoring/grafana-alerting/rules.yml").read_text())
     runbooks = (ROOT / "selfhost/monitoring/runbooks.html").read_text()
@@ -1330,6 +1387,9 @@ def test_monitoring_configuration() -> None:
             assert f'id="{anchor}"' in runbooks, f"missing runbook anchor: {anchor}"
 
     rules = {rule["uid"]: rule for group in alerts["groups"] for rule in group["rules"]}
+    test_host_clock_rule("host-clock-skew")
+    test_host_clock_rule("host-clock-unsynchronized")
+    test_host_clock_dashboard()
     test_disk_forecast(rules)
     test_failure_selectors(rules)
     test_no_panel_or_alert_reads_the_removed_async_export(rules)
@@ -1390,14 +1450,12 @@ def test_monitoring_configuration() -> None:
             "$B > 0",
         ),
         "operation-failed": ('time()-max by (operation) (chronicle_operator_operation_timestamp_seconds{outcome="failure"})', "$B < 3600"),
-        "host-clock-unsynchronized": ("chronicle_host_clock_synchronized", "$B < 1"),
     }
     for uid, (query, condition) in expected_clock_rules.items():
         rule = rules[uid]
         models = {row["refId"]: row["model"] for row in rule["data"]}
         assert models["A"]["expr"] == query, uid
         assert models[rule["condition"]]["expression"] == condition, uid
-    assert rules["host-clock-unsynchronized"]["for"] == "15m"
     pressure = {row["refId"]: row["model"] for row in rules["disk-pressure"]["data"]}
     assert pressure["A"]["expr"] == ('1-(container_fs_usage_bytes{id="/"}/container_fs_limit_bytes{id="/"})'
                                      ' - on() group_left() chronicle_disk_low_free_ratio')
@@ -1739,6 +1797,7 @@ def main() -> None:
     test_edge_limiter_keys_ignore_credentials()
     test_fresh_candidate_runs_setup_up_verify()
     test_backup_sbom_inventory()
+    test_publisher_sbom_image_order()
     test_release_changelog()
     test_public_source_equality()
     test_public_researcher_credentials()
@@ -1774,7 +1833,9 @@ def main() -> None:
     assert "log_line_prefix=chronicle_pg" in compose
     release_smoke = (ROOT / "tests/smoke/selfhost-release-smoke.sh").read_text()
     assert "cadvisor_version_info" not in release_smoke
-    assert '.labels.job == "chronicle-containers"' in release_smoke
+    assert 'wait_monitoring_target chronicle-containers 60' in release_smoke
+    assert 'wait_monitoring_target chronicle-backend 120 "$renewal_started"' in release_smoke
+    assert '.health == "up" and .labels.job == $job and .lastScrape[:19] > $after' in release_smoke
     assert "up%7Bjob%3D%22chronicle-containers%22%7D%20%3D%3D%201" in release_smoke
     assert "monitoring_deadline=$((SECONDS + 60))" in release_smoke
     caddy_access_log = (ROOT / "selfhost/caddy/snippets.caddy").read_text()

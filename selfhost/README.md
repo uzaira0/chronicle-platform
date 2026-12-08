@@ -62,7 +62,7 @@ and private researcher access during setup.
 |---|---|---|---|---|
 | RHEL 9 / Rocky / Alma 9, Docker CE | yes | 5.1 | Enforcing on the host; Docker daemon without `selinux-enabled` | Supported production host |
 | Ubuntu 22.04 / 24.04, Docker CE | no | 5.1 / 5.2 | n/a (AppArmor) | Expected to work; report issues |
-| macOS with OrbStack or Docker Desktop on an Intel Mac | trial only | 3.2 (`/bin/bash`) | n/a | Deploy on Linux; an Apple silicon Mac's Docker is arm64, which setup refuses |
+| macOS with OrbStack or Docker Desktop on an Intel Mac | trial only | 3.2 (`/bin/bash`) | n/a | Deploy on Linux; an Apple silicon Mac's Docker is arm64 and runs the amd64 images under emulation, with a warning |
 
 SELinux: the bundle and state-directory bind mounts carry the shared `z` relabel option.
 A daemon without `selinux-enabled` ignores it (checked on RHEL 9.8: file labels are
@@ -364,6 +364,15 @@ infrastructure:
   (its SANs include `HTTP_BIND`), and the LB re-encrypts to the pool member and trusts
   `tls/internal-ca.crt`. config-guard refuses plain HTTP off loopback unless
   `POOL_PLAINTEXT_WAIVER` names an approved controlled-register waiver.
+
+  The pool listener speaks TLS 1.3 only and offers the ML-KEM hybrid key exchanges
+  (X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768) before X25519, so the re-encrypted hop
+  is post-quantum when the load balancer offers one of them: on F5 BIG-IP that is 17.5.1 or later
+  with TLS 1.3 enabled on the server SSL profile (it is off by default) and a cipher rule whose
+  DH groups include `X25519MLKEM768`. A load balancer that cannot speak TLS 1.3 to its pool gets
+  a refused handshake and marks the member down; until it is upgraded set
+  `POOL_LISTENER_MIN_TLS=tls1.2` in `.env`, which config-guard reports as a warning. The BIG-IP settings
+  are in [POST-QUANTUM-CRYPTO.md](docs/POST-QUANTUM-CRYPTO.md#load-balancer-settings).
 - Terminate TLS on the stack with your own certificate. Drop `cert.pem` + `key.pem`
   (institution-issued or commercial) into `./tls`, then put
   `overlays/mode-own-tls-internal.yml` in `COMPOSE_FILE`. No Let's Encrypt. This adds no
@@ -388,7 +397,7 @@ infrastructure:
                               ▼
                       ┌───────────────┐
                       │  Caddy (web)  │  serves the dashboard's static files,
-                      │   :8080       │  routes /chronicle/{v2,v3,v4,api/web,study,…} → backend,
+                      │   :8080       │  routes /chronicle/{v3,v4,api/web} → backend,
                       └───────┬───────┘  and optionally terminates TLS — one container
                               │ https (backend service certificate)
                       ┌───────▼───────┐        ┌──────────────┐
@@ -803,8 +812,8 @@ Prepare the pinned synthetic scope in the dashboard before enabling the credenti
 
 1. Create a dedicated Play reviewer study whose start/end window includes the review
    period. Complete its participant policy (privacy/withdrawal/support URLs) and save an
-   explicit versioned Data Collection setting before enrolling anything. Legacy
-   `AndroidSensor`-only studies cannot issue public enrollment manifests.
+   explicit versioned Data Collection setting before enrolling anything. A study
+   without one cannot issue public enrollment manifests.
 2. In that study's Participants page, add one synthetic, non-PII participant such as
    `play-reviewer`, then explicitly set its status to `ENROLLED`. The public bootstrap does
    not change researcher-controlled participation state; never point this feature at a real
@@ -851,10 +860,10 @@ the credential, so it mints no invitation and leaves the outstanding reviewer co
 
 - Troubleshooting (port in use, wrong bind, expired certificate, disk full, failed
   migration): [docs/MONITORING-RUNBOOK.md#troubleshooting](docs/MONITORING-RUNBOOK.md#troubleshooting)
-- Clock: keep the host NTP-synchronized. Signed mobile requests are accepted only
-  within a 5-minute window with 30 s of clock skew, and certificate validity and backup
-  schedules read the same clock. `./chronicle check` and `up` warn when the host clock is
-  not synchronized (`timedatectl`/`chronyc`); fix with `sudo timedatectl set-ntp true`.
+- Clock accuracy affects recorded server times, TLS validity checks and backup schedules.
+  `./chronicle check` and `up` warn when the clock is unsynchronized or systemd has no time-wait
+  service enabled. Grafana's **Chronicle System Overview** shows the **Host clock** and
+  **Active alerts** panels. See [Set up host time](#set-up-host-time) for manual installations.
 - Free disk floor: `./chronicle check` and `up` refuse to start with less than
   `MIN_FREE_DISK_GIB` (default 5) or fewer than 10,000 inodes free on any of the state
   directory, Docker data root and database volume filesystems, because Postgres stops
@@ -895,6 +904,42 @@ the credential, so it mints no invitation and leaves the outstanding reviewer co
   silently. Back the volume up alongside `./backups`. Incident evidence must include both
   database tables; see [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md).
 
+### Set up host time
+
+Use chrony on the Linux Docker host. Keep a reachable NTP source configured.
+
+1. Install chrony and set a positive startup limit such as `makestep 1.0 3` in its
+   configuration. Replace any overriding `makestep` directive so the limit takes effect.
+
+   | Host | Install and edit | Enable and start |
+   |---|---|---|
+   | RHEL, Rocky or AlmaLinux 9 | `sudo dnf install chrony`; `sudoedit /etc/chrony.conf` | `sudo systemctl enable --now chronyd.service` |
+   | Ubuntu 22.04 or 24.04 | `sudo apt install chrony`; `sudoedit /etc/chrony/chrony.conf` | `sudo systemctl enable --now chrony.service` |
+
+   If chrony was already running, apply the change by restarting its service before
+   starting Chronicle or during maintenance. Chrony can step the clock during its first
+   updates after startup, then corrects it gradually.
+
+2. Run `sudo systemctl enable chrony-wait.service`. If Ubuntu 22.04 lacks the unit,
+   [install it first](docs/MONITORING-RUNBOOK.md#install-the-wait-unit-on-ubuntu-2204).
+
+3. Install Docker's boot ordering and reload systemd.
+
+   ```bash
+   (
+     set -euo pipefail
+     sudo install -d -m 0755 /etc/systemd/system/docker.service.d
+     sudo tee /etc/systemd/system/docker.service.d/time-sync.conf >/dev/null <<'EOF'
+   [Unit]
+   After=time-sync.target
+   Wants=time-sync.target
+   EOF
+     sudo systemctl daemon-reload
+   )
+   ```
+
+Run `chronyc tracking` and `chronyc sources -v` on the host to confirm synchronization.
+
 ## At-rest encryption
 
 On by default (`ENABLE_ENCRYPTION=true`), using Percona `pg_tde`, which is already in
@@ -916,7 +961,7 @@ Losing the keyring makes encrypted table storage permanently unreadable. The bac
   loads them onto fresh volumes with a new keyring
   ([recover onto a fresh host](docs/BACKUP-RESTORE.md#recover-onto-a-fresh-host)).
 
-  Do not replay a dump by hand with psql. Dumps leave out `pgcrypto` and `pg_tde`, so a
+  Do not replay a dump by hand with psql. Dumps leave out `pgcrypto`, `pg_stat_statements` and `pg_tde`, so a
   replay into another PostgreSQL can miss tables and functions, and a replay into a database
   that still has the schema skips every `CREATE` and then appends every `COPY`, so tables
   without a primary key end up holding each row twice while psql still exits 0. Use the guarded

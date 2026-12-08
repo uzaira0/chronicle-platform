@@ -23,7 +23,8 @@ service's user and capabilities are listed under [Service privileges](#service-p
 |---|---|---|---|
 | Backend, database, or web down | `./chronicle status`; `./chronicle logs backend postgres web` | The first fatal log line normally identifies configuration, migration, disk, or dependency failure. | Correct that first failure and run `./chronicle up`. |
 | TDE unhealthy | `./chronicle check`; `./chronicle logs db-init postgres` | Principal key unavailable, default table access method changed, or an application table is not encrypted. | Do not recreate the keyring. Follow the bundled TDE recovery guidance, run `./chronicle up`, and confirm the alert clears. |
-| Host clock synchronization unconfirmed | Run `timedatectl status` or `chronyc tracking` on the Docker host. | The kernel reports it is unsynchronized (probe value `0`), or the probe cannot read the kernel status (value `-1`). | Restore the host time service and confirm its synchronization. Compare UTC against a trusted separate clock before relying on receipt times or testing participant uploads. |
+| Chronicle host clock synchronization is unconfirmed | On the Docker host, run `timedatectl status`, `chronyc tracking` and `chronyc sources -v`. | For 10 minutes, the minimum kernel sync status over the previous five minutes was 0 and the measured maximum error was at least 16 s. The Host clock panel shows **Unavailable** when the kernel reading fails. | Restore a reachable time source and check [host time setup](#host-time-setup). |
+| Chronicle host clock is off by more than 0.05 s | On the Docker host, run `chronyc tracking` and `chronyc sources -v`. | For 10 minutes, the absolute kernel offset stayed above the threshold and its five-minute trend showed no correction toward zero. | Restore a reachable time source, then confirm that the clock offset returns to normal. |
 | Public probe down | `curl -fsS "$CHRONICLE_PUBLIC_BASE_URL/health"` from a separate machine (use `https://$DOMAIN` when the override is blank) | DNS, certificate, load-balancer, firewall, or listener binding. | Repair the external path, then run `./chronicle verify`. |
 | Logs or metrics down | `./chronicle monitoring status`; `./chronicle logs victoriametrics victorialogs fluent-bit operational-probe` | Full observability disk, invalid retention, unavailable plugin, or failed scrape credentials. | Correct the first error and run `./chronicle compose up -d monitoring-config victoriametrics victorialogs fluent-bit grafana`. |
 | Configuration invalid | `./chronicle check` | An edited `.env`, missing overlay, wildcard bind, weak credential, or missing certificate. | Correct every `FAIL` line and run `./chronicle up`. |
@@ -46,7 +47,7 @@ service's user and capabilities are listed under [Service privileges](#service-p
 | Expired certificate (internal listener) | `openssl x509 -noout -enddate -in "$TLS_DIR/dashboard-cert.pem"` | Remove `$TLS_DIR/dashboard-cert.pem` and `$TLS_DIR/dashboard-key.pem`, then `./chronicle up` regenerates them. |
 | Disk full | `df -h`; `./chronicle doctor` | Free or add space (never delete volumes), then `./chronicle up`. Postgres does not restart by itself after a failed start. |
 | Migration failed (first install) | `./chronicle logs migrate` shows the first Flyway error | Correct the cause it names and run `./chronicle up`. For replacement, follow [upgrade and rollback](UPGRADE-ROLLBACK.md). |
-| Upload rejected, clock skew | `timedatectl` shows `System clock synchronized: no` | `sudo timedatectl set-ntp true`; signed requests allow 30 s of skew. |
+| Host clock unsynchronized | `timedatectl status` or `chronyc tracking` on the Docker host | Restore a reachable time source and check [host time setup](#host-time-setup). |
 
 Run these commands from the active release's `selfhost/` directory. The launcher resolves
 `CHRONICLE_STATE_DIR` from `.env`; a relative value is resolved against that directory, and
@@ -70,9 +71,68 @@ resolve `TLS_DIR` again before using it in later commands:
 )
 ```
 
+## Host time setup
+
+1. On RHEL, Rocky or AlmaLinux 9 run `sudo dnf install chrony` and `sudoedit /etc/chrony.conf`.
+   Set `makestep 1.0 3` or another positive startup limit, then run
+   `sudo systemctl enable --now chronyd.service`. On Ubuntu 22.04 or 24.04 use
+   `sudo apt install chrony`, `sudoedit /etc/chrony/chrony.conf` and
+   `sudo systemctl enable --now chrony.service`. Replace any overriding `makestep`
+   directive. If chrony was already running, restart its service before starting Chronicle
+   or during maintenance to apply the edited setting.
+2. Run `sudo systemctl enable chrony-wait.service`. If Ubuntu 22.04 lacks the unit,
+   [install it first](#install-the-wait-unit-on-ubuntu-2204).
+3. Order Docker after synchronization at boot.
+
+   ```bash
+   (
+     set -euo pipefail
+     sudo install -d -m 0755 /etc/systemd/system/docker.service.d
+     sudo tee /etc/systemd/system/docker.service.d/time-sync.conf >/dev/null <<'EOF'
+   [Unit]
+   After=time-sync.target
+   Wants=time-sync.target
+   EOF
+     sudo systemctl daemon-reload
+   )
+   ```
+
+Check `chronyc tracking` and `chronyc sources -v` for a selected NTP source and normal leap status.
+Then confirm the clock alerts have cleared on **Chronicle System Overview**.
+
+### Install the wait unit on Ubuntu 22.04
+
+Ubuntu 22.04 may lack the packaged wait service. If `systemctl cat chrony-wait.service`
+reports that it is missing, install a wait unit using Ubuntu's `chrony.service`.
+
+```bash
+(
+  set -euo pipefail
+  sudo tee /etc/systemd/system/chrony-wait.service >/dev/null <<'EOF'
+[Unit]
+Description=Wait for chrony to synchronize the system clock
+After=chrony.service
+Requires=chrony.service
+Before=time-sync.target
+Wants=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chronyc waitsync 0 0.1 0 1
+TimeoutStartSec=180
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  sudo systemctl daemon-reload
+  sudo systemctl enable chrony-wait.service
+)
+```
+
 ## A participant upload appears under the wrong day
 
-In the researcher dashboard, select the participant and export **Usage Events** for
+In the researcher dashboard, select the participant and export **Android usage events** for
 the date shown on the phone at capture. The export filters on the event time. An
 event captured with a January 1970 device clock can be absent from an export for
 its November 2026 upload day. In the exported row, keep `client_event_id`,

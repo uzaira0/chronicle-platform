@@ -67,6 +67,56 @@
       - ansible_facts.services['chronyd.service'].status == "enabled"
     fail_msg: "chronyd must be running and enabled."
 
+- name: Validate host time setup
+  block:
+    - name: Read effective chrony configuration
+      ansible.builtin.command: chronyd -p
+      register: chronicle_chrony_config
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Require a startup clock step limit
+      ansible.builtin.assert:
+        that:
+          - chronicle_chrony_config.rc == 0
+          - >-
+            chronicle_chrony_config.stdout | regex_findall('(?im)^[ \t]*makestep[ \t]+\S+[ \t]+([+-]?[0-9]+)')
+            | last | default(0) | int > 0
+        fail_msg: "Check chronyd -p and set makestep with a positive limit in /etc/chrony.conf, for example makestep 1.0 3."
+
+    - name: Read chrony wait service enablement
+      ansible.builtin.command: systemctl is-enabled chrony-wait.service
+      register: chronicle_chrony_wait
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Require the chrony synchronization wait
+      ansible.builtin.assert:
+        that:
+          - chronicle_chrony_wait.stdout == "enabled"
+        fail_msg: "Run sudo systemctl enable chrony-wait.service."
+
+    - name: Read the Docker time synchronization drop-in
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/docker.service.d/time-sync.conf
+      register: chronicle_docker_time_sync
+      failed_when: false
+
+    - name: Require Docker ordering after time synchronization
+      vars:
+        docker_unit: >-
+          {{ chronicle_docker_time_sync.content | default('') | b64decode
+             | regex_findall('(?ms)^\[Unit\][ \t]*\n([^[]*)') | first | default('') }}
+      ansible.builtin.assert:
+        that:
+          - "'After=time-sync.target' in docker_unit.splitlines()"
+          - "'Wants=time-sync.target' in docker_unit.splitlines()"
+        fail_msg: >-
+          Add After=time-sync.target and Wants=time-sync.target under [Unit] in
+          /etc/systemd/system/docker.service.d/time-sync.conf, then run sudo systemctl daemon-reload.
+
 - name: Check reboot-required state
   ansible.builtin.command: needs-restarting -r
   register: chronicle_needs_restarting
