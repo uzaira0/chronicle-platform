@@ -71,7 +71,16 @@ fi
 if [[ "\$*" == "info --format {{.Architecture}}" ]]; then echo x86_64; exit 0; fi
 exec "$REAL_DOCKER" "\$@"
 STUB
-/bin/chmod 700 "${RUN_DIR}/bin/docker"
+cat >"${RUN_DIR}/bin/crontab" <<'STUB'
+#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = -l ]; then
+  printf '%s\n' 'no crontab for bundle fixture' >&2
+  exit 1
+fi
+printf '%s\n' 'unexpected crontab write during bundle rehearsal' >&2
+exit 97
+STUB
+/bin/chmod 700 "${RUN_DIR}/bin/docker" "${RUN_DIR}/bin/crontab"
 export PATH="${RUN_DIR}/bin:${PATH}"
 
 python3 - "$BUILDER" "$RUN_DIR" <<'PY'
@@ -176,14 +185,15 @@ for image_name in chronicle-backend chronicle-selfhost-frontend chronicle-selfho
   [[ -n "$scan_line" && -n "$push_line" && "$scan_line" -lt "$push_line" ]] \
     || fail "publish pushes ${image_name} without a blocking trivy HIGH/CRITICAL scan first"
 done
-# Fail fast: the first image is scanned before the last one is built.
-first_scan=$(grep -n 'bash .*scan-selfhost-release-images.sh ' <<<"$publish_plan" | sed -n 1p | cut -d: -f1)
+# Finish the cheap checks before building; scan all first-party images after the serial builds.
+runtime_scan=$(grep -n 'bash .*scan-selfhost-release-images.sh ' <<<"$publish_plan" | sed -n 1p | cut -d: -f1)
+first_scan=$(grep -n 'scan-selfhost-release-images.sh --local-report-reference' <<<"$publish_plan" | sed -n 1p | cut -d: -f1)
+first_build=$(grep -n -m 1 'docker build ' <<<"$publish_plan" | cut -d: -f1)
 last_build=$(grep -n 'docker build ' <<<"$publish_plan" | tail -1 | cut -d: -f1)
-[[ -n "$first_scan" && -n "$last_build" && "$first_scan" -lt "$last_build" ]] \
-  || fail "publish builds every image before scanning any"
+[[ -n "$runtime_scan" && "$runtime_scan" -lt "$first_build" && -n "$first_scan" && "$last_build" -lt "$first_scan" ]] \
+  || fail "publish must scan third-party images before the builds and first-party images after the builds"
 grep -Fq -- '--severity HIGH,CRITICAL --exit-code 1' "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" || fail "publish scan does not gate HIGH and CRITICAL"
 replay_line=$(grep -n -m 1 'bash .*scripts/local-ci.sh android-replay' <<<"$publish_plan" | cut -d: -f1 || true)
-first_build=$(grep -n -m 1 'docker build ' <<<"$publish_plan" | cut -d: -f1)
 [[ -n "$replay_line" && "$replay_line" -lt "$first_build" ]] \
   || fail "release cut must gate the Android upload and export replay before building images"
 # A dedicated write:packages token, never the operator's general gh token.
@@ -352,9 +362,14 @@ for relative, expected in manifest["files"].items():
 PY
 
 setup_password='turnkey-dashboard-password-123!'
+mkdir "${RUN_DIR}/setup-home"
+run_bundle_setup() (
+  cd "${BUNDLE}/selfhost" || exit 1
+  exec env "HOME=${RUN_DIR}/setup-home" "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" ./chronicle setup
+)
 # A non-public hostname must stop the wizard at the hostname question, not at `up`.
 if write_selfhost_setup_answers "$setup_password" false false --public-host study.pilot.test |
-    (cd "${BUNDLE}/selfhost" && ./chronicle setup) \
+    run_bundle_setup \
     >"${RUN_DIR}/turnkey-setup-badhost.log" 2>&1; then
   fail "setup accepted a non-public hostname"
 fi
@@ -365,9 +380,8 @@ grep -Fq 'is not a public DNS name' "${RUN_DIR}/turnkey-setup-badhost.log" || fa
 SELFHOST_SETUP_MONITORING=y write_selfhost_setup_answers "$setup_password" false false \
     --public-host turnkey.study-host.org \
     --backup-storage-encryption-waiver synthetic-bundle-test-fixture-no-study-data |
-  (cd "${BUNDLE}/selfhost" && \
-    CADDY_SETUP_HASH_IMAGE='caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d' \
-    ./chronicle setup) >"${RUN_DIR}/turnkey-setup.log" 2>&1 \
+  CADDY_SETUP_HASH_IMAGE='caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d' \
+  run_bundle_setup >"${RUN_DIR}/turnkey-setup.log" 2>&1 \
   || { cat "${RUN_DIR}/turnkey-setup.log" >&2; fail "interactive turnkey setup failed"; }
 ! grep -Fq "$setup_password" "${RUN_DIR}/turnkey-setup.log" || fail "setup printed its dashboard password"
 grep -Fq 'Next:  ./chronicle up' "${RUN_DIR}/turnkey-setup.log" || fail "setup did not give the guarded startup command"

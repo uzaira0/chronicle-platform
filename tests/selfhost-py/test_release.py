@@ -401,7 +401,10 @@ class ReleaseTests(unittest.TestCase):
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait()
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.fail('dump producer kept running after the output disk filled, and 30 seconds after SIGKILL')
                 self.fail('dump producer kept running after the output disk filled')
             return real_exit(process, *error)
         with tempfile.TemporaryDirectory() as folder, patch.object(release.subprocess, 'Popen', side_effect=popen), \
@@ -516,7 +519,9 @@ class ReleaseGitDiagnosticTests(unittest.TestCase):
         import runpy
         builder = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/build-selfhost-release.py'))
         with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaises(SystemExit) as failure:
+            # TMPDIR can sit inside a checkout. Keep Git from discovering its metadata.
+            ceiling = str(Path(folder).resolve().parent)
+            with patch.dict(os.environ, GIT_CEILING_DIRECTORIES=ceiling), self.assertRaises(SystemExit) as failure:
                 builder['require_committed_release_source'](Path(folder), 'a' * 40)
         self.assertIn('source metadata', str(failure.exception))
         self.assertIn('checkout', str(failure.exception))
@@ -577,23 +582,24 @@ class ReleasePlatformTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             _, manifest = self.build_bundle(folder)
         toolchain = re.search(r'^release_platform: "([^"]+)"', (ROOT / 'toolchain-manifest.yaml').read_text(), re.MULTILINE)[1]
-        publish = re.search(r'^release_platform=(\S+)', (ROOT / 'scripts/publish-images.sh').read_text(), re.MULTILINE)[1]
+        build = re.search(r'^\s*args=\(--platform (\S+)', (ROOT / 'scripts/release-image-lib.sh').read_text(), re.MULTILINE)[1]
         self.assertEqual('linux/amd64', manifest['platform'])
         from chronicle_ops.release import RELEASE_PLATFORM
-        self.assertEqual({manifest['platform']}, {toolchain, publish, RELEASE_PLATFORM})
+        self.assertEqual({manifest['platform']}, {toolchain, build, RELEASE_PLATFORM})
 
     def test_2026_11_2_reads_the_new_manifest_with_its_own_code(self):
         # An installed release validates the next bundle with its own, unchangeable read_manifest:
         # discovery first, then the full check before any change (update.py, upgrade.py at the tag).
-        tags = subprocess.run(['git', '-C', str(ROOT), 'tag', '--list', '2026.11.2'], capture_output=True, text=True, check=True)
+        tags = subprocess.run(['git', '-C', str(ROOT), 'tag', '--list', '2026.11.2'], capture_output=True, text=True, check=True,
+                              timeout=60)
         self.assertEqual('2026.11.2', tags.stdout.strip(), 'run `git fetch --tags`')
         with tempfile.TemporaryDirectory() as folder:
             bundle, _ = self.build_bundle(folder)
             installed = Path(folder) / 'installed'
             installed.mkdir()
             archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', '2026.11.2', 'selfhost/chronicle_ops'],
-                                     capture_output=True, check=True).stdout
-            subprocess.run(['tar', '-x', '-C', str(installed)], input=archive, check=True)
+                                     capture_output=True, check=True, timeout=120).stdout
+            subprocess.run(['tar', '-x', '-C', str(installed)], input=archive, check=True, timeout=60)
             script = ('import sys; sys.path.insert(0, sys.argv[1]); from chronicle_ops.release import read_manifest\n'
                       'for discovery in (True, False):\n'
                       '    print(read_manifest(sys.argv[2], True, discovery=discovery).manifest["release_version"])\n')

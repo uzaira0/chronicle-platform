@@ -1,19 +1,18 @@
 """Release containment, monitoring startup and real sanitizer/cache regressions."""
 
 import json
-import signal
 import os
 from pathlib import Path
 import shutil
-import socket
 import subprocess
 import tempfile
 import time
 import unittest
-from urllib.error import URLError
 from urllib.request import urlopen
 
 import yaml
+
+from selfhost_fixture import fixture_name
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,10 +64,11 @@ class ReleaseSupplyRuntimeTests(unittest.TestCase):
                     runs.append(subprocess.Popen(['bash', str(ROOT / 'selfhost/cert-init.sh')], env=env,
                                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
                 for run in runs:
-                    self.assertEqual(0, run.wait(timeout=60), run.stderr.read())
-                    run.stderr.close()
-                cert = subprocess.check_output(['openssl', 'x509', '-in', str(backend / 'backend.crt'), '-noout', '-pubkey'])
-                key = subprocess.check_output(['openssl', 'pkey', '-in', str(backend / 'backend.key'), '-pubout'])
+                    _, stderr = run.communicate(timeout=60)
+                    self.assertEqual(0, run.returncode, stderr)
+                cert = subprocess.check_output(['openssl', 'x509', '-in', str(backend / 'backend.crt'), '-noout', '-pubkey'],
+                                               timeout=60)
+                key = subprocess.check_output(['openssl', 'pkey', '-in', str(backend / 'backend.key'), '-pubout'], timeout=60)
                 self.assertEqual(cert, key)
 
     def test_monitoring_certificates_start_without_application_dependencies(self):
@@ -105,8 +105,10 @@ class ReleaseSupplyRuntimeTests(unittest.TestCase):
             result = subprocess.run(entrypoint, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             for directory, name in ((root / 'monitoring-tls', 'monitoring'), (root / 'backend-tls', 'backend')):
-                cert = subprocess.check_output(['openssl', 'x509', '-in', str(directory / f'{name}.crt'), '-noout', '-pubkey'])
-                key = subprocess.check_output(['openssl', 'pkey', '-in', str(directory / f'{name}.key'), '-pubout'])
+                cert = subprocess.check_output(['openssl', 'x509', '-in', str(directory / f'{name}.crt'), '-noout', '-pubkey'],
+                                               timeout=60)
+                key = subprocess.check_output(['openssl', 'pkey', '-in', str(directory / f'{name}.key'), '-pubout'],
+                                              timeout=60)
                 self.assertEqual(cert, key)
             self.assertEqual((tls / 'key.pem').read_text(), 'unrelated public key')
             self.assertEqual((tls / 'monitoring.crt').read_bytes(), (root / 'monitoring-tls/monitoring.crt').read_bytes())
@@ -151,52 +153,63 @@ assert(empty.result == "" and empty.operation == "")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             snippets = ROOT / 'selfhost/caddy'
-            caddy = ['docker', 'run', '--rm', '--network', 'host', '--memory=512m', '--memory-swap=512m', '--pull=never',
-                     '-v', f'{root}:{root}', '-v', f'{snippets}:{snippets}:ro', image, 'caddy']
-            name = 'chronicle-cache-test-' + root.name.lower().replace('_', '-')
+            run = ['docker', 'run', '--memory=512m', '--memory-swap=512m', '--pull=never',
+                   '-v', f'{root}:{root}', '-v', f'{snippets}:{snippets}:ro']
+            name = fixture_name('chronicle-cache-test')
             css = root / 'chunk-style9.css'; css.write_text('body {color: red}')
             (root / 'chunk-app123.js').write_text('console.log(1)')
             (root / 'fonts').mkdir(); (root / 'fonts/font-12345678.woff2').write_bytes(b'font')
             (root / 'index.html').write_text('shell')
-            with socket.socket() as listener:
-                listener.bind(('127.0.0.1', 0)); port = listener.getsockname()[1]
             config = root / 'Caddyfile'
             config.write_text(f'''{{
   admin off
   auto_https off
 }}
 import {ROOT / 'selfhost/caddy/snippets.caddy'}
-http://127.0.0.1:{port} {{
+http://:8080 {{
   import chronicle_spa
 }}
 ''')
-            adapted = subprocess.run([*caddy, 'adapt', '--config', str(config)], check=True,
+            adapted = subprocess.run([*run, '--rm', '--network', 'none', image, 'caddy', 'adapt', '--config', str(config)], check=True,
                                      capture_output=True, text=True, timeout=60)
             runtime = root / 'caddy.json'; runtime.write_text(adapted.stdout.replace('"/srv"', json.dumps(str(root))))
-            with (root / 'caddy.log').open('w+') as log:
-                caddy[2:2] = ['--name', name]
-                process = subprocess.Popen([*caddy, 'run', '--config', str(runtime)], stdout=log, stderr=log)
+            subprocess.run(['docker', 'create', *run[2:], '--name', name, '--publish', '127.0.0.1::8080',
+                            image, 'caddy', 'run', '--config', str(runtime)],
+                           check=True, capture_output=True, timeout=60)
+            try:
+                subprocess.run(['docker', 'start', name], check=True, capture_output=True, timeout=60)
+                bound = subprocess.check_output(['docker', 'port', name, '8080/tcp'], text=True, timeout=30).strip()
+                origin = f'http://{bound}/chronicle/'
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    try:
+                        with urlopen(origin, timeout=1) as response:
+                            if response.read() == b'shell':
+                                break
+                    except OSError:
+                        pass
+                    time.sleep(0.1)
+                else:
+                    logs = subprocess.check_output(['docker', 'logs', name], stderr=subprocess.STDOUT,
+                                                   text=True, timeout=30)
+                    self.fail(f'Caddy did not serve {origin}\n{logs}')
+                with urlopen(origin + css.name, timeout=1) as response:
+                    self.assertEqual(response.headers['Cache-Control'], 'no-cache')
+                    self.assertEqual(response.read(), css.read_bytes())
+                css.write_text('body {color: blue}')
+                with urlopen(origin + css.name, timeout=2) as response:
+                    self.assertEqual(response.headers['Cache-Control'], 'no-cache')
+                    self.assertEqual(response.read(), css.read_bytes())
+                for path in ('chunk-app123.js', 'fonts/font-12345678.woff2'):
+                    with urlopen(origin + path, timeout=2) as response:
+                        self.assertIn('immutable', response.headers['Cache-Control'])
+                with urlopen(origin + 'chunk-missing.js', timeout=2) as response:
+                    self.assertEqual(response.headers['Cache-Control'], 'no-cache')
+            finally:
                 try:
-                    origin = f'http://127.0.0.1:{port}/chronicle/'
-                    for attempt in range(50):
-                        try:
-                            with urlopen(origin + css.name, timeout=1) as response:
-                                self.assertEqual(response.headers['Cache-Control'], 'no-cache')
-                                self.assertEqual(response.read(), css.read_bytes())
-                            break
-                        except URLError:
-                            if process.poll() is not None or attempt == 49:
-                                log.seek(0); self.fail(log.read())
-                            time.sleep(0.1)
-                    css.write_text('body {color: blue}')
-                    with urlopen(origin + css.name, timeout=2) as response:
-                        self.assertEqual(response.headers['Cache-Control'], 'no-cache')
-                        self.assertEqual(response.read(), css.read_bytes())
-                    for path in ('chunk-app123.js', 'fonts/font-12345678.woff2'):
-                        with urlopen(origin + path, timeout=2) as response:
-                            self.assertIn('immutable', response.headers['Cache-Control'])
-                    with urlopen(origin + 'chunk-missing.js', timeout=2) as response:
-                        self.assertEqual(response.headers['Cache-Control'], 'no-cache')
+                    subprocess.run(['docker', 'stop', '--time', '5', name], check=True, capture_output=True, timeout=30)
+                    status = subprocess.check_output(['docker', 'inspect', '--format', '{{.State.ExitCode}}', name],
+                                                     text=True, timeout=30).strip()
+                    self.assertIn(status, ('0', '143'))
                 finally:
-                    subprocess.run(['docker', 'stop', '--time', '5', name], capture_output=True, timeout=30)
-                    self.assertIn(process.wait(timeout=30), (0, -signal.SIGTERM))
+                    subprocess.run(['docker', 'rm', '-fv', name], check=True, capture_output=True, timeout=30)

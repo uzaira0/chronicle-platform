@@ -26,6 +26,8 @@ dry_run=${2:-}
 ghcr_token=${GHCR_TOKEN:-}
 unset GHCR_TOKEN
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=scripts/release-image-lib.sh
+source "$root/scripts/release-image-lib.sh"
 release_verify_key=${CHRONICLE_RELEASE_VERIFY_KEY:-$root/selfhost/release-signing.pub}
 slh_verify_key=${CHRONICLE_RELEASE_SLH_VERIFY_KEY:-$root/selfhost/release-signing-slh-dsa.pub}
 
@@ -232,7 +234,7 @@ image_verify_key="$root/selfhost/image-signing.pub"
 # capture assigns these variables by name, including symbolic values in dry runs.
 login='' revision='' epoch='' backend_digest='' frontend_digest='' caddy_digest='' backup_digest='' postgres_digest='' grafana_digest='' fluentbit_digest=''
 public_remote='' public_repo='' release_list='' notes_dir='' public_revision='' sbom_output='' release_key_fingerprint='' dependency_base=''
-inputs_tree='' inputs_tree_label='' trivy_reports='' attestations=''
+inputs_tree='' trivy_reports='' attestations=''
 
 run() {
   if [[ -n "$dry_run" ]]; then
@@ -292,6 +294,11 @@ scan_publication_source() (
       '<snapshot>' -- bash scripts/local-ci.sh bun-audit osv
     return
   fi
+  if [[ ${CHRONICLE_RELEASE_SLH_PASSPHRASE_FD:-} =~ ^[0-9]+$ ]]; then
+    exec {CHRONICLE_RELEASE_SLH_PASSPHRASE_FD}<&-
+  fi
+  unset CHRONICLE_RELEASE_SLH_PASSPHRASE_FD CHRONICLE_RELEASE_SIGNING_KEY CHRONICLE_RELEASE_SLH_SIGNING_KEY \
+    CHRONICLE_IMAGE_SIGNING_KEY COSIGN_PASSWORD
   mkdir -p "$root/build/releases" "$reports"
   snapshot=$(mktemp -d "$root/build/releases/chronicle-release-sca.XXXXXX")
   trap 'rm -rf -- "$snapshot" "$snapshot.tar"' EXIT
@@ -394,7 +401,6 @@ require_cut_allowed() {
 
 run cd "$root"
 capture revision git rev-parse HEAD
-capture inputs_tree_label env PYTHONPATH="$root/selfhost" python3 -c 'from chronicle_ops.images import INPUTS_TREE_LABEL; print(INPUTS_TREE_LABEL)'
 capture inputs_tree env PYTHONPATH="$root/selfhost" python3 -c 'from chronicle_ops.images import source_inputs_tree; import sys; print(source_inputs_tree(*sys.argv[1:]))' "$root" "$revision"
 if [[ -z "$dry_run" ]]; then
   [[ -n "$ghcr_token" ]] || {
@@ -510,101 +516,83 @@ backup="ghcr.io/$login/chronicle-selfhost-backup:$release"
 postgres="ghcr.io/$login/chronicle-selfhost-postgres:$release"
 grafana="ghcr.io/$login/chronicle-selfhost-grafana:$release"
 fluentbit="ghcr.io/$login/chronicle-selfhost-fluentbit:$release"
-# Build from a tar of tracked files. The directory walk of the checkout (hundreds of MB of
-# untracked build output) starves the BuildKit session healthcheck on a loaded host and
-# dockerd cancels the build; the tracked tree is a few tens of MB.
-# Release images are linux/amd64 on every build host (the 2026.11.2 images were; fluentbit's Debian
-# stage unpacks krb5 libraries for the build architecture;
-# .trivyignore.yaml purls name arch=x86_64). An unpinned build on an
-# arm64 Mac produced arm64 images. scan-selfhost-release-images.sh scans the same platform.
-release_platform=linux/amd64
-# BuildKit records each build's SLSA provenance (mode=max: Dockerfile, build arguments, base image
-# digests) in the metadata file; after the push it is attested with cosign against the pushed digest.
-# The daemon's docker driver cannot attach attestations to an image itself.
-build_image() { # build_image <component> <context dir> <dockerfile in context> <tag> [docker build args...]
-  local component=$1 ctx=$2 dockerfile=$3 tag=$4
-  shift 4
-  if [[ -n "$dry_run" ]]; then
-    # shellcheck disable=SC2016 # The plan intentionally prints the revision variable literally.
-    printf '(cd %q && git archive --format=tar "$revision") | ' "$ctx"
-    printf '%q ' env BUILDX_METADATA_PROVENANCE=max docker build --platform "$release_platform" -f "$dockerfile" -t "$tag" --label "org.opencontainers.image.revision=$revision" --label "$inputs_tree_label=$inputs_tree" --metadata-file "$attestations/$component.metadata.json" "$@" -
-    printf '\n'
-  else
-    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/selfhost" python3 -c 'from chronicle_ops.images import SOURCE_IMAGES; import sys
-next(image for image in SOURCE_IMAGES if image.component == sys.argv[3]).archive(sys.argv[1], sys.argv[2], sys.stdout.buffer)' "$root" "$revision" "$component" |
-      BUILDX_METADATA_PROVENANCE=max docker build --platform "$release_platform" -f "$dockerfile" -t "$tag" --label "org.opencontainers.image.revision=$revision" --label "$inputs_tree_label=$inputs_tree" --metadata-file "$attestations/$component.metadata.json" "$@" -
-  fi
-}
-# Nothing reaches the registry with a fixable HIGH or CRITICAL finding or a secret in a layer. Each
-# image is checked right after its build, smallest first. A failed check is recorded and the run goes
-# on, so one run names every failing image and leaves a report for each; require_image_checks stops
-# it before the push. Every image, built here or third-party (scripts/check-runtime-images.py below),
-# must have no SSH server, no undeclared listener, and a non-root USER, a HEALTHCHECK, no setuid file
-# and no build tool unless config/image-policy.toml says why. The scans' JSON reports go to
-# $trivy_reports, so the run can fail on a .trivyignore.yaml entry that suppressed nothing.
 image_check_failures=()
-image_check() { # image_check <image or file> <check name> <command...>
-  local subject=$1 check=$2
-  shift 2
-  if [[ -n "$dry_run" ]]; then
-    run "$@"
-  elif ! "$@"; then
-    image_check_failures+=("$subject: $check")
-  fi
-}
 require_image_checks() {
   [[ ${#image_check_failures[@]} -gt 0 ]] || return 0
   printf 'error: %s image checks failed; nothing was pushed:\n' "${#image_check_failures[@]}" >&2
   printf '  %s\n' "${image_check_failures[@]}" >&2
   return 1
 }
-scan_image() { # scan_image <tag> <component>
-  stamp "scan $1"
-  image_check "$1" 'SSH server' bash "$root/scripts/check-image-no-ssh-server.sh" "$1"
-  image_check "$1" 'listeners' bash "$root/scripts/check-image-listeners.sh" "$1"
-  image_check "$1" 'image policy' python3 "$root/scripts/check-image-policy.py" "$2=$1"
-  image_check "$1" 'trivy scan' env CHRONICLE_TRIVY_REPORT_DIR="$trivy_reports" bash "$root/scripts/scan-selfhost-release-images.sh" "$1"
-}
-build_component() {
-  local component=$1 tag=$2 paths context dockerfile
-  shift 2
-  paths=$(PYTHONPATH="$root/selfhost" python3 - "$component" <<'PY_IMAGE_PATHS'
-import os
-import sys
-from chronicle_ops.images import SOURCE_IMAGES
-image = next(image for image in SOURCE_IMAGES if image.component == sys.argv[1])
-context = os.path.normpath('selfhost/' + image.context)
-print(context, os.path.relpath('selfhost/' + image.dockerfile, context))
-PY_IMAGE_PATHS
-  )
-  read -r context dockerfile <<<"$paths"
-  stamp "build $tag"
-  build_image "$component" "$context" "$dockerfile" "$tag" "$@"
-  scan_image "$tag" "$component"
-}
-run mkdir -p "$root/build/releases"
-capture trivy_reports mktemp -d "$root/build/releases/trivy-reports-${release#v}.XXXXXX"
-capture attestations mktemp -d "$root/build/releases/image-attestations-${release#v}.XXXXXX"
-build_component backup "$backup"
-build_component postgres "$postgres"
-build_component frontend "$frontend" \
-  --build-arg "GIT_SHA=$revision" --build-arg "SOURCE_REF=$release"
-build_component caddy "$caddy" --build-arg "SOURCE_REF=$release" --build-context "chronicle-selfhost-frontend:release=docker-image://$frontend"
-build_component grafana "$grafana"
-build_component fluentbit "$fluentbit"
-build_component backend "$backend" \
-  --build-arg "VCS_REF=$revision" --build-arg "SOURCE_REF=$release"
-stamp 'scan release runtime dependencies'
-image_check 'third-party runtime images' 'trivy scan' env CHRONICLE_TRIVY_REPORT_DIR="$trivy_reports" bash "$root/scripts/scan-selfhost-release-images.sh"
-image_check 'third-party runtime images' 'image checks' python3 "$root/scripts/check-runtime-images.py"
-image_check '.trivyignore.yaml' 'unused or invalid waivers' python3 "$root/tests/security/check-trivy-waivers.py" "$root/.trivyignore.yaml" --reports "$trivy_reports"
-require_image_checks
-run require_unchanged_source
+
 stamp 'frontend lockfile vulnerability evidence'
 run mkdir -p "$root/build/releases"
 sca_evidence="$root/build/releases/chronicle-frontend-vulnerabilities-${release#v}.json"
-run scan_publication_source "$sca_evidence"
+if [[ -n "$dry_run" ]]; then run scan_publication_source "$sca_evidence"; fi
+scan_publication_source "$sca_evidence"
 run require_unchanged_source
+
+stamp 'scan release runtime dependencies'
+capture trivy_reports mktemp -d "$root/build/releases/trivy-reports-${release#v}.XXXXXX"
+image_check '.trivyignore.yaml' 'unused or invalid waivers' python3 "$root/tests/security/check-trivy-waivers.py" "$root/.trivyignore.yaml"
+image_check 'third-party runtime images' 'trivy scan' env CHRONICLE_TRIVY_REPORT_DIR="$trivy_reports" bash "$root/scripts/scan-selfhost-release-images.sh"
+image_check 'third-party runtime images' 'image checks' python3 "$root/scripts/check-runtime-images.py"
+require_image_checks
+run require_unchanged_source
+
+capture attestations mktemp -d "$root/build/releases/image-attestations-${release#v}.XXXXXX"
+metadata=$(release_image_metadata_dir "$release" "$revision")
+declare -A checked_ids
+frontend_built=0
+# Build serially from tracked files. Walking a checkout with untracked build output can starve
+# the BuildKit session health check on a loaded host.
+for component in "${RELEASE_IMAGE_ORDER[@]}"; do
+  tag=$(release_image_tag "$release" "$revision" "$component")
+  saved="$metadata/$component.metadata.json"
+  copy="$attestations/$component.metadata.json"
+  if [[ -z "$dry_run" && -s "$saved" && ( "$component" != caddy || "$frontend_built" == 0 ) ]] &&
+     cp "$saved" "$copy" &&
+     id=$(release_image_id "$tag" "$copy" "$revision" "$inputs_tree" "$release" 2>/dev/null); then
+    stamp "take over ${!component}"
+  else
+    stamp "build ${!component}"
+    release_build_component "$root" "$root" "$revision" "$release" "$inputs_tree" "$component" "$dry_run"
+    # Caddy embeds the frontend output, so rebuild it if the frontend handoff was rejected.
+    if [[ "$component" == frontend ]]; then frontend_built=1; fi
+    if [[ -n "$dry_run" ]]; then
+      run cp "$saved" "$copy"
+      id_variable="${component}_id"
+      capture "$id_variable" release_image_id "$tag" "$copy" "$revision" "$inputs_tree" "$release"
+      id=${!id_variable}
+    else
+      cp "$saved" "$copy"
+      id=$(release_image_id "$tag" "$copy" "$revision" "$inputs_tree" "$release") || {
+        printf 'error: %s does not match its BuildKit metadata\n' "${!component}" >&2
+        exit 1
+      }
+    fi
+  fi
+  checked_ids[$component]=$id
+done
+scan_image() {
+  local component=$1
+  stamp "scan ${!component}"
+  release_check_image "$root" "${!component}" "$component" "${checked_ids[$component]}" "$trivy_reports"
+}
+stamp 'scan first-party release images'
+if [[ -n "$dry_run" ]]; then
+  for component in "${RELEASE_IMAGE_ORDER[@]}"; do scan_image "$component"; done
+else
+  release_parallel_images "$trivy_reports" scan_image "${RELEASE_IMAGE_ORDER[@]}"
+fi
+image_check '.trivyignore.yaml' 'unused or invalid waivers' python3 "$root/tests/security/check-trivy-waivers.py" \
+  "$root/.trivyignore.yaml" --reports "$trivy_reports" --stale-only
+require_image_checks
+run require_unchanged_source
+
+# Tag from the checked ID, even if a concurrent local build has moved its build tag.
+for component in "${RELEASE_IMAGE_ORDER[@]}"; do
+  run docker tag "${checked_ids[$component]}" "${!component}"
+done
 stamp push
 # Registry credentials exist only from here to the logout after the last push.
 if [[ -n "$dry_run" ]]; then
@@ -622,18 +610,18 @@ run docker push "$postgres"
 run docker push "$grafana"
 run docker push "$fluentbit"
 resolve_published_digest() {
-  docker inspect --format '{{json .RepoDigests}}' "$1" |
+  docker inspect --format '{{json .RepoDigests}}' "$2" |
     jq -er --arg repository "${1%:*}" '
       [.[] | select(startswith($repository + "@sha256:")) | select(test("@sha256:[0-9a-f]{64}$"))]
       | if length == 1 then .[0] else error("missing or ambiguous published repository digest") end'
 }
-capture backend_digest resolve_published_digest "$backend"
-capture frontend_digest resolve_published_digest "$frontend"
-capture caddy_digest resolve_published_digest "$caddy"
-capture backup_digest resolve_published_digest "$backup"
-capture postgres_digest resolve_published_digest "$postgres"
-capture grafana_digest resolve_published_digest "$grafana"
-capture fluentbit_digest resolve_published_digest "$fluentbit"
+capture backend_digest resolve_published_digest "$backend" "${checked_ids[backend]}"
+capture frontend_digest resolve_published_digest "$frontend" "${checked_ids[frontend]}"
+capture caddy_digest resolve_published_digest "$caddy" "${checked_ids[caddy]}"
+capture backup_digest resolve_published_digest "$backup" "${checked_ids[backup]}"
+capture postgres_digest resolve_published_digest "$postgres" "${checked_ids[postgres]}"
+capture grafana_digest resolve_published_digest "$grafana" "${checked_ids[grafana]}"
+capture fluentbit_digest resolve_published_digest "$fluentbit" "${checked_ids[fluentbit]}"
 # Sign each pushed digest and attest its provenance, still logged in: cosign stores both beside the image
 # in the registry and writes the Sigstore bundles the release ships. No transparency log
 # (scripts/cosign-signing-config.json): the key, not a public log, is what operators pin.
@@ -644,28 +632,37 @@ if [[ -z "$dry_run" && -z "${COSIGN_PASSWORD+set}" ]]; then
   COSIGN_PASSWORD=$cosign_password
 fi
 export COSIGN_PASSWORD
-sign_image() { # sign_image <component> <digest reference>
-  run python3 -c '
+sign_image() {
+  local component=$1 image="$1_digest"
+  # Keep Docker's registry credentials read-only until all workers finish. If Cosign needs TUF
+  # verification material, use its in-memory cache instead of updating one shared cache.
+  local SIGSTORE_NO_CACHE=true
+  export SIGSTORE_NO_CACHE
+  image_check "${!image}" 'read build provenance' python3 -c '
 import json, sys
 metadata = json.load(open(sys.argv[1]))
 json.dump(metadata["buildx.build.provenance"], open(sys.argv[2], "w"), sort_keys=True)
-' "$attestations/$1.metadata.json" "$attestations/$1.provenance.json"
-  run cosign sign --yes --key "$image_signing_key" --signing-config "$root/scripts/cosign-signing-config.json" \
-    --bundle "$attestations/$1.signature.sigstore.json" "$2"
-  run cosign attest --yes --key "$image_signing_key" --signing-config "$root/scripts/cosign-signing-config.json" \
-    --type slsaprovenance02 --predicate "$attestations/$1.provenance.json" \
-    --bundle "$attestations/$1.provenance.sigstore.json" "$2"
+' "$attestations/$component.metadata.json" "$attestations/$component.provenance.json"
+  image_check "${!image}" 'cosign sign' cosign sign --yes --key "$image_signing_key" --signing-config "$root/scripts/cosign-signing-config.json" \
+    --bundle "$attestations/$component.signature.sigstore.json" "${!image}"
+  image_check "${!image}" 'cosign attest' cosign attest --yes --key "$image_signing_key" --signing-config "$root/scripts/cosign-signing-config.json" \
+    --type slsaprovenance02 --predicate "$attestations/$component.provenance.json" \
+    --bundle "$attestations/$component.provenance.sigstore.json" "${!image}"
   # The registry copies verify with the public key that ships in the bundle.
-  run cosign verify --key "$image_verify_key" --insecure-ignore-tlog "$2"
-  run cosign verify-attestation --key "$image_verify_key" --insecure-ignore-tlog --type slsaprovenance02 "$2"
+  image_check "${!image}" 'cosign verify' cosign verify --key "$image_verify_key" --insecure-ignore-tlog "${!image}"
+  image_check "${!image}" 'cosign verify-attestation' cosign verify-attestation --key "$image_verify_key" --insecure-ignore-tlog --type slsaprovenance02 "${!image}"
 }
-sign_image backend "$backend_digest"
-sign_image frontend "$frontend_digest"
-sign_image caddy "$caddy_digest"
-sign_image backup "$backup_digest"
-sign_image postgres "$postgres_digest"
-sign_image grafana "$grafana_digest"
-sign_image fluentbit "$fluentbit_digest"
+sign_order=(backend frontend caddy backup postgres grafana fluentbit)
+if [[ -n "$dry_run" ]]; then
+  for component in "${sign_order[@]}"; do sign_image "$component"; done
+else
+  release_parallel_images "$attestations" sign_image "${sign_order[@]}"
+  if (( ${#image_check_failures[@]} )); then
+    printf 'error: %s image signing checks failed:\n' "${#image_check_failures[@]}" >&2
+    printf '  %s\n' "${image_check_failures[@]}" >&2
+    exit 1
+  fi
+fi
 unset COSIGN_PASSWORD
 run docker logout ghcr.io
 [[ -n "$dry_run" ]] || trap - EXIT
@@ -693,7 +690,7 @@ runpy.run_path(str(root / "scripts/build-selfhost-release.py"))["verify_release_
     checksum, Path(str(checksum) + ".sig"), verify_key, Path(str(checksum) + ".slh-dsa"), slh_key)
 ' "$root" "$bundle.sha256" "$release_verify_key" "$slh_verify_key"
 capture sbom_output env CHRONICLE_SBOM_SOURCE_REVISION="$revision" bash "$root/scripts/write-image-sboms.sh" "$release" "$root/build/releases" \
-  "$backend_digest" "$frontend_digest" "$caddy_digest" "$backup_digest" "$grafana_digest" "$postgres_digest" "$fluentbit_digest"
+  "$backend_digest" "$frontend_digest" "$caddy_digest" "$backup_digest" "$grafana_digest" "$fluentbit_digest" "$postgres_digest"
 mapfile -t sbom_assets <<< "$sbom_output"
 run mkdir -p "$HOME/tmp"
 capture notes_dir mktemp -d -p "$HOME/tmp" chronicle-release-notes.XXXXXX

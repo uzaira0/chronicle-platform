@@ -213,8 +213,12 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
   Git configuration (only the gh credential helper), `push.followTags` off and no submodule
   recursion, so no `pushurl`, `pushInsteadOf`, tag or hook in a checkout's configuration can send
   anything elsewhere. Never with force. It never merges into `main`, never tags and never publishes.
-- **Publishing** (`scripts/publish-images.sh`) always needs the user. It runs the same age gate
-  against the last `published-*` tag before any build.
+- **Publishing** (`scripts/publish-images.sh`) runs the age gate against the last `published-*` tag,
+  the Android replay, and the sandboxed Bun and OSV source scans before building release images.
+  It refreshes both Trivy databases, validates the waiver fields and expiry dates, then scans and
+  checks the pinned third-party runtime images before the first release build. It checks every
+  first-party image before login and push. Once all Trivy reports are available, it also rejects
+  waivers that suppressed no findings.
 - **Servers never auto-install.** A self-host server changes only when its operator runs
   `./chronicle update`.
 
@@ -299,7 +303,8 @@ backend builder's against the arm64 index of the same snapshot and requires the 
   its override record, once UBI serves that build and it has aged. The first one since is krb5-libs
   1.21.1-10.el9_9.2, in both Dockerfiles since 2026-11-20: UBI did not serve it on 2026-11-16, and its
   file time there is 2026-11-12 15:08 UTC. The second is expat 2.5.0-9.el9_9.8 (RHSA-2026:100679, the fix
-  for CVE-2026-115506), in both since 2026-11-26; its file time there is 2026-11-19 14:59 UTC.
+  for CVE-2026-115506), in both since 2026-11-26; its file time there is 2026-11-19 14:59 UTC. Percona
+  18.7.1-2 ships both fixed RPMs, so the Dockerfile overrides and their records were removed.
 - **Debian and Ubuntu keep every version in their snapshots, but snapshot.debian.org is not always
   up.** It answered HTTP 503/504 to every request between 07:18 and 07:31 UTC on 2026-11-06, while
   `snapshot.ubuntu.com` answered at once. So builds do not depend on a snapshot alone: the apt
@@ -375,9 +380,24 @@ or scan step runs with registry credentials.
 
 ## Image signing and provenance
 
-`publish-images.sh` builds each first-party image with BuildKit's provenance in the metadata file
+`CHRONICLE_IMAGE_GATE_RELEASE=<release> scripts/local-ci.sh image-gate` builds and checks all
+seven release images from committed HEAD. Use the same release name, revision, local daemon and
+cache directory for the gate and the cut. BuildKit writes its metadata under
+`${XDG_CACHE_HOME:-$HOME/.cache}/chronicle/release-images/<revision>/<release>/`. The publisher takes
+over an image when its revision, inputs tree, platform, release name and config digest agree with
+the checkout and saved metadata. It reruns the publisher checks before pushing the checked image IDs.
+
+For development, use `CHRONICLE_IMAGE_GATE_BASE=<base> scripts/local-ci.sh image-gate` to select
+images from the committed changes, including changes inside gitlinks and the frontend dependency
+of Caddy. Unrecognized inputs select all seven. The release name always selects all seven.
+
+The shared release build records BuildKit provenance in the metadata file
 (`BUILDX_METADATA_PROVENANCE=max`: Dockerfile, build arguments, base image digests; the daemon's
-`docker` driver cannot attach attestations to the image itself). After the push it signs every digest
+`docker` driver cannot attach attestations to the image itself). Builds run one at a time. First-party
+image checks, signing and SBOM generation run two images at a time. Trivy uses in-memory scan
+caches for the concurrent workers and opens the vulnerability databases read-only with updates skipped.
+The two Trivy passes gate vulnerabilities and secrets, then record the vulnerability waivers.
+After the push the publisher signs every digest
 (`cosign sign`) and attests its provenance (`cosign attest --type slsaprovenance02`) with the
 image-signing key, then verifies the registry copies with the public key. The key pair comes from
 `scripts/create-image-signing-key.sh`: private half beside the release-signing key

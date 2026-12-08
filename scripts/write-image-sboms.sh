@@ -4,13 +4,17 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=scripts/local-ci.sh
 source "$root/scripts/local-ci.sh"
+# shellcheck source=scripts/release-image-lib.sh
+source "$root/scripts/release-image-lib.sh"
 ensure_syft
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/selfhost" python3 - "$root" "$@" <<'PY_SBOMS'
+RELEASE_IMAGE_WORKERS="$RELEASE_IMAGE_WORKERS" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/selfhost" python3 - "$root" "$@" <<'PY_SBOMS'
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -27,9 +31,12 @@ def frontend_source(root, revision, staging):
     return directory
 
 
-def write_sbom(target, path):
+def write_sbom(target, path, diagnostics):
     with path.open('w') as output:
-        run(['syft', target, '-o', 'spdx-json'], stdout=output, check=True)
+        result = run(['syft', target, '-o', 'spdx-json'], stdout=output, stderr=subprocess.PIPE)
+    diagnostics.append(result.stderr)
+    if result.returncode:
+        raise ValueError(f'Syft exited with status {result.returncode}')
     document = json.loads(path.read_text())
     if not str(document.get('spdxVersion', '')).startswith('SPDX-'):
         raise ValueError('Syft did not produce an SPDX document')
@@ -37,21 +44,36 @@ def write_sbom(target, path):
 
 
 def generate_sboms(references, release, staging, source):
-    assets = []
-    for image, reference in zip(SOURCE_IMAGES, references):
+    def generate(pair):
+        image, reference = pair
         name = f'chronicle-{image.component}-{release.removeprefix("v")}.spdx.json'
         path = staging / name
-        write_sbom(reference, path)
-        asset = dict(image=reference, asset=name, sha256=file_sha256(path))
-        if image.component == 'frontend':
-            inventory_name = name.replace('.spdx.json', '-npm.spdx.json')
-            inventory_path = staging / inventory_name
-            document = write_sbom('dir:' + str(source), inventory_path)
-            if not any(ref.get('referenceLocator', '').startswith('pkg:npm/')
-                       for package in document.get('packages', []) for ref in package.get('externalRefs', [])):
-                raise ValueError('frontend SBOM has no lockfile npm dependency inventory')
-            asset['inventories'] = [dict(asset=inventory_name, sha256=file_sha256(inventory_path))]
-        assets.append(asset)
+        diagnostics = []
+        try:
+            write_sbom(reference, path, diagnostics)
+            asset = dict(image=reference, asset=name, sha256=file_sha256(path))
+            if image.component == 'frontend':
+                inventory_name = name.replace('.spdx.json', '-npm.spdx.json')
+                inventory_path = staging / inventory_name
+                document = write_sbom('dir:' + str(source), inventory_path, diagnostics)
+                if not any(ref.get('referenceLocator', '').startswith('pkg:npm/')
+                           for package in document.get('packages', []) for ref in package.get('externalRefs', [])):
+                    raise ValueError('frontend SBOM has no lockfile npm dependency inventory')
+                asset['inventories'] = [dict(asset=inventory_name, sha256=file_sha256(inventory_path))]
+        except (OSError, ValueError) as error:
+            return None, f'{image.component} ({reference}): {error}', diagnostics
+        return asset, None, diagnostics
+
+    assets, failures = [], []
+    with ThreadPoolExecutor(max_workers=int(os.environ['RELEASE_IMAGE_WORKERS'])) as pool:
+        for asset, failure, diagnostics in pool.map(generate, zip(SOURCE_IMAGES, references)):
+            sys.stderr.write(''.join(diagnostics))
+            if failure:
+                failures.append(failure)
+            else:
+                assets.append(asset)
+    if failures:
+        raise ValueError('image SBOM generation failed:\n  ' + '\n  '.join(failures))
     return assets
 
 

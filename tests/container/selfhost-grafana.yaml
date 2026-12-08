@@ -1,0 +1,14 @@
+# Container structure tests for the self-host Grafana image.
+schemaVersion: "2.0.0"
+
+fileExistenceTests:
+  - name: "VictoriaLogs ships its Linux amd64 backend"
+    path: "/opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+    shouldExist: true
+    isExecutableBy: "owner"
+
+commandTests:
+  - name: "Grafana can run its rebuilt server binary"
+    command: "/usr/share/grafana/bin/grafana"
+    args: ["--version"]
+    exitCode: 0

@@ -64,6 +64,12 @@ class ReleaseDockerfileTests(unittest.TestCase):
     def test_the_release_dockerfiles_are_the_seven_images(self):
         self.assertEqual(7, len(RELEASE_DOCKERFILES))
 
+    def test_only_portable_release_compiler_stages_use_the_build_platform(self):
+        native = {(dockerfile.name, line.split()[-1]) for dockerfile in RELEASE_DOCKERFILES
+                  for line in instructions(dockerfile.read_text()) if line.startswith('FROM --platform=$BUILDPLATFORM ')}
+        self.assertEqual({('Dockerfile.backend', 'builder'), ('Dockerfile.frontend', 'builder'),
+                          ('Dockerfile.caddy', 'builder'), ('Dockerfile.grafana', 'server')}, native)
+
     def test_no_release_dockerfile_installs_a_package_outside_the_helpers(self):
         for dockerfile in RELEASE_DOCKERFILES:
             for instruction in instructions(dockerfile.read_text()):
@@ -84,11 +90,9 @@ class ReleaseDockerfileTests(unittest.TestCase):
                     self.assertEqual([], [name for name in sections['add'] if name not in pinned])
                     self.assertTrue(all('=' in w for w in sections['pin'] + sections['upgrade']))
                     self.assertTrue(call.stage_from and '@sha256:' in call.stage_from, call.stage_from)
-        # backend (builder apt, runtime apk), frontend, caddy, grafana, backup (builder apt, runtime dnf),
-        # fluentbit, postgres (dnf). The backup and postgres runtime stages had no dnf-upgrade-aged.sh call from
-        # 2026-11-16, when the 18.7.1-1 base shipped every build the calls pinned, to 2026-11-20, when Red Hat's
-        # fixed krb5-libs had aged. Fluentbit's Debian stage downloads the four fixed krb5 packages.
-        self.assertEqual(9, calls)
+        # Backend (builder and runtime), frontend, Caddy, Grafana, backup builder and Fluent Bit.
+        # Percona 18.7.1-2 ships the fixed runtime RPMs for backup and Postgres.
+        self.assertEqual(7, calls)
 
     def test_each_helper_exists_and_is_posix_sh(self):
         for helper in os_packages.HELPERS:
@@ -147,8 +151,7 @@ class SandboxDockerfileTests(unittest.TestCase):
     def test_the_jdk_image_default_is_the_backend_builder(self):
         """os-package-pins.py resolves Dockerfile.jdk's pins against FROM ${JDK_IMAGE}'s default, and
         deps-sandbox.sh builds it from docker/Dockerfile.backend's builder: the two must be one image."""
-        builder = re.search(r'^FROM (eclipse-temurin:\S+@sha256:[0-9a-f]{64}) AS builder$',
-                            (ROOT / 'docker/Dockerfile.backend').read_text(), re.MULTILINE).group(1)
+        builder = os_packages.helper_calls((ROOT / 'docker/Dockerfile.backend').read_text())[0].stage_from
         for name in ('Dockerfile.jdk', 'Dockerfile.gate'):
             with self.subTest(dockerfile=name):
                 self.assertIn(f'ARG JDK_IMAGE={builder}\n', (ROOT / 'scripts/sandbox' / name).read_text())
@@ -691,10 +694,21 @@ class AptHelperTests(unittest.TestCase):
         self.assertNotEqual(0, absent.returncode)
         self.assertIn('90apt-install-aged-ca', absent.stderr)
 
+
+def docker_server_is_arm64() -> bool:
+    if not shutil.which('docker'):
+        return False
+    result = subprocess.run(['docker', 'version', '--format', '{{.Server.Arch}}'],
+                            capture_output=True, text=True, timeout=60, check=False)
+    return result.returncode == 0 and result.stdout.strip() == 'arm64'
+
+
+@unittest.skipUnless(docker_server_is_arm64(),
+                     'requires an arm64 Docker server (the release host is amd64 and arm64 is not a release item)')
+class UbuntuPortsTests(unittest.TestCase):
     def ubuntu_ports(self, script: str, network: str = 'none') -> subprocess.CompletedProcess:
         """A shell line in the backend builder's Ubuntu base as linux/arm64, whose sources are ubuntu-ports."""
-        base = re.search(r'^FROM (eclipse-temurin:\S+@sha256:[0-9a-f]{64}) AS builder$',
-                         (ROOT / 'docker/Dockerfile.backend').read_text(), re.MULTILINE).group(1)
+        base = os_packages.helper_calls((ROOT / 'docker/Dockerfile.backend').read_text())[0].stage_from
         helper = ROOT / 'selfhost/os-packages/apt-install-aged.sh'
         return subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64', '--network', network,
                                '-v', f'{helper}:/h.sh:ro', base, 'sh', '-c', script],

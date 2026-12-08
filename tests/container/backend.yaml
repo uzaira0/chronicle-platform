@@ -148,6 +148,14 @@ commandTests:
     args: ["-c", "ls /server/lib/*.jar | wc -l"]
     expectedOutput: ["[1-9]"]
 
+  - name: "server lib contains the Linux x86-64 Netty epoll library"
+    command: "sh"
+    args:
+      - "-c"
+      - "find /server/lib -maxdepth 1 -type f -name 'netty-transport-native-epoll-*-linux-x86_64.jar' | wc -l"
+    exitCode: 0
+    expectedOutput: ["^[[:space:]]*1[[:space:]]*$"]
+
   - name: "shell is nologin for chronicle user"
     command: "getent"
     args: ["passwd", "chronicle"]

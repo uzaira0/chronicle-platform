@@ -153,8 +153,20 @@ fi
 # actually passed -- otherwise a drift prints "[fail] ..." immediately followed by
 # "[ok] bun pins checked", and anyone scanning for [ok] reads the green line.
 BUN_FAILURES_BEFORE=$FAILURES
+for bun_source in scripts/sandbox/Dockerfile.deps:slim scripts/sandbox/Dockerfile.gate:slim \
+                  selfhost/Dockerfile.frontend:alpine docker/Dockerfile.frontend.prod:alpine; do
+  bun_file=${bun_source%:*}
+  bun_variant=${bun_source##*:}
+  bun_tag=$(manifest_value "bun_images.$bun_variant.image")
+  bun_digest=$(manifest_value "bun_images.$bun_variant.index_digest")
+  if [[ "$bun_tag" != "oven/bun:$BUN-$bun_variant" || ! "$bun_digest" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+     ! awk -v ref="$bun_tag@$bun_digest" '$1 == "FROM" && ($2 == ref || $3 == ref) { found=1 } END { exit !found }' \
+        "$ROOT_DIR/$bun_file"; then
+    fail "$bun_file must use the manifest Bun $BUN $bun_variant image and index digest"
+  fi
+done
 # Node is not a dependency: bun runs every script and substitutes itself for
-# `#!/usr/bin/env node` bins when node is absent (verified: playwright/biome/eslint
+# `#!/usr/bin/env node` bins when node is absent (verified: Playwright, Biome and Oxlint
 # run with no node on PATH). Keep it from creeping back in as a declared engine.
 grep -q '"node":' "$ROOT_DIR/chronicle-web/package.json" \
   && fail "chronicle-web/package.json declares engines.node; Node is not a dependency (bun only)"
@@ -283,12 +295,19 @@ for image_contract in \
     || fail "selfhost/$selfhost_file does not use manifest image $selfhost_image"
 done
 
-# Release platform: the manifest declares it; the publisher builds and the scanner scans exactly that.
+# Release platform: the shared build and both Trivy passes use the manifest's platform.
 RELEASE_PLATFORM="$(manifest_value release_platform)"
-grep -Fxq "release_platform=$RELEASE_PLATFORM" "$ROOT_DIR/scripts/publish-images.sh" \
-  && grep -Fq -- "--platform $RELEASE_PLATFORM " "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" \
+awk -v platform="$RELEASE_PLATFORM" '$1 == "args=(--platform" && $2 == platform { found=1 } END { exit !found }' \
+  "$ROOT_DIR/scripts/release-image-lib.sh" \
+  && awk -v platform="$RELEASE_PLATFORM" '
+    /^[[:space:]]*(if ! )?trivy image / {
+      count++
+      if (!index($0, " --platform " platform " ")) wrong=1
+    }
+    END { exit (count != 2 || wrong) }
+  ' "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" \
   && ok "release images build and scan for $RELEASE_PLATFORM" \
-  || fail "scripts/publish-images.sh and scripts/scan-selfhost-release-images.sh must use release_platform $RELEASE_PLATFORM"
+  || fail "scripts/release-image-lib.sh and both passes in scripts/scan-selfhost-release-images.sh must use release_platform $RELEASE_PLATFORM"
 
 # ── 7. Preloaded libraries ────────────────────────────────────────────────────
 # The image ships no percona_pg_telemetry, so naming it in shared_preload_libraries makes

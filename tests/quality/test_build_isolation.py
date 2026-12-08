@@ -401,6 +401,38 @@ class PublishOrderTests(unittest.TestCase):
     def test_the_age_gate_runs_before_any_build(self):
         self.assertLess(self.index(r'check-dependency-age\.py'), self.index(r'docker build'))
 
+    def test_source_and_runtime_checks_run_before_any_build(self):
+        build = self.index(r'docker build')
+        for pattern in (r'^scan_publication_source', r'scan-selfhost-release-images\.sh',
+                        r'check-runtime-images\.py', r'check-trivy-waivers\.py.*\.trivyignore\.yaml\s*$'):
+            with self.subTest(pattern=pattern):
+                self.assertLess(self.index(pattern), build)
+        self.assertLess(self.index(r'--download-java-db-only'), self.index(r'^scan_publication_source'))
+        self.assertGreater(self.index(r'check-trivy-waivers\.py.*--reports'), self.index(r'docker build', last=True))
+
+    def test_a_missing_second_trivy_report_fails_even_when_trivy_exits_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / 'trivy').write_text('''#!/usr/bin/env bash
+case "$*" in
+  *'--scanners vuln,secret'*) echo fixture-secret-finding; exit 1 ;;
+  *'--scanners vuln '*--show-suppressed*) echo fixture-missing-report ;;
+  *) exit 2 ;;
+esac
+''')
+            (folder / 'trivy').chmod(0o700)
+            report = folder / 'example_image_tag.json'
+            report.write_text('{"Results": []}')
+            env = dict(os.environ, PATH=f'{folder}{os.pathsep}{os.environ["PATH"]}',
+                       CHRONICLE_TRIVY_REPORT_DIR=str(folder))
+            result = subprocess.run(['bash', ROOT / 'scripts/scan-selfhost-release-images.sh', 'example/image:tag'],
+                                    env=env, text=True, capture_output=True, timeout=10, check=False)
+            self.assertEqual(1, result.returncode)
+            self.assertIn('fixture-secret-finding', result.stdout)
+            self.assertIn('fixture-missing-report', result.stdout)
+            self.assertIn('example/image:tag (report not written)', result.stderr)
+            self.assertFalse(report.exists())
+
     def test_no_process_the_script_starts_sees_the_token(self):
         """python3 and git first on PATH record the arguments and environment of every process
         publish-images.sh starts, including the image inventory lookup it runs right before each build."""

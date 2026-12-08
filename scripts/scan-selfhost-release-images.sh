@@ -11,6 +11,7 @@
 # reports an ignore entry that matched nothing.
 # --inventory reads the compose inventory of another checkout's selfhost/ (the dependency gate
 # runner's candidate) with this checkout's parser and ignore file.
+# --local-report-reference NAME ID scans the local ID and names its report after NAME.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -22,6 +23,17 @@ if [[ "${1:-}" == --inventory ]]; then
 fi
 command -v trivy >/dev/null 2>&1 || { echo 'error: trivy is required to scan release runtime images' >&2; exit 127; }
 
+report_reference=''
+image_source=()
+if [[ "${1:-}" == --local-report-reference ]]; then
+  if [[ $# != 3 || -z "$2" || ! "$3" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo 'error: --local-report-reference takes a report name and a local image ID' >&2
+    exit 2
+  fi
+  report_reference=$2
+  image_source=(--image-src docker)
+  shift 2
+fi
 if [[ $# -gt 0 ]]; then
   for image in "$@"; do
     [[ -n "$image" && "$image" != -* && "$image" != *[[:space:]]* ]] || {
@@ -30,7 +42,6 @@ if [[ $# -gt 0 ]]; then
     }
   done
   images=$(printf '%s\n' "$@")
-  image_source=()
 else
   # Third-party runtime images are pulled from their registries by digest: trivy's docker source would scan
   # whatever platform the local daemon already holds (an arm64 copy on an arm64 host), ignoring --platform.
@@ -65,10 +76,14 @@ while IFS= read -r image; do
     failed+=("$image (finding, secret or scanner error)")
   if [[ -n "${CHRONICLE_TRIVY_REPORT_DIR:-}" ]]; then
     mkdir -p "$CHRONICLE_TRIVY_REPORT_DIR"
-    trivy image --quiet --platform linux/amd64 ${image_source[@]+"${image_source[@]}"} --scanners vuln --severity HIGH,CRITICAL \
+    report_name="$(printf %s "${report_reference:-$image}" | tr -c 'A-Za-z0-9._-' _).json"
+    report="${CHRONICLE_TRIVY_REPORT_DIR:?}/$report_name"
+    rm -f -- "${CHRONICLE_TRIVY_REPORT_DIR:?}/$report_name"
+    if ! trivy image --quiet --platform linux/amd64 ${image_source[@]+"${image_source[@]}"} --scanners vuln --severity HIGH,CRITICAL \
       --skip-db-update --skip-java-db-update --ignorefile "$root/.trivyignore.yaml" --show-suppressed --format json \
-      --output "$CHRONICLE_TRIVY_REPORT_DIR/$(printf %s "$image" | tr -c 'A-Za-z0-9._-' _).json" "$image" ||
+      --output "$report" "$image" || [[ ! -s "$report" ]]; then
       failed+=("$image (report not written)")
+    fi
   fi
 done <<< "$images"
 if [[ ${#failed[@]} -gt 0 ]]; then

@@ -1,5 +1,5 @@
 # Backend build stage
-FROM eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507 AS builder
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507 AS builder
 
 WORKDIR /app
 
@@ -55,14 +55,30 @@ RUN --mount=type=cache,target=/root/.gradle/caches \
     --mount=type=cache,target=/root/.gradle/wrapper \
     ./gradlew dependencies --no-daemon -PdevelopmentMode=true || true
 
-# --- Layer 2: Full source + build (only this layer rebuilds on code changes) ---
-COPY . /app
+# --- Layer 2: Application sources, dependency locks and licenses used by Gradle ---
+COPY chronicle-models/gradle.lockfile chronicle-models/LICENSE chronicle-models/
+COPY chronicle-models/src/main/ chronicle-models/src/main/
+COPY chronicle-api/gradle.lockfile chronicle-api/LICENSE chronicle-api/
+COPY chronicle-api/src/main/ chronicle-api/src/main/
+COPY chronicle-server/gradle.lockfile chronicle-server/LICENSE chronicle-server/
+COPY chronicle-server/src/main/ chronicle-server/src/main/
+COPY rhizome/gradle.lockfile rhizome/
+COPY rhizome/src/main/ rhizome/src/main/
+COPY rhizome-client/gradle.lockfile rhizome-client/LICENSE rhizome-client/
+COPY rhizome-client/src/main/ rhizome-client/src/main/
+
+# chronicle-server:processResources packages the operator's restore contracts.
+COPY selfhost/chronicle_ops/restore-session.properties selfhost/chronicle_ops/
+COPY selfhost/restore-continuity-digest.sql selfhost/restore-continuity.version \
+    selfhost/restore-restrictions-schema.sql selfhost/restore-restrictions-containment.sql \
+    selfhost/restore-restrictions-verify.sql selfhost/restore-authorities-schema.sql \
+    selfhost/restore-token-key-continuity.sql selfhost/restore-withdrawal-containment.sql selfhost/
 
 # Convert Windows line endings to Unix for all shell scripts
 RUN find . -name "gradlew" -exec dos2unix {} \; && \
     find . -name "*.sh" -exec dos2unix {} \;
 
-# Refresh git state after full COPY overwrites the .git init
+# Refresh git state with the application sources.
 RUN git config --global user.email "build@docker" && git config --global user.name "Docker Build" && \
     git init && git add -A && git commit -m "docker build" --allow-empty && git tag -f v0.0.0
 

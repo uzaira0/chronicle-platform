@@ -24,7 +24,9 @@ RUN wget -q -O /plugin.zip "https://grafana.com/api/plugins/victoriametrics-logs
 # and golang.org/x/net raised to 0.62.0 (CVE-2026-78661, x/net/html tokenizer denial of service; 13.2.5 links
 # 0.60.0). 13.2.5 already requires kin-openapi 0.151.0 and brotli 1.2.7.
 # Drop this stage once a Grafana release image links go-jose 4.1.6 and x/net 0.62.0 or newer.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS server
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS server
+ARG TARGETOS
+ARG TARGETARCH
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The source tag moves with the grafana/grafana image below (renovate.json groups grafana/**). The tag's commit
 # (git ls-remote) and the release binary's buildstamp are refreshed by hand with it (label manual-digests).
@@ -41,7 +43,7 @@ RUN git clone --quiet --depth 1 --branch "${GRAFANA_SOURCE_TAG}" https://github.
 WORKDIR /src
 RUN go work edit -replace="github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@${GO_JOSE_V4_VERSION}" && \
     go work edit -replace="golang.org/x/net=golang.org/x/net@${GOLANG_X_NET_VERSION}" && \
-    CGO_ENABLED=0 GOTOOLCHAIN=local go build -buildvcs=false -trimpath \
+    CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -buildvcs=false -trimpath \
         -ldflags "-X main.version=${GRAFANA_SOURCE_TAG#v} -X main.commit=${GRAFANA_SOURCE_COMMIT} -X main.buildBranch=HEAD -X main.buildstamp=${GRAFANA_BUILDSTAMP}" \
         -o /out/grafana ./pkg/cmd/grafana && \
     go version -m /out/grafana > /out/buildinfo && \

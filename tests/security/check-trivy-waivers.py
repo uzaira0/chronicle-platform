@@ -12,14 +12,15 @@ Static rules (container-infra checklist B8):
 
 --reports DIR adds the stale rule: DIR holds the Trivy JSON reports (`--format json --show-suppressed`
 with this ignore file) of every shipped image. Trivy does not report unused ignore entries, so an entry
-that suppressed no finding in any report matches nothing shipped and must be removed.
+that suppressed no finding in any report matches nothing shipped and must be removed. Use --stale-only
+with --reports when the static rules have already run.
 """
 import argparse
 import datetime
 import json
 import math
-from pathlib import Path
 import sys
+from pathlib import Path
 from urllib.parse import unquote
 
 MAX_DAYS = 62
@@ -55,15 +56,23 @@ def label(entry, index):
 
 def static_problems(entries, today):
     problems, notes, dates = [], [], []
+    selectors = {}
     for index, entry in enumerate(entries, 1):
-        name = label(entry, index)
         if not isinstance(entry, dict):
-            problems.append(f'{name}: not a mapping')
+            problems.append(f'entry {index} (<no id>): not a mapping')
             continue
+        name = label(entry, index)
         if not str(entry.get('id', '')).strip():
             problems.append(f'{name}: missing id')
         if not (entry.get('paths') or entry.get('purls')):
             problems.append(f'{name}: names no paths or purls, so it would waive the advisory everywhere')
+        for field in ('paths', 'purls'):
+            for selector in entry.get(field) or []:
+                normalized = unquote(selector) if field == 'purls' else selector
+                key = (entry.get('id'), field, normalized)
+                previous = selectors.setdefault(key, index)
+                if previous != index:
+                    problems.append(f'{name}: repeats selector {selector} from entry {previous}')
         for field in ('statement', 'owner'):
             if not str(entry.get(field, '') or '').strip():
                 problems.append(f'{name}: missing {field}')
@@ -138,12 +147,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('ignorefile', type=Path)
     parser.add_argument('--reports', type=Path)
+    parser.add_argument('--stale-only', action='store_true')
     parser.add_argument('--today', type=datetime.date.fromisoformat,
                         default=datetime.datetime.now(datetime.timezone.utc).date())
     args = parser.parse_args(argv)
+    if args.stale_only and args.reports is None:
+        parser.error('--stale-only requires --reports')
     import yaml  # only the CLI parses YAML; the OSV and Dependency-Check checkers import stagger_problems
     entries = (yaml.safe_load(args.ignorefile.read_text(encoding='utf-8')) or {}).get('vulnerabilities') or []
-    problems, notes = static_problems(entries, args.today)
+    problems, notes = ([], []) if args.stale_only else static_problems(entries, args.today)
     if args.reports is not None:
         if not any(args.reports.glob('*.json')):
             problems.append(f'{args.reports}: no Trivy JSON reports to check waivers against')
