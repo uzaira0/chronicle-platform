@@ -192,7 +192,7 @@ class ScheduleTests(unittest.TestCase):
             state = root / 'state'
             state.mkdir()
             with patch('chronicle_ops.reconcile.schedule_blocker', return_value=None), \
-                 patch('chronicle_ops.reconcile.crontab_without_project', return_value=([], '# m', True)), \
+                 patch('chronicle_ops.reconcile.crontab_without_project', return_value=(b'', '# m', True)), \
                  patch('chronicle_ops.reconcile.write_crontab'), patch('chronicle_ops.release.set_current_owner'), \
                  patch.dict(os.environ, CHRONICLE_RECONCILE_ENABLED='true'):
                 reconcile.install(launcher, state, 'fixture')

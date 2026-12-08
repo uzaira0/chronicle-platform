@@ -291,7 +291,7 @@ class DiskReserveTests(unittest.TestCase):
             with patch.dict(os.environ, {reconcile.ENABLED_ENV: 'true', 'HOME': folder}), \
                  patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
                  patch('chronicle_ops.reconcile.shutil.which', return_value='/usr/bin/tool'), \
-                 patch('chronicle_ops.reconcile.run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+                 patch('chronicle_ops.reconcile.run', return_value=subprocess.CompletedProcess([], 0, b'', b'')):
                 reconcile.install(active / 'chronicle', state, 'fixture')
             script = (state / 'reconcile.sh').read_text()
             daily = script[script.index('--check-updates'):script.index('exec python3')]

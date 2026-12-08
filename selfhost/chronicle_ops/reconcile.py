@@ -167,13 +167,16 @@ def crontab_without_project(project):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         raise ValueError("invalid reconciliation project")
     current = run(["crontab", "-l"], capture=True, stderr=subprocess.PIPE,
-                  env=dict(os.environ, LC_ALL="C"))
-    if current.returncode and (current.returncode != 1 or "no crontab" not in current.stderr.lower()):
+                  env=dict(os.environ, LC_ALL="C"), text=False)
+    if current.returncode and (current.returncode != 1 or b"no crontab" not in current.stderr.lower()):
         raise ValueError("could not read the operator crontab")
     marker = "# chronicle-reconcile:" + project
-    lines = current.stdout.splitlines()
-    kept = [line for line in lines if not line.endswith(marker)]
-    return kept, marker, len(kept) != len(lines)
+    suffix = marker.encode("ascii")
+    # Cron separates records at LF. Preserve the bytes of every retained record.
+    lines = current.stdout.split(b"\n")
+    kept = b"\n".join(line for line in lines
+                     if line.lstrip().startswith(b"#") or not line.removesuffix(b"\r").endswith(suffix))
+    return kept, marker, kept != current.stdout
 
 
 @contextmanager
@@ -187,7 +190,7 @@ def crontab_transaction():
         os.close(descriptor)
 
 
-def write_crontab(lines):
+def write_crontab(table):
     # cronie 1.7 (Alpine, Fedora) backs up the previous crontab to $XDG_CACHE_HOME/crontab, by
     # default ~/.cache/crontab, creating only that last directory: on an account with no ~/.cache
     # it printed "mkdir: No such file or directory" and kept no backup. Create the base directory
@@ -199,7 +202,7 @@ def write_crontab(lines):
         from .common import warn
         warn(f"could not create {cache} for crontab's backup of the previous schedule: {error}")
     # Output is kept: on success it is only cronie's backup notice, on failure the reason.
-    result = run(["crontab", "-"], input="\n".join(lines) + "\n", capture=True, stderr=subprocess.PIPE)
+    result = run(["crontab", "-"], input=table, capture=True, stderr=subprocess.PIPE)
     if result.returncode:
         reason = " ".join(part.strip() for part in (result.stderr, result.stdout) if part and part.strip())
         raise ValueError("could not write the operator crontab; check `crontab -l` and rerun this command"
@@ -210,8 +213,9 @@ def uninstall(state, project):
     write_text(Path(state) / STOP_MARKER, "uninstalled reconciliation\n")
     if shutil.which("crontab"):
         with crontab_transaction():
-            lines, _, _ = crontab_without_project(project)
-            write_crontab(lines)
+            table, _, scheduled = crontab_without_project(project)
+            if scheduled:
+                write_crontab(table)
     (Path(state) / "reconcile.sh").unlink(missing_ok=True)
 
 
@@ -290,7 +294,7 @@ fi
 RECONCILE
 '''
     with crontab_transaction():
-        lines, marker, scheduled = crontab_without_project(project)
+        table, marker, scheduled = crontab_without_project(project)
         if before_first_start and not scheduled:
             # Reconciliation keeps a started stack running; it never performs the first start. On a
             # fresh host that start would initialise the database (and its participant-token key)
@@ -300,10 +304,12 @@ RECONCILE
         write_text(script, content)
         script.chmod(0o700)
         command = quote(str(script)) + " " + marker
-        lines += ["@reboot " + command, f"*/{INTERVAL_MINUTES} * * * * " + command]
+        jobs = ["@reboot " + command, f"*/{INTERVAL_MINUTES} * * * * " + command]
         if (launcher.parent.parent / "release-manifest.json").is_file():
-            lines.append("0 6 * * * " + quote(str(script)) + " --check-updates " + marker)
-        write_crontab(lines)
+            jobs.append("0 6 * * * " + quote(str(script)) + " --check-updates " + marker)
+        if table and not table.endswith(b"\n"):
+            table += b"\n"
+        write_crontab(table + os.fsencode("\n".join(jobs) + "\n"))
 
 
 def install_after_transfer(launcher, state, project, update_only=False):

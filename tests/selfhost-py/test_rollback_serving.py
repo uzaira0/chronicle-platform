@@ -73,7 +73,7 @@ class RollbackFixture:
                         patch('chronicle_ops.reconcile.schedule_blocker', return_value=None),
                         patch('chronicle_ops.reconcile.crontab_transaction', nullcontext),
                         patch('chronicle_ops.reconcile.crontab_without_project',
-                              return_value=([], '# chronicle-reconcile:fixture', True)),
+                              return_value=(b'', '# chronicle-reconcile:fixture', True)),
                         patch('chronicle_ops.reconcile.write_crontab', side_effect=crontab_write_fails),
                         patch.dict(os.environ, self.environment, clear=True)]
 

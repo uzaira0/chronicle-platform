@@ -503,14 +503,14 @@ preflight_environment
         from chronicle_ops.reconcile import uninstall
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder); (state / 'reconcile.sh').write_text('old launcher')
-            current = '0 1 * * * other-job\n@reboot old # chronicle-reconcile:fixture\n@reboot other # chronicle-reconcile:other\n'
+            current = b'0 1 * * * other-job\n@reboot old # chronicle-reconcile:fixture\n@reboot other # chronicle-reconcile:other\n'
             with patch.dict(os.environ, HOME=folder), \
                  patch('chronicle_ops.reconcile.shutil.which', return_value='/fixture/crontab'), \
-                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout=current, stderr='')) as run:
+                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout=current, stderr=b'')) as run:
                 uninstall(state, 'fixture')
             self.assertTrue((state / STOP_MARKER).exists())
             self.assertFalse((state / 'reconcile.sh').exists())
-            self.assertEqual(run.call_args.kwargs['input'], '0 1 * * * other-job\n@reboot other # chronicle-reconcile:other\n')
+            self.assertEqual(run.call_args.kwargs['input'], b'0 1 * * * other-job\n@reboot other # chronicle-reconcile:other\n')
 
     def test_reconciliation_shell_override_wins_over_saved_setting(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -740,14 +740,15 @@ cmd_down down
         from chronicle_ops.__main__ import main
         from chronicle_ops.release import OWNER_FILE
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as operator_home, \
-             patch.dict(os.environ, HOME=operator_home), \
-             patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")) as crontab, \
+             patch.dict(os.environ, HOME=operator_home, CHRONICLE_RECONCILE_ENABLED="false"), \
+             patch("chronicle_ops.reconcile.shutil.which", return_value="/fixture/crontab"), \
+             patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b"")) as crontab, \
              patch.dict(os.environ, CHRONICLE_OPS_STATE=folder, CHRONICLE_OPS_PROJECT="fixture"):
             for update_only in (False, True):
                 install(Path(folder) / "chronicle", folder, "fixture", update_only=update_only)
             for action in ("install", "stop", "resume"):
                 self.assertEqual(main(["reconcile", action]), 0)
-            self.assertTrue(any(call.args[0] == ["crontab", "-"] for call in crontab.call_args_list))
+            self.assertEqual([["crontab", "-l"]] * 3, [call.args[0] for call in crontab.call_args_list])
             self.assertEqual([path.name for path in Path(folder).iterdir()], [OWNER_FILE])
 
     def test_reconciliation_preserves_cron_and_tracks_bundle(self):
@@ -757,17 +758,17 @@ cmd_down down
             launcher.parent.mkdir()
             launcher.write_text("")
             (state / 'release-manifest.json').write_text('{}')
-            old = "3 2 * * * other-job\n@reboot old # chronicle-reconcile:fixture\n"
+            old = b"3 2 * * * other-job\n@reboot old # chronicle-reconcile:fixture\n"
             with patch("chronicle_ops.reconcile.platform.system", return_value="Linux"), \
                  patch.dict(os.environ, {ENABLED_ENV: "true", "HOME": folder}), \
                  patch("chronicle_ops.reconcile.shutil.which", return_value="/fixture/tool"), \
-                 patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout=old, stderr="")) as run:
+                 patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout=old, stderr=b"")) as run:
                 install(launcher, state, "fixture")
                 cron = run.call_args.kwargs["input"]
-                self.assertIn("3 2 * * * other-job", cron)
-                self.assertNotIn("@reboot old", cron)
-                self.assertEqual(cron.count("# chronicle-reconcile:fixture"), 3)
-                self.assertIn('--check-updates # chronicle-reconcile:fixture', cron)
+                self.assertIn(b"3 2 * * * other-job", cron)
+                self.assertNotIn(b"@reboot old", cron)
+                self.assertEqual(cron.count(b"# chronicle-reconcile:fixture"), 3)
+                self.assertIn(b'--check-updates # chronicle-reconcile:fixture', cron)
                 script = state / "reconcile.sh"
                 self.assertEqual(script.stat().st_mode & 0o777, 0o700)
                 self.assertIn("CHRONICLE_RECONCILE_RUN=true ./chronicle up || up_status=$?", script.read_text())
@@ -796,7 +797,7 @@ cmd_down down
                  patch.dict(os.environ, {ENABLED_ENV: "true", "HOME": folder}), \
                  patch("chronicle_ops.reconcile.shutil.which", return_value="/fixture/tool"), \
                  patch.dict(os.environ, PATH=str(tools) + ":" + os.environ["PATH"]), \
-                 patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")):
+                 patch("chronicle_ops.reconcile.run", return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b"")):
                 install(launcher, state, "fixture")
             script = state / "reconcile.sh"
             environment = dict(os.environ, CALLS=str(calls))
@@ -1149,10 +1150,15 @@ cmd_down down
     def test_missing_fk_index_fails_schema_gate(self):
         script = (ROOT / "scripts/verify-schema-postconditions.sh").read_text()
         block = script[script.index('MISSING_FK_INDEXES='):script.index('echo "== 7.')]
-        for output, expected in (("", 0), ("study_participants.fixture_fk", 7)):
-            commands = 'psql_scalar() { printf %s "$MISSING_FIXTURE"; }; ok() { :; }; fail() { exit 7; };\n'
+        # From V17 (which indexes every foreign key) a key without an index fails; below it the
+        # check reports that it does not apply yet, neither a pass nor a failure.
+        for version, output, expected in (("17", "", 0), ("17", "study_participants.fixture_fk", 7),
+                                          ("16", "study_participants.fixture_fk", 8)):
+            commands = ('psql_scalar() { printf %s "$MISSING_FIXTURE"; }; ok() { :; }; fail() { exit 7; };'
+                        ' not_yet() { exit 8; }; SCHEMA_VERSION="$VERSION_FIXTURE";\n')
             run = subprocess.run(["bash", "-eu", "-c", commands + block],
-                                 env=dict(os.environ, MISSING_FIXTURE=output), capture_output=True, timeout=10)
+                                 env=dict(os.environ, MISSING_FIXTURE=output, VERSION_FIXTURE=version),
+                                 capture_output=True, timeout=10)
             self.assertEqual(run.returncode, expected, run.stderr)
 
     def test_runbooks_require_retention_purge_and_update_deadlines(self):

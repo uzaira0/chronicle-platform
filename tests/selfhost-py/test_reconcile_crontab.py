@@ -37,8 +37,9 @@ cat >"$table"
 
 class CrontabBackupTests(unittest.TestCase):
     def setUp(self):
-        folder = Path(tempfile.mkdtemp(prefix='crontab-'))
-        self.addCleanup(subprocess.run, ['chmod', '-R', 'u+w', str(folder)], check=False)
+        directory = tempfile.TemporaryDirectory(prefix='crontab-')
+        self.addCleanup(directory.cleanup)
+        folder = Path(directory.name)
         self.home, self.bin = folder / 'home', folder / 'bin'
         self.home.mkdir()
         self.bin.mkdir()
@@ -55,7 +56,7 @@ class CrontabBackupTests(unittest.TestCase):
 
     def write(self):
         result = subprocess.run(['python3', '-s', '-c', 'from chronicle_ops.reconcile import write_crontab; '
-                                 'write_crontab(["# chronicle"])'], capture_output=True, text=True, timeout=30,
+                                 'write_crontab(b"# chronicle\\n")'], capture_output=True, text=True, timeout=30,
                                 env=dict(os.environ, PYTHONPATH=str(Path(reconcile.__file__).resolve().parents[1])))
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout + result.stderr
@@ -76,7 +77,42 @@ class CrontabBackupTests(unittest.TestCase):
     def test_a_failed_write_still_names_crontabs_own_message(self):
         (self.bin / 'crontab').write_text('#!/bin/sh\ncat >/dev/null\necho "crontab: permission denied" >&2\nexit 1\n')
         with self.assertRaisesRegex(ValueError, 'permission denied'):
-            reconcile.write_crontab(['# chronicle'])
+            reconcile.write_crontab(b'# chronicle\n')
+
+    def test_install_keeps_the_last_existing_entry_without_a_trailing_newline(self):
+        existing = b'30 0 * * * /usr/local/bin/nightly-report  '
+        self.table.write_bytes(existing)
+
+        with patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
+             patch.dict(os.environ, {reconcile.ENABLED_ENV: 'true'}):
+            reconcile.install(self.home / 'chronicle', self.home, 'pilot')
+
+        lines = self.table.read_bytes().split(b'\n')
+        self.assertEqual(existing, lines[0])
+        self.assertTrue(lines[1].startswith(b'@reboot '))
+        self.assertTrue(lines[2].startswith(f'*/{reconcile.INTERVAL_MINUTES} '.encode('ascii')))
+        self.assertEqual(existing, (self.home / '.cache/crontab/crontab.bak').read_bytes())
+
+    def test_uninstall_skips_the_write_without_a_matching_job(self):
+        reconcile.uninstall(self.home, 'pilot')
+        self.assertEqual(b'# an earlier schedule\n', self.table.read_bytes())
+        self.assertFalse((self.home / '.cache').exists())
+
+        self.table.unlink()
+        reconcile.uninstall(self.home, 'pilot')
+        self.assertFalse(self.table.exists())
+
+    def test_uninstall_preserves_every_other_byte(self):
+        preceding = (b'# operator comment \xff # chronicle-reconcile:pilot\r\n'
+                     b'\n0 1 * * * other # chronicle-reconcile:pilot-backup\n')
+        removed = b'@reboot old # chronicle-reconcile:pilot\r\n'
+        remaining = b'\n30 0 * * * unrelated  \n'
+        self.table.write_bytes(preceding + removed + remaining)
+
+        reconcile.uninstall(self.home, 'pilot')
+
+        self.assertEqual(preceding + remaining, self.table.read_bytes())
+        self.assertEqual(preceding + removed + remaining, (self.home / '.cache/crontab/crontab.bak').read_bytes())
 
 
 if __name__ == '__main__':
