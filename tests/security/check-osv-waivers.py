@@ -25,12 +25,12 @@ stagger_problems = runpy.run_path(str(HERE / 'check-trivy-waivers.py'))['stagger
 WAIVERS = (("IgnoredVulns", "ignoreUntil"), ("PackageOverrides", "effectiveUntil"))
 OWNER = re.compile(r'\bOwner: ?\S')
 RECHECK = re.compile(r'\bRechecked (\d{4}-\d{2}-\d{2})\b')
-SKIP = {'.git', 'node_modules', 'build', '.gradle', '.local', '.refs'}
+SKIP = {'.git', 'node_modules', 'build', '.gradle', '.local', '.refs', '.work'}
 RESOLVED_NAMES = {'gradle.lockfile', 'verification-metadata.xml', 'go.sum', 'bun.lock'}
 
 
 def resolved_texts(root):
-    """Contents of every dependency file OSV scans under root (pruned walk: no node_modules or build)."""
+    """Read the repository's dependency files, excluding generated output and local task work."""
     texts = []
     for directory, subdirectories, files in os.walk(root):
         subdirectories[:] = [name for name in subdirectories if name not in SKIP]

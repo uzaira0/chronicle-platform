@@ -14,7 +14,7 @@ MAX_DAYS = runpy.run_path(str(CHECKER))['MAX_DAYS']
 
 
 class SuppressionPolicyTests(unittest.TestCase):
-    def check(self, rules, expected, problem=None):
+    def check(self, rules, expected, problem=None, *, scratch=False):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
             for module, coordinate in (('server', 'org.resolved:library:4.2.0'),
@@ -24,6 +24,10 @@ class SuppressionPolicyTests(unittest.TestCase):
                 lock.parent.mkdir(parents=True)
                 lock.write_text('# Gradle generated dependency lock\n\n' + coordinate
                                 + '=runtimeClasspath,testRuntimeClasspath\nempty=compileClasspath\n')
+            if scratch:
+                old_checkout = fixture / '.work' / 'old-checkout'
+                old_checkout.mkdir(parents=True)
+                (old_checkout / 'gradle.lockfile').write_text('org.unused:library:1.0.0=runtimeClasspath\n')
             xml = fixture / "waivers.xml"
             xml.write_text('<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">'
                            + rules + '</suppressions>')
@@ -99,6 +103,11 @@ class SuppressionPolicyTests(unittest.TestCase):
         self.check(self.rule(until=self.soon, notes='Owner: uzaira0. Rechecked 2026-11-01.'), 1, 'Carried by')
         self.check(self.rule(until=self.soon, notes='Owner: uzaira0. Rechecked 2026-11-01. Carried by org.gone:jar:1.0'),
                    1, 'Carried by')
+
+    def test_scratch_lockfile_cannot_keep_a_suppression_live(self):
+        self.check(self.rule(until=self.soon, package='pkg:maven/org.unused/library@1.0.0',
+                             advisory='<cve>CVE-2099-12345</cve>', notes='Owner: uzaira0. Rechecked 2026-11-01.'),
+                   1, 'stale', scratch=True)
 
     def test_shipped_suppressions_pass(self):
         result = subprocess.run([sys.executable, '-s', str(CHECKER), str(ROOT / 'config/dependency-check-suppression.xml'),

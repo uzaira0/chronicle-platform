@@ -243,6 +243,7 @@ check_frozen_web_installs() {
   : > "$unfrozen_file"
 
   if ! python3 - "$ROOT_DIR" "$unfrozen_file" <<'PY'
+import os
 import pathlib
 import sys
 
@@ -253,8 +254,9 @@ problems = []
 # Dockerfile (release images install inside BuildKit, where a lifecycle script runs as root).
 paths = list((root / ".github").rglob("*.yml")) + list((root / ".github").rglob("*.yaml"))
 paths += list((root / "scripts").glob("*.sh")) + list((root / "tests").rglob("*.sh"))
-paths += [path for path in root.rglob("Dockerfile*")
-          if path.is_file() and not {"node_modules", ".git", "build"} & set(path.relative_to(root).parts)]
+for directory, children, files in os.walk(root):
+    children[:] = [name for name in children if name not in {"node_modules", ".git", "build", ".work"}]
+    paths += [pathlib.Path(directory) / name for name in files if name.startswith("Dockerfile")]
 
 for path in sorted(set(paths)):
     rel = path.relative_to(root)

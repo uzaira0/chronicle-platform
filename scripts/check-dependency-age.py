@@ -113,7 +113,10 @@ GATE_TOOL_RELEASES = {
     'grype': ('anchore/grype', 'v{v}'),
     'syft': ('anchore/syft', 'v{v}'),
     'detekt-cli': ('detekt/detekt', 'v{v}'),
+    'squawk': ('sbdchd/squawk', 'v{v}'),
 }
+# Gate tools in toolchain-manifest.yaml that are PyPI packages (local-ci.sh installs the pinned wheel).
+GATE_TOOL_PYPI = ('schemathesis',)
 # toolchain-manifest.yaml keys that are not dependency pins (floors, policy, platform).
 MANIFEST_NON_PINS = re.compile(r'^(jdk\.|python$|release_platform$|freshness\.)')
 
@@ -311,6 +314,10 @@ def manifest_entries(flat: dict[str, str], path: str) -> tuple[set[Entry], set[s
             found.add(Entry('npm', 'bun', value, path))
         elif key == 'semgrep':
             found.add(Entry('pypi', 'semgrep', value, path))
+        elif key == 'sandbox_tools.ruff.version':
+            found.add(Entry('pypi', 'ruff', value, path))
+        elif key.startswith('sandbox_tools.ruff.sha256.'):
+            found.add(Entry('asset-digest', key, value, path))
         elif key == 'kotlin':
             found.add(Entry('maven', 'org.jetbrains.kotlin:kotlin-stdlib', value, path))
         elif key == 'flyway.version':
@@ -330,6 +337,8 @@ def manifest_entries(flat: dict[str, str], path: str) -> tuple[set[Entry], set[s
             if tool in GATE_TOOL_RELEASES:
                 repository, tag = GATE_TOOL_RELEASES[tool]
                 found.add(Entry('github-release', repository, tag.format(v=value), path))
+            elif tool in GATE_TOOL_PYPI:
+                found.add(Entry('pypi', tool, value, path))
             else:
                 unknown.add(f'{key}={value}')
         elif key.startswith('gate_tools.') and '.sha256.' in key:
@@ -378,6 +387,24 @@ def is_pin_file(path: str) -> bool:
                 or re.search(r'(^|/)selfhost/overlays/[^/]+\.ya?ml$', path))
 
 
+def proposal_entries(name: str, text: str, path: str) -> set[Entry]:
+    # Renovate leaves locks untouched. Check the versions it writes before regenerating, then check
+    # what actually resolved using the lockfile (including transitive dependencies).
+    if name == 'go.mod':
+        requires = re.findall(r'^require[ \t]+(?:\(([^)]*)\)|([^\n]+))', text, re.MULTILINE)
+        return {Entry('go', package, version, path) for block, single in requires
+                for package, version in re.findall(r'^\s*(\S+)[ \t]+(v\S+)', block or single, re.MULTILINE)}
+    if not text:
+        return set()
+    manifest = json.loads(text)
+    entries = set()
+    for field in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides', 'resolutions'):
+        for package, spec in manifest.get(field, {}).items():
+            if isinstance(spec, str) and re.fullmatch(r'[~^]?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?', spec):
+                entries.add(Entry('npm', package, spec.lstrip('~^'), path))
+    return entries
+
+
 # ---------------------------------------------------------------- git
 
 def git(cwd: Path, *args: str, check: bool = True) -> str:
@@ -399,7 +426,8 @@ def repositories(root: Path, base: str) -> list[tuple[str, Path, str | None]]:
     return found
 
 
-def collect(root: Path, base: str, adopted: str | None = None) -> tuple[set[Entry], set[Entry], set[str], list[str]]:
+def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool = False
+            ) -> tuple[set[Entry], set[Entry], set[str], list[str]]:
     """(current entries, base entries, unknown manifest keys changed, files read).
 
     `adopted` is the revision at which this policy was adopted (dependency-additions.toml
@@ -407,9 +435,10 @@ def collect(root: Path, base: str, adopted: str | None = None) -> tuple[set[Entr
     """
     if adopted:
         _, before_adoption, _, _ = collect(root, adopted)
-        current, before, unknown, files = collect(root, base)
+        current, before, unknown, files = collect(root, base, proposal=proposal)
         return current, before | before_adoption, unknown, files
     current, before, unknown_now, unknown_before, files = set(), set(), set(), set(), []
+    proposed, declared_before = set(), set()
     for prefix, checkout, base_commit in repositories(root, base):
         tracked = git(checkout, 'ls-files', '--cached', '--others', '--exclude-standard').splitlines()
         base_files = git(checkout, 'ls-tree', '-r', '--name-only', base_commit).splitlines() if base_commit else []
@@ -426,6 +455,23 @@ def collect(root: Path, base: str, adopted: str | None = None) -> tuple[set[Entr
                 entries, unknown = parse_file(name, text, label)
                 before |= entries
                 unknown_before |= unknown
+        if proposal:
+            for relative in sorted(set(tracked) | set(base_files)):
+                name = relative.rsplit('/', 1)[-1]
+                disk = checkout / relative
+                if name not in {'package.json', 'go.mod'} or not disk.is_file() or '/node_modules/' in f'/{relative}':
+                    continue
+                old = git(checkout, 'show', f'{base_commit}:{relative}', check=False) if relative in base_files else ''
+                new = disk.read_text(encoding='utf-8')
+                if new == old:
+                    continue
+                previous = proposal_entries(name, old, prefix + relative)
+                declared_before |= previous
+                proposed |= proposal_entries(name, new, prefix + relative) - previous
+                files.append(prefix + relative)
+    locked_names = {(e.ecosystem, e.name) for e in before}
+    before |= {e for e in declared_before if (e.ecosystem, e.name) not in locked_names}
+    current |= proposed
     return current, before, {item.split('=', 1)[0] for item in unknown_now - unknown_before}, files
 
 
@@ -937,6 +983,7 @@ def approved_lockfiles(root: Path, base: str, additions: list[dict]) -> tuple[di
 def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lookups: Lookups,
              exceptions: list[dict], additions: list[dict], today: dt.date,
              now: dt.datetime, approved_files: dict[tuple[str, str], set[str]] | None = None,
+             *, waits: list[dt.datetime] | None = None,
              ) -> tuple[list[str], list[str], list[str]]:
     """(report lines, policy failures, indeterminate lookups).
 
@@ -975,7 +1022,11 @@ def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lo
     for entry in changed:
         if entry.ecosystem == 'asset-digest':
             version_key = entry.name.rsplit('.sha256.', 1)[0] + '.version'
-            if not any(e.ecosystem == 'github-release' and e.path == entry.path for e in changed):
+            if version_key == 'sandbox_tools.ruff.version':
+                version_changed = any(e.ecosystem == 'pypi' and e.name == 'ruff' for e in changed)
+            else:
+                version_changed = any(e.ecosystem == 'github-release' and e.path == entry.path for e in changed)
+            if not version_changed:
                 failures.append(f'{entry.path} {entry.name}: asset digest changed without a version change ({version_key})')
             continue
         if entry.ecosystem == 'npm-source':
@@ -1023,6 +1074,8 @@ def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lo
         elif age_days < days:
             failures.append(f'{entry.key} ({entry.path}): published {stamp:%Y-%m-%d %H:%M}Z, {age_days:.1f} days ago; '
                             f'{kind} updates wait {days} days')
+            if waits is not None:
+                waits.append(stamp + dt.timedelta(days=days))
         report.append(line)
     return report, failures, unknown
 
@@ -1036,6 +1089,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument('--cache', type=Path,
                         default=Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'chronicle' / 'dependency-age.json')
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--proposal', action='store_true', help='also date versions proposed in manifests before relocking')
+    parser.add_argument('--hold-too-new', action='store_true', help='exit 3 when only publication waits block the update')
     parser.add_argument('--print-policy', action='store_true', help='print the waits as JSON and exit')
     args = parser.parse_args(argv)
     if args.print_policy:
@@ -1048,26 +1103,32 @@ def main(argv: list[str]) -> int:
     if (root / 'dependency-additions.toml').is_file():
         with (root / 'dependency-additions.toml').open('rb') as handle:
             policy = tomllib.load(handle).get('policy', {})
-    current, before, unknown_keys, files = collect(root, args.base, policy.get('adopted_at'))
+    current, before, unknown_keys, files = collect(root, args.base, policy.get('adopted_at'), proposal=args.proposal)
     before |= os_packages.implied_base(current, major, Entry)  # an OS --upgrade changes a base-image package
     lookups = Lookups(args.lookup_fixture, args.cache, time.monotonic() + DEADLINE_SECONDS)
     exceptions = load_toml(root / 'dependency-exceptions.toml', 'exception')
     additions = load_toml(root / 'dependency-additions.toml', 'addition')
     approved_files, approval_problems = approved_lockfiles(root, args.base, additions)
+    waits = []
     report, failures, unknown = evaluate(current, before, unknown_keys, lookups, exceptions, additions, today, now,
-                                         approved_files)
+                                         approved_files, waits=waits)
     failures = approval_problems + failures
+    held = args.hold_too_new and bool(waits) and len(waits) == len(failures) and not unknown
     lookups.save()
     header = (f'dependency age gate: base {args.base}, {len(files)} pin files, {len(current)} current entries, '
               f'{len(report)} new or changed')
     lines = [header, *report]
     lines += [f'[fail] {line}' for line in failures] + [f'[indeterminate] {line}' for line in unknown]
+    if held:
+        lines.append(f'held until {max(waits).astimezone(dt.UTC).isoformat().replace("+00:00", "Z")}')
     lines.append(f'result: {len(failures)} failure(s), {len(unknown)} indeterminate')
     text = '\n'.join(lines) + '\n'
     print(text, end='', flush=True)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(text)
+    if held:
+        return 3
     if failures:
         return 1
     return 2 if unknown else 0

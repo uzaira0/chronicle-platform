@@ -419,11 +419,21 @@ def moved_submodules(tree: Path, base: str) -> dict[str, str]:
 
 def changed_paths(tree: Path, base: str) -> list[str]:
     """Paths changed between base and HEAD, with submodule contents expanded to <submodule>/<path>."""
-    moved = moved_submodules(tree, base)
-    paths = [p for p in out(['git', 'diff', '--name-only', base, 'HEAD'], tree).splitlines() if p not in moved]
-    for path, old in moved.items():
-        inner = out(['git', '-C', path, 'diff', '--name-only', old, 'HEAD'], tree) if old else ''
-        paths += [f'{path}/{p}' for p in inner.splitlines()] or [path]
+    diff = ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none']
+    paths = []
+    modules = gitlinks(tree)
+    for path in out(['git', *diff, base, 'HEAD', '--'], tree).split('\0'):
+        if not path:
+            continue
+        if path in modules:
+            old, new = (out(['git', 'ls-tree', rev, '--', path], tree).split() for rev in (base, 'HEAD'))
+            if (old[:2] == new[:2] == ['160000', 'commit']
+                    and (tree / path / '.git').exists()):
+                inner = out(['git', '-C', path, *diff, old[2], new[2], '--'], tree)
+                if inner:
+                    paths.extend(f'{path}/{item}' for item in inner.split('\0') if item)
+                    continue
+        paths.append(path)
     return sorted(set(paths))
 
 
@@ -516,7 +526,7 @@ def copy_sources(dockerfile: Path) -> list[str]:
     return sources
 
 
-def touched_images(root: Path, tree: Path, paths: list[str]) -> list[str]:
+def touched_images(root: Path, tree: Path, paths: list[str], *, development: bool = False) -> list[str]:
     """Release images whose Dockerfile or COPY sources changed: this checkout's image inventory
     (chronicle_ops.images.SOURCE_IMAGES, imported from root, never from the candidate), the
     candidate's Dockerfiles read as text."""
@@ -530,21 +540,35 @@ def touched_images(root: Path, tree: Path, paths: list[str]) -> list[str]:
     # the answer depend on the checkout (launch audit IN-X3: an uninitialised chronicle/ counted as root files).
     submodules = gitlinks(tree)
     touched = []
+    recognised = set()
     for image in SOURCE_IMAGES:
         context = os.path.normpath('selfhost/' + image.context)
         dockerfile = os.path.normpath('selfhost/' + image.dockerfile)
         prefix = '' if context == '.' else context + '/'
+        image_inputs = {dockerfile, prefix + '.dockerignore', dockerfile + '.dockerignore'}
         sources = [os.path.normpath(prefix + s) for s in copy_sources(tree / dockerfile)]
         for path in paths:
             top = path.split('/', 1)[0]
             archived = top not in submodules or top in image.submodules  # what archive_source puts in the context
-            if path == dockerfile or (archived and any(
-                    s == '.' or path == s or path.startswith(s + '/') for s in sources)):
-                touched.append(image.component)
-                break
+            if path in image_inputs or (archived and any(
+                    (s == '.' and (not development or top in image.submodules))
+                    or path == s or path.startswith(s + '/') for s in sources)):
+                recognised.add(path)
+                if image.component not in touched:
+                    touched.append(image.component)
+    if development and (set(paths) - recognised or submodules.intersection(paths)):
+        return [image.component for image in SOURCE_IMAGES]
     if 'frontend' in touched and 'caddy' not in touched:
         touched.append('caddy')  # caddy serves the frontend's build output
     return touched
+
+
+def development_images(root: Path, tree: Path, base: str) -> list[str]:
+    base = out(['git', 'rev-parse', '--verify', '--end-of-options', f'{base}^{{commit}}'], tree)
+    if out(['git', 'status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all', '--',
+            'selfhost/Dockerfile.*', 'docker/Dockerfile.backend'], tree):
+        raise SystemExit('dependency-gate: image selection needs the committed Dockerfiles')
+    return touched_images(root, tree, changed_paths(tree, base), development=True)
 
 
 # local-ci security jobs that query a live database (npm audit, OSV, GitHub releases) and run only
@@ -738,7 +762,8 @@ def gate_steps(root: Path, tree: Path, paths: list[str], logs: Path, work: Path,
     fuzz = [job for job in jobs if job == FUZZ_JOB]
     local_ci = ['bash', 'scripts/local-ci.sh']
     steps = [Step('age', [['python3', str(root / 'scripts/check-dependency-age.py'), '--root', str(tree), '--base', base,
-                           '--cache', str(work / 'age-cache.json'), '--report', str(logs / 'age-report.txt')]], env),
+                           '--cache', str(work / 'age-cache.json'), '--report', str(logs / 'age-report.txt'),
+                           '--hold-too-new']], env),
              Step('python', [
                  box(['uv', 'venv', '--quiet', '--python', '/usr/bin/python3', '/gate-python'], 'none',
                          mounts=(f'{python}:/gate-python',)),
@@ -798,7 +823,16 @@ def require_disk_space() -> None:
         raise SystemExit(f'dependency-gate: stopping intake: {free} bytes free on the home volume, below 30 GiB')
 
 
-def run_steps(steps: list[Step], tree: Path, work: Path, logs: Path) -> list[str]:
+def age_hold(code: int, report: Path) -> str | None:
+    if code == 3 and report.is_file():
+        match = re.search(r'^held until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)$',
+                          report.read_text(), re.MULTILINE)
+        if match:
+            return match[1]
+    return None
+
+
+def run_steps(steps: list[Step], tree: Path, work: Path, logs: Path, *, holds: list[str] | None = None) -> list[str]:
     """Run each step's commands in order (a step stops at its first failing command); the failed step names."""
     failed = []
     for step in steps:
@@ -808,46 +842,73 @@ def run_steps(steps: list[Step], tree: Path, work: Path, logs: Path) -> list[str
             require_disk_space()
             code = run(command, step.cwd or tree, logs / f'{step.name}.log', step.env)
             if code:
-                failed.append('age-indeterminate' if step.name == 'age' and code == 2 else step.name)
+                held = age_hold(code, logs / 'age-report.txt') if step.name == 'age' else None
+                if held and holds is not None:
+                    holds.append(held)
+                else:
+                    failed.append('age-indeterminate' if step.name == 'age' and code == 2 else step.name)
                 break
     return failed
 
 
+def merge_intake(tree: Path, base: str, log: Path) -> bool:
+    # A proposed .gitattributes must not be able to select an operator's global merge driver.
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+    return run(['git', '-c', 'user.name=Chronicle Dependency Gate',
+                '-c', 'user.email=dependency-gate@users.noreply.github.com', '-c', 'submodule.recurse=false',
+                'merge', '--no-edit', base], tree, log, env) == 0
+
+
 def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: str, dry_run: bool,
-                local: bool = False) -> list[str] | None:
+                local: bool = False, *, starting_base: str | None = None) -> list[str] | str | None:
     """Gate one candidate against the trusted base: the failed gates, [] when it passed (and was pushed
-    unless dry_run), None when it was skipped. local: sha and base are already in this checkout."""
+    unless dry_run), a UTC timestamp when held, or None when skipped. local: sha and base are already here."""
     require_disk_space()
     logs = work / 'logs' / f'{branch.replace("/", "_")}-{sha[:12]}'
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / 'git.log'
     tree = work / 'candidate'
+    failed = []
     if repo == ROOT_REPO:
         if not local:
             run(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{branch}'], root, log, check=True)
-        if not is_ancestor(root, base, sha):
+        behind = not is_ancestor(root, base, sha)
+        if behind and not (starting_base and is_ancestor(root, starting_base, sha)):
             print(f'{repo} {branch} {sha[:12]}: skipped, does not contain the trusted {BASE} (Renovate rebases it)')
             return None
         prepare(root, tree, sha, None, log)
+        if behind and not merge_intake(tree, base, log):
+            failed.append('merge')
     else:
         prepare(root, tree, base, sha, log)
         web_base = out(['git', 'ls-tree', base, '--', WEB_PATH], tree).split()[2]
-        if not is_ancestor(tree / WEB_PATH, web_base, sha):
+        original_pin = out(['git', 'ls-tree', starting_base or base, '--', WEB_PATH], tree).split()[2]
+        web = tree / WEB_PATH
+        behind = not is_ancestor(web, web_base, sha)
+        if behind and not (is_commit(web, original_pin) and is_ancestor(web, original_pin, sha)):
             print(f'{repo} {branch} {sha[:12]}: skipped, does not contain the trusted {BASE} (Renovate rebases it)')
             return None
+        if behind and not merge_intake(web, web_base, log):
+            failed.append('merge')
+        if not failed:
+            commit_all(tree, branch, log)
     env = host_env(work, base)
-    failed = []
-    problems = protected_changes(tree, base)
+    holds = []
+    problems = protected_changes(tree, base) if not failed else []
     if problems:
         (logs / 'protected.txt').write_text('\n'.join(problems) + '\n')
         failed.append('protected')
-    else:
+    elif not failed:
         # Nothing from the update runs before the age gate has passed on Renovate's own change.
         require_disk_space()
         code = run(['python3', str(root / 'scripts/check-dependency-age.py'), '--root', str(tree), '--base', base,
-                    '--cache', str(work / 'age-cache.json'), '--report', str(logs / 'age-renovate.txt')],
+                    '--cache', str(work / 'age-cache.json'), '--report', str(logs / 'age-renovate.txt'),
+                    '--proposal', '--hold-too-new'],
                    tree, logs / 'age-renovate.log', env)
-        if code:
+        held = age_hold(code, logs / 'age-renovate.txt')
+        if held:
+            holds.append(held)
+        elif code:
             failed.append('age-indeterminate' if code == 2 else 'age')
         else:
             require_disk_space()
@@ -862,8 +923,15 @@ def gate_branch(root: Path, work: Path, repo: str, branch: str, sha: str, base: 
             else:
                 paths = changed_paths(tree, base)
                 (logs / 'changed-paths.txt').write_text('\n'.join(paths) + '\n')
-                failed += run_steps(gate_steps(root, tree, paths, logs, work, base), tree, work, logs)
+                failed += run_steps(gate_steps(root, tree, paths, logs, work, base), tree, work, logs, holds=holds)
     require_disk_space()
+    if holds and not failed:
+        ready = holds[0]
+        description = f'held until {ready}'
+        print(f'{repo} {branch} {sha[:12]}: {description} (logs {logs})', flush=True)
+        if not dry_run:
+            post_status(repo, sha, 'pending', description)
+        return ready
     state = 'error' if failed and set(failed) <= {'age-indeterminate'} else 'failure' if failed else 'success'
     description = (f'failed: {", ".join(failed)}' if failed
                    else 'passed: protected, age, MAL-, toolchain, security, web, images')
@@ -987,12 +1055,14 @@ def cleanup(work: Path) -> None:
             shutil.rmtree(work / name)
 
 
-def record_result(key: str, failed: list[str], current: str) -> dict:
+def record_result(key: str, failed: list[str], current: str, held_until: str | None = None) -> dict:
     state = load_state()
     previous = state['candidates'].get(key, {})
     attempts = previous.get('attempts', 0) + 1 if previous.get('fingerprint') == current else 1
     state['candidates'][key] = {'failed': failed, 'fingerprint': current, 'attempts': attempts,
                                 'at': dt.datetime.now(dt.UTC).isoformat()}
+    if held_until:
+        state['candidates'][key].update(held_until=held_until, attempts=0)
     save_state(state)
     return state
 
@@ -1010,11 +1080,16 @@ def main(argv: list[str]) -> int:
                         help='gate this local root commit against --base-ref instead of the remote branches '
                              '(implies --dry-run)')
     parser.add_argument('--base-ref', metavar='REF', help='base for --candidate')
+    parser.add_argument('--image-gate-base', metavar='REF', help='list development images changed between REF and HEAD')
+    parser.add_argument('--image-gate-source', type=Path, help='checkout holding the development image inputs')
     args = parser.parse_args(argv)
     if args.check_disk:
         require_disk_space()
         return 0
     root = args.root.resolve()
+    if args.image_gate_base:
+        print(' '.join(development_images(root, args.image_gate_source or root, args.image_gate_base)))
+        return 0
     if args.sync_release:
         if args.candidate or args.init_base or args.trust_base:
             parser.error('--sync-release cannot be combined with a candidate or base-management command')
@@ -1036,6 +1111,8 @@ def main(argv: list[str]) -> int:
             failed = gate_branch(root, work, ROOT_REPO, args.candidate, sha, base, True, local=True)
         finally:
             cleanup(work)
+        if isinstance(failed, str):
+            return 0
         print(f'dependency-gate: candidate {"passed" if failed == [] else "failed"}, '
               f'{time.monotonic() - started:.0f}s')
         return 0 if failed == [] else 1
@@ -1064,31 +1141,44 @@ def gate_pass(root: Path, work: Path, only: str | None, dry_run: bool, started: 
             raise SystemExit(f'dependency-gate: {repo} has no {BASE}; create it with --init-base REF')
     run(['git', 'fetch', '--quiet', 'origin', f'+refs/heads/{BASE}:refs/remotes/origin/{BASE}'], root, check=True)
     base = current_base(root, heads[ROOT_REPO][BASE], dry_run)
+    starting_base = base
     state = load_state()
     current = fingerprint(root, base)
-    results = []
-    for repo, branches in heads.items():
-        for branch, sha in sorted(branches.items()):
-            if branch == BASE or (only and branch != only):
-                continue
+    results = {}
+    proposals = [(repo, branch, sha) for repo, branches in heads.items() for branch, sha in sorted(branches.items())
+                 if branch != BASE and (only is None or branch == only)]
+    while True:
+        for repo, branch, sha in proposals:
             key = f'{repo}@{sha}'
-            if not should_gate(gate_status(repo, sha), state['candidates'].get(key), current):
+            if results.get(key) == [] or not should_gate(gate_status(repo, sha), state['candidates'].get(key), current):
                 continue
             try:
-                failed = gate_branch(root, work, repo, branch, sha, base, dry_run)
+                failed = gate_branch(root, work, repo, branch, sha, base, dry_run,
+                                     starting_base=starting_base if starting_base != base else None)
             finally:
                 cleanup(work)
+            results[key] = failed
             if failed is None:
                 continue
-            results.append(not failed)
+            if isinstance(failed, str):
+                if not dry_run:
+                    state = record_result(key, [], current, held_until=failed)
+                continue
             if not dry_run:
                 state = record_result(key, failed, current)
-                if not failed:
+                if not failed and state['trusted_base'] != base:
                     base = state['trusted_base']
                     current = fingerprint(root, base)
-    print(f'dependency-gate: {sum(results)} passed, {len(results) - sum(results)} failed, '
+                    break
+        else:
+            break
+    passed = sum(result == [] for result in results.values())
+    rejected = sum(isinstance(result, list) and bool(result) for result in results.values())
+    held = sum(isinstance(result, str) for result in results.values())
+    waits = f', {held} held' if held else ''
+    print(f'dependency-gate: {passed} passed, {rejected} failed{waits}, '
           f'{time.monotonic() - started:.0f}s')
-    return 0 if all(results) else 1
+    return 1 if rejected else 0
 
 
 if __name__ == '__main__':

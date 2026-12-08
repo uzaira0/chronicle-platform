@@ -126,7 +126,7 @@ build() { # build <name> <dockerfile> [--build-arg NAME=VALUE]...
 }
 manifest_value() { sed -nE "s/^$1: \"([^\"]+)\".*/\\1/p" "$root/toolchain-manifest.yaml"; }
 from_line() { # from_line <file> <pattern>: the digest-pinned image of the matching FROM line
-  sed -nE "s/^FROM ($2@sha256:[0-9a-f]{64}) AS builder$/\\1/p" "$1"
+  sed -nE "s/^FROM (--platform=[^ ]+ )?($2@sha256:[0-9a-f]{64}) AS builder$/\\2/p" "$1"
 }
 # The JDK images' `ARG JDK_IMAGE=` default is what scripts/os-package-pins.py resolves their apt pins
 # against, and the build gets docker/Dockerfile.backend's builder: they must be the same image.

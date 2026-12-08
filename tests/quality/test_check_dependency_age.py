@@ -80,13 +80,14 @@ class DependencyAgeGateTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def gate(self, base: str = 'HEAD') -> tuple[int, str]:
+    def gate(self, base: str = 'HEAD', *flags: str) -> tuple[int, str]:
         fixture = Path(self.tmp.name) / 'fixture.json'
         fixture.write_text(json.dumps(self.fixture))
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = gate.main(['--root', str(self.repo.root), '--base', base, '--today', TODAY,
-                              '--lookup-fixture', str(fixture), '--cache', str(Path(self.tmp.name) / 'cache.json')])
+                              '--lookup-fixture', str(fixture), '--cache', str(Path(self.tmp.name) / 'cache.json'),
+                              *flags])
         return code, output.getvalue()
 
     def test_a_version_published_yesterday_fails(self):
@@ -102,6 +103,64 @@ class DependencyAgeGateTests(unittest.TestCase):
         code, out = self.gate()
         self.assertEqual(0, code, out)
         self.assertIn('result: 0 failure(s), 0 indeterminate', out)
+
+    def test_intake_holds_until_the_last_wait_expires(self):
+        self.repo.write('web/bun.lock', lock(('left-pad', '1.3.0'), ('other', '1.0.0')))
+        self.repo.commit()
+        self.repo.write('web/bun.lock', lock(('left-pad', '1.3.1'), ('other', '2.0.0')))
+        self.fixture['times'].update({'npm:left-pad@1.3.1': '2026-11-05T12:00:00Z',
+                                      'npm:other@2.0.0': '2026-11-01T13:10:15Z'})
+        code, out = self.gate('HEAD', '--hold-too-new')
+        self.assertEqual(3, code, out)
+        self.assertIn('held until 2026-11-15T13:10:15Z', out)
+
+    def test_sandbox_ruff_wheel_digests_require_an_aged_version_change(self):
+        self.repo.write('Dockerfile.gate', '# renovate: datasource=pypi depName=ruff\nARG RUFF_VERSION=0.17.2\n')
+        self.repo.commit()
+        self.repo.write('toolchain-manifest.yaml', 'sandbox_tools:\n  ruff:\n    version: "0.17.6"\n'
+                        '    sha256:\n      linux-amd64: "' + 'a' * 64 + '"\n')
+        self.fixture['times']['pypi:ruff@0.17.6'] = '2026-10-08T12:00:00Z'
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+        self.assertIn('pypi:ruff@0.17.6', out)
+        self.repo.commit()
+        path = self.repo.root / 'toolchain-manifest.yaml'
+        path.write_text(path.read_text().replace('a' * 64, 'b' * 64))
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn('asset digest changed without a version change', out)
+
+    def test_intake_does_not_call_a_malicious_or_unreviewed_update_a_hold(self):
+        self.repo.write('web/bun.lock', lock(('left-pad', '1.3.1'), ('right-pad', '1.0.0')))
+        self.fixture['times'].update({'npm:left-pad@1.3.1': '2026-11-05T12:00:00Z',
+                                      'npm:right-pad@1.0.0': '2026-11-05T12:00:00Z'})
+        self.fixture['osv']['npm:left-pad@1.3.1'] = ['MAL-2026-9999']
+        code, out = self.gate('HEAD', '--hold-too-new')
+        self.assertEqual(1, code, out)
+        self.assertIn('MAL-2026-9999', out)
+        self.assertIn('new package name', out)
+        self.assertNotIn('held until', out)
+
+    def test_intake_ages_the_npm_proposal_before_its_lockfile_is_regenerated(self):
+        self.repo.write('web/package.json', '{"dependencies":{"left-pad":"^1.3.0"}}')
+        self.repo.commit()
+        self.repo.write('web/package.json', '{"dependencies":{"left-pad":"^1.3.1"}}')
+        self.fixture['times']['npm:left-pad@1.3.1'] = '2026-11-05T12:00:00Z'
+        code, out = self.gate('HEAD', '--hold-too-new', '--proposal')
+        self.assertEqual(3, code, out)
+        self.assertIn('npm:left-pad@1.3.1 (web/package.json)', out)
+        self.assertIn('held until 2026-11-12T12:00:00Z', out)
+
+    def test_intake_ages_the_go_proposal_before_go_sum_is_regenerated(self):
+        self.repo.write('go.mod', 'module example.com/fixture\n\nrequire (\n\tgolang.org/x/crypto v0.45.0\n)\n')
+        self.repo.write('go.sum', 'golang.org/x/crypto v0.45.0 h1:old\n')
+        self.repo.commit()
+        self.repo.write('go.mod', 'module example.com/fixture\n\nrequire golang.org/x/crypto v0.46.0\n')
+        self.fixture['times']['go:golang.org/x/crypto@v0.46.0'] = '2026-11-05T12:00:00Z'
+        code, out = self.gate('HEAD', '--hold-too-new', '--proposal')
+        self.assertEqual(3, code, out)
+        self.assertIn('go:golang.org/x/crypto@v0.46.0 (go.mod)', out)
+        self.assertIn('held until 2026-11-19T12:00:00Z', out)
 
     def test_a_major_update_waits_fourteen_days(self):
         self.repo.write('web/bun.lock', lock(('left-pad', '2.0.0')))

@@ -171,10 +171,33 @@
       "minimumReleaseAge": "14 days"
     },
     {
-      "description": "Gate tool bumps need the per-platform digests in toolchain-manifest.yaml and the versions in scripts/local-ci.sh refreshed by hand",
+      "description": "Chronicle treats a change between pre-1.0 minor versions as a major update",
+      "matchCurrentVersion": "<1.0.0",
+      "matchUpdateTypes": ["minor"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Gate tool changes need a reviewed tool version and independent checksums in the trusted runner",
       "matchDepTypes": ["gate_tool"],
-      "automerge": false,
-      "addLabels": ["manual-digests"]
+      "enabled": false
+    },
+    {
+      "description": "Override versions are bound to a dated removal review by check-dependency-overrides.py",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["overrides", "resolutions", "pnpm.overrides", "pnpm-workspace.overrides"],
+      "enabled": false
+    },
+    {
+      "description": "A non-image pin in a gate sandbox Dockerfile changes trusted gate code",
+      "matchFileNames": ["scripts/sandbox/Dockerfile.*"],
+      "matchDepTypes": ["dockerfile_pin"],
+      "enabled": false
+    },
+    {
+      "description": "The Bun types pin is derived from toolchain-manifest.yaml by deps-regenerate.py",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["bun-types"],
+      "enabled": false
     },
     {
       "description": "A version RUN lines fetch sits next to a checksum, commit or buildstamp that is refreshed by hand with it; the image build fails until it is",

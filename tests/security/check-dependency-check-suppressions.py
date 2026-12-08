@@ -17,11 +17,12 @@ runtimeClasspath coordinates of every gradle.lockfile are what it can match. Eve
 """
 
 import datetime
-from pathlib import Path
+import os
 import re
 import runpy
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 stagger_problems = runpy.run_path(str(Path(__file__).resolve().parent / 'check-trivy-waivers.py'))['stagger_problems']
 
@@ -33,19 +34,16 @@ CARRIER = re.compile(r'\bCarried by ([\w.-]+:[\w.-]+:[\w+-]+(?:\.[\w+-]+)*)')  #
 
 
 def lock_entries(root):
-    for lock in Path(root).rglob('gradle.lockfile'):
+    for directory, children, files in os.walk(root):
+        if '.work' in children:
+            children.remove('.work')
+        if 'gradle.lockfile' not in files:
+            continue
+        lock = Path(directory) / 'gradle.lockfile'
         for line in lock.read_text().splitlines():
             if line and not line.startswith(('#', 'empty=')):
                 coordinate, _, configurations = line.partition('=')
                 yield coordinate, set(configurations.split(','))
-
-
-def locked_coordinates(root):
-    return {coordinate for coordinate, _ in lock_entries(root)}
-
-
-def runtime_coordinates(root):
-    return {coordinate for coordinate, configurations in lock_entries(root) if 'runtimeClasspath' in configurations}
 
 
 def matches(selector, value):
@@ -119,7 +117,12 @@ if __name__ == '__main__':
     try:
         today = datetime.datetime.now(datetime.timezone.utc).date()
         root = Path(sys.argv[2])
-        failures = problems(Path(sys.argv[1]), locked_coordinates(root), today, runtime_coordinates(root))
+        coordinates, runtime = set(), set()
+        for coordinate, configurations in lock_entries(root):
+            coordinates.add(coordinate)
+            if 'runtimeClasspath' in configurations:
+                runtime.add(coordinate)
+        failures = problems(Path(sys.argv[1]), coordinates, today, runtime)
     except (ValueError, OSError, ET.ParseError) as error:
         sys.exit(str(error))
     print('\n'.join(failures))

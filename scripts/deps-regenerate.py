@@ -15,6 +15,7 @@ line, so the candidate the gate runner tests is complete:
     chronicle-api, rhizome and rhizome-client (chronicle/'s Android wrapper is pinned separately);
   - Postgres: toolchain-manifest.yaml postgres.image/index_digest -> chronicle-server's pgTAP
     Dockerfile default and ChronicleContractTestSchema.PROD_POSTGRES_IMAGE;
+  - self-host image references: copy the manifest's tag and index digest into release inputs;
   - chronicle-web/bun.lock: `bun install --ignore-scripts` when package.json and the lock disagree;
   - Gradle lockfiles and gradle/verification-metadata.xml: `--write-locks --write-verification-metadata
     sha256` over every included project, when a Gradle input changed against --base;
@@ -24,8 +25,8 @@ line, so the candidate the gate runner tests is complete:
     Dockerfile's own version and patch (GO_REPLACEMENTS). The Go step runs with --network gomodules:
     proxy.golang.org redirects the zip of a large module to storage.googleapis.com, which only the Go
     image may reach (scripts/sandbox/egress-allowlist-gomodules.txt);
-  - OS-package pins (selfhost/os-packages/ helper calls) of each Dockerfile whose FROM lines changed
-    against --base: scripts/os-package-pins.py --write. It reads base image package databases with
+  - OS-package pins (selfhost/os-packages/ helper calls) of each Dockerfile whose package installation
+    stage changed base images: scripts/os-package-pins.py --write. It reads base image package databases with
     docker create/cp (nothing in the image runs) and resolves apt pins by running the base image's
     own apt against the distribution snapshot; no credentials reach either.
 
@@ -52,6 +53,9 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import os_packages
 
 SANDBOX = Path(__file__).resolve().parent / 'deps-sandbox.sh'
 JVM_SUBMODULES = ('chronicle-server', 'chronicle-api', 'rhizome', 'rhizome-client')
@@ -88,8 +92,6 @@ git apply /work/replacement.patch
 OS_PINS = Path(__file__).resolve().parent / 'os-package-pins.py'
 # Relative to the tree copy the sandbox runs Gradle in.
 POM_INIT = 'scripts/deps-regenerate-poms.init.gradle'
-OS_HELPER = re.compile(r'os-packages/(?:apk-install-aged|apt-install-aged|dnf-upgrade-aged)\.sh')
-FROM = re.compile(r'^FROM\s.*$', re.MULTILINE)
 MAX_OUTPUT_BYTES = 256 * 1024 * 1024
 GRADLE_PROJECTS = ('chronicle-models', 'chronicle-api', 'chronicle-server', 'rhizome', 'rhizome-client')
 GRADLE_INPUTS = re.compile(r'^(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradles/|gradle/wrapper/|'
@@ -134,8 +136,14 @@ def sync_bun(root: Path, changed: list[str]) -> bool:
 def update_wrapper(root: Path, scratch: Path, changed: list[str]) -> bool:
     properties = root / 'gradle/wrapper/gradle-wrapper.properties'
     text = properties.read_text()
-    version = re.search(r'gradle-([0-9][^-/]*)-bin\.zip', text).group(1)
-    current = re.search(r'^distributionSha256Sum=([0-9a-f]{64})$', text, re.MULTILINE)
+    distribution = re.search(r'^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-([0-9][^/]*?)-bin\.zip$',
+                             text, re.MULTILINE)
+    if distribution is None:
+        print(f'deps-regenerate: unexpected distributionUrl in {properties.relative_to(root)}', file=sys.stderr)
+        return False
+    version = distribution[1]
+    checksum = re.compile(r'^distributionSha256Sum=(.*)$', re.MULTILINE)
+    current = checksum.search(text)
     sys.path.insert(0, os.environ.get('ROBUST_FETCH_DIR', str(Path.home() / 'agent-skills' / 'lib')))
     import robust_fetch
     url = f'https://services.gradle.org/distributions/gradle-{version}-bin.zip.sha256'
@@ -149,6 +157,10 @@ def update_wrapper(root: Path, scratch: Path, changed: list[str]) -> bool:
         return False
     if current and current.group(1) == expected:
         return True
+    # The old wrapper verifies the new distribution before the wrapper task gets a chance to run.
+    line = f'distributionSha256Sum={expected}'
+    properties.write_text(checksum.sub(line, text) if current else f'{text.rstrip()}\n{line}\n')
+    changed.append(str(properties.relative_to(root)))
     return sandbox(root, scratch, '', ['./gradlew', '--no-daemon', '--console=plain', 'wrapper', '--gradle-version',
                                        version, '--distribution-type', 'bin', '--gradle-distribution-sha256-sum',
                                        expected],
@@ -175,6 +187,27 @@ def sync_postgres(root: Path, changed: list[str]) -> None:
             f'ARG PROD_POSTGRES_IMAGE={image}@{digest}', changed, root)
     rewrite(root / 'chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/ChronicleContractTestSchema.kt',
             r'PROD_POSTGRES_IMAGE = "[^"]+"', f'PROD_POSTGRES_IMAGE = "{image.split(":")[0]}@{digest}"', changed, root)
+
+
+def sync_selfhost_images(root: Path, changed: list[str]) -> None:
+    percona = manifest_value(root, r'^postgres:\n  image: "([^"]+)"')
+    digest = manifest_value(root, r'^postgres:\n(?:  .*\n)*?  index_digest: "(sha256:[0-9a-f]{64})"')
+    references = {f'{percona}@{digest}': ('Dockerfile.postgres', 'Dockerfile.backup')}
+    for key, files in (
+        ('fluent_bit', ('Dockerfile.fluentbit',)),
+        ('grafana', ('Dockerfile.grafana',)),
+        ('cadvisor', ('overlays/monitoring.yml',)),
+        ('docker_socket_proxy', ('overlays/monitoring.yml',)),
+        ('victoria_metrics', ('overlays/monitoring.yml',)),
+        ('victoria_logs', ('overlays/monitoring.yml',)),
+    ):
+        pin = manifest_value(root, rf'^selfhost_images:\n(?:[ \t]+.*\n)*?  {key}: "([^"]+)"')
+        references[pin] = files
+    for pin, files in references.items():
+        repo = re.escape(pin.split('@', 1)[0].rsplit(':', 1)[0])
+        for relative in files:
+            rewrite(root / 'selfhost' / relative, rf'^([ \t]*(?:FROM|image:)[ \t]+"?){repo}:[^\s"@]+@sha256:[a-f0-9]{{64}}',
+                    rf'\g<1>{pin}', changed, root)
 
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -277,9 +310,10 @@ def changed_against(root: Path, base: str | None, pattern: re.Pattern) -> bool:
 
 
 def refresh_os_packages(root: Path, base: str | None, changed: list[str]) -> bool:
-    """OS-package pins of each Dockerfile whose FROM lines changed against base (all of them without a
-    base): a new base image carries its own package versions, so its pins are resolved again by this
-    script's own scripts/os-package-pins.py, which also ages every version it picks."""
+    """Resolve OS-package pins when their stage changes base images, or on an explicit refresh."""
+    def package_stages(text: str) -> list[tuple[str, str | None]]:
+        return [(call.helper, call.stage_from) for call in os_packages.helper_calls(text)]
+
     paths = (git(root, 'diff', '--name-only', base).stdout if base else git(root, 'ls-files').stdout).splitlines()
     chosen = []
     for rel in paths:
@@ -287,10 +321,11 @@ def refresh_os_packages(root: Path, base: str | None, changed: list[str]) -> boo
         if 'Dockerfile' not in path.name or not path.is_file() or path.is_symlink():
             continue
         text = path.read_text()
-        if not OS_HELPER.search(text):
+        stages = package_stages(text)
+        if not stages:
             continue
         before = git(root, 'show', f'{base}:{rel}').stdout if base else ''
-        if base and FROM.findall(before) == FROM.findall(text):
+        if base and package_stages(before) == stages:
             continue
         chosen.append(rel)
     if not chosen:
@@ -391,6 +426,7 @@ def main(argv: list[str]) -> int:
     ok = update_wrapper(root, scratch, changed)
     sync_wrapper(root, changed)
     sync_postgres(root, changed)
+    sync_selfhost_images(root, changed)
     ok = relock_web(root, scratch, changed) and ok
     ok = tidy_go(root, scratch, args.base, changed) and ok
     ok = refresh_os_packages(root, args.base, changed) and ok

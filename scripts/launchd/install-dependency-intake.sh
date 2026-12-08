@@ -4,13 +4,13 @@
 #   scripts/launchd/install-dependency-intake.sh [--checkout DIR] [--ref REF] [--target-dir DIR]
 #
 # The job runs the gate runner and the age gate from DIR (default ~/chronicle/dependency-intake): that
-# checkout's code decides every gate, so it must be one nothing else moves. A task or release worktree is
+# checkout's code decides every gate, so only scheduled intake moves it. A task or release worktree is
 # checked out, rebased and removed as work goes on, which would change or delete the code the 04:17 run
 # trusts. When DIR does not exist it is created as a detached worktree of this script's repository at REF
 # (default: this checkout's HEAD), with the submodules the gates read initialised. When it exists it is
-# used as it is, and must be such a dedicated checkout: a detached HEAD at a commit, not a branch other
-# work moves. Moving the runner to newer policy is a reviewed step:
-#   git -C DIR checkout --detach <reviewed commit> && git -C DIR submodule update --init <...>
+# used as it is, and must have a detached HEAD. To upgrade a launcher from before automatic refresh,
+# seed it once with a published release commit that contains dependency-intake-release.py:
+#   git -C DIR checkout --detach --no-recurse-submodules <published commit>
 #
 # Writes com.chronicle.dependency-intake.plist into --target-dir (default ~/Library/LaunchAgents),
 # lints it with plutil, and prints the launchctl command that loads it. It never loads, bootstraps or

@@ -16,6 +16,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('deps_regenerate', ROOT / 'scripts/deps-regenerate.py')
@@ -35,6 +37,17 @@ FILES = (
 NEW_DIGEST = 'sha256:' + 'b' * 64
 
 
+def set_manifest_pin(root: Path, key: str, value: str, *, section: str = '') -> None:
+    path = root / 'toolchain-manifest.yaml'
+    text = path.read_text()
+    prefix = rf'^{re.escape(section)}:\n(?:  .*\n)*?  ' if section else '^'
+    pattern = rf'({prefix}{re.escape(key)}: ")[^"\n]+'
+    updated = re.sub(pattern, lambda match: match[1] + value, text, count=1, flags=re.MULTILINE)
+    if updated == text:
+        raise AssertionError(f'{key} did not change in {path.name} ({section or "top level"})')
+    path.write_text(updated)
+
+
 class RegenerateTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -46,13 +59,6 @@ class RegenerateTests(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def edit(self, name: str, pattern: str, replacement: str) -> None:
-        path = self.root / name
-        text = path.read_text()
-        updated = re.sub(pattern, replacement, text, count=1, flags=re.MULTILINE)
-        self.assertNotEqual(updated, text, f'{pattern} not found in {name}')
-        path.write_text(updated)
-
     def test_checkout_is_already_in_sync(self):
         changed = []
         regen.sync_bun(self.root, changed)
@@ -60,7 +66,7 @@ class RegenerateTests(unittest.TestCase):
         self.assertEqual(changed, [])
 
     def test_bun_bump_reaches_engines_and_types(self):
-        self.edit('toolchain-manifest.yaml', r'^bun: "[^"]+"', 'bun: "9.9.9"')
+        set_manifest_pin(self.root, 'bun', '9.9.9')
         changed = []
         regen.sync_bun(self.root, changed)
         # The guardrail script reads the manifest itself: no derived copy to rewrite (one source).
@@ -78,9 +84,8 @@ class RegenerateTests(unittest.TestCase):
     def test_postgres_bump_reaches_pgtap_and_contract_schema(self):
         # A tag no release has, like the bun case above: this test named 18.7.1-1 until the pin itself became
         # 18.7.1-1 on 2026-11-16, when the edit changed nothing and the test failed.
-        self.edit('toolchain-manifest.yaml', r'^  image: "percona/percona-distribution-postgresql:[^"]+"',
-                  '  image: "percona/percona-distribution-postgresql:99.9.9-9"')
-        self.edit('toolchain-manifest.yaml', r'^  index_digest: "sha256:[0-9a-f]{64}"', f'  index_digest: "{NEW_DIGEST}"')
+        set_manifest_pin(self.root, 'image', 'percona/percona-distribution-postgresql:99.9.9-9', section='postgres')
+        set_manifest_pin(self.root, 'index_digest', NEW_DIGEST, section='postgres')
         changed = []
         regen.sync_postgres(self.root, changed)
         self.assertEqual(len(changed), 2)
@@ -109,6 +114,53 @@ class RegenerateTests(unittest.TestCase):
             self.assertTrue(regen.GRADLE_INPUTS.match(path), path)
         for path in ('chronicle-web/bun.lock', 'selfhost/Dockerfile.caddy', 'chronicle/app/build.gradle.kts'):
             self.assertFalse(regen.GRADLE_INPUTS.match(path), path)
+
+
+class SelfhostImageRegenerationTests(unittest.TestCase):
+    def test_manifest_index_pins_reach_release_dockerfiles_and_overlays(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relatives = ('selfhost/Dockerfile.fluentbit', 'selfhost/Dockerfile.postgres',
+                         'selfhost/Dockerfile.backup', 'selfhost/overlays/monitoring.yml')
+            for relative in relatives:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / relative, path)
+            shutil.copyfile(ROOT / 'toolchain-manifest.yaml', root / 'toolchain-manifest.yaml')
+            set_manifest_pin(root, 'fluent_bit', f'fluent/fluent-bit:5.2.1@{NEW_DIGEST}', section='selfhost_images')
+            set_manifest_pin(root, 'victoria_metrics', f'victoriametrics/victoria-metrics:v1.200.0@{NEW_DIGEST}',
+                             section='selfhost_images')
+            set_manifest_pin(root, 'index_digest', NEW_DIGEST, section='postgres')
+            changed = []
+            regen.sync_selfhost_images(root, changed)
+            self.assertEqual(set(relatives), set(changed))
+            self.assertIn(f'FROM fluent/fluent-bit:5.2.1@{NEW_DIGEST}', (root / relatives[0]).read_text())
+            for relative in relatives[1:3]:
+                self.assertIn(f'@{NEW_DIGEST}', (root / relative).read_text())
+            self.assertIn(f'image: victoriametrics/victoria-metrics:v1.200.0@{NEW_DIGEST}',
+                          (root / relatives[3]).read_text())
+            changed.clear()
+            regen.sync_selfhost_images(root, changed)
+            self.assertEqual([], changed)
+
+
+class WrapperRefreshTests(unittest.TestCase):
+    def test_bootstraps_the_new_distribution_with_its_verified_checksum(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            props = root / 'gradle/wrapper/gradle-wrapper.properties'
+            props.parent.mkdir(parents=True)
+            props.write_text('distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.0-bin.zip\n'
+                             + 'distributionSha256Sum=' + 'a' * 64 + '\n')
+            checksum = 'b' * 64
+            fetcher = SimpleNamespace(fetch=lambda *_args, **_kwargs: (None, checksum.encode()))
+
+            def check_bootstrap(*args, **kwargs):
+                self.assertIn(f'distributionSha256Sum={checksum}\n', props.read_text())
+                return True
+
+            with mock.patch.dict(sys.modules, robust_fetch=fetcher), mock.patch.object(regen, 'sandbox', check_bootstrap):
+                self.assertTrue(regen.update_wrapper(root, root / 'scratch', []))
 
 
 class TakeBackTests(unittest.TestCase):
@@ -285,8 +337,8 @@ def git(repo: Path, *args: str) -> str:
 class OsPackagePinTests(unittest.TestCase):
     """A new base image has its own package versions: deps-regenerate.py resolves the OS-package pins of each
     Dockerfile whose FROM lines changed (scripts/os-package-pins.py --write, this script's own copy)."""
-    HELPER_CALL = ('RUN --mount=type=bind,source=os-packages/apk-install-aged.sh,target=/usr/local/sbin/a.sh \\\n'
-                   '    sh /usr/local/sbin/a.sh v3.24 --add gettext --pin gettext=1.0-r0\n')
+    HELPER_CALL = ('RUN --mount=type=bind,source=os-packages/apk-install-aged.sh,target=/usr/local/sbin/apk-install-aged.sh \\\n'
+                   '    sh /usr/local/sbin/apk-install-aged.sh v3.24 --add gettext --pin gettext=1.0-r0\n')
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -322,6 +374,24 @@ class OsPackagePinTests(unittest.TestCase):
         argv = json.loads(self.log.read_text())
         self.assertEqual(['--root', str(self.root), '--dockerfile', 'selfhost/Dockerfile.x', '--write'], argv)
         self.assertEqual(['selfhost/Dockerfile.x'], changed)
+
+    def test_a_new_final_image_does_not_resolve_an_unchanged_package_stage(self):
+        content = self.dockerfile.read_text() + 'FROM fluent/fluent-bit:5.2.0\n'
+        self.dockerfile.write_text(content)
+        git(self.root, 'commit', '-qam', 'add final stage')
+        self.dockerfile.write_text(content.replace('5.2.0', '5.2.1'))
+        changed = []
+        self.assertTrue(regen.refresh_os_packages(self.root, 'HEAD', changed))
+        self.assertFalse(self.log.exists())
+        self.assertEqual([], changed)
+
+    def test_a_changed_arg_that_sets_the_package_stage_resolves_pins(self):
+        content = f'ARG BASE=alpine:3.24@sha256:{"a" * 64}\nFROM $BASE\n' + self.HELPER_CALL
+        self.dockerfile.write_text(content)
+        git(self.root, 'commit', '-qam', 'use base arg')
+        self.dockerfile.write_text(content.replace('a' * 64, 'b' * 64))
+        self.assertTrue(regen.refresh_os_packages(self.root, 'HEAD', []))
+        self.assertTrue(self.log.exists())
 
     def test_pins_stay_when_no_base_image_moved(self):
         self.dockerfile.write_text(self.dockerfile.read_text().replace('gettext=1.0-r0', 'gettext=1.0-r1'))

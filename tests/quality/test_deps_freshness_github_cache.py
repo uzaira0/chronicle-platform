@@ -6,8 +6,10 @@ Every GitHub lookup the report makes must come from that directory (gh is never 
 must cover every lookup the report makes."""
 from __future__ import annotations
 
+import datetime
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -40,8 +42,8 @@ FAKE_CURL = '#!/bin/sh\nexit 7\n'
 
 
 class GithubCacheTests(unittest.TestCase):
-    def run_script(self, bin_dir: Path, *args: str, **env: str) -> subprocess.CompletedProcess:
-        return subprocess.run(['bash', str(SCRIPT), *args], capture_output=True, text=True, timeout=120, check=False,
+    def run_script(self, bin_dir: Path, *args: str, script: Path = SCRIPT, **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run(['bash', str(script), *args], capture_output=True, text=True, timeout=120, check=False,
                               env=dict(os.environ, PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', **env))
 
     def test_the_report_reads_every_github_lookup_from_the_fetched_directory(self):
@@ -92,6 +94,62 @@ class GithubCacheTests(unittest.TestCase):
             self.assertNotEqual(0, report.returncode)
             rows = {row['name']: row for row in json.JSONDecoder().raw_decode(report.stdout)[0]}
             self.assertEqual('unknown', rows['kotlin']['status'])
+
+    def test_an_expired_override_is_reported_in_json_and_fails_the_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for folder in ('bin', 'scripts', 'config', 'selfhost', 'chronicle', 'chronicle-web', 'gradles'):
+                (root / folder).mkdir()
+            for name in (SCRIPT.name, 'check-dependency-overrides.py', 'os_packages.py',
+                         'database_image_lag.py', 'web_dependency_age.py'):
+                shutil.copyfile(SCRIPT.parent / name, root / 'scripts' / name)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            (root / 'chronicle-web/package.json').write_text('{}')
+            (root / 'chronicle/build.gradle').write_text("classpath 'com.android.tools.build:gradle:1.0.0'\n")
+            (root / 'gradles/chronicle.gradle').write_text("ext.spring_framework_version='1.0.0'\next.hazelcast_version='1.0.0'\n")
+            fork = 'a' * 40
+            (root / 'selfhost/Dockerfile.backup').write_text(f'# Commit: {fork}\n')
+            for name in ('caddy', 'grafana', 'postgres'):
+                (root / f'selfhost/Dockerfile.{name}').write_text('FROM scratch\n')
+            (root / 'toolchain-manifest.yaml').write_text(json.dumps({
+                'jdk': {'build_runtime': '25'}, 'gradle': {'wrapper': '77.1.0', 'android_wrapper': '77.1.0'},
+                'kotlin': '77.1.0', 'bun': '77.1.0', 'python': '3.15.2', 'flyway': {'version': '77.0.1'},
+                'postgres': {'image': 'percona/percona-distribution-postgresql:1.0.0-1'},
+                'keycloak_postgres': {'image': 'postgres:1.0-alpine'},
+                'selfhost_images': {name: 'fixture:77.1.0' for name in
+                                    ('grafana', 'victoria_metrics', 'victoria_logs', 'fluent_bit', 'cadvisor', 'keycloak')},
+                'freshness': {'database_max_lag_days': 7, 'web_max_release_age_days': 365},
+            }))
+            curl = '''#!/bin/sh
+case "$*" in
+  *percona/percona-distribution-postgresql*) printf '%s\\n' '{"results":[{"name":"1.0.0-1"}]}' ;;
+  *library/postgres*) printf '%s\\n' '{"results":[{"name":"1.0-alpine"}]}' ;;
+  *) printf '%s\\n' '<version>1.0.0</version>' ;;
+esac
+'''
+            for name, text in (('gh', FAKE_GH), ('curl', curl)):
+                command = root / 'bin' / name
+                command.write_text(text)
+                command.chmod(0o755)
+            today = datetime.date.today()
+            for days in (0, 1):
+                deadline = (today + datetime.timedelta(days=days)).isoformat()
+                (root / 'config/dependency-overrides.json').write_text(json.dumps({'selfhost/backup-image::fork': {
+                    'pin': fork, 'reason': 'fixture', 'remove_when': 'fixture retired',
+                    'reviewed_on': today.isoformat(), 'review_after': deadline,
+                }}))
+                with self.subTest(expired=days == 0):
+                    report = self.run_script(root / 'bin', '--json', script=root / 'scripts' / SCRIPT.name,
+                                             GH_LOG=str(root / 'gh.log'), CHRONICLE_GITHUB_API_CACHE='')
+                    self.assertEqual(int(days == 0), report.returncode, report.stderr + report.stdout)
+                    rows = {row['name']: row for row in json.loads(report.stdout)}
+                    self.assertEqual('current', rows['kotlin']['status'])
+                    if days == 0:
+                        failure = rows['dependency-overrides']
+                        self.assertEqual('failed', failure['status'])
+                        self.assertIn(f'selfhost/backup-image::fork: removal review is due ({deadline})', failure['note'])
+                    else:
+                        self.assertNotIn('dependency-overrides', rows)
 
 
 if __name__ == '__main__':

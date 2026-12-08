@@ -51,11 +51,42 @@ if [[ "${1:-}" == "--fetch-github" ]]; then
   exit 0
 fi
 
-python3 "$ROOT_DIR/scripts/check-dependency-overrides.py" >&2 || exit $?
 MANIFEST="$ROOT_DIR/toolchain-manifest.yaml"
 JSON=0; [[ "${1:-}" == "--json" ]] && JSON=1
-needed=(curl jq yq); [[ -n "${CHRONICLE_GITHUB_API_CACHE:-}" ]] || needed+=(gh)
-for c in "${needed[@]}"; do command -v "$c" >/dev/null 2>&1 || { echo "[fail] missing $c" >&2; exit 127; }; done
+needed=(python3 curl jq yq); [[ -n "${CHRONICLE_GITHUB_API_CACHE:-}" ]] || needed+=(gh)
+for c in "${needed[@]}"; do
+  if ! command -v "$c" >/dev/null 2>&1; then
+    echo "[fail] missing $c" >&2
+    if (( JSON )); then
+      printf '[{"name":"deps-freshness","pinned":"","latest":"","status":"failed","note":"missing %s"}]\n' "$c"
+    fi
+    exit 127
+  fi
+done
+
+FAIL=0
+policy_failures='[]'
+report_policy() {
+  local name="$1" output status=0
+  shift
+  if (( ! JSON )); then
+    "$@" >&2
+    return $?
+  fi
+  output="$("$@" 2>&1)" || status=$?
+  [[ -z "$output" ]] || printf '%s\n' "$output" >&2
+  if (( status )); then
+    policy_failures="$(jq -c --arg name "$name" --arg note "${output:-exit $status}" \
+      '. + [{name:$name,pinned:"",latest:"",status:"failed",note:$note}]' <<<"$policy_failures")" || return $?
+  fi
+  return "$status"
+}
+
+report_policy dependency-overrides python3 "$ROOT_DIR/scripts/check-dependency-overrides.py" || {
+  status=$?
+  (( JSON )) || exit "$status"
+  FAIL=1
+}
 
 github_api() { # path: the API response, from CHRONICLE_GITHUB_API_CACHE when set, else from gh
   if [[ -n "${CHRONICLE_GITHUB_API_CACHE:-}" ]]; then
@@ -95,7 +126,6 @@ major() { cut -d. -f1 <<<"$(num "$1")"; }
 minor() { cut -d. -f2 <<<"$(num "$1").0"; }
 
 declare -a ROWS
-FAIL=0
 accepted="$(yq -r '.freshness.accepted_behind // [] | .[]' "$MANIFEST" 2>/dev/null | tr '\n' ' ')"
 
 row() { # name pinned latest
@@ -136,16 +166,18 @@ row android-agp      "$(grep -oE 'com.android.tools.build:gradle:[0-9.]+' "$ROOT
 # --- direct chronicle-web dependencies: unmaintained packages ---------------------
 # Its table and findings go to stderr, so --json output stays machine-readable.
 web_policy="$(yq -o=json '.freshness' "$MANIFEST")"
-python3 "$ROOT_DIR/scripts/web_dependency_age.py" "$ROOT_DIR/chronicle-web/package.json" /dev/stdin <<<"$web_policy" >&2 \
+report_policy web-dependency-age python3 "$ROOT_DIR/scripts/web_dependency_age.py" "$ROOT_DIR/chronicle-web/package.json" /dev/stdin <<<"$web_policy" \
   || { FAIL=1; echo "[fail] an unmaintained direct chronicle-web dependency (see above)" >&2; }
 
 # --- the database image: days behind a newer build of the same PostgreSQL major ----
-python3 "$ROOT_DIR/scripts/database_image_lag.py" percona/percona-distribution-postgresql "${pg##*:}" /dev/stdin <<<"$web_policy" >&2 \
+report_policy database-image-lag python3 "$ROOT_DIR/scripts/database_image_lag.py" percona/percona-distribution-postgresql "${pg##*:}" /dev/stdin <<<"$web_policy" \
   || { FAIL=1; echo "[fail] the database image is too far behind a newer build, or its lag could not be measured (see above)" >&2; }
 
 # --- output ------------------------------------------------------------------
 if [[ $JSON -eq 1 ]]; then
-  printf '%s\n' "${ROWS[@]}" | jq -R -s 'split("\n") | map(select(length>0) | split("|") | {name:.[0],pinned:.[1],latest:.[2],status:.[3],note:.[4]})'
+  printf '%s\n' "${ROWS[@]}" | jq -R -s --argjson failures "$policy_failures" '
+    split("\n") | map(select(length>0) | split("|") | {name:.[0],pinned:.[1],latest:.[2],status:.[3],note:.[4]})
+    + $failures' || exit $?
 else
   printf '%-18s %-14s %-14s %s\n' COMPONENT PINNED LATEST STATUS
   for r in "${ROWS[@]}"; do IFS='|' read -r n p l s x <<<"$r"; printf '%-18s %-14s %-14s %s %s\n' "$n" "$p" "$l" "$s" "$x"; done

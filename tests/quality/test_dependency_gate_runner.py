@@ -382,13 +382,48 @@ class ImageSelectionTests(unittest.TestCase):
         self.assertNotIn('backend', self.touched('chronicle-ios/Package.resolved'))
 
     def test_go_module_bump_rebuilds_its_image(self):
-        # backend copies its whole context (COPY . /app), so any root-repository file is one of its inputs.
-        self.assertEqual(self.touched('selfhost/caddy/module/go.sum'), ['backend', 'caddy'])
-        # backup's context is selfhost/ and it copies go-cron's module files; backend's archive has them too.
-        self.assertEqual(self.touched('selfhost/backup-image/go-cron/go.sum'), ['backend', 'backup'])
+        self.assertEqual(self.touched('selfhost/caddy/module/go.sum'), ['caddy'])
+        self.assertEqual(self.touched('selfhost/backup-image/go-cron/go.sum'), ['backup'])
 
     def test_web_lockfile_rebuilds_frontend_and_caddy_not_backend(self):
         self.assertEqual(sorted(self.touched('chronicle-web/bun.lock')), ['caddy', 'frontend'])
+
+    def test_development_selection_from_committed_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            checkout, _ = repo_with_commit(folder)
+            web, old_web = repo_with_commit(folder, 'web')
+            git(checkout, 'submodule', 'add', str(web), 'chronicle-web')
+            for path in (*ROOT.glob('selfhost/Dockerfile.*'), ROOT / 'docker/Dockerfile.backend'):
+                destination = checkout / path.relative_to(ROOT)
+                destination.parent.mkdir(exist_ok=True)
+                shutil.copy2(path, destination)
+            git(checkout, 'add', '.')
+            git(checkout, 'commit', '-qm', 'initial image inputs')
+            base = git(checkout, 'rev-parse', 'HEAD')
+            (web / 'file').write_text('new revision\n')
+            git(web, 'commit', '-qam', 'change web')
+            module = checkout / 'chronicle-web'
+            git(module, 'fetch', 'origin')
+            git(module, 'checkout', '--detach', 'origin/main')
+            git(checkout, 'commit', '-qam', 'advance web')
+            git(module, 'checkout', '--detach', old_web)
+            self.assertEqual(['chronicle-web/file'], runner.changed_paths(checkout, base))
+            self.assertEqual(['frontend', 'caddy'], runner.development_images(ROOT, checkout, base))
+
+            base = git(checkout, 'rev-parse', 'HEAD')
+            backup = checkout / 'selfhost/Dockerfile.backup'
+            backup.write_text(backup.read_text() + '\n# updated\n')
+            git(checkout, 'add', str(backup))
+            git(checkout, 'commit', '-qm', 'change backup')
+            self.assertEqual(['backup'], runner.development_images(ROOT, checkout, base))
+
+            base = git(checkout, 'rev-parse', 'HEAD')
+            (checkout / 'selfhost/new-input').touch()
+            git(checkout, 'add', 'selfhost/new-input')
+            git(checkout, 'commit', '-qm', 'change unknown input')
+            self.assertEqual(['backend', 'frontend', 'caddy', 'backup', 'grafana', 'fluentbit', 'postgres'],
+                             runner.development_images(ROOT, checkout, base))
 
     def test_base_image_bump_rebuilds_that_dockerfile(self):
         self.assertIn('postgres', self.touched('selfhost/Dockerfile.postgres'))
@@ -398,15 +433,31 @@ class ImageSelectionTests(unittest.TestCase):
         self.assertIn('backend', self.touched('chronicle-server/gradle.lockfile'))
         self.assertNotIn('frontend', self.touched('chronicle-server/gradle.lockfile'))
 
+    def test_restore_resources_rebuild_backend(self):
+        self.assertIn('backend', self.touched('selfhost/chronicle_ops/restore-session.properties'))
+        self.assertIn('backend', self.touched('selfhost/restore-continuity-digest.sql'))
+
     def test_unrelated_submodule_rebuilds_nothing(self):
         self.assertEqual(self.touched('chronicle/app/gradle.lockfile'), [])
 
     def test_copy_sources_skip_other_stages_and_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             dockerfile = Path(directory) / 'Dockerfile'
-            dockerfile.write_text('FROM a AS b\nCOPY --chown=x:y one/ two \\\n  /dest/\nCOPY --from=b /x /y\nADD . /app\n')
+            dockerfile.write_text('FROM --platform=$BUILDPLATFORM a AS b\n'
+                                  'COPY --chown=x:y one/ two \\\n  /dest/\nCOPY --from=b /x /y\nADD . /app\n')
             self.assertEqual(runner.copy_sources(dockerfile), ['one', 'two', '.'])
 
+    def test_ignore_files_select_the_builds_that_use_them(self):
+        for path, expected in (
+            ('.dockerignore', ['backend', 'frontend', 'caddy']),
+            ('selfhost/.dockerignore', ['backup', 'grafana', 'fluentbit', 'postgres']),
+            ('selfhost/Dockerfile.frontend.dockerignore', ['frontend', 'caddy']),
+            ('selfhost/Dockerfile.grafana.dockerignore', ['grafana']),
+            ('docker/Dockerfile.backend.dockerignore', ['backend']),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(expected, runner.touched_images(ROOT, ROOT, [path], development=True))
+                self.assertLessEqual(set(expected), set(self.touched(path)))
 
     def test_bind_mounted_build_context_files_are_sources(self):
         """The OS-package helpers reach the build through RUN --mount=type=bind (selfhost/os-packages/)."""
@@ -916,6 +967,59 @@ class GateFlowTests(unittest.TestCase):
                                     True, local=True)
         self.assertEqual(['age'], failed)
         self.assertEqual(['check-dependency-age.py-trusted'], self.ran())
+
+    def test_a_publication_wait_is_pending_and_does_not_fail_the_pass(self):
+        ready = '2026-12-10T17:16:00Z'
+        (self.root / 'scripts/check-dependency-age.py').write_text(
+            'import sys\nfrom pathlib import Path\n'
+            'assert "--proposal" in sys.argv and "--hold-too-new" in sys.argv\n'
+            f'Path(sys.argv[sys.argv.index("--report") + 1]).write_text("held until {ready}\\n")\n'
+            'raise SystemExit(3)\n')
+        branch = 'renovate/a'
+        real_run = runner.run
+        with mock.patch.object(runner, 'remote_heads', side_effect=[{runner.BASE: self.base, branch: self.candidate},
+                                                                   {runner.BASE: 'web'}]), \
+             mock.patch.object(runner, 'gate_status', return_value=None), \
+             mock.patch.object(runner, 'post_status') as status, \
+             mock.patch.object(runner, 'push') as push, \
+             mock.patch.object(runner, 'run', side_effect=lambda args, *rest, **kw:
+                               0 if args[:2] == ['git', 'fetch'] else real_run(args, *rest, **kw)):
+            runner.trust_base(self.root, self.base)
+            self.assertEqual(0, runner.gate_pass(self.root, self.work, None, False, runner.time.monotonic()))
+        push.assert_not_called()
+        status.assert_called_once_with(runner.ROOT_REPO, self.candidate, 'pending', f'held until {ready}')
+        result = runner.load_state()['candidates'][f'{runner.ROOT_REPO}@{self.candidate}']
+        self.assertEqual(ready, result['held_until'])
+        self.assertEqual([], result['failed'])
+
+    def test_after_a_landing_the_pass_retries_an_earlier_proposal_on_the_new_tip(self):
+        first = self.candidate
+        git(self.root, 'checkout', '--detach', self.base)
+        (self.root / 'other.txt').write_text('other update\n')
+        second = commit_all_files(self.root)
+        runner.trust_base(self.root, self.base)
+        runner.gate_steps = lambda *args: []
+        (self.root / 'scripts/check-dependency-age.py').write_text(
+            'from pathlib import Path\n'
+            'if Path("pins.txt").read_text() == "a==2\\n" and not Path("other.txt").exists():\n'
+            '    raise SystemExit(1)\n')
+        heads = {runner.BASE: self.base, 'renovate/a': first, 'renovate/b': second}
+        real_run = runner.run
+        with mock.patch.object(runner, 'remote_heads', side_effect=[heads, {runner.BASE: 'web'}]), \
+             mock.patch.object(runner, 'gate_status', return_value=None), \
+             mock.patch.object(runner, 'post_status') as status, \
+             mock.patch.object(runner, 'push') as push, Environment(**IDENTITY), \
+             mock.patch.object(runner, 'run', side_effect=lambda args, *rest, **kw:
+                               0 if args[:3] == ['git', 'fetch', '--quiet'] and 'origin' in args
+                               else real_run(args, *rest, **kw)):
+            self.assertEqual(0, runner.gate_pass(self.root, self.work, None, False, runner.time.monotonic()))
+        self.assertEqual([(first, 'failure'), (second, 'success'), (first, 'success')],
+                         [(call.args[1], call.args[2]) for call in status.call_args_list])
+        self.assertEqual(2, push.call_count)
+        final = runner.load_state()['trusted_base']
+        self.assertTrue(runner.is_ancestor(self.root, second, final))
+        self.assertEqual('a==2', git(self.root, 'show', f'{final}:pins.txt'))
+        self.assertEqual('other update', git(self.root, 'show', f'{final}:other.txt'))
 
     def test_the_candidate_clone_holds_only_the_candidates_history(self):
         """Full-history scanners (gitleaks walks every ref) see the candidate, not the checkout's other branches."""
