@@ -23,7 +23,7 @@
 ARG JDK_IMAGE=eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507
 FROM ${JDK_IMAGE} AS jdk
 
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG TARGETARCH
@@ -32,7 +32,7 @@ ARG SEMGREP_VERSION
 # manual-digests): the per-architecture sha256 values below are refreshed by hand with the tag, and until they
 # are, sha256sum -c fails the build. yq is the same release as Dockerfile.deps (tests/quality/test_os_package_pins.py).
 # renovate: datasource=pypi depName=ruff
-ARG RUFF_VERSION=0.17.2
+ARG RUFF_VERSION=0.17.6
 # renovate: datasource=github-releases depName=gitleaks/gitleaks
 ARG GITLEAKS_TAG=v8.30.1
 # renovate: datasource=github-releases depName=mikefarah/yq
@@ -94,11 +94,13 @@ WORKDIR /tmp/gate
 RUN set -eu; mkdir -p /opt/gate/bin; \
     case "$TARGETARCH" in \
       arm64) gl=arm64; yq=arm64; sc=aarch64; uv=aarch64; \
+             ruff_sum=435241c61af5909a022f76219d3d1bf24730dc1bf0acabb5ddf4b569ab3cbb30; \
              gl_sum=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080; \
              yq_sum=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b; \
              sc_sum=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588; \
              uv_sum=9db0c2f6683099f86bfeea47f4134e915f382512278de95b2a0e625957594ff3 ;; \
       amd64) gl=x64; yq=amd64; sc=x86_64; uv=x86_64; \
+             ruff_sum=aa3b08254a732acba246891089a152c47c5733dc36b8ecb76ce8602f8326e5e4; \
              gl_sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb; \
              yq_sum=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f; \
              sc_sum=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198; \
@@ -119,7 +121,11 @@ RUN set -eu; mkdir -p /opt/gate/bin; \
     UV_CACHE_DIR=/tmp/gate/uv /opt/gate/bin/uv venv --quiet --python /usr/bin/python3 --system-site-packages /opt/gate/venv; \
     UV_CACHE_DIR=/tmp/gate/uv /opt/gate/bin/uv pip install --quiet --python /opt/gate/venv/bin/python \
       --exclude-newer "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)" \
-      "semgrep==${SEMGREP_VERSION}" "ruff==${RUFF_VERSION}"; \
+      "semgrep==${SEMGREP_VERSION}"; \
+    printf 'ruff==%s --hash=sha256:%s\n' "$RUFF_VERSION" "$ruff_sum" | \
+      UV_CACHE_DIR=/tmp/gate/uv /opt/gate/bin/uv pip install --quiet --python /opt/gate/venv/bin/python \
+      --exclude-newer "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)" \
+      --only-binary :all: --require-hashes -r /dev/stdin; \
     rm -rf /tmp/gate/*; \
     mkdir -p /cache /home/bun && chown bun:bun /cache /home/bun; \
     gitleaks version && yq --version && shellcheck --version && semgrep --version && ruff --version && java -version

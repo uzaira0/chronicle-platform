@@ -3,8 +3,8 @@
     "pin": "2.4.21",
     "reason": "Align the empty Kotlin relocation stubs with the compiler/stdlib version; prevents old transitive stubs downgrading the classpath.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-stdlib-jdk8 2.4.21 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "552dc0b5368ed738d63173227c1ca8b28f653e04",
     "recorded_advisories": []
   },
@@ -12,8 +12,8 @@
     "pin": "2.4.21",
     "reason": "Retained compatibility/security floor.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-reflect 2.4.21 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "64fd8b0cd563f5707d9cdb212ceda301e1d56947",
     "recorded_advisories": []
   },
@@ -21,8 +21,8 @@
     "pin": "2.4.21",
     "reason": "Align the empty Kotlin relocation stubs with the compiler/stdlib version; prevents old transitive stubs downgrading the classpath.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-stdlib-jdk8 2.4.21 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "8a3c5a4ebf1ddc82a89bd51d78247b7bc2cda08f",
     "recorded_advisories": []
   },
@@ -36,10 +36,10 @@
     "recorded_advisories": []
   },
   "chronicle-web/package.json::qs": {
-    "pin": "~6.16.1",
-    "reason": "Retained compatibility/security floor; qs 6.16.1 (CVE-2026-110816).",
-    "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects qs ~6.16.1 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-30",
+    "pin": "~6.17.0",
+    "reason": "Keep all consumers, including typed-rest-client which pins 6.15.1, on the maintained qs release above the CVE-2026-110816 fix.",
+    "remove_when": "Remove when unlocked resolution without the override selects qs 6.17.0 or newer throughout the lockfile and the security gate passes.",
+    "reviewed_on": "2026-12-06",
     "review_after": "2026-12-30",
     "source_commit": "18aaf0dfa316a87c356304f3e2536596fe27e6fe",
     "recorded_advisories": [
@@ -205,8 +205,8 @@
     "pin": "v0.62.0",
     "reason": "Grafana 13.2.5 server binary links golang.org/x/net v0.60.0 and its x/net/html tokenizer; v0.62.0 (published 2026-10-27) fixes the HIGH denial of service CVE-2026-78661 that stopped the 2026.11.12 trivy gate. Same server rebuild stage and replace mechanism as go-jose.",
     "remove_when": "Remove this replace when the pinned Grafana release image's binary reports golang.org/x/net v0.62.0 or newer in go version -m and passes the trivy gate unmodified.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-06",
+    "review_after": "2027-01-05",
     "recorded_advisories": [
       "CVE-2026-78661"
     ]
@@ -222,8 +222,8 @@
   },
   "chronicle-web/package.json::minimatch": {
     "pin": "11.0.9",
-    "reason": "GHSA-g3hv-75wg-m249 / CVE-2026-118764 affects all earlier minimatch releases. Current ESLint, TypeScript-ESLint, Stryker and Redocly select 10.x/5.x unforced. Redocly 1.34.22 needs the named-export Bun patch; latest openapi-typescript 7.13.0 cannot use Redocly 2 because it imports ref-utils.js.",
-    "remove_when": "Remove when unforced, unlocked resolution of every current consumer selects minimatch 11.0.1 or newer and resolver, generator, typed lint and configured Stryker checks pass. Remove the Redocly patch when its maintained compatible parent uses the named minimatch export or replaces that dependency; keep the resolver regression.",
+    "reason": "Keep all consumers on a release that fixes GHSA-g3hv-75wg-m249 and GHSA-cf2h-pxjq-68xw. Stryker and Redocly still request older major versions. openapi-typesafe uses Redocly 1.x, which needs the named-export Bun patch.",
+    "remove_when": "Remove when unlocked resolution without the override selects minimatch 11.0.9 or newer throughout the lockfile and the resolver, generator, lint and Stryker checks pass.",
     "reviewed_on": "2026-12-01",
     "review_after": "2026-12-30",
     "review_note": "11.0.3 -> 11.0.9 reviewed 2026-12-01 for GHSA-cf2h-pxjq-68xw (high, quadratic compile time for long wildcard patterns, >=11.0.0 <=11.0.6; fixed in 11.0.7): published 2026-11-16T21:52Z (15 days, past the 7-day wait) by GitHub Actions trusted publishing from isaacs/minimatch; GitHub v11.0.3...v11.0.9 is 27 commits, every version tag commit verified: src/index.ts glob split bounds, numeric brace ranges without expansion, pattern cache keyed by set options with item weight, extglob limit errors; src/escape.ts and src/unescape.ts escape braces, leading ! and #; package.json drops Node 18 and needs @isaacs/nonrecursive-glob-match ^1.1.0 (1.1.0, 2026-11-05, 26 days); no install scripts in either; OSV has no advisory and no MAL- entry for minimatch 11.0.9 or nonrecursive-glob-match 1.1.0.",
@@ -235,14 +235,30 @@
   },
   "chronicle-web/package.json::patch:@redocly/openapi-core@1.34.22": {
     "pin": "sha256:2ce4959e1555cddcaa3ace4fa90cf5c75c71412b92b632497c2344ea137ebef1",
-    "reason": "Adapt Redocly 1.34.22 callable minimatch import to the named export in the security-fixed minimatch 11.0.1; current openapi-typescript 7.13.0 requires the compatible Redocly 1.x API.",
-    "remove_when": "Remove when the maintained compatible Redocly parent uses the named minimatch export or replaces the dependency; require the resolver regression and byte-identical full V1 generation check to pass without this patch.",
+    "reason": "Use the minimatch 11 named export in Redocly 1.34.22, the version used by openapi-typesafe 1.0.0-rc.16.",
+    "remove_when": "Remove when the generator's Redocly dependency can use the security-fixed minimatch unpatched and the resolver and check:api-types checks pass.",
     "reviewed_on": "2026-11-30",
     "review_after": "2026-12-30",
     "recorded_advisories": [
       "GHSA-g3hv-75wg-m249",
       "CVE-2026-118764"
     ]
+  },
+  "chronicle-web/package.json::patch:@stryker-mutator/core@10.1.1": {
+    "pin": "sha256:aa098c9b18b85f116e881620392548a4152550a5765f6620dafa2c079ed7a9c4",
+    "reason": "Allow Stryker to read JSONC sandbox configs using the installed TypeScript 7 package, which no longer exports the classic compiler API.",
+    "remove_when": "Remove when upstream Stryker core can prepare the sandbox with only TypeScript 7 installed and web-mutation passes.",
+    "reviewed_on": "2026-12-06",
+    "review_after": "2027-01-05",
+    "recorded_advisories": []
+  },
+  "chronicle-web/package.json::patch:@stryker-mutator/typescript-checker@10.1.1": {
+    "pin": "sha256:b449d8d5a79212b1af3ef828b8debd329f8348d9863ebec5b3974c83048783b4",
+    "reason": "Use the installed TypeScript 7 native checker to filter mutants and read its configuration without the classic compiler API. See https://github.com/stryker-mutator/stryker-js/issues/6099.",
+    "remove_when": "Remove when upstream Stryker can run its native checker with only TypeScript 7 installed and web-mutation passes.",
+    "reviewed_on": "2026-12-06",
+    "review_after": "2027-01-05",
+    "recorded_advisories": []
   },
   "chronicle-api/build.gradle::ch.qos.logback:logback-classic": {
     "pin": "1.6.6",
@@ -304,8 +320,8 @@
     "pin": "2.4.21",
     "reason": "jackson-module-kotlin brings kotlin-reflect 2.1.21, which NVD CPE matching for CVE-2026-53914 (Kotlin < 2.4.20) flags; aligns it with the compiler so the depcheck suppression can go.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-reflect 2.4.20 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "fb014852570543201276f2495bf3b96b5d54702c",
     "recorded_advisories": [
       "CVE-2026-53914"
@@ -315,8 +331,8 @@
     "pin": "2.4.21",
     "reason": "jackson-module-kotlin brings kotlin-reflect 2.1.21, which NVD CPE matching for CVE-2026-53914 (Kotlin < 2.4.20) flags; aligns it with the compiler so the depcheck suppression can go.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-reflect 2.4.20 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "d8adc0f68100f662158f8dbe3f3f486de525a25a",
     "recorded_advisories": [
       "CVE-2026-53914"
@@ -326,77 +342,11 @@
     "pin": "2.4.21",
     "reason": "jackson-module-kotlin brings kotlin-reflect 2.1.21, which NVD CPE matching for CVE-2026-53914 (Kotlin < 2.4.20) flags; aligns it with the compiler so the depcheck suppression can go.",
     "remove_when": "Remove when unforced, unlocked resolution of every owning configuration selects org.jetbrains.kotlin:kotlin-reflect 2.4.20 or newer, then rerun the security gate.",
-    "reviewed_on": "2026-11-07",
-    "review_after": "2026-12-07",
+    "reviewed_on": "2026-12-07",
+    "review_after": "2027-01-06",
     "source_commit": "a056b1d666691f2d759ad877f1284380ad82cebc",
     "recorded_advisories": [
       "CVE-2026-53914"
-    ]
-  },
-  "selfhost/Dockerfile.backup::krb5-libs": {
-    "pin": "krb5-libs-1.21.1-10.el9_9.2",
-    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed krb5-libs RPM (base: 1.21.1-10.el9_8.1; the 14 MIT Kerberos advisories listed below); the exact NEVRA selects the UBI build. UBI 9 baseos served it with file time 2026-11-12 15:08 UTC; pinned on 2026-11-20, past its 7 days.",
-    "remove_when": "Remove when the pinned Percona base rpm query reports krb5-libs-1.21.1-10.el9_9.2 or newer without an upgrade.",
-    "reviewed_on": "2026-11-20",
-    "review_after": "2026-12-20",
-    "recorded_advisories": [
-      "CVE-2026-71199",
-      "CVE-2026-71200",
-      "CVE-2026-107364",
-      "CVE-2026-112315",
-      "CVE-2026-112316",
-      "CVE-2026-112317",
-      "CVE-2026-112318",
-      "CVE-2026-112319",
-      "CVE-2026-112320",
-      "CVE-2026-112321",
-      "CVE-2026-112322",
-      "CVE-2026-112323",
-      "CVE-2026-118380",
-      "CVE-2026-119079"
-    ]
-  },
-  "selfhost/Dockerfile.postgres::krb5-libs": {
-    "pin": "krb5-libs-1.21.1-10.el9_9.2",
-    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed krb5-libs RPM (base: 1.21.1-10.el9_8.1; the 14 MIT Kerberos advisories listed below); the exact NEVRA selects the UBI build. UBI 9 baseos served it with file time 2026-11-12 15:08 UTC; pinned on 2026-11-20, past its 7 days.",
-    "remove_when": "Remove when the pinned Percona base rpm query reports krb5-libs-1.21.1-10.el9_9.2 or newer without an upgrade.",
-    "reviewed_on": "2026-11-20",
-    "review_after": "2026-12-20",
-    "recorded_advisories": [
-      "CVE-2026-71199",
-      "CVE-2026-71200",
-      "CVE-2026-107364",
-      "CVE-2026-112315",
-      "CVE-2026-112316",
-      "CVE-2026-112317",
-      "CVE-2026-112318",
-      "CVE-2026-112319",
-      "CVE-2026-112320",
-      "CVE-2026-112321",
-      "CVE-2026-112322",
-      "CVE-2026-112323",
-      "CVE-2026-118380",
-      "CVE-2026-119079"
-    ]
-  },
-  "selfhost/Dockerfile.backup::expat": {
-    "pin": "expat-2.5.0-9.el9_9.8",
-    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed expat RPM (base: 2.5.0-9.el9_9.4; RHSA-2026:100679 of 2026-11-20 fixes CVE-2026-115506 with 2.5.0-9.el9_9.8); the exact NEVRA selects the UBI build. UBI 9 appstream served it with file time 2026-11-19 14:59 UTC; pinned on 2026-11-26, past its 7 days.",
-    "remove_when": "Remove when the pinned Percona base rpm query reports expat-2.5.0-9.el9_9.8 or newer without an upgrade.",
-    "reviewed_on": "2026-11-26",
-    "review_after": "2026-12-26",
-    "recorded_advisories": [
-      "CVE-2026-115506"
-    ]
-  },
-  "selfhost/Dockerfile.postgres::expat": {
-    "pin": "expat-2.5.0-9.el9_9.8",
-    "reason": "The pinned Percona 18.7.1-1 base predates Red Hat's fixed expat RPM (base: 2.5.0-9.el9_9.4; RHSA-2026:100679 of 2026-11-20 fixes CVE-2026-115506 with 2.5.0-9.el9_9.8); the exact NEVRA selects the UBI build. UBI 9 appstream served it with file time 2026-11-19 14:59 UTC; pinned on 2026-11-26, past its 7 days.",
-    "remove_when": "Remove when the pinned Percona base rpm query reports expat-2.5.0-9.el9_9.8 or newer without an upgrade.",
-    "reviewed_on": "2026-11-26",
-    "review_after": "2026-12-26",
-    "recorded_advisories": [
-      "CVE-2026-115506"
     ]
   }
 }

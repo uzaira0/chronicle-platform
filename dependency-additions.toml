@@ -14,6 +14,18 @@
 adopted_at = "5702037df8f3a1621628c80e80b43ed41f01e9c4"
 
 [[addition]]
+ecosystem = "npm"
+name = "@ast-grep/cli-linux-x64-musl"
+reviewer = "Chronicle ast-grep artifact review, 2026-12-06"
+reason = "Optional Linux musl binary introduced by @ast-grep/cli 0.51.3. The package has no dependencies or lifecycle scripts, and its ast-grep binary matches the GitHub release asset byte for byte."
+
+[[addition]]
+ecosystem = "npm"
+name = "@ast-grep/cli-linux-arm64-musl"
+reviewer = "Chronicle ast-grep artifact review, 2026-12-06"
+reason = "Optional Linux musl binary introduced by @ast-grep/cli 0.51.3. The package has no dependencies or lifecycle scripts, and its ast-grep binary matches the GitHub release asset byte for byte."
+
+[[addition]]
 ecosystem = "go"
 lockfile = "selfhost/caddy/module/go.sum"
 revision = "1f996bbfd4fa1f03903b60b93e5b22e58c37c262"
@@ -810,3 +822,381 @@ ecosystem = "pypi"
 name = "slh-dsa"
 reviewer = "Chronicle release-signing review, 2026-11-28"
 reason = "Offline FIPS 205 verification on Python 3.9 without a host OpenSSL upgrade. The pinned pure-Python wheel has no runtime dependencies; its external SHAKE-256s verification is checked against NIST ACVP sigVer vectors."
+
+[[addition]]
+ecosystem = "npm"
+name = "@babel/plugin-transform-react-display-name"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Babel 8 JSX and TypeScript instrumentation used by Stryker’s mutation runner."
+
+[[addition]]
+ecosystem = "npm"
+name = "@babel/plugin-transform-react-jsx"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Babel 8 JSX and TypeScript instrumentation used by Stryker’s mutation runner."
+
+[[addition]]
+ecosystem = "npm"
+name = "@babel/plugin-transform-react-jsx-development"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Babel 8 JSX and TypeScript instrumentation used by Stryker’s mutation runner."
+
+[[addition]]
+ecosystem = "npm"
+name = "@babel/plugin-transform-react-pure-annotations"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Babel 8 JSX and TypeScript instrumentation used by Stryker’s mutation runner."
+
+[[addition]]
+ecosystem = "npm"
+name = "@babel/preset-react"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Babel 8 JSX and TypeScript instrumentation used by Stryker’s mutation runner."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/darwin-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/darwin-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/linux-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/linux-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/win32-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint-tsgolint/win32-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary for the native checker used by Oxlint."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-android-arm-eabi"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-android-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-darwin-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-darwin-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-freebsd-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-arm-gnueabihf"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-arm-musleabihf"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-arm64-gnu"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-arm64-musl"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-ppc64-gnu"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-riscv64-gnu"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-riscv64-musl"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-s390x-gnu"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-x64-gnu"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-linux-x64-musl"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-openharmony-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-win32-arm64-msvc"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-win32-ia32-msvc"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@oxlint/binding-win32-x64-msvc"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binding for the web Oxlint rules and design plugin."
+
+[[addition]]
+ecosystem = "npm"
+name = "@types/gensync"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Type declarations for Babel asynchronous instrumentation helpers."
+
+[[addition]]
+ecosystem = "npm"
+name = "@types/jsesc"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Type declarations for the Babel code generator’s JavaScript escaping helper."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-aix-ppc64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-darwin-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-darwin-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-freebsd-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-freebsd-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-arm"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-loong64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-mips64el"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-ppc64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-riscv64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-s390x"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-linux-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-netbsd-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-netbsd-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-openbsd-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-openbsd-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-sunos-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-win32-arm64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "@typescript/typescript-win32-x64"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
+
+[[addition]]
+ecosystem = "npm"
+name = "empathic"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Directory-walking dependency of the Babel 8 instrumentation graph."
+
+[[addition]]
+ecosystem = "npm"
+name = "flru"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Bounded cache used by the Babel compilation target helper pulled in by the Stryker instrumenter."
+
+[[addition]]
+ecosystem = "npm"
+name = "import-meta-resolve"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Module resolution used by the Babel 8 instrumentation graph."
+
+[[addition]]
+ecosystem = "npm"
+name = "obug"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Logging dependency of the Babel 8 instrumentation graph."
+
+[[addition]]
+ecosystem = "npm"
+name = "openapi-typesafe"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Regenerates the existing OpenAPI declarations with TypeScript 7 and preserves every declaration byte other than generator attribution."
+
+[[addition]]
+ecosystem = "npm"
+name = "oxlint"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Runs the web type and design lint jobs with the same seeded rule coverage."
+
+[[addition]]
+ecosystem = "npm"
+name = "oxlint-tsgolint"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Runs Oxlint typed rules against the native TypeScript 7 checker."
+
+[[addition]]
+ecosystem = "npm"
+name = "scule"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Case conversion used by openapi-typesafe when emitting declarations."
+
+[[addition]]
+ecosystem = "npm"
+name = "verkit"
+reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
+reason = "Version parsing dependency of the Babel 8 instrumentation graph."
+
+[[addition]]
+ecosystem = "github-release"
+name = "sbdchd/squawk"
+reviewer = "pq-crypto worker session 2026-12-07 on the coordinator's instruction (Orca term_bf0d8340: provision the release's missing tools through gate_tools); not a new dependency: local-ci.sh migration-lint already required squawk 2.67.0 on PATH"
+reason = "scripts/local-ci.sh ensure_squawk fetches the v2.67.0 release binary for migration-lint (per-platform sha256 pinned in toolchain-manifest.yaml gate_tools)."
+
+[[addition]]
+ecosystem = "pypi"
+name = "schemathesis"
+reviewer = "pq-crypto worker session 2026-12-07 on the coordinator's instruction (Orca term_bf0d8340: provision the release's missing tools through gate_tools); not a new dependency: local-ci.sh api-probes already required schemathesis 4.x on PATH"
+reason = "scripts/local-ci.sh ensure_schemathesis installs the 4.34.1 wheel (sha256 pinned in toolchain-manifest.yaml gate_tools) for api-probes' Schemathesis run."

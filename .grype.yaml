@@ -27,4 +27,41 @@ exclude:
   - '**/gradle/verification-metadata.xml'
   - './docker/traefik/plugins-local/**/vendor/**'
 
-ignore: []
+ignore:
+  - &typescript_stdlib
+    vulnerability: GO-2026-4970
+    reason: &typescript_compiler >-
+      Expires 2026-12-20. The TypeScript 7.0.2 native compiler runs only on the repository's
+      TypeScript sources on the build host. Release images and bundles omit it. Recheck when
+      a newer @typescript/typescript-* native build ships on a fixed Go.
+    package:
+      name: '^stdlib$'
+      version: go1.26.4
+      type: go-module
+      location: &typescript_linux_x64 '/chronicle-web/node_modules/@typescript/typescript-linux-x64/lib/tsc'
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-5026}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-5942}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-5972}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6088}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6089}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6090}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6603}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6604}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6605}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6607}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6608}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6609}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6610}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6611}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6612}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6613}
+  - {<<: *typescript_stdlib, vulnerability: GO-2026-6617}
+  - &typescript_text
+    vulnerability: GO-2026-5970
+    reason: *typescript_compiler
+    package:
+      name: '^golang[.]org/x/text$'
+      version: v0.38.0
+      type: go-module
+      location: *typescript_linux_x64
+  - {<<: *typescript_text, vulnerability: GO-2026-6629}

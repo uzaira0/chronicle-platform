@@ -3,8 +3,9 @@
 # scripts/verify-toolchain.sh enforces this file against the repo (wrappers,
 # workflows, Dockerfiles, package pins — root AND submodules). Change a version
 # HERE first, then update the pinned artifacts; the checker fails CI/local-ci on
-# any drift. docker/ and k8s/ are frozen and outside this
-# check until they are ported as selfhost overlays; their pins may lag this file.
+# any drift. The frozen Docker Compose and Kubernetes deployment manifests may
+# lag these pins. The backend Dockerfile in docker/ remains a checked self-host
+# build input.
 # Rationale for each choice: the "Deliberately not upgraded" section
 # and docs/db/MIGRATION-LEDGER-AUDIT.md (migrations).
 #
@@ -26,20 +27,26 @@ gradle:
 
 kotlin: "2.4.21"
 
-bun: "1.4.4"               # sole JS runtime — Node is not a dependency of this repo
+bun: "1.4.5"               # sole JS runtime — Node is not a dependency of this repo
+bun_images:
+  slim:
+    image: "oven/bun:1.4.5-slim"
+    index_digest: "sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643"
+  alpine:
+    image: "oven/bun:1.4.5-alpine"
+    index_digest: "sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b"
 
 python: "3.12"              # floor for scripts/ tests/ selfhost/ helpers; python3 on PATH must be >= this, with requirements-dev.txt installed
                             # (RHEL 9 ships 3.9 as /usr/bin/python3: `uv python install 3.14 --default`; then `uv pip install --system --break-system-packages --python "$(command -v python3)" --require-hashes -r requirements-dev.txt`)
                             # requirements-dev.txt pins PyYAML and openpyxl with hashes; scripts/check-python-dev-pins.py fails on any other installed version
 
 postgres:
-  image: "percona/percona-distribution-postgresql:18.7.1-1"  # pg_tde pins prod; same image in dev/CI/testcontainers
-  index_digest: "sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7"
+  image: "percona/percona-distribution-postgresql:18.7.1-2"  # pg_tde pins prod; same image in dev/CI/testcontainers
+  index_digest: "sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638"
   # Percona, not stock Postgres, because pg_tde is a Percona extension and it IS the
   # encryption-at-rest model (init-db-encryption.sh, migrate-tde.sh, selfhost/init-tde.sh,
   # rotate-tde-principal-key.sh). Percona tracks upstream:
-  # 18.7.1-1 carries PostgreSQL 18.7 (the security release of 2026-11-12), the current stable release — 19 is
-  # still beta. A minor version: the data directory stays, and pg_tde is extension version 2.2 in both.
+  # 18.7.1-2 carries PostgreSQL 18.7 and pg_tde 2.2.2. The data directory is compatible with 18.7.1-1.
   #
   # 17.5-3 -> 18.4-5 is a MAJOR jump. Two consequences that are not image-swap-shaped:
   #   - The data directory is not forward-compatible. An existing cluster needs a
@@ -70,6 +77,13 @@ selfhost_images:
   keycloak: "quay.io/keycloak/keycloak:26.8.0@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc"
 
 semgrep: "1.182.0"
+
+sandbox_tools:
+  ruff:
+    version: "0.17.6"
+    sha256:
+      linux-amd64: "aa3b08254a732acba246891089a152c47c5733dc36b8ecb76ce8602f8326e5e4"
+      linux-arm64: "435241c61af5909a022f76219d3d1bf24730dc1bf0acabb5ddf4b569ab3cbb30"
 
 flyway:
   version: "11.20.3"        # gradles/chronicle.gradle ext.flyway_version + scripts/flyway-migrate.sh image
@@ -119,12 +133,12 @@ gate_tools:
       linux-amd64: "6bf226944684f56c84dd014e8b979d27425c0148f61b3bd99bcc6f39e9dc5a47"
       linux-arm64: "331f1d3511b84a4f1e3d18d52fec284723e4019552f4f47b19322a53ce9a40ed"
   ast-grep:
-    version: "0.51.0"
+    version: "0.51.3"
     sha256:
-      darwin-amd64: "8438fe549da59da28518c45bdaab5b851aabafe8fb4f8dc05c261a7649b4eca6"
-      darwin-arm64: "e18e13c27ed6c4b3ec4de00745b0755dee9dc26c035e226f4dd5d147dca99cc8"
-      linux-amd64: "a7eead5552d3a8daad70f5d50d935da44bd0c138e946b5b0a96b1d38169fa639"
-      linux-arm64: "73af0ebe5958acee012754a5b2826a186580ef83333092408a7a01096fc30b8b"
+      darwin-amd64: "af04ed50179e51316a0139b8bb39502a3841d6c8e9fd9a4bac40987a8c7c3acd"
+      darwin-arm64: "7954eab1e2803d1485f263377be7f359db6d3915312b5d773cd575eb009330b1"
+      linux-amd64: "22803eb0c5bf83164fb7fd76d4721d355ecf0c8466ef47342c1ec7d80897ca47"
+      linux-arm64: "5b44fd68e78744934b359b07badce347d4197ed50b341d50f1f99d056ecedb08"
   pmd:
     version: "7.18.0"
     sha256:
@@ -171,3 +185,16 @@ gate_tools:
     version: "1.23.7"
     sha256:
       any: "84beded283012cb2b38bcaef4996452fcd6069d2e9ca74b50eaa79e0ad21897e"
+  # migration-lint. Digests of the release binaries (squawk-<os>-x64 for amd64), from the v2.67.0 release.
+  squawk:
+    version: "2.67.0"
+    sha256:
+      darwin-amd64: "19a0753349e728e3191aba9dd593c80b18635415997d6f095b9115db2af282c7"
+      darwin-arm64: "7b980008d258c61bd065cac6f00b6f9c6fddcd23eca22493ba87a6d1992d4c3e"
+      linux-amd64: "03efe0e666b63bf33e2493693ee0aa9dbed07cbdcd20f7a8292245c1da9d790a"
+      linux-arm64: "25c4f95f81bcdbb0a0dc909820c22eb657a12381558b7275bd69f98f253b9b64"
+  # api-probes. The PyPI wheel's digest; local-ci.sh ensure_schemathesis installs that verified wheel with uv.
+  schemathesis:
+    version: "4.34.1"
+    sha256:
+      any: "4a5232ac96c4683eafe8427aad638a91cb4082c4a026b9947030f090b6a1c3fd"

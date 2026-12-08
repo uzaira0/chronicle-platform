@@ -38,25 +38,12 @@ RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/s
         -o /out/run-parts /tmp/debianutils/run-parts.c
 
 # Must match toolchain-manifest.yaml postgres.image + postgres.index_digest.
-FROM percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+FROM percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
 
 # Package changes need root; the image's default user is postgres (26) below, and overlays/backups.yml
 # runs it as the operator's UID.
 USER 0
 WORKDIR /
-
-# Two fixed builds of base packages the pinned Percona image predates (trivy gate in scripts/publish-images.sh):
-# krb5-libs 1.21.1-10.el9_9.2, Red Hat's fix for the 14 MIT Kerberos advisories that .trivyignore.yaml listed for
-# the base's 1.21.1-10.el9_8.1, and expat 2.5.0-9.el9_9.8 (RHSA-2026:100679, the fix for CVE-2026-115506; the base
-# ships 2.5.0-9.el9_9.4). Red Hat's builds from the UBI repositories (the exact NEVRA). Same pins in
-# Dockerfile.postgres. Drop a pin once the pinned Percona base ships that build or a newer one. The 18.7.1-1
-# base (RHEL 9.9 packages) ships every other fixed build the 18.6.1-4 base needed a pinned upgrade for (Python 3.9,
-# expat, ca-certificates, libxml2), or a newer one.
-# os-packages/dnf-upgrade-aged.sh installs only these builds (aged by scripts/check-dependency-age.py) and
-# keeps a base version once its build has left the repositories.
-RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
-    sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
-      --upgrade krb5-libs=1.21.1-10.el9_9.2 expat=2.5.0-9.el9_9.8
 
 # Base packages the backup never runs, removed instead of waived (trivy gate in scripts/publish-images.sh): the RPM
 # build macros (go-srpm-macros CVE-2026-56860, qt5-srpm-macros CVE-2026-103653, and the macro packages that need
@@ -96,6 +83,16 @@ RUN rpm -e --nodeps python3.12 python3.12-libs python3.12-pip-wheel json-glib li
 # themselves (tests/container/selfhost-backup.yaml), so a store that still chains them elsewhere cannot use them.
 COPY backup-image/emudhra-distrusted-2026-10.pem /etc/pki/ca-trust/source/blocklist/
 RUN update-ca-trust extract
+
+# libpq (psql, pg_dump, pg_isready) and every other OpenSSL client here take their
+# key exchange groups from RHEL's DEFAULT crypto policy, which offers no ML-KEM hybrid; the bundle's
+# PostgreSQL accepts only hybrids (docker-compose.yml ssl_groups). Prepend them as RHEL's PQ policy
+# module would, with key shares for X25519MLKEM768 and X25519. The build fails if the base changes the line.
+RUN conf=/etc/crypto-policies/back-ends/opensslcnf.config && \
+    sed 's/^Groups = \*X25519:/Groups = *X25519MLKEM768:*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:/' \
+        "$(readlink -f "$conf")" > "$conf.new" && \
+    grep -q '^Groups = \*X25519MLKEM768:\*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:' "$conf.new" && \
+    rm -f "$conf" && mv "$conf.new" "$conf" && chmod 0644 "$conf"
 
 # No setuid or setgid program: the base ships su, mount, umount, newgrp, chage, gpasswd, write, utempter,
 # unix_chkpwd and pam_timestamp_check, none of which a backup run uses (scripts/check-image-policy.py).

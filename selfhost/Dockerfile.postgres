@@ -2,20 +2,9 @@
 # Build with selfhost/ as context. User, entrypoint, command and labels stay the base image's.
 # Must match toolchain-manifest.yaml postgres.image + postgres.index_digest.
 #checkov:skip=CKV_DOCKER_2: The same image runs the database and the one-shot config-guard, cert-init, db-init and restore services; selfhost/docker-compose.yml gives the database service its pg_isready healthcheck.
-FROM percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+FROM percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
 
 USER 0
-
-# Two fixed RHEL builds the pinned Percona image predates (same pins and drop condition as Dockerfile.backup):
-# krb5-libs 1.21.1-10.el9_9.2, Red Hat's fix for the 14 MIT Kerberos advisories that .trivyignore.yaml listed for
-# the base's 1.21.1-10.el9_8.1, and expat 2.5.0-9.el9_9.8 (RHSA-2026:100679, the fix for CVE-2026-115506; the base
-# ships 2.5.0-9.el9_9.4). The 18.7.1-1 base (RHEL 9.9 packages) ships every other fixed build the
-# 18.6.1-4 base needed a pinned upgrade for (Python 3.9, expat, ca-certificates, libxml2), or a newer one.
-# os-packages/dnf-upgrade-aged.sh: only these builds, aged; a base version stays once its build has left the
-# repositories. Drop a pin once the pinned Percona base ships that build or a newer one.
-RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
-    sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
-      --upgrade krb5-libs=1.21.1-10.el9_9.2 expat=2.5.0-9.el9_9.8
 
 # Unused base packages with HIGH findings, and the build tools (no build runs here): the RPM build macros
 # (go-srpm-macros CVE-2026-56860, qt5-srpm-macros CVE-2026-103653, and the macro packages that need them), kernel
@@ -53,6 +42,16 @@ RUN rpm -e --nodeps python3.12 python3.12-libs python3.12-pip-wheel json-glib li
 # ca-certificates (2026.2.92).
 COPY backup-image/emudhra-distrusted-2026-10.pem /etc/pki/ca-trust/source/blocklist/
 RUN update-ca-trust extract
+
+# libpq (psql, pg_dump, pg_isready) and every other OpenSSL client here take their
+# key exchange groups from RHEL's DEFAULT crypto policy, which offers no ML-KEM hybrid; the bundle's
+# PostgreSQL accepts only hybrids (docker-compose.yml ssl_groups). Prepend them as RHEL's PQ policy
+# module would, with key shares for X25519MLKEM768 and X25519. The build fails if the base changes the line.
+RUN conf=/etc/crypto-policies/back-ends/opensslcnf.config && \
+    sed 's/^Groups = \*X25519:/Groups = *X25519MLKEM768:*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:/' \
+        "$(readlink -f "$conf")" > "$conf.new" && \
+    grep -q '^Groups = \*X25519MLKEM768:\*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:' "$conf.new" && \
+    rm -f "$conf" && mv "$conf.new" "$conf" && chmod 0644 "$conf"
 
 # No setuid or setgid program (su, mount, umount, newgrp, chage, gpasswd, write, utempter, unix_chkpwd,
 # pam_timestamp_check in the base): the database and the one-shot jobs never switch users through them.

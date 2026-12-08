@@ -17,8 +17,8 @@ name = "io.netty:netty-codec"
 version = "4.1.110.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-11
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-18
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-12-06: the 2026.12.7 Android source still pins AGP 9.0.1. This exact package remains in the Android verification catalog and is absent from the app lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-codec-http"
@@ -33,8 +33,8 @@ name = "io.netty:netty-codec-http"
 version = "4.1.110.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-11
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-19
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-12-06: the 2026.12.7 Android source still pins AGP 9.0.1. This exact package remains in the Android verification catalog and is absent from the app lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-codec-http2"
@@ -49,8 +49,8 @@ name = "io.netty:netty-codec-http2"
 version = "4.1.110.Final"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-11
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-20
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22). Owner: uzaira0 (Android build). Rechecked 2026-12-06: the 2026.12.7 Android source still pins AGP 9.0.1. This exact package remains in the Android verification catalog and is absent from the app lockfile."
 
 [[PackageOverrides]]
 name = "io.netty:netty-common"
@@ -145,8 +145,8 @@ name = "org.apache.commons:commons-lang3"
 version = "3.16.0"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-11
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-21
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-12-06: the 2026.12.7 Android source still pins AGP 9.0.1. This exact package remains in the Android verification catalog and is absent from the app lockfile."
 
 [[PackageOverrides]]
 name = "golang.org/x/crypto"
@@ -170,4 +170,4 @@ version = "11.0.9"
 ecosystem = "npm"
 vulnerability.ignore = true
 effectiveUntil = 2026-12-12
-reason = "GHSA-3924-r96c-gp9w (CVE-2026-141514, low; published 2026-12-04, first reported to this repository by the 2026.12.6 cut's scan on 2026-12-05): a caller that passes minimatch() an options object with a __proto__ key can flip the case-sensitivity of the cached matcher for later callers of the same pattern; affects 11.0.6 to 11.0.9, fixed in 11.0.10. Development tooling only, not in the frontend image's bundle: chronicle-web/package.json pins minimatch 11.0.9 under overrides, and chronicle-web/bun.lock resolves it only for eslint, @eslint/config-array, @typescript-eslint/typescript-estree, @redocly/openapi-core and @stryker-mutator/core, which reach the project through devDependencies; nothing under chronicle-web/src or chronicle-web/scripts imports minimatch. Those tools build minimatch options from the repository's own configuration, never from a network peer. Drop by raising the override to 11.0.10 (published 2026-11-30, past the 3-day age gate for a security fix) in the next chronicle-web change. Owner: uzaira0 (web build). Rechecked 2026-12-05."
+reason = "GHSA-3924-r96c-gp9w (CVE-2026-141514, low; published 2026-12-04, first reported to this repository by the 2026.12.6 cut's scan on 2026-12-05): a caller that passes minimatch() an options object with a __proto__ key can flip the case-sensitivity of the cached matcher for later callers of the same pattern; affects 11.0.6 to 11.0.9, fixed in 11.0.10. chronicle-web/bun.lock resolves the 11.0.9 override for development tooling only: @redocly/openapi-core and @stryker-mutator/core. They build minimatch options from repository configuration. Drop when the override can move to 11.0.10 after 2026-12-07 19:39:15.988 UTC. Owner: uzaira0 (web build). Rechecked 2026-12-06."

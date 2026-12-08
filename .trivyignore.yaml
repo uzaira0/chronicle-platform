@@ -81,17 +81,8 @@ vulnerabilities:
       Rechecked 2026-12-04: Alpine dropped 3.5.9-r1 from the v3.24 index, so a
       grafana build without a cached layer keeps the base image's 3.5.9-r0
       (os-packages/apk-install-aged.sh); the same reachability holds for it.
-  - id: CVE-2026-107494
-    purls:
-      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
-      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
-    expired_at: 2026-12-22
-    owner: uzaira0
-    rechecked: 2026-12-02
-    statement: >-
-      OpenSSL QUIC frame queueing. VictoriaMetrics serves plain HTTP on TCP 8428
-      on the monitoring network with its Go server; no TLS or QUIC listener and no
-      OpenSSL QUIC user. Recheck when a vendor build includes the Alpine fix.
+      VictoriaMetrics matches the same r0 selectors and serves plain HTTP
+      with its Go server.
   - id: CVE-2026-107494
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.23.8"
@@ -118,9 +109,9 @@ vulnerabilities:
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4"
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4"
-    expired_at: 2026-12-09
+    expired_at: 2026-12-17
     owner: uzaira0
-    rechecked: 2026-12-01
+    rechecked: 2026-12-06
     statement: >-
       This affects an OpenSSL QUIC server. The backend runs Jetty over TCP
       using SunJSSE. Its release JARs contain no QUIC or native OpenSSL
@@ -133,15 +124,19 @@ vulnerabilities:
       it also covers tecnativa/docker-socket-proxy 3.4 (Alpine 3.24.4):
       HAProxy's only bind is plain HTTP on TCP 2375 (docker-api.cfg, no
       quic4/quic6), so there is no QUIC listener.
+      Published scans still match r0. Docker Hub published socket-proxy 3.4
+      index sha256:176254e4ac5b6d95baa498748b832b7473708154724c5208fbb788efa38a5c28
+      on Dec 6. The amd64 image contains libssl3 and libcrypto3 3.5.10-r0. Take
+      that digest once eligible Dec 13 and recheck the remaining Alpine images.
   - id: CVE-2026-124709
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r1?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libssl3@3.5.9-r1?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
-    expired_at: 2026-12-10
+    expired_at: 2026-12-20
     owner: uzaira0
-    rechecked: 2026-12-04
+    rechecked: 2026-12-06
     statement: >-
       Grafana serves HTTPS with its Go server. The server and the bundled
       Prometheus and VictoriaLogs plugin executables are statically linked.
@@ -151,61 +146,60 @@ vulnerabilities:
       gate passes on 2026-12-08. Rechecked 2026-12-04: Alpine dropped 3.5.9-r1
       from the v3.24 index, so a grafana build without a cached layer keeps the
       base image's 3.5.9-r0 (os-packages/apk-install-aged.sh); same reachability.
+      Published Grafana and VictoriaMetrics use the same r0 selectors. Grafana
+      serves HTTPS in Go. The latest VictoriaMetrics release, v1.157.0, still
+      contains both 3.5.9-r0 packages on amd64. Chronicle configures it to serve
+      plain HTTP on the monitoring network, with no OpenSSL QUIC listener.
+      Recheck when Grafana's packages change or VictoriaMetrics ships a rebuild.
   - id: CVE-2026-137181
     paths:
       - "usr/share/grafana/bin/grafana"
-    expired_at: 2026-12-15
+    expired_at: 2026-12-18
     owner: uzaira0
-    rechecked: 2026-12-01
+    rechecked: 2026-12-06
     statement: >-
-      The Grafana binary includes OpenFGA v1.18.3. Grafana 13.2.7 and 13.3.2
-      still use that version. The monitoring overlay does not enable Zanzana.
-      Grafana defaults that flag to false, and its authz providers return a
-      no-op client and server before constructing OpenFGA. Recheck before
-      enabling Zanzana or when Grafana incorporates OpenFGA v1.23.0.
+      The release binary includes OpenFGA v1.18.3. The monitoring overlay uses
+      Grafana's default feature flags and does not start Zanzana standalone.
+      In the pinned Grafana source, the zanzana flag defaults to false. The
+      client and embedded server providers return no-op implementations before
+      constructing OpenFGA. Recheck before enabling Zanzana or when Grafana
+      ships a binary with OpenFGA v1.23.0 or later.
   - id: CVE-2026-124851
     purls:
       - "pkg:rpm/redhat/libzstd@1.5.5-1.el9?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-09
+    expired_at: 2026-12-17
     owner: uzaira0
-    rechecked: 2026-12-01
+    rechecked: 2026-12-06
     statement: >-
       The EL9 library in the backup and PostgreSQL images is affected during
       decompression of untrusted zstd frames. Our pg_dump -Z1 writes gzip SQL,
       and both restore paths read gzip into psql. PostgreSQL WAL compression
       is off by default and the shipped HBA does not admit physical replication.
       Recheck for an EL9 fix or changes to compression, restore or WAL inputs.
+      Published PostgreSQL and backup image scans still match this package and
+      list no fixed RHEL build. Both restore paths read gzip SQL.
   - id: CVE-2026-82049
     purls:
       - "pkg:rpm/redhat/python3@3.9.25-16.el9_9?arch=x86_64&distro=redhat-9.9"
       - "pkg:rpm/redhat/python3-libs@3.9.25-16.el9_9?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-10
+    expired_at: 2026-12-17
     owner: uzaira0
-    rechecked: 2026-12-01
+    rechecked: 2026-12-06
     statement: >-
       This affects Python tarfile extraction with the data or tar filter.
       The PostgreSQL and backup images ship CPython, and the backup helpers
       read gzip SQL, JSON and individual files. No shipped database or backup
       entry point extracts tar archives with Python. Recheck for a fixed EL9
       package or a new archive extraction path.
-  - id: CVE-2026-124709
-    purls:
-      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.3"
-      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.3"
-    expired_at: 2026-12-12
-    owner: uzaira0
-    rechecked: 2026-12-01
-    statement: >-
-      VictoriaMetrics serves plain HTTP on TCP 8428 on Chronicle's monitoring
-      network. The overlay enables no TLS or QUIC listener, and Grafana uses
-      HTTP. Recheck when a vendor build includes the Alpine fix or a listener
-      changes.
+      Published PostgreSQL and backup image scans still match both packages and
+      list no fixed RHEL build. Release archive handling uses extractfile for
+      individual validated members.
   - id: CVE-2026-107494
     purls:
       - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-12
+    expired_at: 2026-12-14
     owner: uzaira0
-    rechecked: 2026-11-27
+    rechecked: 2026-12-06
     statement: >-
       The Fluent Bit 5.2.0 monitoring configuration receives TCP Forward and
       local log files and sends JSON over plain HTTP to VictoriaLogs. Its
@@ -213,19 +207,21 @@ vulnerabilities:
       a QUIC connection. The executable imports ordinary TLS methods. The
       image's libcurl does import the QUIC client method, but the configured
       HTTP output uses Fluent Bit's TCP HTTP client. Recheck for a transport
-      change or a Debian fix.
+      change. The published image still contains this package. Debian DSA-6682
+      fixed it in 3.5.10-1~deb13u1, eligible Dec 11 under the package age gate.
   - id: CVE-2026-124709
     purls:
       - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-13
+    expired_at: 2026-12-15
     owner: uzaira0
-    rechecked: 2026-11-27
+    rechecked: 2026-12-06
     statement: >-
       This finding affects an OpenSSL QUIC server. Fluent Bit's configured
       listeners are TCP Forward and plain HTTP health and metrics. The HTTP
       output connects to VictoriaLogs over TCP. The executable has no
-      imported QUIC listener method. Recheck when the monitoring image or
-      listener configuration changes or Debian publishes a fix.
+      imported QUIC listener method. The published image still contains this
+      package. Debian DSA-6682 fixed it in 3.5.10-1~deb13u1, eligible Dec 11
+      under the package age gate.
   - id: CVE-2026-124851
     purls:
       - "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1?arch=amd64&distro=debian-13.7"
@@ -339,9 +335,9 @@ vulnerabilities:
   - id: CVE-2026-12064
     purls:
       - "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-11
+    expired_at: 2026-12-18
     owner: uzaira0
-    rechecked: 2026-11-20
+    rechecked: 2026-12-06
     statement: >-
       libcurl in the pinned fluent-bit image (5.2.0 from 2026-11-26, 5.1.3 before; libcurl4t64 8.14.1-2+deb13u7 in both); Debian has no fix yet. SFTP/SCP host
       verification; Chronicle's fluent-bit uses forward/tail inputs and its own http output to
@@ -350,12 +346,14 @@ vulnerabilities:
       Rechecked 2026-11-20: Debian still has no fixed build for trixie (security tracker: 8.14.1-2+deb13u7
       vulnerable, <no-dsa>, minor issue; fixed in unstable only). Fluent Bit 5.2.0 (2026-11-09, image rebuilt
       2026-11-17) carries the same libcurl4t64 build, so moving to it does not end this entry.
+      Published Fluent Bit 5.2.1 still contains this libcurl build. The shipped
+      input and output configuration is unchanged and Debian lists no fix for trixie.
   - id: CVE-2026-8458
     purls:
       - "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-11
+    expired_at: 2026-12-18
     owner: uzaira0
-    rechecked: 2026-11-20
+    rechecked: 2026-12-06
     statement: >-
       Same libcurl (8.14.1-2+deb13u7) in fluent-bit 5.2.0 (from 2026-11-26) as in 5.1.3, no Debian fix; connection reuse logic. Not used by any
       configured fluent-bit input or output.
@@ -363,12 +361,14 @@ vulnerabilities:
       Rechecked 2026-11-20: Debian still has no fixed build for trixie (security tracker: 8.14.1-2+deb13u7
       vulnerable, <no-dsa>, minor issue; fixed in unstable only). Fluent Bit 5.2.0 (2026-11-09, image rebuilt
       2026-11-17) carries the same libcurl4t64 build, so moving to it does not end this entry.
+      Published Fluent Bit 5.2.1 still contains this libcurl build. The shipped
+      input and output configuration is unchanged and Debian lists no fix for trixie.
   - id: CVE-2026-16742
     purls:
       - "pkg:deb/debian/libsystemd0@257.13-1~deb13u1?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-11
+    expired_at: 2026-12-19
     owner: uzaira0
-    rechecked: 2026-11-20
+    rechecked: 2026-12-06
     statement: >-
       libsystemd0 in fluent-bit 5.2.0 (from 2026-11-26) as in 5.1.3, no Debian fix; local privilege escalation through
       systemd-homed, which does not run in the container (fluent-bit is PID 1, no systemd).
@@ -376,14 +376,16 @@ vulnerabilities:
       Rechecked 2026-11-20: Debian still has no fixed build for trixie (security tracker: 257.13-1~deb13u1
       vulnerable, <no-dsa>, minor issue; fixed in unstable 261.2-1). Fluent Bit 5.2.0 (2026-11-09, image rebuilt
       2026-11-17) carries the same libsystemd0 build, so moving to it does not end this entry.
+      Published Fluent Bit 5.2.1 still contains this libsystemd build with no
+      fixed version in the scan. The overlay starts Fluent Bit directly.
 
 # Unfixed third-party runtime findings reviewed for release 2026.10.5.
   - id: CVE-2026-57585
     purls:
       - "pkg:rpm/redhat/python3-pip-wheel@21.3.1-2.el9_8?arch=noarch&distro=redhat-9.9"
-    expired_at: 2026-12-11
+    expired_at: 2026-12-19
     owner: uzaira0
-    rechecked: 2026-11-16
+    rechecked: 2026-12-06
     statement: >-
       Postgres and backup images (percona/percona-distribution-postgresql:18.7.1-1 base): no upstream fix is
       available for the RHEL package (Trivy FixedVersion is empty). The PostgreSQL runtime and
@@ -392,6 +394,8 @@ vulnerabilities:
       python3-libs requires it (rpm -q --whatrequires in the base).
       Rechecked 2026-11-16: the 18.7.1-1 base ships the same build as 18.6.1-4 did, as a RHEL 9.9 package;
       18.7.1-1 is the newest image.
+      Published PostgreSQL and backup image scans still match this wheel and
+      list no fixed RHEL build. Neither entrypoint installs Python packages.
   - id: CVE-2026-107494
     purls:
       - "pkg:rpm/redhat/openssl@3.5.9-1.el9_9?arch=x86_64&distro=redhat-9.9&epoch=1"
@@ -436,9 +440,9 @@ vulnerabilities:
   - id: CVE-2026-76641
     purls:
       - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-11
+    expired_at: 2026-12-20
     owner: uzaira0
-    rechecked: 2026-11-26
+    rechecked: 2026-12-06
     statement: >-
       Postgres and backup images: expat 2.5.0-9.el9_9.8, upgraded on 2026-11-26 from the pinned Percona
       18.7.1-1 base's 2.5.0-9.el9_9.4 for CVE-2026-115506 (RHSA-2026:100679); Red Hat lists RHEL 9 expat as
@@ -456,6 +460,9 @@ vulnerabilities:
       fourth user in the 18.6.1-4 images, is not in this base).
       Rechecked 2026-11-26: Red Hat's security data lists RHEL 9 expat as affected, no fixed build; the
       upgrade to 2.5.0-9.el9_9.8 does not change which files link libexpat (the base's ELF files).
+      Published PostgreSQL and backup image scans still match this expat
+      version and list no fixed RHEL build. The Linux runtime paths do not
+      call the macOS system-metadata XML parser.
   - id: CVE-2026-137992
     purls:
       - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"

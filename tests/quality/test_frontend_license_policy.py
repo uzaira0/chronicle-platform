@@ -16,7 +16,7 @@ policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
 ALLOWED = frozenset({'MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause'})
-PACKAGE = {'dependencies': {'react': '19.3.1', 'clsx': '2.1.1'}, 'devDependencies': {'eslint': '10.14.0'}}
+PACKAGE = {'dependencies': {'react': '19.3.1', 'clsx': '2.1.1'}, 'devDependencies': {'oxlint': '1.95.0'}}
 
 
 def npm(name, *licenses, version='1.0.0'):

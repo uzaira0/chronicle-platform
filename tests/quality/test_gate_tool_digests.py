@@ -25,7 +25,8 @@ PLATFORMS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')
 TOOLS = {'container-structure-test': 'ensure_container_structure_test', 'hadolint': 'ensure_hadolint',
          'ast-grep': 'ensure_ast_grep', 'pmd': 'ensure_pmd', 'bearer': 'ensure_bearer',
          'osv-scanner': 'ensure_osv_scanner', 'grype': 'ensure_grype', 'syft': 'ensure_syft',
-         'detekt-cli': 'ensure_detekt', 'bearer-rules': 'ensure_bearer_rules'}
+         'detekt-cli': 'ensure_detekt', 'bearer-rules': 'ensure_bearer_rules', 'squawk': 'ensure_squawk',
+         'schemathesis': 'ensure_schemathesis'}
 
 
 def manifest(root=ROOT):
@@ -94,6 +95,18 @@ class DownloadVerificationTests(unittest.TestCase):
 class EveryToolIsPinnedTests(unittest.TestCase):
     """Each ensure_* function, on each platform, verifies its download with the manifest's digest."""
 
+    def test_ruff_uses_the_committed_wheel_hash_for_its_platform(self):
+        pin = subprocess.check_output(['yq', '-o=json', '.sandbox_tools.ruff',
+                                      str(ROOT / 'toolchain-manifest.yaml')], text=True)
+        config = json.loads(pin)
+        dockerfile = (ROOT / 'scripts/sandbox/Dockerfile.gate').read_text()
+        self.assertIn(f'ARG RUFF_VERSION={config["version"]}\n', dockerfile)
+        self.assertEqual({'linux-amd64', 'linux-arm64'}, set(config['sha256']))
+        for platform, digest in config['sha256'].items():
+            arch = platform.removeprefix('linux-')
+            self.assertRegex(dockerfile, rf'{arch}\)[^\n]*\n\s+ruff_sum={digest};')
+        self.assertIn('--only-binary :all: --require-hashes -r /dev/stdin', dockerfile)
+
     STUBS = r'''
 ROOT_DIR="$WORK/project"; mkdir -p "$ROOT_DIR"
 cp "$FIXTURE_MANIFEST" "$ROOT_DIR/toolchain-manifest.yaml"
@@ -113,6 +126,7 @@ sha256_check() { printf '%s\n' "$1" >> "$WORK/verified"; }
 curl() { local out; while (($#)); do [[ "$1" == -o ]] && out="$2"; shift; done; : > "$out"; }
 unzip() { mkdir -p "${@: -1}/pmd-bin-$PMD_VERSION"; }
 extract_binary_from_tar() { fixture_binary "$3"; }
+uv() { :; }  # ensure_schemathesis installs the verified wheel with uv tool install
 extract_binary_from_zip() { fixture_binary "$3"; }
 '''
 

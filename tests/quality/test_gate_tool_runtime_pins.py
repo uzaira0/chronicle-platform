@@ -17,6 +17,30 @@ GATE = ROOT / 'scripts/local-ci.sh'
 
 
 class GateToolRuntimePinTests(unittest.TestCase):
+    def test_release_build_and_both_scans_use_the_manifest_platform(self):
+        source = (ROOT / 'scripts/verify-toolchain.sh').read_text()
+        section = source[source.index('# Release platform:'):source.index('# ── 7. Preloaded libraries')]
+        build = 'release-image-lib.sh'
+        scan = 'scan-selfhost-release-images.sh'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            shell = ('ROOT_DIR="$1"\nFAILURES=0\nmanifest_value() { printf "linux/amd64\\n"; }\n'
+                     'fail() { echo "$*"; FAILURES=$((FAILURES + 1)); }\n'
+                     'ok() { echo "$*"; }\n' + section + '\nexit "$FAILURES"\n')
+            for drift in (None, build, scan):
+                with self.subTest(drift=drift):
+                    for name in (build, scan):
+                        text = (ROOT / 'scripts' / name).read_text()
+                        if name == drift:
+                            text = text.replace('--platform linux/amd64 ', '--platform linux/386 ', 1)
+                        (scripts / name).write_text(text)
+                    result = subprocess.run(['bash', '-s', '--', str(root)], input=shell, text=True,
+                                            capture_output=True, timeout=20, check=False)
+                    self.assertEqual(int(drift is not None), result.returncode, result.stdout + result.stderr)
+                    self.assertIn(drift or 'release images build and scan for linux/amd64', result.stdout)
+
     def test_web_uses_the_installed_runtime_and_exact_manifest_pins(self):
         source = (ROOT / 'scripts/verify-toolchain.sh').read_text()
         section = source.split('# ── 3. Bun pins', 1)[1].split('# ── 4. Version sync', 1)[0]
@@ -29,7 +53,14 @@ class GateToolRuntimePinTests(unittest.TestCase):
             root = Path(directory)
             web = root / 'chronicle-web'
             web.mkdir()
-            (root / 'scripts').mkdir()
+            digest = 'sha256:' + 'a' * 64
+            for dockerfile, variant in (
+                ('scripts/sandbox/Dockerfile.deps', 'slim'), ('scripts/sandbox/Dockerfile.gate', 'slim'),
+                ('selfhost/Dockerfile.frontend', 'alpine'), ('docker/Dockerfile.frontend.prod', 'alpine'),
+            ):
+                path = root / dockerfile
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f'FROM oven/bun:1.3.12-{variant}@{digest}\n')
             (root / 'scripts/chronicle-web-bun-smoke.sh').write_text('')
             security = root / 'tests/security'
             security.mkdir(parents=True)
@@ -59,6 +90,11 @@ class GateToolRuntimePinTests(unittest.TestCase):
                     manifest.write_text(json.dumps(package))
                     environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'])
                     script = ('ROOT_DIR="$1"\nBUN=1.3.12\nFAILURES=0\n'
+                              'manifest_value() { case "$1" in\n'
+                              '  bun_images.slim.image) echo "oven/bun:$BUN-slim";;\n'
+                              '  bun_images.alpine.image) echo "oven/bun:$BUN-alpine";;\n'
+                              f'  bun_images.*.index_digest) echo "{digest}";;\n'
+                              '  *) return 1;; esac; }\n'
                               'fail() { echo "$*"; FAILURES=$((FAILURES + 1)); }\n'
                               'ok() { echo "$*"; }\n# ── 3. Bun pins' + section + '\nexit "$FAILURES"\n')
                     result = subprocess.run(['bash', '-s', '--', str(root)], input=script,

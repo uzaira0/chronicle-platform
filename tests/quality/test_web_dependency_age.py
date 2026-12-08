@@ -67,8 +67,8 @@ class SourceParsingTests(unittest.TestCase):
 
     def test_local_packages_are_not_registry_dependencies(self):
         package = {'dependencies': {'react': '19.3.1', '@eqds/css': 'file:vendor/equal/packages/css'},
-                   'devDependencies': {'eslint': '^10.8.0'}}
-        self.assertEqual(['eslint', 'react'], age.direct_dependencies(package))
+                   'devDependencies': {'oxlint': '1.95.0'}}
+        self.assertEqual(['oxlint', 'react'], age.direct_dependencies(package))
 
 
 class WiringTests(unittest.TestCase):

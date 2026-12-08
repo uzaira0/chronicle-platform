@@ -6,7 +6,7 @@
 # than the Alpine variant because its OS packages come from a snapshot that keeps every version: Alpine's
 # index keeps only the newest build, so an added package whose newest build is younger than the wait
 # (libexpat 2.10.0-r0, built 2026-11-02, under python3 and git) leaves no version to pin.
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
