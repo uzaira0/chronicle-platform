@@ -70,8 +70,8 @@ origin only: the SPA loads there, but the dashboard API answers 404.
    Output is plain and readable in R, Python, Excel; no proprietary tooling needed.
 
 Which modules a given phone actually collects is the intersection of what the study
-enables, what the participant consented to, and what the platform supports; a module a
-device can't realize is silently dropped rather than blocking enrollment.
+enables, what the participant consented to, and what the platform supports; an optional module a
+device can't collect is reported unavailable and left out, and a required one blocks enrollment.
 
 ## Mobile apps
 
@@ -130,8 +130,8 @@ recent upload time.
 Configure the scope through the dashboard; never reuse a real participant:
 
 1. Create a dedicated reviewer study with active start/end dates. Complete its participant
-   policy and save an explicit versioned Data Collection setting first. A legacy
-   `AndroidSensor`-only setting is not valid for public enrollment.
+   policy and save an explicit versioned Data Collection setting first. A study without
+   one is not valid for public enrollment.
 2. Open Participants, add a synthetic non-PII ID such as `play-reviewer`, and keep it in
    `ENROLLED` state. The public reviewer route never changes researcher-controlled status.
 3. Put only that study UUID and participant ID in `.env`, leave

@@ -55,7 +55,7 @@ and `chronicle-api/chronicle.yaml` (one POST per upload path taking the named re
 without an owning source, nothing shared across platforms, reserved sources collect nothing, options belong to the
 source's platform, privacy-sensitive sources never on by default, OpenAPI enums equal the ontology in order, the
 per-source setting schemas list exactly the platform's options). `--check` fails on any drift.
-`ParticipantDataType` is per source (`AndroidUsageEvents`, `IosScreenState`, ...) plus `AppUsageSurvey`.
+`ParticipantDataType` is per table (`AndroidUsageEvents`, `IosScreenState`, ...) plus `AppUsageSurvey`.
 
 ## 4. Sources
 

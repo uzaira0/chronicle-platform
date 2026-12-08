@@ -67,26 +67,28 @@ is required for the immutable DataCollection revision trigger.
 
 ### Session Variables
 
-The application sets three PostgreSQL session variables on each connection:
+The application sets six PostgreSQL session variables on each connection:
 
 | Variable | Description |
 |----------|-------------|
 | `app.current_user_id` | The authenticated user's principal ID |
 | `app.authorized_studies` | Comma-separated list of study UUIDs the user can access |
+| `app.authorized_organizations` | Comma-separated list of organization UUIDs the user can access |
 | `app.is_admin` | Boolean flag for admin bypass (`true`/`false`) |
+| `app.is_deletion_worker` | Trusted internal scope, never derived from an authenticated subject or claim |
+| `app.receipt_owner_kind` | Receipt-only credential domain derived once from the actual authentication type |
 
 ### Policy Logic
 
-Each RLS policy uses the `chronicle_has_study_access(study_id)` function to determine if the current session can access a row:
+Each study-isolation policy uses the `chronicle_rls_is_admin()` and `chronicle_authorized_study_ids()` functions to determine if the current session can access a row:
 
 ```sql
-CREATE POLICY study_isolation ON some_table
-    FOR ALL
-    USING (chronicle_has_study_access(study_id))
-    WITH CHECK (chronicle_has_study_access(study_id));
+CREATE POLICY study_isolation_studies ON public.studies
+    USING ((SELECT public.chronicle_rls_is_admin()) OR study_id IN (SELECT public.chronicle_authorized_study_ids()))
+    WITH CHECK ((SELECT public.chronicle_rls_is_admin()) OR study_id IN (SELECT public.chronicle_authorized_study_ids()));
 ```
 
-The function checks:
+The policy checks:
 1. If `app.is_admin = 'true'`, allow access (bypass RLS)
 2. Otherwise, check if `study_id` is in `app.authorized_studies`
 
@@ -109,7 +111,7 @@ The following tables have RLS enabled:
 | `upload_buffer` | Data upload buffer |
 | `chronicle_usage_events` | Android usage events |
 | `chronicle_usage_stats` | Usage statistics |
-| `sensor_data` | iOS sensor data |
+| `android_sensor_data` | Android sensor data |
 | `study_limits` | Study configuration limits |
 | `organization_studies` | Organization-study relationships |
 
@@ -131,15 +133,15 @@ AND tablename IN ('study_participants', 'notifications', 'participant_stats');
 \c chronicle chronicle_app
 
 -- Set context for a specific user with access to one study
-SELECT set_config('app.current_user_id', 'test-user', true);
-SELECT set_config('app.authorized_studies', 'abc123-study-id', true);
-SELECT set_config('app.is_admin', 'false', true);
+SELECT set_config('app.current_user_id', 'test-user', false);
+SELECT set_config('app.authorized_studies', 'abc123-study-id', false);
+SELECT set_config('app.is_admin', 'false', false);
 
 -- This query should only return rows from 'abc123-study-id'
 SELECT * FROM study_participants;
 
 -- Try to access another study (should return no rows)
-SELECT set_config('app.authorized_studies', 'xyz789-other-study', true);
+SELECT set_config('app.authorized_studies', 'xyz789-other-study', false);
 SELECT * FROM study_participants;
 ```
 
@@ -157,20 +159,20 @@ SELECT * FROM study_participants;
 
 ### Setting User Context
 
-The `RLSContextManager` class handles setting context on database connections:
+The `RLSContextManager` class resolves the context of the current request's credential. `RLSContextFilter` stores it for the request, and the data source sets it on each connection it hands out:
 
 ```kotlin
 // In your service
 @Inject
-private lateinit var rlsContextManager: RLSContextManager
+private lateinit var storageResolver: StorageResolver
 
-fun queryStudyData(connection: Connection) {
-    // Set RLS context for current authenticated user
-    rlsContextManager.setCurrentUserContext(connection)
-
-    // Now queries will be filtered by RLS policies
-    val results = connection.prepareStatement("SELECT * FROM study_participants")
-        .executeQuery()
+fun queryStudyData() {
+    // The connection carries the RLS context for current authenticated user
+    storageResolver.getPlatformStorage().connection.use { connection ->
+        // Now queries will be filtered by RLS policies
+        val results = connection.prepareStatement("SELECT * FROM study_participants")
+            .executeQuery()
+    }
 }
 ```
 
@@ -180,7 +182,7 @@ For background jobs and maintenance:
 
 ```kotlin
 fun runMaintenance(connection: Connection) {
-    rlsContextManager.withAdminContext(connection, "maintenance-job") {
+    RLSConnectionCustomizer.withAdminContext(connection) {
         // Full database access for maintenance
         connection.prepareStatement("VACUUM ANALYZE study_participants")
             .execute()
@@ -217,5 +219,5 @@ fun runMaintenance(connection: Connection) {
 Ensure connections are cleared when returned to pool by configuring HikariCP:
 
 ```yaml
-connectionInitSql: "SELECT set_config('app.current_user_id', '', true), set_config('app.authorized_studies', '', true), set_config('app.is_admin', 'false', true)"
+connectionInitSql: "SELECT set_config('app.current_user_id', '', false), set_config('app.authorized_studies', '', false), set_config('app.authorized_organizations', '', false), set_config('app.is_deletion_worker', 'false', false), set_config('app.receipt_owner_kind', '', false), set_config('app.is_admin', 'false', false)"
 ```

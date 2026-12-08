@@ -1,4 +1,14 @@
 surface	file	key	source	review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_reading_local_data	2026-12-05 Spanish draft. Back-translation: Reading the local data…	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_study_unavailable	2026-12-05 Spanish draft. Back-translation: The study data could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_uploads_unavailable	2026-12-05 Spanish draft. Back-translation: The upload queue could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_upload_summary_unavailable	2026-12-05 Spanish draft. Back-translation: The upload summary could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_upload_history_unavailable	2026-12-05 Spanish draft. Back-translation: The upload history could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_held_uploads_unavailable	2026-12-05 Spanish draft. Back-translation: It was not possible to check which uploads are on hold at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_server_unavailable	2026-12-05 Spanish draft. Back-translation: It was not possible to check the server status at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_sensors_unavailable	2026-12-05 Spanish draft. Back-translation: The sensor settings could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_settings_unavailable	2026-12-05 Spanish draft. Back-translation: The device settings could not be read at this moment.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	upload_diagnostics_unavailable	2026-12-05 Spanish draft. Back-translation: The upload diagnostics could not be read at this moment.	needs-review
 android-play	chronicle/app/src/main/res/values/strings.xml	dashboard_action_failed	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	recovery_reason_state_corrupt	drafted in BAND wording	
 android-play	chronicle/app/src/main/res/values/strings.xml	disclosure_withdrawal_policy	drafted in BAND wording	consent/legal: BAND review
@@ -155,6 +165,7 @@ android-play	chronicle/app/src/main/res/values/consent_copy.xml	consent_usage_ev
 android-research	chronicle/app/src/googleServices/res/values/strings.xml	sensor_notification_message	drafted in BAND wording	
 android-research	chronicle/app/src/googleServices/res/values/consent_copy.xml	consent_audio_activity_collects[1]	BAND text corrected by review audit	
 android-research	chronicle/app/src/googleServices/res/values/consent_copy.xml	consent_health_connect_label	drafted in BAND wording	
+android-play	chronicle/app/src/main/res/values/strings.xml	consent_health_connect_label	drafted in BAND wording	Moved to shared resources
 android-research	chronicle/app/src/googleServices/res/values/consent_copy.xml	consent_interaction_events_collects[2]	drafted in BAND wording	
 android-research	chronicle/app/src/googleServices/res/values/consent_copy.xml	consent_sleep_collects[2]	drafted in BAND wording	
 web	chronicle-web/src/modern/i18n/en/translation.json	writes.conflict	drafted in BAND wording	
@@ -503,6 +514,7 @@ server	chronicle-server/src/main/resources/messages.properties	error.study.versi
 server	chronicle-server/src/main/resources/messages.properties	error.study.participantPolicyLocked	drafted, audit 2	
 server	chronicle-server/src/main/resources/messages.properties	error.export.participantRequired	drafted, audit 2	
 server	chronicle-server/src/main/resources/messages.properties	error.export.dateRangeInvalid	drafted, audit 2	
+server	chronicle-server/src/main/resources/messages.properties	error.export.schemaVersionInvalid	2026-12-06 Spanish draft. Back-translation: schemaVersion must be 1, or 2 for JSON exports.	needs-review
 server	chronicle-server/src/main/resources/messages.properties	error.webhook.recipientsLocked	drafted, audit 2	
 server	chronicle-server/src/main/resources/messages.properties	error.questionnaire.responsesRetained	drafted, audit 2	
 server	chronicle-server/src/main/resources/messages.properties	error.questionnaire.unavailable	drafted, audit 2	
@@ -854,3 +866,22 @@ web	chronicle-web/src/modern/i18n/es/translation.json	sensors_card.on_change	bac
 web	chronicle-web/src/modern/i18n/es/translation.json	download_modal.android_usage_contents	back-translation: Includes device lifecycle events, the activity class and the username. Fields the study does not collect are left blank.	needs-review
 web	chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidusageevents	back-translation: Android usage events	needs-review
 web	chronicle-web/src/modern/i18n/es/translation.json	catalog.data_type.androidsensor	back-translation: Android sensors	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	ds_status_allowed	drafted in Spanish and back-translated: Allowed (collection module status)	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	cap_identify_off	drafted in Spanish and back-translated: Waiting for you to turn on Identify device user in Settings	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	cap_identify_paused	drafted in Spanish and back-translated: Waiting for notifications. Open Identify device user in Settings to allow them	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	ds_status_device_unavailable	drafted in Spanish and back-translated: Unavailable on this device	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	required_sources_unavailable	drafted in Spanish and back-translated: These required sources are unavailable on this device	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	required_sources_enrollment_blocked	drafted in Spanish and back-translated: Confirm with the research team that you cannot enroll right now	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	collection_build_unavailable_count	drafted in Spanish and back-translated: Unavailable on this device: %1$d	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	ds_sensor_recorded_on_change	drafted in Spanish and back-translated: Recorded when it changes	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	notif_battery_restricted	2026-12-06 Spanish draft. Back-translation: In Battery, select Unrestricted.	needs-review
+ios	chronicle-ios/chronicle/Localizable.xcstrings	Data-sharing report rejected	2026-12-06 Spanish draft: Informe de datos compartidos rechazado. Back-translation: Data-sharing report rejected.	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	enrollment_participant_device_exists	2026-12-06 Spanish draft. Back-translation: This participant ID already has a registered device. Contact the study team.	needs-review
+server	chronicle-server/src/main/resources/messages.properties	error.enrollment.participantDeviceExists	2026-12-06 Spanish draft. Back-translation: This participant ID already has a registered device. Contact the study team.	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.confirm_end_enrollment	back-translation: End enrollment	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.device_already_enrolled	back-translation: This participant ID already has a registered device.	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_device_description	back-translation: This device will stop sending data. The participant will remain in the study and the collected data will remain available.	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_device_enrollment	back-translation: End the device's enrollment	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_device_title	back-translation: End the enrollment?	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_enrollment_failed	back-translation: The device enrollment could not be ended.	needs-review
+web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.ending_enrollment	back-translation: Ending the enrollment…	needs-review

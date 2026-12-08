@@ -5,8 +5,9 @@
 # pre-backup: reclaim expired safety dumps before backup.sh checks MIN_FREE_DISK_GIB.
 # post-backup: also make published dumps private.
 #
-# chronicle adopt, upgrade.sh and restore.sh write full-database safety dumps (pre-adopt-*.sql.gz,
-# pre-upgrade-*.sql.gz, pre-restore-*.sql.gz and their .continuity.sql.gz companions) into the backups root. The
+# upgrade.sh and restore.sh write full-database safety dumps (pre-upgrade-*.sql.gz,
+# pre-restore-*.sql.gz and their .continuity.sql.gz companions) into the backups root; the removed
+# `chronicle adopt` command wrote pre-adopt-*.sql.gz, which older installations may still hold. The
 # image's rotation only prunes last/daily/weekly/monthly, so without this those copies, and
 # every row deleted since they were taken, would stay on disk forever. Restore and upgrade
 # stop this sidecar while they run, so a dump in active use is never pruned here.

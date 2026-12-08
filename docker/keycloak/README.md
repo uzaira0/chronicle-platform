@@ -56,10 +56,3 @@ when production MFA proof is absent.
 - Keycloak runs without root, drops all capabilities, enables
   `no-new-privileges`, uses a read-only root filesystem, and mounts `/tmp`
   as tmpfs.
-
-Run the static guardrail with:
-
-```bash
-mkdir -p .local/reports/sso
-tests/security/run-all-security.sh sso .local/reports/sso
-```

@@ -8,6 +8,8 @@ configuration classes that predate this schema. The first generator now emits:
 
 - `docs/generated/chronicle-contracts.md`
 - `chronicle-web/src/modern/generated/chronicle-contracts.ts`
+- `deploy/cue/chronicle_contracts.gen.cue`
+- `generated/domain-contracts/chronicle-domain-contracts.json`
 
 The security guardrail compares high-risk Kotlin enums against this LinkML file
 and fails if generated artifacts are stale, so new values cannot drift silently.

@@ -54,10 +54,8 @@ Inventory selection:
 - `inventory/operator.example.ini` is the committed deployment template. Copy it
   to an untracked inventory before inserting real hostnames, IPs, usernames,
   key paths, or ticket-specific values.
-- Strict portable evidence rejects tracked, symlinked, or group/world-accessible
-  inventories. Use a real untracked local inventory for
-  `CHRONICLE_ANSIBLE_INVENTORY`, set it to mode `0600`, and do not point it at
-  the committed examples or a symlink.
+- Use a real untracked local inventory, set it to mode `0600`, and do not point
+  Ansible at the committed examples or a symlink.
 - The example host-variable files show the expected production and restore
   variables without secrets.
 
@@ -176,9 +174,9 @@ audit coverage, the AIDE timer and OpenSCAP cron wrapper when enabled, cron/at
 hardening, RKE2 audit policy and snapshot paths, RKE2 config and kubeconfig
 permissions, local storage ownership/mode/SELinux label, hardened RKE2 config
 values, Chronicle node labels, and Kubernetes API readiness. Reboot-required validation is
-non-strict by default so a patched host can remain online until a deliberate
-maintenance reboot; set `chronicle_reboot_required_strict=true` when enforcing
-post-reboot evidence. Host listener validation is strict for public and
+strict by default; set `chronicle_reboot_required_strict=false` so a patched
+host can remain online until a deliberate maintenance reboot. Host listener
+validation is strict for public and
 private-bind ports, but allows explicitly named dynamic loopback listeners such
 as `cilium-agent` high ports because those can change across boots without
 expanding network exposure.

@@ -55,9 +55,10 @@ cd selfhost
 origin. Keep the researcher dashboard on its private listener and publish only the
 participant/mobile routes documented by the self-host guide.
 
-The source-clone path builds only the backend, dashboard, and proxy tags managed by the
-checkout. Operator-provided image references are pulled by Compose and are never replaced
-with locally built source.
+The source-clone path builds only the backend, dashboard, proxy, PostgreSQL, backup,
+Grafana and Fluent Bit tags managed by the checkout (backup with the backups overlay, the
+last two with monitoring). Operator-provided image references are pulled by Compose and
+are never replaced with locally built source.
 
 ## Immutable-image Traefik deployment
 

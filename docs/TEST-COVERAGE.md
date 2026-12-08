@@ -3,8 +3,16 @@
 The local gate measures server and Android JVM sources with JaCoCo, the web application
 with Bun's lcov reporter, and selfhost Python with coverage.py 7.6.1. `diff-coverage`
 requires those reports for changed production sources and rejects reports older than the
-changed source. Android reports include the Open, Research and Amazon test variants and
-the tested collection libraries. The existing changed-line floor remains 80%.
+changed source or produced for a different checkout revision. Android reports include the
+Open, Research and Amazon test variants and the tested collection libraries. The existing
+changed-line floor remains 80%.
+
+The gate reads the successful producer's reports under `build/coverage/<job>/`.
+Use `jvm-smoke` for JaCoCo, `android-unit` for Android, `web` for LCOV and
+`selfhost-python` for Cobertura. Each job records the root and relevant component
+revisions after it succeeds. The Web E2E backend's filtered test run has its own
+Gradle output and cannot replace the `jvm-smoke` evidence. When a report is missing
+or stale, the gate names the job to rerun.
 
 `selfhost-python` runs the same strict unittest runner as the operator checks: failures
 and skipped required checks fail the job. The coverage report measures the Python code

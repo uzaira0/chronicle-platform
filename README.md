@@ -59,6 +59,8 @@ This is a Gradle multi-project that uses git submodules:
 
 - chronicle: Android data collection app
 - chronicle-api: shared API models and DTOs
+- chronicle-ios: iOS data collection app (not a Gradle project)
+- chronicle-models: shared Kotlin data classes for the Android app and server
 - chronicle-server: backend REST API server
 - chronicle-web: React web dashboard
 - rhizome: core framework (DB, auth, mail)
@@ -72,7 +74,7 @@ git clone --recurse-submodules https://github.com/uzaira0/chronicle-platform.git
 
 ## Development setup
 
-Prerequisites are JDK 25 (Temurin; Android submodule uses JDK 21), Bun 1.3.x, Gradle (wrapper included)
+Prerequisites are JDK 25 (Temurin; Android submodule uses JDK 21), Bun 1.4.x, Gradle (wrapper included)
 
 ```bash
 # Backend
@@ -105,7 +107,7 @@ instructions.
 
 All checks run locally; there are no hosted workflows. `lefthook` runs source checks on
 commit and push. Run `scripts/local-ci.sh fast` before pushing to execute the test suites;
-`scripts/local-ci.sh` runs the full matrix on demand.
+`scripts/local-ci.sh all` runs the full matrix on demand.
 
 The operator regression tests require util-linux `flock` on the host
 (macOS: `brew install flock`), Bash 4.4 or later, a Lua interpreter, and Docker Compose.

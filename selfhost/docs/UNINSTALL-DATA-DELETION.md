@@ -142,7 +142,7 @@ reversible and is not deletion.
 To request erasure:
 
 1. Open the study's action menu and choose **Delete Study**.
-2. Type the study title and choose **Schedule Deletion**.
+2. Type the study title and choose **Request deletion**.
 3. Under **Participants** > **Deletion status**, press **Erase now** on the study erasure.
 
 Chronicle immediately makes participant data inaccessible and records the request; nothing is

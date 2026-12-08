@@ -27,13 +27,13 @@ docker compose up --build -d
 
 The application will be available at: **http://localhost**
 
-If you are working against the Traefik-aligned deployment path used by the root quick start, use [DEPLOYMENT-MATRIX.md](DEPLOYMENT-MATRIX.md) and prefer `docker-compose.traefik.yml` instead.
+If you are working against the Traefik-aligned deployment path under "Larger deployments" in the root README, use [DEPLOYMENT-MATRIX.md](DEPLOYMENT-MATRIX.md) and prefer `docker-compose.traefik.yml` instead.
 
 ## Services
 
 | Service   | Internal Port | External Port | Description                    |
 |-----------|---------------|---------------|--------------------------------|
-| nginx     | 80            | 80            | Reverse proxy                  |
+| nginx     | 8080          | 80            | Reverse proxy                  |
 | backend   | 40320         | -             | Chronicle API server           |
 | frontend  | -             | -             | Static files (built at startup)|
 | postgres  | 5432          | 5434          | PostgreSQL database            |
@@ -42,12 +42,14 @@ If you are working against the Traefik-aligned deployment path used by the root 
 
 nginx routes requests as follows:
 
-- `/chronicle/*` → backend (API)
+- `/chronicle/v3/*` → backend (API)
+- `/chronicle/limits/*` → backend (API)
 - `/compliance/*` → backend (API)
 - `/principal/*` → backend (API)
 - `/import/*` → backend (API)
 - `/datastore/*` → backend (API)
-- `/*` → frontend (static files)
+- `/chronicle/*` → frontend (static files)
+- `/` → redirects to `/chronicle/`
 
 ## Configuration
 
@@ -76,9 +78,9 @@ psql -h localhost -p 5434 -U oltest -d chronicle
 
 ### Backend Configuration
 
-The backend configuration is in `rhizome-docker.yaml`. Key settings:
+The backend configuration is rendered from `../selfhost/config/rhizome.yaml.template`. Key settings:
 - Database connection points to the `postgres` container
-- Tables are auto-initialized on startup
+- The `migrate` service runs the database migrations before the backend starts
 - Hazelcast runs in local/embedded mode
 
 ## Common Commands
@@ -116,14 +118,14 @@ docker compose up -d backend
 
 ### Database connection issues
 - Ensure postgres container is healthy: `docker compose ps`
-- Check `rhizome-docker.yaml` for correct connection settings
+- Check `../selfhost/config/rhizome.yaml.template` for correct connection settings
 
 ### Port conflicts
 - If port 80 is in use, edit `docker-compose.yml`:
   ```yaml
   nginx:
     ports:
-      - "8080:80"  # Change 80 to available port
+      - "8080:8080"  # Change the first 8080 to an available port
   ```
 
 ## Development Workflow
@@ -137,10 +139,10 @@ docker compose up postgres backend nginx
 # Run frontend dev server separately (with hot reload)
 cd ../chronicle-web
 bun install
-bun run modern:dev
+bun run dev
 ```
 
-The modern Bun dev server runs on port 5173 by default. The legacy webpack shell remains available only for compatibility work.
+The modern Bun dev server runs on port 5173 by default.
 
 ## Production-Like Validation
 
@@ -151,6 +153,6 @@ production-like validation from the repo root:
 ./scripts/chronicle-production-like-validation.sh
 ```
 
-This does not prove real institutional SSO because that integration is not
-available yet. It does verify the current Chronicle-owned auth/session bridge,
-compose syntax, web checks/tests, and browser smoke.
+This checks Compose syntax, the web build and tests, browser smoke, and server
+authentication in the local test configuration. Verify institutional sign-in
+against the identity provider configured for the deployment.

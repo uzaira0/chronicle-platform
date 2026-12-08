@@ -63,7 +63,7 @@ An explicitly local budget check can set `K6_ALLOW_UNMEASURED_BUDGET=true`.
 
 ## Latency budgets and emulated backends
 
-Every script declares its thresholds with `thresholds(functional, latency)` from
+Every script with a latency threshold declares its thresholds with `thresholds(functional, latency)` from
 `latency-budgets.js`. Functional thresholds (status classes, error rates, check rates, counts)
 always gate. Latency thresholds gate when `K6_LATENCY_BUDGETS` is `gate` (the default) and are
 only measured and printed when it is `record`. Latency never goes inside a `check()`; the

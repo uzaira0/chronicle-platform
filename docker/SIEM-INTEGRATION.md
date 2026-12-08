@@ -18,7 +18,7 @@ low-cardinality operational fields:
   "timestamp": "2026-07-05T21:00:00Z",
   "event_type": "mobile.upload",
   "outcome": "failed",
-  "route_template": "/chronicle/v4/study/{studyId}/participants/{participantId}/upload",
+  "route_template": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
   "status_code": 400,
   "failure_class": "schema_mismatch",
   "correlation_id": "req_7f3b4b8d",
@@ -101,15 +101,6 @@ Static local evidence:
 ```sh
 tests/security/observability-guardrails.sh /tmp/chronicle-observability-guardrails
 tests/security/run-all-security.sh deploy /tmp/chronicle-security-deploy
-```
-
-Production candidate evidence:
-
-```sh
-scripts/chronicle-observability-evidence.sh \
-  --siem-evidence /path/to/redacted-siem-evidence.md \
-  --require-siem-evidence \
-  --report-dir /path/to/private-observability-report
 ```
 
 ## Cutover Stop Conditions
