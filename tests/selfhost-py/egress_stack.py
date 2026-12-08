@@ -14,9 +14,11 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+from contextlib import ExitStack
 import socket
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -25,7 +27,7 @@ sys.path.insert(0, str(ROOT / 'selfhost'))
 
 from chronicle_ops.envfile import set_env_values  # noqa: E402
 from chronicle_ops.images import SOURCE_IMAGES  # noqa: E402
-from selfhost_fixture import anonymous_volumes_removed, context_sources  # noqa: E402
+from selfhost_fixture import anonymous_volumes_removed, context_sources, fixture_address_conflict, fixture_image  # noqa: E402
 
 OVERLAYS = 'docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml:overlays/monitoring.yml'
 FIXTURE_OVERLAY = 'fixture-networks.json'
@@ -33,14 +35,16 @@ TAG = 'egress-test'
 DASHBOARD_PASSWORD = 'egress-fixture-dashboard-password'  # synthetic, this disposable project only
 
 
-def free_port():
-    with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
-        return listener.getsockname()[1]
+def free_ports(count):
+    with ExitStack() as sockets:
+        listeners = [sockets.enter_context(socket.socket()) for _ in range(count)]
+        for listener in listeners:
+            listener.bind(('127.0.0.1', 0))
+        return [str(listener.getsockname()[1]) for listener in listeners]
 
 
 def image_exists(tag):
-    return subprocess.run(['docker', 'image', 'inspect', tag], capture_output=True).returncode == 0
+    return subprocess.run(['docker', 'image', 'inspect', tag], capture_output=True, timeout=60).returncode == 0
 
 
 # What each first-party image is built from, relative to the source root: its Dockerfile, the paths
@@ -101,20 +105,20 @@ def images(source_root=ROOT, log=None, only=None):
     """{IMAGE_VARIABLE: tag} for every first-party image (or the components in only, plus the
     frontend Caddy embeds), building from source_root what is missing.
 
-    Each tag carries the digest of that image's inputs (IMAGE_INPUTS), so a changed Dockerfile or
-    source builds a new image and an unchanged one is reused. CHRONICLE_EGRESS_REBUILD=1 forces a
-    rebuild."""
+    Each tag carries the input digest and, in the operator suite, the run identifier.
+    CHRONICLE_EGRESS_REBUILD=1 forces a rebuild."""
     values = {}
     wanted = None if only is None else set(only) | ({'frontend'} if 'caddy' in only else set())
     for image in SOURCE_IMAGES:
         if wanted is not None and image.component not in wanted:
             continue
         extra = (values['SELFHOST_FRONTEND_IMAGE'],) if image.component == 'caddy' else ()
-        tag = f'chronicle-selfhost-{image.component}:{TAG}-{inputs_digest(source_root, image.component, *extra)}'
+        tag, labels = fixture_image(f'chronicle-selfhost-{image.component}:{TAG}-{inputs_digest(source_root, image.component, *extra)}')
         if os.environ.get('CHRONICLE_EGRESS_REBUILD') == '1' or not image_exists(tag):
             context = (source_root / 'selfhost' / image.context).resolve()
             dockerfile = (source_root / 'selfhost' / image.dockerfile).resolve()
-            command = ['docker', 'build', '-q', '--platform', release_platform(source_root), '-f', str(dockerfile), '-t', tag]
+            command = ['docker', 'build', '-q', '--platform', release_platform(source_root), '-f', str(dockerfile),
+                       *labels, '-t', tag]
             if image.revision_argument:
                 command += ['--build-arg', f'{image.revision_argument}=egress-test']
             if image.component == 'caddy':
@@ -154,13 +158,14 @@ def settings(bundle, project, image_tags):
         ['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only', '--entrypoint', 'caddy',
          image_tags['CADDY_IMAGE'], 'hash-password'], input=DASHBOARD_PASSWORD + '\n', capture_output=True,
         text=True, check=True, timeout=120).stdout.strip()
+    http, internal, grafana, fluent_bit = free_ports(4)
     values = dict(image_tags,
                   COMPOSE_PROJECT_NAME=project, COMPOSE_FILE=OVERLAYS, DOMAIN='egress-fixture.chronicle-selfhost.net',
                   CHRONICLE_SUBNET=subnet, CHRONICLE_CORE_PREFIX=core,
                   CADDY_TRUSTED_PROXIES=gateway + '/32', DASHBOARD_ALLOWED_IPS=f'{gateway}/32 127.0.0.1/32 ::1/128',
                   CHRONICLE_RECONCILE_ENABLED='false', START_WAIT_TIMEOUT_SECONDS='600',
-                  HTTP_PORT=str(free_port()), INTERNAL_PORT=str(free_port()), GRAFANA_PORT=str(free_port()),
-                  FLUENT_BIT_FORWARD_PORT=str(free_port()), DASHBOARD_PASSWORD_HASH=password_hash,
+                  HTTP_PORT=http, INTERNAL_PORT=internal, GRAFANA_PORT=grafana,
+                  FLUENT_BIT_FORWARD_PORT=fluent_bit, DASHBOARD_PASSWORD_HASH=password_hash,
                   POSTGRES_PASSWORD=secrets.token_urlsafe(32), POSTGRES_APP_PASSWORD=secrets.token_urlsafe(32),
                   JWT_SECRET=secrets.token_urlsafe(48), CHRONICLE_INTERNAL_WEB_SECRET=secrets.token_urlsafe(48),
                   METRICS_PASSWORD=secrets.token_urlsafe(48), GRAFANA_ADMIN_PASSWORD=secrets.token_urlsafe(48),
@@ -188,9 +193,21 @@ def up(run_dir, source_root, project, log=None):
     for folder in ('backups', 'tls'):
         (bundle / folder).mkdir(mode=0o700, exist_ok=True)
     env = bundle / '.env'
-    env.write_text(settings(bundle, project, images(source_root, log)))
-    env.chmod(0o600)
-    result = compose(bundle, project, 'up', '-d', '--wait', '--wait-timeout', '600', log=log)
+    tags = images(source_root, log)
+    for attempt in range(3):
+        env.write_text(settings(bundle, project, tags))
+        env.chmod(0o600)
+        with tempfile.TemporaryFile(mode='w+') as output:
+            try:
+                result = compose(bundle, project, 'up', '-d', '--wait', '--wait-timeout', '600', log=output)
+            finally:
+                output.seek(0)
+                diagnostic = output.read()
+                (log or sys.stderr).write(diagnostic)
+        if result.returncode == 0 or not fixture_address_conflict(diagnostic) or attempt == 2:
+            break
+        if down(run_dir, project, log=log):
+            break
     if result.returncode:
         compose(bundle, project, 'logs', '--tail', '40', 'config-guard', log=log, timeout=30)
     return result.returncode

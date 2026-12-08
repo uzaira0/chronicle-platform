@@ -198,6 +198,9 @@ fi
 
 printf '\nCredentials\n'
 if grep -qx docker-socket-proxy <<<"$services"; then
+  missing_container="$(printf '%064d' 0)"
+  expect "socket proxy preserves a missing container's 404" \
+    "$(fetch cadvisor "http://docker-socket-proxy:2375/containers/${missing_container}/json" -o /dev/null -w '%{http_code}')" 404
   guard="$(docker ps -aq --filter "label=com.docker.compose.project=${project}" \
     --filter label=com.docker.compose.service=config-guard | sed -n 1p)"
   if [[ -n "$guard" ]]; then

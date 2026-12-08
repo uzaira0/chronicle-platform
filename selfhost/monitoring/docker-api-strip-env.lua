@@ -74,7 +74,8 @@ local function action(txn)
   if headers["content-type"] and headers["content-type"][0] then
     content_type = headers["content-type"][0]
   end
-  local reply = txn:reply({ status = txn.sf:status(), body = stripped })
+  -- A string status silently becomes 200 in txn:reply, including Docker's 404 errors.
+  local reply = txn:reply({ status = txn.f:status(), body = stripped })
   reply:add_header("content-type", content_type)
   txn:done(reply)
 end

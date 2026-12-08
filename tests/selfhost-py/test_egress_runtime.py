@@ -2,7 +2,7 @@
 
 Starts a disposable project (egress_stack.py), runs tests/security/selfhost-egress.sh against
 it, and removes the project and its volumes. Runs whenever Docker answers; the first run
-builds the first-party images it needs (tagged :egress-test-<input digest>).
+builds the first-party images it needs for this suite run.
 
 CaddyStaplingTests runs the release Caddy image with each mode's Caddyfile against a real OCSP
 responder: own-tls staples, the other modes do not.
@@ -12,14 +12,13 @@ import ipaddress
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
-import uuid
 
 import egress_stack
+from selfhost_fixture import fixture_name, remove_fixture_images, reserve_fixture_network
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,6 +60,51 @@ class EgressImageBuildTests(unittest.TestCase):
         for command in commands:
             self.assertEqual('linux/amd64', command[command.index('--platform') + 1], command)
 
+    def test_equal_inputs_build_separate_images_for_each_suite_run(self):
+        commands = []
+
+        def run(command, **_kwargs):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0)
+
+        tags = []
+        with unittest.mock.patch.object(egress_stack, 'image_exists', return_value=False), \
+                unittest.mock.patch.object(egress_stack, 'inputs_digest', return_value='same-inputs'), \
+                unittest.mock.patch.object(egress_stack.subprocess, 'run', side_effect=run):
+            for run_id in ('abc123', 'def456'):
+                with unittest.mock.patch.dict(os.environ, CHRONICLE_SELFHOST_FIXTURE_RUN=run_id):
+                    tags.append(egress_stack.images(ROOT, only=('postgres',))['POSTGRES_IMAGE'])
+
+        self.assertEqual(2, len(set(tags)))
+        for command, tag, run_id in zip(commands, tags, ('abc123', 'def456')):
+            self.assertEqual(tag, command[command.index('-t') + 1])
+            self.assertTrue(tag.endswith('-' + run_id))
+            self.assertEqual('chronicle.test.run=' + run_id, command[command.index('--label') + 1])
+        with unittest.mock.patch.object(egress_stack.subprocess, 'check_output', return_value=
+                                        f'{tags[0]} image-a\n{tags[1]} image-b\n'), \
+                unittest.mock.patch.object(egress_stack.subprocess, 'run') as remove:
+            remove_fixture_images('abc123')
+        self.assertEqual(['docker', 'image', 'rm', tags[0]], remove.call_args.args[0])
+
+    def test_subnet_claim_retries_only_when_another_run_took_the_subnet(self):
+        collided = subprocess.CompletedProcess([], 1, '', 'invalid pool request: Pool overlaps with other one')
+        denied = subprocess.CompletedProcess([], 1, '', 'permission denied')
+        ready = subprocess.CompletedProcess([], 0, 'network-id', '')
+        for result in (ready, denied):
+            with self.subTest(result=result), \
+                    unittest.mock.patch.object(egress_stack.subprocess, 'check_output',
+                                               side_effect=['10.251.2.0/24', '10.251.3.0/24']), \
+                    unittest.mock.patch.object(egress_stack.subprocess, 'run',
+                                               side_effect=[collided, result]) as create:
+                if result.returncode:
+                    with self.assertRaisesRegex(RuntimeError, 'fixture_default: permission denied'):
+                        reserve_fixture_network('fixture_default', '10.251.2.0/24', project='fixture')
+                else:
+                    self.assertEqual('10.251.3.0/24',
+                                     reserve_fixture_network('fixture_default', '10.251.2.0/24', project='fixture'))
+            self.assertEqual(['10.251.2.0/24', '10.251.3.0/24'], [call.args[0][4] for call in create.call_args_list])
+            self.assertIn('com.docker.compose.project=fixture', create.call_args.args[0])
+
     def test_a_changed_os_package_helper_changes_the_tag(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder)
@@ -76,7 +120,7 @@ class EgressImageBuildTests(unittest.TestCase):
 @unittest.skipUnless(docker_available(), 'Docker is not available')
 class EgressRuntimeTests(unittest.TestCase):
     def test_running_project_has_no_route_out_and_its_internal_paths_work(self):
-        project = 'chronicle-egress-proof-' + uuid.uuid4().hex[:10]
+        project = fixture_name('chronicle-egress-proof')
         run_dir = ROOT / 'build/operator-test-runs/egress' / project
         run_dir.mkdir(parents=True)
         log_path = run_dir / 'stack.log'
@@ -90,8 +134,9 @@ class EgressRuntimeTests(unittest.TestCase):
             self.assertEqual(0, proof.returncode, proof.stdout + proof.stderr)
             self.assertIn('egress proof: PASS', proof.stdout)
         finally:
-            with log_path.open('a') as log:
-                egress_stack.down(run_dir, project, log=log)
+            if (run_dir / 'selfhost/.env').is_file():
+                with log_path.open('a') as log:
+                    egress_stack.down(run_dir, project, log=log)
             # Volumes are gone with the project; the bundle copy holds the synthetic .env.
             shutil.rmtree(run_dir / 'selfhost', ignore_errors=True)
 
@@ -126,26 +171,22 @@ class CaddyStaplingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.images = egress_stack.images(ROOT, only=('caddy', 'postgres'))
-        cls.name = 'chronicle-ocsp-' + uuid.uuid4().hex[:10]
+        cls.name = fixture_name('chronicle-ocsp')
         cls.work = ROOT / 'build/operator-test-runs/ocsp' / cls.name
         cls.work.mkdir(parents=True)
         (cls.work / 'make.sh').write_text(CERTIFICATES)
         # Chosen, not taken from Docker's default address pools (tests/quality/test_created_networks_name_a_subnet.py).
-        subnet = subprocess.run([sys.executable, str(ROOT / 'selfhost/network-subnet.py'), 'select', '10.251.8.0/24', cls.name],
-                                check=True, capture_output=True, text=True, timeout=60).stdout.strip()
-        cls.docker('network', 'create', '--subnet', subnet, cls.name)
+        cls.addClassCleanup(shutil.rmtree, cls.work, ignore_errors=True)
+        reserve_fixture_network(cls.name, '10.251.8.0/24')
+        cls.addClassCleanup(cls.docker, 'network', 'rm', cls.name)
+        cls.addClassCleanup(cls.docker, 'rm', '-fv', cls.name + '-caddy', check=False)
         cls.docker('run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}', '-v', f'{cls.work}:/work',
                    '--entrypoint', 'bash', cls.images['POSTGRES_IMAGE'], '/work/make.sh')
         cls.docker('run', '-d', '--name', cls.name + '-ocsp', '--network', cls.name, '--network-alias', 'ocsp.chronicle.test',
                    '--user', f'{os.getuid()}:{os.getgid()}', '-v', f'{cls.work}:/work:ro', '--entrypoint', 'openssl',
                    cls.images['POSTGRES_IMAGE'], 'ocsp', '-index', '/work/index.txt', '-port', '8888',
                    '-rsigner', '/work/ca.pem', '-rkey', '/work/ca.key', '-CA', '/work/ca.pem')
-
-    @classmethod
-    def tearDownClass(cls):
-        subprocess.run(['docker', 'rm', '-fv', cls.name + '-ocsp', cls.name + '-caddy'], capture_output=True, timeout=60)
-        subprocess.run(['docker', 'network', 'rm', cls.name], capture_output=True, timeout=60)
-        shutil.rmtree(cls.work, ignore_errors=True)
+        cls.addClassCleanup(cls.docker, 'rm', '-fv', cls.name + '-ocsp')
 
     @staticmethod
     def docker(*arguments, check=True):
