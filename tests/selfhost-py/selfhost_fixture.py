@@ -18,6 +18,65 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_POSTGRES_PASSWORD = "synthetic-test-password"
 FIXTURE_POSTGRES_APP_PASSWORD = "synthetic-app-test-password"
+FIXTURE_RUN_ENV = "CHRONICLE_SELFHOST_FIXTURE_RUN"
+FIXTURE_IMAGE_LABEL = "chronicle.test.run"
+_fixture_images = set()
+
+
+def fixture_name(prefix):
+    run = os.environ.get(FIXTURE_RUN_ENV)
+    suffix = uuid.uuid4().hex[:12]
+    return f"{prefix}-{run}-{suffix}" if run else f"{prefix}-{suffix}"
+
+
+def fixture_image(tag):
+    """Return a build tag and options that make the image belong to this suite run."""
+    run = os.environ.get(FIXTURE_RUN_ENV)
+    if not run:
+        return tag, []
+    tag = f"{tag}-{run}"
+    _fixture_images.add(tag)
+    return tag, ["--label", f"{FIXTURE_IMAGE_LABEL}={run}"]
+
+
+def remove_fixture_images(run):
+    owned = {tag for tag in _fixture_images if tag.endswith(f"-{run}")}
+    if not owned:
+        return
+    listing = subprocess.check_output(
+        ["docker", "image", "ls", "--filter", f"label={FIXTURE_IMAGE_LABEL}={run}",
+         "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"], text=True, timeout=120)
+    images = [row.split() for row in listing.splitlines()]
+    owned_images = [(tag, image_id) for tag, image_id in images if tag in owned]
+    if owned_images:
+        print(f"Self-host fixture images for {run}: " +
+              ", ".join(f"{tag} ({image_id})" for tag, image_id in owned_images), flush=True)
+        subprocess.run(["docker", "image", "rm", *(tag for tag, _ in owned_images)], check=True, timeout=120)
+
+
+def fixture_address_conflict(output):
+    detail = output.lower()
+    return ("pool overlaps with other one" in detail or "port is already allocated" in detail
+            or ("failed to bind" in detail and "address already in use" in detail))
+
+
+def reserve_fixture_network(name, preferred, *, project=None):
+    """Claim the selected subnet in Docker, retrying only when another fixture took it."""
+    labels = [] if project is None else [
+        "--label", f"com.docker.compose.project={project}",
+        "--label", "com.docker.compose.network=default",
+    ]
+    for _ in range(3):
+        subnet = subprocess.check_output(
+            [sys.executable, str(ROOT / "selfhost/network-subnet.py"), "select", preferred, project or name],
+            text=True, timeout=60).strip()
+        result = subprocess.run(["docker", "network", "create", "--subnet", subnet, *labels, name],
+                                capture_output=True, text=True, timeout=60)
+        if not result.returncode:
+            return subnet
+        if not fixture_address_conflict(result.stderr):
+            break
+    raise RuntimeError(f"could not create fixture network {name}: {result.stderr.strip()}")
 
 
 def context_sources(dockerfile):
@@ -36,13 +95,13 @@ def postgres_image():
     """The release Postgres image built from selfhost/Dockerfile.postgres, with only the context files it reads."""
     import io
     import tarfile
-    tag = "chronicle-selfhost-postgres:test"
+    tag, labels = fixture_image("chronicle-selfhost-postgres:test")
     context = io.BytesIO()
     with tarfile.open(fileobj=context, mode="w", format=tarfile.GNU_FORMAT) as archive:
         archive.add(ROOT / "selfhost/Dockerfile.postgres", arcname="Dockerfile")
         for source in context_sources(ROOT / "selfhost/Dockerfile.postgres"):
             archive.add(ROOT / "selfhost" / source, arcname=source)
-    subprocess.run(["docker", "build", "-q", "-t", tag, "-"], input=context.getvalue(),
+    subprocess.run(["docker", "build", "-q", *labels, "-t", tag, "-"], input=context.getvalue(),
                    check=True, capture_output=True, timeout=600)
     return tag
 

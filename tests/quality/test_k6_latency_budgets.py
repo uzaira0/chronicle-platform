@@ -192,17 +192,16 @@ class PlatformModeTests(unittest.TestCase):
         finally:
             subprocess.run(['docker', 'rm', '--volumes', name], check=False, capture_output=True, timeout=60)
 
-    def test_native_image_gates_and_foreign_image_records(self):
+    def test_release_image_gates_on_matching_host_and_records_on_other_hosts(self):
         host = subprocess.run(['docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'], check=True,
                               capture_output=True, text=True).stdout.strip()
-        foreign = 'linux/arm64' if host == 'linux/amd64' else 'linux/amd64'
-        # The pin is a multi-platform index; the classic image store keeps one platform per digest, so the
-        # foreign platform is created from its own manifest digest.
+        platform = 'linux/amd64'
+        # The pinned index is shared by several platforms, so create from the release platform's digest.
         index = json.loads(from_registry('manifest', 'inspect', IMAGE))
         digest = next(entry['digest'] for entry in index['manifests']
-                      if f"{entry['platform']['os']}/{entry['platform']['architecture']}" == foreign)
-        self.assertEqual(self.mode(IMAGE), 'gate')
-        self.assertEqual(self.mode(IMAGE.split('@')[0].rsplit(':', 1)[0] + '@' + digest), f'record {foreign} {host}')
+                      if f"{entry['platform']['os']}/{entry['platform']['architecture']}" == platform)
+        expected = 'gate' if host == platform else f'record {platform} {host}'
+        self.assertEqual(self.mode(IMAGE.split('@')[0].rsplit(':', 1)[0] + '@' + digest), expected)
 
     def test_an_unreadable_container_fails(self):
         script = (f'source {ROOT}/tests/load/latency-budget-mode.sh && '
@@ -227,10 +226,10 @@ class RegistryRequestTests(unittest.TestCase):
 
     def test_a_registry_that_never_answers_fails_at_the_deadline_with_what_docker_said(self):
         clock = iter(range(0, 100 * REGISTRY_DEADLINE_SECONDS, REGISTRY_DEADLINE_SECONDS // 2))
-        with patch.object(subprocess, 'run', return_value=self.FAILED) as run, patch.object(time, 'sleep'), \
-                patch.object(time, 'monotonic', side_effect=lambda: next(clock)):
-            with self.assertRaisesRegex(AssertionError, rf'still fails after {REGISTRY_DEADLINE_SECONDS} s \(exit 1\): toomanyrequests'):
-                from_registry('manifest', 'inspect', 'registry.invalid/image')
+        with (patch.object(subprocess, 'run', return_value=self.FAILED) as run, patch.object(time, 'sleep'),
+              patch.object(time, 'monotonic', side_effect=lambda: next(clock)),
+              self.assertRaisesRegex(AssertionError, rf'still fails after {REGISTRY_DEADLINE_SECONDS} s \(exit 1\): toomanyrequests')):
+            from_registry('manifest', 'inspect', 'registry.invalid/image')
         self.assertEqual(2, run.call_count)
 
 
@@ -242,7 +241,11 @@ class SmokeWiringTests(unittest.TestCase):
         job = text.index('bash "$ROOT_DIR/scripts/local-ci.sh" k6-benchmarks')
         self.assertLess(mode, export)
         self.assertLess(export, job)
-        self.assertIn('echo "k6_latency_budgets=${k6_latency_budgets}"', text)
+        driver = (ROOT / 'tests/smoke/selfhost_smoke.py').read_text()
+        self.assertIn("evidence['k6_latency_budgets'] = args[2]", driver)
+        nightly = (ROOT / 'scripts/nightly-k6.sh').read_text()
+        self.assertIn('SELFHOST_SMOKE_DRILLS=k6', nightly)
+        self.assertIn('cap bash', nightly)
 
 
 if __name__ == '__main__':

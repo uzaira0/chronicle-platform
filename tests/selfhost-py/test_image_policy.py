@@ -32,7 +32,7 @@ class PolicyFileTests(unittest.TestCase):
         with (ROOT / 'config/image-policy.toml').open('rb') as policy_file:
             policy = json.loads(subprocess.check_output(
                 [TOOL_PYTHON, '-c', 'import json, sys, tomllib; print(json.dumps(tomllib.load(sys.stdin.buffer)))'],
-                stdin=policy_file))['image']
+                stdin=policy_file, timeout=60))['image']
         vendor = {image.split('@')[0].rsplit(':', 1)[0] for image in
                   bundle_images(ROOT / 'selfhost') - {source.placeholder for source in SOURCE_IMAGES}}
         expected = {source.component for source in SOURCE_IMAGES} | vendor

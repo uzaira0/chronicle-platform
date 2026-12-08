@@ -645,7 +645,7 @@ class SignedDownloadTests(unittest.TestCase):
         from chronicle_ops.release import RELEASE_SIGNER
         self.fixture.signature.unlink()
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', RELEASE_SIGNER, '-f', str(self.root / key),
-                        str(self.fixture.checksum)], check=True, capture_output=True)
+                        str(self.fixture.checksum)], check=True, capture_output=True, timeout=60)
         slh_sign(self.root / 'fixture-slh-key', self.fixture.checksum)
 
     def assert_nothing_staged(self):

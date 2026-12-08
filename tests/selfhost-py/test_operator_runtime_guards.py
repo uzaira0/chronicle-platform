@@ -85,10 +85,10 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
                                         'CHRONICLE_OPS_PROJECT': 'fixture', 'CALLS': str(calls), 'HOME': folder}, clear=False), \
                  patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
                  patch('chronicle_ops.reconcile.shutil.which', return_value='/fixture/tool'), \
-                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as cron:
+                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout=b'', stderr=b'')) as cron:
                 reconcile.install(launcher, state, 'fixture')
-                self.assertIn('@reboot', cron.call_args.kwargs['input'])
-                self.assertIn(f'*/{reconcile.INTERVAL_MINUTES}', cron.call_args.kwargs['input'])
+                self.assertIn(b'@reboot', cron.call_args.kwargs['input'])
+                self.assertIn(f'*/{reconcile.INTERVAL_MINUTES}'.encode(), cron.call_args.kwargs['input'])
                 self.assertEqual(main(['reconcile', 'resume']), 0)
                 subprocess.run(['bash', str(state / 'reconcile.sh')], capture_output=True, timeout=10)
                 self.assertIn('up', calls.read_text().split())
@@ -102,16 +102,16 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
         # A fresh host must not be started by cron before `restore --no-start` can run; a host whose
         # schedule already exists (setup rerun) or that was just started and verified (update) keeps
         # its running stack reconciled.
-        scheduled = "@reboot /state/reconcile.sh # chronicle-reconcile:fixture\n"
+        scheduled = b"@reboot /state/reconcile.sh # chronicle-reconcile:fixture\n"
         for name, crontab, update_only, first, paused, returncode, stderr in (
-            ('first install', '', False, True, True, 1, 'no crontab for fixture'),
-            ('other project only', scheduled.replace(':fixture', ':fixture-other'), False, True, True, 0, ''),
-            ('reinstall', scheduled, False, True, False, 0, ''),
-            ('verified start, schedule lost', '', False, False, False, 1, 'no crontab for fixture'),
-            ('update only', scheduled, True, False, False, 0, ''),
-            ('update without schedule', '', True, False, False, 0, ''),
-            ('unreadable crontab', '', False, True, None, 1, 'Permission denied'),
-            ('unreadable crontab on update', '', True, False, None, 2, 'crontab unavailable'),
+            ('first install', b'', False, True, True, 1, b'no crontab for fixture'),
+            ('other project only', scheduled.replace(b':fixture', b':fixture-other'), False, True, True, 0, b''),
+            ('reinstall', scheduled, False, True, False, 0, b''),
+            ('verified start, schedule lost', b'', False, False, False, 1, b'no crontab for fixture'),
+            ('update only', scheduled, True, False, False, 0, b''),
+            ('update without schedule', b'', True, False, False, 0, b''),
+            ('unreadable crontab', b'', False, True, None, 1, b'Permission denied'),
+            ('unreadable crontab on update', b'', True, False, None, 2, b'crontab unavailable'),
         ):
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
                 state = Path(folder); active = state / 'active'; active.mkdir()
@@ -129,7 +129,7 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
                         self.assertFalse((state / reconcile.STOP_MARKER).exists())
                         continue
                     reconcile.install(active / 'chronicle', state, 'fixture', update_only=update_only, before_first_start=first)
-                self.assertIn('@reboot', cron.call_args.kwargs['input'])
+                self.assertIn(b'@reboot', cron.call_args.kwargs['input'])
                 if paused and crontab:
                     self.assertIn(crontab, cron.call_args.kwargs['input'])
                 self.assertEqual(paused, (state / reconcile.STOP_MARKER).exists())
@@ -167,11 +167,13 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
                 ('uppercase project name', 'Chronicle Pilot', 0, 'invalid reconciliation project')):
             with self.subTest(case), tempfile.TemporaryDirectory() as folder:
                 state = Path(folder); active = state / 'active'; active.mkdir()
-                kept = '0 1 * * * /usr/local/bin/lab-sync\n'
+                kept = b'0 1 * * * /usr/local/bin/lab-sync\n'
                 calls = []
                 def cron(args, **kwargs):
                     calls.append(args)
-                    return SimpleNamespace(returncode=write_status if args == ['crontab', '-'] else 0, stdout=kept, stderr='')
+                    if args == ['crontab', '-l']:
+                        return SimpleNamespace(returncode=0, stdout=kept, stderr=b'')
+                    return SimpleNamespace(returncode=write_status, stdout='', stderr='')
                 with patch.dict(os.environ, {reconcile.ENABLED_ENV: 'true', 'HOME': folder}), \
                      patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
                      patch('chronicle_ops.reconcile.shutil.which', return_value='/usr/bin/tool'), \
@@ -452,10 +454,10 @@ cmd_up up
             with patch.dict(os.environ, {reconcile.ENABLED_ENV: 'true', 'HOME': folder, 'PATH': str(tools) + ':' + os.environ['PATH']}), \
                  patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
                  patch('chronicle_ops.reconcile.shutil.which', return_value='/fixture/tool'), \
-                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as cron:
+                 patch('chronicle_ops.reconcile.run', return_value=SimpleNamespace(returncode=0, stdout=b'', stderr=b'')) as cron:
                 reconcile.install(old / 'chronicle', root, 'fixture')
                 reconcile.install(active / 'chronicle', root, 'fixture', update_only=True)
-            self.assertIn('--check-updates', cron.call_args.kwargs['input'])
+            self.assertIn(b'--check-updates', cron.call_args.kwargs['input'])
             for code, message in ((0, ''), (release.UPDATE_AVAILABLE_EXIT, 'update available'), (1, 'Update check failed')):
                 log = root / 'logger-calls'; log.unlink(missing_ok=True)
                 result = subprocess.run(['bash', str(root / 'reconcile.sh'), '--check-updates'],
@@ -502,7 +504,8 @@ POSTGRES_PASSWORD=fixture
 for sample in first second; do take_pre_rotation_backup; done
 '''
             result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotate-secret.sh')],
-                env=dict(os.environ, STATE_ROOT=folder, RELEASE_VERSION='development'), capture_output=True, text=True)
+                env=dict(os.environ, STATE_ROOT=folder, RELEASE_VERSION='development'), capture_output=True, text=True,
+                timeout=120)
             self.assertEqual(0, result.returncode, result.stderr)
             import gzip
             bodies = [gzip.decompress(path.read_bytes()) for path in Path(folder).glob('backups/secret-rotation/*.sql.gz')]

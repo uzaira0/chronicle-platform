@@ -13,7 +13,7 @@ import uuid
 
 import yaml
 
-from selfhost_fixture import context_sources
+from selfhost_fixture import context_sources, fixture_image, fixture_name
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,12 +24,14 @@ class ReleaseImageTests(unittest.TestCase):
         cls.folder = tempfile.TemporaryDirectory(prefix='release-images-')
         cls.addClassCleanup(cls.folder.cleanup)
         cls.work = Path(cls.folder.name)
-        cls.images = {name: 'chronicle-u-selfhost-' + name + ':' + uuid.uuid4().hex
-                      for name in ('frontend', 'caddy', 'grafana', 'backup')}
+        tags = {name: fixture_image('chronicle-u-selfhost-' + name + ':' + uuid.uuid4().hex)
+                for name in ('frontend', 'caddy', 'grafana', 'backup')}
+        cls.images = {name: tag for name, (tag, _) in tags.items()}
+        cls.build_labels = tags['frontend'][1]
         frontend = cls.work / 'frontend'; frontend.mkdir()
         (frontend / 'chronicle-web').mkdir()
         files = subprocess.check_output(['git', '-C', str(ROOT / 'chronicle-web'), 'ls-files', '-z',
-                                         '--cached', '--others', '--exclude-standard']).split(b'\0')
+                                         '--cached', '--others', '--exclude-standard'], timeout=60).split(b'\0')
         for name in filter(None, files):
             relative = Path(os.fsdecode(name))
             if any(part.startswith('.env') for part in relative.parts) or relative.suffix in ('.key', '.pem', '.p12', '.jks', '.keystore'):
@@ -45,7 +47,7 @@ class ReleaseImageTests(unittest.TestCase):
                 (frontend / relative).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / relative, frontend / relative)
         shutil.copy2(ROOT / 'selfhost/Dockerfile.frontend', frontend / 'Dockerfile')
-        cls.docker('build', '-q', '-t', cls.images['frontend'], str(frontend))
+        cls.docker('build', '-q', *cls.build_labels, '-t', cls.images['frontend'], str(frontend))
         for name in ('caddy', 'grafana', 'backup'):
             cls.build_sidecar(name)
 
@@ -75,7 +77,7 @@ class ReleaseImageTests(unittest.TestCase):
             else:
                 shutil.copy2(source / relative, target)
         arguments = ['--build-context', 'chronicle-selfhost-frontend:release=docker-image://' + cls.images['frontend']] if name == 'caddy' else []
-        cls.docker('build', '-q', '-f', str(context / dockerfile.relative_to(source)),
+        cls.docker('build', '-q', *cls.build_labels, '-f', str(context / dockerfile.relative_to(source)),
                    '-t', cls.images[name], *arguments, str(context))
 
     @classmethod
@@ -181,7 +183,7 @@ class ReleaseImageTests(unittest.TestCase):
         services['monitoring-cert-init']['image'] = postgres_image()
         services['grafana']['entrypoint'] = ['/bin/sh', '-ec',
             'test -s /etc/grafana/tls/monitoring.crt; test -f /etc/grafana/tls/monitoring.key']
-        project = 'chronicle-u-cert-' + uuid.uuid4().hex
+        project = fixture_name('chronicle-u-cert')
         config = directory / 'compose.json'
         config.write_text(json.dumps(dict(services=services, volumes=volumes)))
         command = ['compose', '--env-file', '/dev/null', '-p', project, '-f', str(config)]

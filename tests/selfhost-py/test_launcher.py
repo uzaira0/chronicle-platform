@@ -109,7 +109,7 @@ class LauncherTests(unittest.TestCase):
                              {path.relative_to(package) for path in package.rglob('*.py')})
             # The operator can prepare a canary without this checkout or site packages.
             result = subprocess.run([sys.executable, '-S', str(bundle / 'tests/deployment/selfhost-client.py'), '--help'],
-                                    cwd=folder, capture_output=True, text=True)
+                                    cwd=folder, capture_output=True, text=True, timeout=60)
             self.assertEqual(0, result.returncode, result.stderr)
 
 
@@ -125,7 +125,7 @@ class LauncherSetupTests(setup_fixture.SelfhostSetupFixture):
 
     def test_setup_prints_the_installed_public_fingerprint_and_docs_match(self):
         fingerprint = subprocess.run(['ssh-keygen', '-lf', str(ROOT / 'selfhost/release-signing.pub')],
-                                     check=True, capture_output=True, text=True).stdout.split()[1]
+                                     check=True, capture_output=True, text=True, timeout=60).stdout.split()[1]
         for document in ('SECURITY.md', 'selfhost/README.md'):
             self.assertIn(fingerprint, (ROOT / document).read_text())
         result = self.run_setup()

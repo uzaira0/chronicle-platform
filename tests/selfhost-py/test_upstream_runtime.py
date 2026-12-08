@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import tempfile
@@ -23,18 +24,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class UpstreamRuntimeTests(unittest.TestCase):
     def test_smoke_cleanup_stops_an_interrupted_startup_process_group(self):
-        source = (ROOT / 'tests/smoke/selfhost-release-smoke.sh').read_text()
-        cleanup = 'cleanup() {\n' + source.split('cleanup() {\n', 1)[1].split('\n}\ntrap cleanup EXIT', 1)[0] + '\n}\n'
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / 'crontab-before').touch()
             # A parent with a persistent child, like ./chronicle up and its Compose process.
             startup = subprocess.Popen(['bash', '-c', 'sleep 60 & echo $!; wait'], start_new_session=True,
                                        stdout=subprocess.PIPE, text=True)
-            child = int(startup.stdout.readline())
+            child = None
             try:
-                script = ('set -eu\noperator_crontab() { :; }\n' + cleanup + '\ncleanup\n')
-                result = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=10,
+                # The child's PID, waiting at most 10 seconds for it (a read of the pipe has no bound).
+                if not select.select([startup.stdout], [], [], 10)[0]:
+                    os.killpg(startup.pid, 9)
+                    self.fail('the startup fixture printed no child PID within 10 seconds')
+                child = int(os.read(startup.stdout.fileno(), 64))
+                script = 'source "$1"; operator_crontab() { :; }; cleanup'
+                result = subprocess.run(['bash', '-c', script, '_', str(ROOT / 'tests/smoke/selfhost-release-smoke.sh')], capture_output=True, text=True, timeout=10,
                     env=dict(os.environ, RUN_DIR=folder, BUNDLE='', PROJECT='', TLS_PROXY_CONTAINER='',
                              REDIRECT_SERVER_PID='', DOCKER_EVENT_PIDS='', SMOKE_PASSED='true', interrupted_up=str(startup.pid)))
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -52,10 +56,11 @@ class UpstreamRuntimeTests(unittest.TestCase):
                 startup.kill()
                 startup.wait(timeout=10)
                 startup.stdout.close()
-                try:
-                    os.kill(child, 9)
-                except ProcessLookupError:
-                    pass
+                if child is not None:
+                    try:
+                        os.kill(child, 9)
+                    except ProcessLookupError:
+                        pass
 
     def test_empty_argv_is_help(self):
         result = subprocess.run(['bash', str(ROOT / 'selfhost/chronicle')], capture_output=True, timeout=10)
@@ -91,7 +96,8 @@ class UpstreamRuntimeTests(unittest.TestCase):
             for bind in ('0.0.0.0', '::', '127.0.0.1', '::1'):
                 with self.subTest(mode=mode, bind=bind):
                     result = subprocess.run(['bash', '-c', 'source "$1"; trusted_proxy_sources "$2" "$3" "$4" ""',
-                        'fixture', str(host / 'network-policy.sh'), mode, bind, gateway], capture_output=True, text=True)
+                        'fixture', str(host / 'network-policy.sh'), mode, bind, gateway], capture_output=True, text=True,
+                        timeout=60)
                     if mode == proxy_mode and not ipaddress.ip_address(bind).is_loopback:
                         self.assertNotEqual(0, result.returncode)
                     else:
@@ -106,15 +112,15 @@ class UpstreamRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
             (state / 'reconcile.sh').write_text('old launcher')
-            existing = '0 1 * * * unrelated\n@reboot old # chronicle-reconcile:fixture\n'
+            existing = b'0 1 * * * unrelated\n@reboot old # chronicle-reconcile:fixture\n'
             def run(argv, **kwargs):
-                return subprocess.CompletedProcess(argv, 0, existing if '-l' in argv else '', '')
+                return subprocess.CompletedProcess(argv, 0, existing if '-l' in argv else b'', b'')
             with patch.dict(os.environ, HOME=folder, CHRONICLE_RECONCILE_ENABLED='false'), \
                  patch('chronicle_ops.reconcile.run', side_effect=run) as calls, \
                  patch('chronicle_ops.reconcile.shutil.which', return_value='/bin/crontab'):
                 reconcile.install(state / 'chronicle', state, 'fixture')
             writes = [call.kwargs['input'] for call in calls.call_args_list if call.args[0] == ['crontab', '-']]
-            self.assertEqual(['0 1 * * * unrelated\n'], writes)
+            self.assertEqual([b'0 1 * * * unrelated\n'], writes)
             self.assertFalse((state / 'reconcile.sh').exists())
 
     def test_generated_certificates_are_mounted_as_directories(self):
@@ -253,7 +259,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     written = time.time() - 366 * 86400
                     os.utime(older, (written, written))
                 result = subprocess.run(script, env=dict(env, CLOCK_OFFSET=str(days * 86400), UPTIME_OFFSET=str(uptime * 86400)),
-                                        capture_output=True, text=True)
+                                        capture_output=True, text=True, timeout=60)
                 self.assertIn('MIN_FREE_DISK_GIB', result.stderr)
                 if index in (1, 2):
                     self.assertTrue(older.exists(), 'a host clock jump expired a one-day-old backup despite 30-day retention')
@@ -513,7 +519,8 @@ class UpstreamRuntimeTests(unittest.TestCase):
             expired = Path(folder) / 'pre-upgrade-expired.sql.gz'; expired.touch(); os.utime(expired, (0, 0))
             result = subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'pre-backup'],
                 capture_output=True, text=True, env=dict(os.environ, BACKUP_DIR=folder,
-                    PRE_OP_BACKUP_KEEP_DAYS='1', CHRONICLE_BACKUPS_RECOVERABLE='true', MIN_FREE_DISK_GIB='999999'))
+                    PRE_OP_BACKUP_KEEP_DAYS='1', CHRONICLE_BACKUPS_RECOVERABLE='true', MIN_FREE_DISK_GIB='999999'),
+                timeout=120)
             self.assertFalse(expired.exists(), result.stderr)
 
     def test_css_names_follow_final_bytes_after_font_rewriting(self):
@@ -546,12 +553,12 @@ class UpstreamRuntimeTests(unittest.TestCase):
         import tarfile
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True, timeout=60)
             def git(*args, data=None, repo=root):
-                return subprocess.check_output(['git', '-C', str(repo), *args], input=data).decode().strip()
+                return subprocess.check_output(['git', '-C', str(repo), *args], input=data, timeout=60).decode().strip()
             blob = git('hash-object', '-w', '--stdin', data=b'committed bytes')
             nested = root / 'nested'; nested.mkdir()
-            subprocess.run(['git', 'init', '-q', str(nested)], check=True)
+            subprocess.run(['git', 'init', '-q', str(nested)], check=True, timeout=60)
             nested_blob = git('hash-object', '-w', '--stdin', data=b'pinned gitlink bytes', repo=nested)
             nested_tree = git('mktree', data=f'100644 blob {nested_blob}\tinput.txt\n'.encode(), repo=nested)
             tree = git('mktree', '--missing', data=(f'100644 blob {blob}\tinput.txt\n'
@@ -561,7 +568,8 @@ class UpstreamRuntimeTests(unittest.TestCase):
             (nested / 'input.txt').write_text('uncommitted submodule bytes')
             commit = subprocess.check_output(['git', '-C', str(root), 'commit-tree', tree, '-m', 'fixture'],
                                              env=dict(os.environ, GIT_AUTHOR_NAME='f', GIT_AUTHOR_EMAIL='f@f',
-                                                      GIT_COMMITTER_NAME='f', GIT_COMMITTER_EMAIL='f@f')).decode().strip()
+                                                      GIT_COMMITTER_NAME='f', GIT_COMMITTER_EMAIL='f@f'),
+                                             timeout=60).decode().strip()
             for revision in (tree, commit):
                 output = io.BytesIO()
                 archive_source(root, revision, '.', output)
@@ -731,7 +739,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
                     DOCKER_RECORD=str(root / 'docker-record'), LOGGER_RECORD=str(root / 'logger-record'))
                 with patch.dict(os.environ, environment, clear=True), \
                      patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
-                     patch('chronicle_ops.reconcile.run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+                     patch('chronicle_ops.reconcile.run', return_value=subprocess.CompletedProcess([], 0, b'', b'')):
                     reconcile.install(host / 'chronicle', state, 'fixture')
                 result = subprocess.run([str(state / 'reconcile.sh'), *arguments], env=environment,
                                         capture_output=True, timeout=15)

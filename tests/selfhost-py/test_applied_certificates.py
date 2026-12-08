@@ -41,7 +41,8 @@ class AppliedCertificatesTests(unittest.TestCase):
     def test_marker_written_by_earlier_releases_still_matches(self):
         # 2026.9-2026.10.9 wrote `find … -exec sha256sum {} + | sort`, under the shell's own path spelling.
         legacy = subprocess.run(["bash", "-c", "find \"$1/tls\" -type f \\( -name '*cert.pem' -o -name '*.crt' -o -name '*.sha256' \\) -exec sha256sum {} + | sort",
-                                 "legacy", str(self.state) + "/."], capture_output=True, text=True, check=True).stdout.rstrip("\n")
+                                 "legacy", str(self.state) + "/."], capture_output=True, text=True, check=True,
+                                timeout=60).stdout.rstrip("\n")
         self.assertEqual(sorted(legacy.split()[0::2]), sorted(certificate_digest(self.state).split()[0::2]))
         (self.state / CERTIFICATE_MARKER).write_text(legacy)
         self.assertFalse(certificates_changed(self.state, certificate_digest(self.state)))

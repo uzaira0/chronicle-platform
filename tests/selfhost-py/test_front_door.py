@@ -50,7 +50,7 @@ update.apply_update(Path(host), read_env(Path(host) / '.env'), assets, version, 
 
 def installed_package(folder, tag=INSTALLED):
     archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', tag, 'selfhost/chronicle_ops'],
-                             capture_output=True, check=True).stdout
+                             capture_output=True, check=True, timeout=120).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as members:
         members.extractall(folder, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
     return Path(folder) / 'selfhost'

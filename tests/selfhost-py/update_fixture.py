@@ -51,13 +51,13 @@ def prepare_update(root, latest, scenario="valid"):
     keys = (root / "fixture-signing-key", root / "other-signing-key")
     for key in keys:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, timeout=60)
     shutil.copy2(str(keys[0]) + ".pub", selfhost / "release-signing.pub")
     complete_update_fixture(root, latest, selfhost / "release-signing-slh-dsa.pub", selfhost / "release-signing.pub")
     key = keys[scenario == "foreign-signature"]
     checksum = root / "http" / f"chronicle-selfhost-{latest}.tar.gz.sha256"
     subprocess.run(["ssh-keygen", "-Y", "sign", "-n", RELEASE_SIGNER, "-f",
-                    str(key), str(checksum)], check=True, capture_output=True)
+                    str(key), str(checksum)], check=True, capture_output=True, timeout=60)
     slh_sign(root / "fixture-slh-key", checksum)
     signature = checksum.with_name(checksum.name + ".sig")
     environment.update(DOCKER_FIXTURE_ROOT=str(root), MIN_FREE_DISK_GIB="0")

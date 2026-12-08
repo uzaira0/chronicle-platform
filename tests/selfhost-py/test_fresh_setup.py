@@ -202,7 +202,7 @@ esac
     def test_every_first_party_pin_must_match_the_inputs_tree(self):
         from chronicle_ops.images import SOURCE_IMAGES, source_inputs_tree
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
-        revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+        revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True, timeout=60).strip()
         tree = source_inputs_tree(ROOT, revision)
         args = SimpleNamespace(version='2026.10.17', source_revision=revision, public_revision=None,
                                source_date_epoch=1700000000, **{image.component + '_image':
@@ -223,7 +223,7 @@ esac
         """2026.11.12 candidates built unpinned on an arm64 Mac were arm64; the manifest declares linux/amd64."""
         from chronicle_ops.images import SOURCE_IMAGES, source_inputs_tree
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
-        revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+        revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True, timeout=60).strip()
         tree = source_inputs_tree(ROOT, revision)
         args = SimpleNamespace(version='2026.10.17', source_revision=revision, public_revision=None,
                                source_date_epoch=1700000000, **{image.component + '_image':
@@ -246,7 +246,8 @@ esac
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
         bundle = self.host.parent / 'bundle'
-        tree = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD^{tree}'], text=True).strip()
+        tree = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD^{tree}'], text=True,
+                                       timeout=60).strip()
         args = SimpleNamespace(backup_image=None, source_revision='a' * 40, inputs_tree=tree,
                                public_revision=None, source_date_epoch=1700000000,
                                migrations=migration_hashes(ROOT))
@@ -441,7 +442,10 @@ class InterruptedSetupTests(SelfhostSetupFixture):
             self.assertTrue((self.host / '.env').exists())
         finally:
             os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.fail('setup was still running 30 seconds after SIGKILL to its process group')
         storage_probe.write_text(encrypted)
         self.assertEqual([], [path.name for path in self.host.glob('.chronicle-*') if path.name != '.chronicle-stopped'])
         self.run_setup(rerun=True)

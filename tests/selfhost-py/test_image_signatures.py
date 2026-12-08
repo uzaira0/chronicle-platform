@@ -59,8 +59,10 @@ class ImageSignatureTests(unittest.TestCase):
 
     def test_another_key_is_refused(self):
         other = self.bundle / 'other.pem'
-        subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(other)], check=True)
-        public = subprocess.run(['openssl', 'ec', '-in', str(other), '-pubout'], check=True, capture_output=True).stdout
+        subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(other)], check=True,
+                       timeout=60)
+        public = subprocess.run(['openssl', 'ec', '-in', str(other), '-pubout'], check=True, capture_output=True,
+                                timeout=60).stdout
         (self.bundle / 'selfhost/image-signing.pub').write_bytes(public)
         with self.assertRaisesRegex(ValueError, 'signature does not verify'):
             self.verify()
@@ -73,15 +75,17 @@ class ImageSignatureTests(unittest.TestCase):
         message = image_signatures.pae(envelope['payloadType'].encode(), payload)
         (self.bundle / 'message').write_bytes(message)
         signature = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), str(self.bundle / 'message')],
-                                   check=True, capture_output=True).stdout
+                                   check=True, capture_output=True, timeout=60).stdout
         envelope['signatures'] = [{'sig': base64.b64encode(signature).decode()}]
         path.write_text(json.dumps(bundle))
 
     def test_a_tampered_payload_or_wrong_predicate_is_refused(self):
         key = self.bundle / 'signer.pem'
-        subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(key)], check=True)
+        subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(key)], check=True,
+                       timeout=60)
         (self.bundle / 'selfhost/image-signing.pub').write_bytes(
-            subprocess.run(['openssl', 'ec', '-in', str(key), '-pubout'], check=True, capture_output=True).stdout)
+            subprocess.run(['openssl', 'ec', '-in', str(key), '-pubout'], check=True, capture_output=True,
+                           timeout=60).stdout)
         statement = {'_type': 'https://in-toto.io/Statement/v1', 'subject': [{'digest': {'sha256': DIGEST}}],
                      'predicateType': image_signatures.SIGNATURE_PREDICATE, 'predicate': {}}
         provenance = dict(statement, predicateType=image_signatures.PROVENANCE_PREDICATE)

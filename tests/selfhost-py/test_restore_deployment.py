@@ -50,7 +50,8 @@ PILOT_TABLES = {
                                              "manifest_digest declined_modules:json unavailable_modules:json collection_trigger decision_seq:int "
                                              "platform build",
     "chronicle_usage_events": "study_id participant_id app_package_name activity_class interaction_type event_type:int "
-                              "event_timestamp:ts timezone username application_label uploaded_at:ts client_event_id",
+                              "event_timestamp:ts timezone username application_label uploaded_at:ts client_event_id "
+                              "random_device_id usage_identity_version:int uncertain_reread:bool",
     "chronicle_usage_stats": "study_id participant_id app_package_name interaction_type start_time:ts end_time:ts duration:int "
                              "event_timestamp:ts timezone application_label",
     "upload_buffer": "study_id participant_id data:json uploaded_at:ts upload_type random_device_id",
@@ -139,10 +140,19 @@ def pilot_dataset():
             for step, moment in enumerate(moments):
                 package, label = apps[step % len(apps)]
                 event_type, interaction = lifecycle[step % len(lifecycle)]
+                receipt = f"{participant}-{day.isoformat()}-{step}"
+                if number % 2 == 0:
+                    # Identity version 2: a phone receipt per enrolled device, some reads not proven after the cursor.
+                    identity = [str(uuid.uuid5(uuid.NAMESPACE_URL, receipt)), device, 2, step % 7 == 0]
+                elif offset >= 20:
+                    # Legacy rows drained after V13 carry the uploading device and no identity version or flag.
+                    identity = [receipt, device, None, None]
+                else:
+                    identity = [receipt, None, None, None]
                 rows["chronicle_usage_events"].append([
                     PILOT_STUDY, participant, package, package + ".MainActivity" if event_type in (1, 2) else None, interaction,
                     event_type, millis(moment), "America/Santiago", user, label, millis(moment + timedelta(minutes=5)),
-                    f"{participant}-{day.isoformat()}-{step}"])
+                    *identity])
             for package, label in apps:
                 rows["chronicle_usage_stats"].append([PILOT_STUDY, participant, package, "Usage Stat", millis(start),
                                                       millis(start + length), rng.randrange(1, 3_600_000),
@@ -455,7 +465,7 @@ sys.exit(status)
                 return
             if self.docker("inspect", "-f", "{{.State.Running}}", container).decode().strip() != "true":
                 raise AssertionError("PostgreSQL exited: " + subprocess.run(
-                    ["docker", "logs", "--tail", "20", container], capture_output=True, text=True).stderr)
+                    ["docker", "logs", "--tail", "20", container], capture_output=True, text=True, timeout=60).stderr)
             time.sleep(0.5)
         raise AssertionError("PostgreSQL did not become ready")
 

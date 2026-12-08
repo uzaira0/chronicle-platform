@@ -29,7 +29,7 @@ class KeyRotationTests(unittest.TestCase):
         self.keys = {name: self.key(name) for name in ('installed', 'rotated', 'stranger')}
         (self.folder / ARCHIVE).write_bytes(b'fixture release archive\n')
         digest = subprocess.run(['shasum', '-a', '256', ARCHIVE], cwd=self.folder, capture_output=True, text=True,
-                                check=True).stdout.split()[0]
+                                check=True, timeout=60).stdout.split()[0]
         (self.folder / (ARCHIVE + '.sha256')).write_text(f'{digest}  {ARCHIVE}\n')
 
     def key(self, name):

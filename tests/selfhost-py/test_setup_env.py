@@ -26,7 +26,7 @@ chmod() {{ :; }}
 export CHRONICLE_OPS_PROJECT=chronicle-selfhost
 cmd_setup setup
 '''
-        result = subprocess.run(['bash', '-eu', '-c', script], capture_output=True, text=True)
+        result = subprocess.run(['bash', '-eu', '-c', script], capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_setup_publication_is_private_atomic_and_preserves_existing_file_on_failure(self):

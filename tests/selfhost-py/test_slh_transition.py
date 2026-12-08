@@ -32,7 +32,7 @@ class SigningTransitionTests(unittest.TestCase):
         prior.mkdir()
         previous = prior / 'selfhost'
         source = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]),
-                                          'archive', '--format=tar', tag, 'selfhost'])
+                                          'archive', '--format=tar', tag, 'selfhost'], timeout=120)
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(prior, filter='data')
         shutil.copy2(fixture.host / 'release-signing.pub', previous / 'release-signing.pub')

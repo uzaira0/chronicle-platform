@@ -19,7 +19,7 @@ made by hand without a name: with the short and the long syntax at paths the ima
 at a path it does not. All five must survive every command with their contents. The bookkeeping
 here asks Docker directly and does not use the code under test.
 """
-from contextlib import contextmanager, redirect_stderr
+from contextlib import ExitStack, contextmanager, redirect_stderr, suppress
 import io
 import json
 import os
@@ -30,9 +30,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 
 import yaml
@@ -40,7 +41,8 @@ import yaml
 import chronicle_ops
 from chronicle_ops import common, release, services, upgrade
 from chronicle_ops.restore import Rollback
-from selfhost_fixture import (ROOT, AnonymousVolumeWatch, anonymous_volumes_removed, disposable_project_volumes,
+from fixture_ownership import FixtureOwnership, capture_fixture_mounts, fixture_labels
+from selfhost_fixture import (ROOT, AnonymousVolumeWatch, anonymous_volumes_removed, disposable_project_volumes, fixture_name,
                               postgres_image)
 
 # The package under test may be a built bundle (run_suite.py selects it through PYTHONPATH).
@@ -52,19 +54,147 @@ DECLARED = ['/backrestrepo', '/data/db', '/pgconf', '/pgdata', '/pgwal', '/sshd'
 KEPT_PATHS = ['/data/db', '/pgconf', '/pgwal', '/pgdata', '/operator-data']
 SENTINEL = 'kept-' + uuid.uuid4().hex
 
+# The signals these tests send to the commands they start: SIGTERM and SIGINT (a stop or Ctrl-C
+# during `down`), SIGHUP (a terminal that closed). A signal this process ignores is ignored in
+# every command it starts, and bash cannot trap a signal that was ignored when it started, so under
+# nohup (SIGHUP) or as a background job of a script (SIGINT) those tests could only fail, one by one.
+SIGNALS_SENT = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+# The longest an operator command may take here. The operator code passes no timeout for `up`,
+# `down`, `stop` and `rm` (chronicle_ops.common.run), so without this bound a Compose call that
+# never returns held the run until whatever started it gave up.
+OPERATOR_WAIT_SECONDS = 300
+_unbounded_run = subprocess.run
+
+
+def bounded_run(args, *, input=None, capture_output=False, timeout=None, check=False, **kwargs):
+    """subprocess.run, with a call that passes no timeout given OPERATOR_WAIT_SECONDS: it runs in a
+    session of its own (Docker starts Compose as its child) and the whole group is killed at the end."""
+    if timeout is not None:
+        return _unbounded_run(args, input=input, capture_output=capture_output, timeout=timeout, check=check, **kwargs)
+    if capture_output:
+        kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if input is not None:
+        kwargs['stdin'] = subprocess.PIPE
+    kwargs.setdefault('start_new_session', True)
+    with subprocess.Popen(args, **kwargs) as process:
+        try:
+            stdout, stderr = process.communicate(input, timeout=OPERATOR_WAIT_SECONDS)
+        except BaseException:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
+    result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+    if check:
+        result.check_returncode()
+    return result
+
+
+_bounded = patch('subprocess.run', bounded_run)
+
+
+def setUpModule():
+    ignored = [signum.name for signum in SIGNALS_SENT if signal.getsignal(signum) is signal.SIG_IGN]
+    if ignored:
+        names = ' and '.join([', '.join(ignored[:-1]), ignored[-1]] if len(ignored) > 1 else ignored)
+        raise RuntimeError(
+            f'{names} {"are" if len(ignored) > 1 else "is"} ignored in this process and so in every command these tests '
+            f'start, which cannot then be stopped the way the tests stop them (bash cannot trap a signal that was '
+            f'ignored when it started). Run the module in the foreground, not under nohup or as a background job '
+            f'of a script, or restore the signals first (signal.SIG_DFL, or trap - INT in bash).')
+    _bounded.start()
+
+
+def tearDownModule():
+    _bounded.stop()
+
+
+class StderrLines:
+    """What a child writes to its stderr pipe, read on a thread so that waiting for a line, or for
+    the end of the pipe, is bounded (the pipe ends only when every process holding it has exited)."""
+
+    def __init__(self, stream):
+        self.lines, self.closed, self.changed = [], False, threading.Condition()
+        self.thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def _read(self, stream):
+        for line in stream:
+            with self.changed:
+                self.lines.append(line)
+                self.changed.notify_all()
+        with self.changed:
+            self.closed = True
+            self.changed.notify_all()
+
+    def wait_for(self, text, seconds):
+        """True once a line containing text has been written; False when the pipe ended or seconds passed first."""
+        def seen():
+            return any(text in line for line in self.lines)
+        with self.changed:
+            self.changed.wait_for(lambda: self.closed or seen(), seconds)
+            return seen()
+
+    def text(self, seconds=30):
+        self.thread.join(seconds)
+        if self.thread.is_alive():
+            raise AssertionError(f'stderr still open {seconds} seconds later: a process started by the command still holds it')
+        return ''.join(self.lines)
+
+
+def remaining_stderr(process, seconds=30):
+    """The rest of a finished command's stderr, waiting at most seconds for its pipe to end."""
+    try:
+        return process.communicate(timeout=seconds)[1]
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f'stderr still open {seconds} seconds after the command ended: '
+                             'a process it started still holds it') from None
+
 
 def docker(*args, check=True, **options):
-    return subprocess.run(['docker', *args], capture_output=True, text=True, check=check, timeout=180, **options)
+    if args[0] == 'compose':
+        command = ['docker', *args]
+        # Docker launches Compose as a child. Both must stop before fixture teardown starts.
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              start_new_session=True, **options) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=180)
+            except BaseException as error:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                if isinstance(error, subprocess.TimeoutExpired) and error.stderr:
+                    print(error.stderr.decode(errors='replace'), end='', file=sys.stderr)
+                raise
+        result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        if check and result.returncode:
+            print(stderr, end='', file=sys.stderr)
+            result.check_returncode()
+        return result
+
+    creates = 2 if args[:2] == ('volume', 'create') else 1 if args[0] in ('create', 'run') else 0
+    labels = [part for key, value in fixture_labels().items() for part in ('--label', f'{key}={value}')] if creates else []
+    try:
+        return subprocess.run(['docker', *args[:creates], *labels, *args[creates:]],
+                              capture_output=True, text=True, check=check, timeout=180, **options)
+    finally:
+        if creates == 1 and labels:
+            capture_fixture_mounts()
 
 
 class ComposeProject(unittest.TestCase):
     """A disposable project: `database` (sleeps) and the one-shot `job`, both from the Postgres image."""
 
+    def run(self, result=None):
+        try:
+            return super().run(result)
+        finally:
+            self.doCleanups()
+
     def setUp(self):
-        self.project = 'chronicle-anonymous-volumes-' + uuid.uuid4().hex
+        self.project = fixture_name('chronicle-anonymous-volumes')
         self.folder = Path(tempfile.mkdtemp(prefix='anonymous-volumes-')).resolve()
         self.addCleanup(shutil.rmtree, self.folder, True)
         self.image = postgres_image()
+        self.labels = fixture_labels()
         self.assertEqual(DECLARED, sorted(json.loads(docker('image', 'inspect', '--format', '{{json .Config.Volumes}}',
                                                              self.image).stdout)))
         self.seen, self.extra, self.file, self.own, self.made = set(), [], 'docker-compose.yml', {}, set()
@@ -78,8 +208,11 @@ class ComposeProject(unittest.TestCase):
         """The operator's own volumes and the Compose files that mount them. Called again by a
         test that goes on to its next entry point after one of them removed such a volume."""
         # Made without a name: Docker labels them anonymous like the ones it makes for the image's paths.
-        self.own = {key: docker('volume', 'create').stdout.strip() for key in ('short', 'long', 'elsewhere')}
-        self.made.update(self.own.values())
+        self.own = {}
+        for key in ('short', 'long', 'elsewhere'):
+            volume = docker('volume', 'create').stdout.strip()
+            self.made.add(volume)
+            self.own[key] = volume
         for name in self.own.values():
             self.assertIn(ANONYMOUS_LABEL, json.loads(docker('volume', 'inspect', name).stdout)[0]['Labels'] or {})
         self.write('docker-compose.yml', job=True)
@@ -106,11 +239,20 @@ class ComposeProject(unittest.TestCase):
             configuration['services']['job'] = dict(image=self.image, entrypoint=['/bin/true'], network_mode='none',
                                                     restart='no', environment=environment or {})
             database['depends_on'] = dict(job=dict(condition='service_completed_successfully'))
+        for service in configuration['services'].values():
+            service['labels'] = self.labels
+        for volume in configuration['volumes'].values():
+            if not volume.get('external'):
+                volume['labels'] = self.labels
         (self.folder / name).write_text(yaml.safe_dump(configuration))
 
     def raw(self, *args, check=True):
         """Plain Compose, not an operator entry point: the test's own setup."""
-        return docker('compose', '-p', self.project, '-f', str(self.folder / self.file), *args, check=check)
+        try:
+            return docker('compose', '-p', self.project, '-f', str(self.folder / self.file), *args, check=check)
+        finally:
+            if args[0] in ('up', 'create', 'run'):
+                capture_fixture_mounts()
 
     def containers(self):
         return docker('ps', '-aq', '--filter', 'label=com.docker.compose.project=' + self.project).stdout.split()
@@ -153,17 +295,40 @@ class ComposeProject(unittest.TestCase):
         self.assertEqual(volumes, [name for name in volumes if self.existing([name])], 'a volume asked for by name is gone')
         for volume in volumes:
             # `docker run --rm` removes the anonymous volumes of its own container.
-            read = docker('run', '--rm', '--network', 'none', '-u', '0', '--entrypoint', 'cat', '-v', volume + ':/kept:ro',
+            reader = f'{self.project}-sentinel-{len(self.extra)}'
+            self.extra.append(reader)
+            read = docker('run', '--rm', '--name', reader, '--network', 'none', '-u', '0',
+                          '--entrypoint', 'cat', '-v', volume + ':/kept:ro',
                           self.image, '/kept/sentinel', check=False)
             self.assertEqual(SENTINEL, read.stdout.strip(), volume + ': ' + read.stderr)
 
     def remove_everything(self):
-        for name in self.extra:
-            docker('rm', '-f', '-v', name, check=False)
-        self.mounted()
-        self.raw('down', '--volumes', '--remove-orphans', check=False)
-        for name in sorted(self.seen | self.made):
-            docker('volume', 'rm', name, check=False)
+        # ExitStack runs the remaining cleanup even when discovery or Compose down raises.
+        with ExitStack() as cleanup:
+            cleanup.callback(self.assert_no_fixtures_left)
+            cleanup.callback(self.remove_fixture_volumes)
+            cleanup.callback(self.remove_project_containers)
+            if (self.folder / self.file).exists():
+                cleanup.callback(self.raw, 'down', '--volumes', '--remove-orphans')
+            cleanup.callback(self.mounted)
+            for name in sorted(set(self.extra)):
+                cleanup.callback(docker, 'rm', '-f', '-v', name, check=False)
+
+    def remove_project_containers(self):
+        with ExitStack() as cleanup:
+            for name in self.containers():
+                cleanup.callback(docker, 'rm', '-f', '-v', name, check=False)
+
+    def remove_fixture_volumes(self):
+        with ExitStack() as cleanup:
+            for name in sorted(self.seen | self.made | set(self.kept_volumes())):
+                cleanup.callback(docker, 'volume', 'rm', name, check=False)
+
+    def assert_no_fixtures_left(self):
+        containers = docker('ps', '-a', '--filter', 'name=' + self.project, '--format', '{{.Names}}').stdout.split()
+        listed = docker('volume', 'ls', '--format', '{{.Name}}').stdout.split()
+        volumes = sorted((self.seen | self.made | set(self.kept_volumes())).intersection(listed))
+        self.assertFalse(containers or volumes, f'{self.project} left containers {containers} and volumes {volumes}')
 
     def reset(self):
         """The test's own reset between two cases: the project and every volume Docker made for it."""
@@ -245,7 +410,7 @@ SHELL_WRAPPERS = {
         ROOT / 'docker/restore-chronicle.sh', 'compose_cmd',
         'SCRIPT_DIR="$FIXTURE_ROOT/docker"; COMPOSE_FILE="$FIXTURE_FOLDER/$FIXTURE_FILE"\n'
         'COMPOSE_PROD_FILE="$FIXTURE_FOLDER/production.yml"; COMPOSE_PROJECT="$FIXTURE_PROJECT"\n'
-        'CHRONICLE_RESTORE_ENV_FILE="$FIXTURE_FOLDER/.env"'),
+        'restore_env_file() { printf \'%s\\n\' "$FIXTURE_FOLDER/.env"; }'),
 }
 # The two that pass no -p: Compose resolves the project name for them.
 NAMED_BY_COMPOSE = ('scripts/deploy.sh compose_cmd', 'scripts/rotate-secrets.sh dc')
@@ -376,17 +541,14 @@ class EntryPointTests(ComposeProject):
                     with subprocess.Popen(command, cwd=self.folder, env=environment,
                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as process:
                         try:
-                            progress = []
-                            for line in process.stderr:
-                                progress.append(line)
-                                if 'Stopping' in line:  # Compose is now waiting for the database to stop
-                                    process.send_signal(signal.SIGTERM)
-                                    break
-                            progress.append(process.stderr.read())
-                            self.assertEqual(143, process.wait(timeout=180), ''.join(progress))
+                            said = StderrLines(process.stderr)
+                            if said.wait_for('Stopping', 180):  # Compose is now waiting for the database to stop
+                                process.send_signal(signal.SIGTERM)
+                            self.assertEqual(143, process.wait(timeout=180), ''.join(said.lines))
+                            progress = said.text()
                         finally:
                             process.kill()
-                    self.assertIn('Stopping', ''.join(progress))
+                    self.assertIn('Stopping', progress)
                     self.assertEqual([], self.containers(), 'Compose itself was not interrupted')
                     self.assertEqual([], self.existing(volumes), f'{wrapper}: a signal during down left volumes')
                     self.assert_kept()
@@ -503,6 +665,200 @@ class OperatorPathTests(ComposeProject):
         self.assertFalse(set(renewed) & set(database), 'the recreated database kept the old container\'s volumes')
         self.assertEqual([], self.existing(database), 'the restart left the replaced container\'s volumes')
         self.assert_kept()
+
+
+class FixtureCleanupTests(unittest.TestCase):
+    def test_compose_timeout_stops_the_plugin_before_fixture_cleanup(self):
+        error = subprocess.TimeoutExpired(['docker', 'compose', 'up', '-d'], 180, stderr=b'Creating fixture job\n')
+        stderr = io.StringIO()
+        with patch('subprocess.Popen') as popen, patch('os.killpg') as kill_group, redirect_stderr(stderr):
+            process = popen.return_value.__enter__.return_value
+            process.pid = 123
+            process.communicate.side_effect = error
+            with self.assertRaises(subprocess.TimeoutExpired):
+                docker('compose', 'up', '-d')
+        self.assertTrue(popen.call_args.kwargs.get('start_new_session'))
+        kill_group.assert_called_once_with(123, signal.SIGKILL)
+        self.assertIn('Creating fixture job', stderr.getvalue())
+
+    def test_keyboard_interrupt_still_runs_fixture_cleanups(self):
+        cleanup = Mock()
+
+        class InterruptedFixture(ComposeProject):
+            def setUp(self):
+                self.addCleanup(cleanup)
+
+            def test_interrupt(self):
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            InterruptedFixture('test_interrupt').run()
+        cleanup.assert_called_once_with()
+
+    def test_partial_volume_creation_keeps_earlier_names_for_cleanup(self):
+        fixture = ComposeProject()
+        fixture.own, fixture.made = {}, set()
+        failure = subprocess.CalledProcessError(1, ['docker', 'volume', 'create'])
+        first = subprocess.CompletedProcess([], 0, stdout='first-volume\n')
+        with patch(__name__ + '.docker', side_effect=[first, failure]), self.assertRaises(subprocess.CalledProcessError):
+            fixture.prepare()
+        self.assertEqual({'short': 'first-volume'}, fixture.own)
+        self.assertEqual({'first-volume'}, fixture.made)
+
+    def cleanup_fixture(self, folder):
+        fixture = ComposeProject()
+        fixture.folder = Path(folder)
+        fixture.file = 'docker-compose.yml'
+        (fixture.folder / fixture.file).touch()
+        fixture.project = 'test-cleanup'
+        fixture.own, fixture.extra, fixture.seen, fixture.made = {}, ['test-cleanup-extra'], {'seen-volume'}, {'made-volume'}
+        fixture.containers = Mock(return_value=[])
+        fixture.mounted = Mock()
+        fixture.raw = Mock()
+        return fixture
+
+    def test_cleanup_runs_down_and_removes_volumes_after_failed_mount_discovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = self.cleanup_fixture(folder)
+            fixture.mounted.side_effect = subprocess.TimeoutExpired('docker inspect', 1)
+            with patch(__name__ + '.docker', return_value=subprocess.CompletedProcess([], 0, stdout='')) as cli, \
+                    self.assertRaises(subprocess.TimeoutExpired):
+                fixture.remove_everything()
+            fixture.raw.assert_called_once_with('down', '--volumes', '--remove-orphans')
+            cli.assert_any_call('rm', '-f', '-v', 'test-cleanup-extra', check=False)
+            cli.assert_any_call('volume', 'rm', 'seen-volume', check=False)
+            cli.assert_any_call('volume', 'rm', 'made-volume', check=False)
+
+    def test_a_failed_down_fails_after_containers_and_volumes_are_removed(self):
+        def down(*args, check=True):
+            if check:
+                raise subprocess.CalledProcessError(1, args)
+            return subprocess.CompletedProcess(args, 1)
+
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = self.cleanup_fixture(folder)
+            fixture.raw.side_effect = down
+            fixture.containers.return_value = ['remaining-project-container']
+            with patch(__name__ + '.docker', return_value=subprocess.CompletedProcess([], 0, stdout='')) as cli, \
+                    self.assertRaises(subprocess.CalledProcessError):
+                fixture.remove_everything()
+            cli.assert_any_call('rm', '-f', '-v', 'remaining-project-container', check=False)
+            cli.assert_any_call('volume', 'rm', 'test-cleanup_data', check=False)
+
+    def test_cleanup_reports_resources_that_survive_all_attempts(self):
+        def docker_with_leftovers(*args, **kwargs):
+            output = 'seen-volume\nother-project-volume\n' if args[:2] == ('volume', 'ls') else ''
+            return subprocess.CompletedProcess(args, 0, stdout=output)
+
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = self.cleanup_fixture(folder)
+            with patch(__name__ + '.docker', side_effect=docker_with_leftovers) as cli, \
+                    self.assertRaisesRegex(AssertionError, 'seen-volume'):
+                fixture.remove_everything()
+            self.assertFalse(any(call.args == ('volume', 'rm', 'other-project-volume') for call in cli.call_args_list))
+
+
+class InterruptedFixtureOwnershipTests(unittest.TestCase):
+    def test_only_our_own_sigterm_exit_is_accepted(self):
+        cases = ((True, -signal.SIGTERM, True), (True, 128 + signal.SIGTERM, True),
+                 (False, -signal.SIGTERM, False), (False, 128 + signal.SIGTERM, False),
+                 (False, 0, False), (True, 1, False))
+        with tempfile.TemporaryDirectory() as folder:
+            for running, code, accepted in cases:
+                with self.subTest(running=running, code=code):
+                    owner = FixtureOwnership(folder, 'a' * 12)
+                    owner.watcher = Mock(returncode=code)
+                    owner.watcher.poll.return_value = None if running else code
+                    owner.reader = Mock()
+                    owner.reader.is_alive.return_value = False
+                    with patch.object(owner, '_remove') as remove:
+                        if accepted:
+                            owner.finish()
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, f'exited {code}'):
+                                owner.finish()
+                        remove.assert_called_once()
+                    self.assertEqual(int(running), owner.watcher.terminate.call_count)
+
+    def test_sweep_does_not_test_pid_liveness_for_another_host_or_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            current = FixtureOwnership(folder, 'a' * 12)
+            foreign_host = FixtureOwnership(folder, 'b' * 12)
+            foreign_host.labels['com.chronicle.test.host'] = 'other-host'
+            foreign_host._write()
+            foreign_session = FixtureOwnership(folder, 'c' * 12)
+            foreign_session.labels['com.chronicle.test.host'] = 'local-host'
+            foreign_session.labels['com.chronicle.test.session'] = 'other-session'
+            foreign_session._write()
+            with patch.object(current, '_host', return_value='local-host'), patch('fixture_ownership._alive') as alive:
+                current.sweep()
+            alive.assert_not_called()
+            self.assertTrue(foreign_host.path.exists())
+            self.assertTrue(foreign_session.path.exists())
+
+    def test_failed_ownership_rename_preserves_the_previous_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            owner = FixtureOwnership(folder, 'a' * 12)
+            owner.anonymous.add('1' * 64)
+            owner._write()
+            original = owner.path.read_bytes()
+            with patch('fixture_ownership._containers', return_value=['fixture-container']), \
+                    patch('fixture_ownership._anonymous_mounts', return_value={'2' * 64}), \
+                    patch.object(Path, 'replace', side_effect=OSError('rename interrupted')), \
+                    self.assertRaisesRegex(OSError, 'rename interrupted'):
+                owner._remove(owner.path, owner.labels, owner.anonymous)
+            self.assertEqual(original, owner.path.read_bytes())
+
+    def test_next_run_cleans_an_interrupted_compose_fixture(self):
+        child_fixture = '''
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from fixture_ownership import FixtureOwnership
+
+folder, tag, project, run = sys.argv[1:]
+owner = FixtureOwnership(Path(folder), run)
+labels = owner.start()
+flags = [arg for key, value in labels.items() for arg in ('--label', f'{key}={value}')]
+manual = subprocess.check_output(['docker', 'volume', 'create', *flags], text=True).strip()
+compose = Path(folder) / 'compose.json'
+compose.write_text(json.dumps({'services': {'database': {
+    'image': tag, 'entrypoint': ['sleep', 'infinity'], 'init': True, 'network_mode': 'none', 'labels': labels,
+    'volumes': ['manual:/pgdata'],
+}}, 'volumes': {'manual': {'name': manual, 'external': True}}}))
+subprocess.run(['docker', 'compose', '-p', project, '-f', str(compose), 'up', '-d'], check=True, timeout=120)
+deadline = time.monotonic() + 10
+while not json.loads(owner.path.read_text())['anonymous']:
+    if not owner.reader.is_alive() or time.monotonic() >= deadline:
+        raise AssertionError('Docker create event did not record the anonymous mounts')
+    time.sleep(0.05)
+print(manual, flush=True)
+os.kill(os.getpid(), signal.SIGINT)
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            run = uuid.uuid4().hex[:12]
+            project = fixture_name('chronicle-ownership-interrupt')
+            next_run = FixtureOwnership(Path(folder), uuid.uuid4().hex[:12])
+            env = dict(os.environ, PYTHONPATH=str(Path(__file__).parent) + os.pathsep + os.environ.get('PYTHONPATH', ''))
+            try:
+                child = subprocess.run([sys.executable, '-B', '-c', child_fixture, folder, postgres_image(), project, run],
+                                       env=env, capture_output=True, text=True, check=False, timeout=150)
+                self.assertIn('KeyboardInterrupt', child.stderr, child.stderr)
+                record = Path(folder) / run / 'ownership.json'
+                volumes = set(json.loads(record.read_text())['anonymous'])
+                self.assertTrue(volumes, 'Compose must create real anonymous image volumes')
+                volumes.add(child.stdout.strip())
+                self.assertTrue(docker('ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project).stdout)
+                next_run.sweep()
+                self.assertFalse(record.exists())
+                self.assertEqual('', docker('ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project).stdout)
+                self.assertFalse(volumes.intersection(docker('volume', 'ls', '-q').stdout.split()))
+            finally:
+                next_run.sweep()
 
 
 class HarnessTeardownTests(ComposeProject):
@@ -724,7 +1080,7 @@ class UnansweredDockerTests(unittest.TestCase):
                     status = process.wait(timeout=max(1, self.BOUND + 15 - (time.monotonic() - began)))
                 except subprocess.TimeoutExpired:
                     self.fail(f'{entry_point}: still running {self.BOUND + 15} seconds after Compose returned')
-                said = process.stderr.read()
+                said = remaining_stderr(process)
                 self.assertEqual(0, status, said)
                 self.assertIn('could not remove the 1 anonymous volume that removed containers may have left', said)
                 self.assertIn('Docker did not answer within', said)
@@ -736,13 +1092,15 @@ class UnansweredDockerTests(unittest.TestCase):
         state.mkdir()
         (state / 'compose-done').write_text('')
         environment = dict(PATH=str(self.folder / 'bin') + os.pathsep + os.environ['PATH'], FAKE_DOCKER_STATE=str(state))
+        # Five seconds, not one: the budget also covers the fake docker's own start (bash), which
+        # took longer than a second on a loaded host and left no call to count.
         began = time.monotonic()
         with patch.dict(os.environ, environment), patch.object(common, 'warn') as warned:
-            common.after_compose('pilot', [self.VOLUME], seconds=1)
-        self.assertLess(time.monotonic() - began, 6)
+            common.after_compose('pilot', [self.VOLUME], seconds=5)
+        self.assertLess(time.monotonic() - began, 10)
         self.assertEqual(1, warned.call_count)
-        self.assertIn('Docker did not answer within 1 second', warned.call_args.args[0])
-        self.assertEqual(1, len(self.hung(state)), 'one call was given the whole second; none was started after it')
+        self.assertIn('Docker did not answer within 5 seconds', warned.call_args.args[0])
+        self.assertEqual(1, len(self.hung(state)), 'one call was given the whole budget; none was started after it')
         self.assertEqual([], self.running(self.hung(state)))
 
     def test_one_interrupt_during_down_still_removes_the_volumes(self):
@@ -757,7 +1115,7 @@ class UnansweredDockerTests(unittest.TestCase):
                     status = process.wait(timeout=20)
                 except subprocess.TimeoutExpired:
                     self.fail(f'{entry_point}: still running 20 seconds after SIGINT')
-                self.assertIn(status, (130, -signal.SIGINT), process.stderr.read())
+                self.assertIn(status, (130, -signal.SIGINT), remaining_stderr(process))
                 self.assertIn('volume rm ' + self.VOLUME, (state / 'calls').read_text().splitlines())
 
 
@@ -1052,6 +1410,59 @@ class SelectionTests(unittest.TestCase):
                     patch.object(common, 'warn') as warned:
                 common.after_compose('pilot', ['a' * 64])
                 self.assertEqual(warnings, warned.call_count)
+
+
+class BoundedRunTests(unittest.TestCase):
+    """A run of this module ends within a bound, and says why when it cannot run at all (no Docker needed).
+
+    On 2026-12-07 a run started as a background job was stopped by its shell's two-hour limit inside
+    EntryPointTests, and with SIGINT ignored the 25 subtests of UnansweredDockerTests failed one by
+    one over six minutes, each after its own wait, without a word about why. That every wait in this
+    folder has a bound is tests/quality/test_selfhost_bounded_waits.py."""
+
+    def test_a_run_that_ignores_the_signals_these_tests_send_fails_at_once_and_names_them(self):
+        # nohup ignores SIGHUP; a non-interactive shell's background job starts with SIGINT and SIGQUIT
+        # ignored. The child ignores them itself and then execs the run, which keeps them ignored (no
+        # preexec_fn: this process has threads).
+        ignore_then_run = ('import os, signal, sys\n'
+                           'for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):\n'
+                           '    signal.signal(signum, signal.SIG_IGN)\n'
+                           'os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n')
+        began = time.monotonic()
+        with subprocess.Popen([sys.executable, '-c', ignore_then_run, '-s', '-m', 'unittest',
+                               'test_anonymous_volumes.UnansweredDockerTests'],
+                              cwd=Path(__file__).resolve().parent, start_new_session=True,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                _, said = process.communicate(timeout=120)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                self.fail('a run with SIGHUP and SIGINT ignored was still running after 120 seconds')
+        self.assertLess(time.monotonic() - began, 60, said)
+        self.assertNotEqual(0, process.returncode, said)
+        named = re.search(r'^RuntimeError: (.*?) (?:is|are) ignored in this process', said, re.MULTILINE)
+        self.assertIsNotNone(named, said)
+        self.assertEqual('SIGHUP and SIGINT', named.group(1))  # SIGQUIT is not one these tests send
+
+    def test_an_operator_command_that_never_returns_is_stopped_with_its_process_group(self):
+        # common.run passes no timeout for `up`, `down`, `stop` and `rm`; in these tests such a wait is bounded.
+        with tempfile.TemporaryDirectory() as folder:
+            pid_file = Path(folder) / 'pid'
+            began = time.monotonic()
+            with patch.object(sys.modules[__name__], 'OPERATOR_WAIT_SECONDS', 2, create=True), \
+                    self.assertRaises(subprocess.TimeoutExpired):
+                common.run(['bash', '-c', 'sleep 60 & echo $! >"$1"; wait', 'operator', str(pid_file)], capture=True)
+            self.assertLess(time.monotonic() - began, 30)
+            child = int(pid_file.read_text())
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(child, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail('the command\'s own child outlived the bound')
 
 
 if __name__ == '__main__':

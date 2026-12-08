@@ -251,7 +251,7 @@ source "$1"
             holder = subprocess.Popen(['flock', str(state / '.reconcile.lock'), 'sleep', '30'])
             try:
                 for _ in range(100):
-                    if subprocess.run(['flock', '-n', str(state / '.reconcile.lock'), 'true']).returncode:
+                    if subprocess.run(['flock', '-n', str(state / '.reconcile.lock'), 'true'], timeout=60).returncode:
                         break
                     import time; time.sleep(0.05)
                 with open(state / '.reconcile.lock') as stale, \
@@ -260,7 +260,11 @@ source "$1"
                     reconcile.check_mutations(state, state)
                 self.assertTrue((state / reconcile.UPGRADE_LOCK).is_dir())
             finally:
-                holder.kill(); holder.wait()
+                holder.kill()
+                try:
+                    holder.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.fail('the lock holder was still running 30 seconds after SIGKILL')
 
     def test_an_unreadable_marker_is_kept_and_refused_without_blocking_the_lock_holder(self):
         # An interrupted `sudo ./chronicle restore` leaves its marker root-owned 0700 while the lock
@@ -312,7 +316,7 @@ source "$1"
             root = Path(folder).resolve()
             for module in ('chronicle', 'chronicle-server', 'chronicle-api', 'chronicle-models', 'rhizome', 'rhizome-client', 'chronicle-web'):
                 (root / module / 'src/main').mkdir(parents=True)  # the scan roots are each module's src/main
-                subprocess.run(['git', 'init', '-q', str(root / module)], check=True, capture_output=True)
+                subprocess.run(['git', 'init', '-q', str(root / module)], check=True, capture_output=True, timeout=60)
             rules = root / 'tests/security'; rules.mkdir(parents=True)
             (rules / 'rules').symlink_to(ROOT / 'tests/security/rules', target_is_directory=True)
             for source_set in ('main', 'googleServices', 'open', 'minimal', 'test', 'testOpen', 'androidTest'):

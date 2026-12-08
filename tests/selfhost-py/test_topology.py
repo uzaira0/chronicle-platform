@@ -49,6 +49,11 @@ def rendered_shipped_services(monitoring=False):
     return services
 
 
+TRANSFER_RECIPE = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{'id': 'fixture-sample'}]},
+                   'download': {'url': 'https://fixture.example/export', 'headers': {}}}
+TRANSFER_RECEIPT = {'acceptedIds': [row['id'] for row in TRANSFER_RECIPE['upload']['body']], 'discardedIds': []}
+
+
 class TopologyTests(unittest.TestCase):
     def test_webhook_runbook_describes_the_authenticated_api_and_enrollment_fence(self):
         section = (ROOT / 'selfhost/docs/CONFIGURATION.md').read_text().split('## Study webhook recipients', 1)[1].split('\n## ', 1)[0]
@@ -290,7 +295,7 @@ class TopologyTests(unittest.TestCase):
             self.assertEqual(environment_file.stat().st_mode & 0o777, 0o600)
             result = subprocess.run(['bash', '-eu', '-c', 'source "$1"; python3 -c "import os,json; print(json.dumps(dict(os.environ)))"',
                                      '--', str(environment_file)], capture_output=True, text=True, check=True,
-                                    env={'PATH': os.environ['PATH']})
+                                    env={'PATH': os.environ['PATH']}, timeout=60)
             environment = json.loads(result.stdout)
             self.assertEqual(environment['API_KEY'], fixture['API_KEY'])
             self.assertEqual(environment['UPLOAD_CONNECT_TO'], 'fixture.example:443:127.0.0.1:9443')
@@ -365,7 +370,7 @@ class TopologyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, HOME=folder, CHRONICLE_RECONCILE_ENABLED='true', DOCKER_HOST='unix:///run/operator/docker.sock', LC_ALL='es_CL.UTF-8'), \
              patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), patch('chronicle_ops.reconcile.shutil.which', return_value='/bin/tool'), \
              patch('chronicle_ops.reconcile.run', side_effect=lambda args, **_: SimpleNamespace(
-                 returncode=int(args == ['crontab', '-l']), stdout='', stderr='no crontab for fixture')) as run:
+                 returncode=int(args == ['crontab', '-l']), stdout=b'', stderr=b'no crontab for fixture')) as run:
             reconcile.install(Path(folder) / 'chronicle', folder, 'fixture')
             self.assertEqual(run.call_args_list[0].kwargs['env']['LC_ALL'], 'C')
             self.assertIn('unix:///run/operator/docker.sock', (Path(folder) / 'reconcile.sh').read_text())
@@ -511,7 +516,12 @@ class TopologyTests(unittest.TestCase):
                         self.assertNotEqual(child.returncode, 0)
                         self.assertTrue((state / 'called').exists())
                     finally:
-                        if child.poll() is None: child.kill(); child.communicate()
+                        if child.poll() is None:
+                            child.kill()
+                            try:
+                                child.communicate(timeout=30)
+                            except subprocess.TimeoutExpired:
+                                self.fail('rotate-secret.sh was still running 30 seconds after SIGKILL')
             finally:
                 common.release_operation_lock(descriptor)
 
@@ -909,7 +919,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
     def test_rollback_transfers_schedule_and_only_resumes_after_acceptance(self):
         from chronicle_ops.restore import rollback
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder); old=root/'old'; current=root/'new'; state=root/'state'
+            root=Path(folder).resolve(); old=root/'old'; current=root/'new'; state=root/'state'
             for path in (old,current,state): path.mkdir()
             settings=f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\nCOMPOSE_FILE=docker-compose.yml:overlays/mode-behind-proxy-internal.yml\n"
             for path in (old,current):
@@ -1152,9 +1162,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
         self.assertEqual(json.loads(captured['payload']), body)
 
     def test_transfer_contract_rejects_truncation_changed_content_and_accepted_idle_gap(self):
-        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{'id': 'fixture-sample'}]},
-                  'download': {'url': 'https://fixture.example/export', 'headers': {}}}
-        receipt = {'acceptedIds': ['fixture-sample'], 'discardedIds': []}
+        recipe = TRANSFER_RECIPE
         def response(payload):
             result = io.BytesIO(payload); result.status = 200
             return result
@@ -1162,20 +1170,20 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
             opener = SimpleNamespace(open=lambda *args, **kwargs: next(downloads))
             downloads = iter((response(b'abcdef'), response(second)))
             with patch.object(client, 'LARGE_EXPORT_BYTES', 6), patch.object(client, 'TRANSFER_CHUNK_BYTES', 2), \
-                 patch.object(client, 'client', return_value=opener), patch.object(client, 'request', return_value=receipt), \
+                 patch.object(client, 'client', return_value=opener), patch.object(client, 'request', return_value=TRANSFER_RECEIPT), \
                  patch.object(client.time, 'sleep'):
                 if succeeds:
                     client.transport_replay(recipe, None)
                 else:
                     with self.assertRaises(RuntimeError): client.transport_replay(recipe, None)
-        with patch.object(client, 'request', return_value=receipt):
+        with patch.object(client, 'request', return_value=TRANSFER_RECEIPT):
             with self.assertRaisesRegex(RuntimeError, 'accepted a stalled upload'):
                 client.transport_replay(recipe, None, idle_failure=True)
 
     def test_short_idle_requires_control_and_body_progress_before_timeout_or_reset(self):
         import ssl
         import urllib.error
-        recipe = {'upload': {'url': 'https://fixture.example/upload', 'headers': {}, 'body': [{'id': 'fixture-sample'}]}}
+        recipe = TRANSFER_RECIPE
         tls_write_reset = ssl.SSLError(5, '[SYS] unknown error')
         tls_write_reset.library = 'SYS'
         errors = ((client.socket.gaierror('DNS failed'), False),
@@ -1195,7 +1203,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                     def open_request(request, timeout):
                         calls.append(request)
                         if isinstance(request.data, bytes):
-                            response = io.BytesIO(b'{"acceptedIds": ["fixture-sample"]}'); response.status = 200
+                            response = io.BytesIO(json.dumps(TRANSFER_RECEIPT).encode()); response.status = 200
                             response.headers = {'Content-Type': 'application/json'}
                             return response
                         if sent:

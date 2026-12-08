@@ -40,7 +40,9 @@ class UploadDepthProbeTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
-                thread.join()
+                thread.join(timeout=30)
+                if thread.is_alive():
+                    raise AssertionError('the fixture upload server was still serving 30 seconds after shutdown')
 
 
 if __name__ == "__main__":

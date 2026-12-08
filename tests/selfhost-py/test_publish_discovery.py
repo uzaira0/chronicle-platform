@@ -63,7 +63,8 @@ def published_catalog(version):
 
 
 def supported_tags(version):
-    tags = subprocess.run(['git', '-C', str(ROOT), 'tag', '--list'], capture_output=True, text=True, check=True).stdout.split()
+    tags = subprocess.run(['git', '-C', str(ROOT), 'tag', '--list'], capture_output=True, text=True, check=True,
+                          timeout=60).stdout.split()
     floor, target = parse_version(UPGRADE_FROM_MINIMUM, 'floor'), parse_version(version, 'release')
     supported = []
     for tag in tags:
@@ -96,7 +97,7 @@ class PublishDiscoveryTests(unittest.TestCase):
         for tag in tags:
             with self.subTest(installed=tag), tempfile.TemporaryDirectory() as folder:
                 archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', tag, 'selfhost/chronicle_ops'],
-                                         capture_output=True, check=True).stdout
+                                         capture_output=True, check=True, timeout=120).stdout
                 with tarfile.open(fileobj=io.BytesIO(archive)) as members:
                     members.extractall(folder, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
                 self.assertEqual([version, urls[:3] if tag in legacy else urls],
@@ -244,7 +245,7 @@ class PromotionCatalogTests(unittest.TestCase):
         url = f'http://127.0.0.1:{server.server_address[1]}/chronicle/releases.json'
         with tempfile.TemporaryDirectory() as folder:
             archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', '2026.11.2', 'selfhost/chronicle_ops'],
-                                     capture_output=True, check=True).stdout
+                                     capture_output=True, check=True, timeout=120).stdout
             with tarfile.open(fileobj=io.BytesIO(archive)) as members:
                 members.extractall(folder, filter='data')
             for installed, package in (('2026.11.2', Path(folder) / 'selfhost'), ('this tree', ROOT / 'selfhost')):

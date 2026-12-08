@@ -76,7 +76,8 @@ def git(directory, *arguments):
     """git in a fixture repository, apart from the user's configuration (signing, hooks)."""
     environment = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
     return subprocess.run(['git', '-C', str(directory), '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid',
-                           '-c', 'init.defaultBranch=main', '-c', 'protocol.file.allow=always', *arguments],
+                           '-c', 'init.defaultBranch=main', '-c', 'protocol.file.allow=always',
+                           '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', *arguments],
                           env=environment, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
 
 
@@ -226,6 +227,10 @@ class Promotion:
         git(self.checkout, 'commit', '-q', '-m', 'fixture: source of ' + VERSION)
         revision = git(self.checkout, 'rev-parse', 'HEAD')
         git(self.root, 'init', '-q', '--bare', str(self.public))
+        # Publisher subprocesses also run Git. Keep detached maintenance from racing fixture cleanup.
+        for repository in (self.checkout, self.public):
+            git(repository, 'config', '--local', 'gc.auto', '0')
+            git(repository, 'config', '--local', 'maintenance.auto', 'false')
         git(self.checkout, 'push', '-q', str(self.public), f'HEAD:refs/tags/{self.release}')
         git(self.checkout, 'remote', 'add', 'public', str(self.public))
         return revision

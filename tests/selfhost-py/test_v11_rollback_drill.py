@@ -8,17 +8,18 @@ iOS source tables). The rollback must end with 2026.12.4 serving, participant in
 it was, and those newer facts kept in a named file, not dropped; the update exits non-zero. Then the plain update to
 the V11 build runs on the same records.
 """
-from collections import Counter
 import json
-from pathlib import Path
 import subprocess
+from collections import Counter
+from pathlib import Path
 from urllib.request import Request, urlopen
 
-from chronicle_ops import release
-from chronicle_ops.ingress import fence_path
-from selfhost_fixture import FIXTURE_POSTGRES_PASSWORD
 import test_forward_drill as drill
 import test_restore_schemas as schemas
+from chronicle_ops import release
+from chronicle_ops.ingress import fence_path
+from chronicle_ops.migrations import migration_hashes, published_migrations
+from selfhost_fixture import FIXTURE_POSTGRES_PASSWORD
 
 V10, V11 = 10, 11
 # Where docs/UPGRADE-ROLLBACK.md says an update's rollback keeps what the previous release cannot hold.
@@ -52,7 +53,7 @@ class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
         result = subprocess.run(['java', '-cp', cls.classpath, str(Path(__file__).with_name('V10CollectionDrill.java')),
                                  'jdbc:postgresql://127.0.0.1:' + port + '/chronicle', cls.database_user,
                                  FIXTURE_POSTGRES_PASSWORD],
-                                cwd=schemas.ROOT, capture_output=True, text=True, timeout=240)
+                                check=False, cwd=schemas.ROOT, capture_output=True, text=True, timeout=240)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
         cls.records = json.loads(result.stdout.strip().splitlines()[-1])
@@ -85,14 +86,16 @@ class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
     def test_update_failing_after_v11_commits_rolls_back_serving_and_keeps_newer_facts(self):
         first = self.first_version
         second = drill.next_version(first)
+        inventory = published_migrations(schemas.ROOT)
 
         def releases(version, migrations):
-            if version == first:  # 2026.12.4 shipped V1 to V10
-                for path in migrations.glob('V*__*.sql'):
-                    if int(path.name[1:].split('__', 1)[0]) > V10:
-                        path.unlink()
+            for path in migrations.glob('V*__*.sql'):
+                if path.name not in inventory[version]:
+                    path.unlink()
 
         host = self.install_first(first, second, releases)
+        for version in (first, second):
+            self.assertEqual(inventory[version], migration_hashes(self.sources[version]))
         self.assertEqual(V10, self.schema_version())
         before = self.record_state()
         state = self.work / 'state'

@@ -86,7 +86,8 @@ class SlhRecoveryTests(unittest.TestCase):
     def sign_ed(self, signer):
         self.fixture.signature.unlink()
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', release.RELEASE_SIGNER, '-f',
-                        str(self.root / signer), str(self.fixture.checksum)], check=True, capture_output=True)
+                        str(self.root / signer), str(self.fixture.checksum)], check=True, capture_output=True,
+                       timeout=60)
 
     def test_even_an_endorsed_ed_rotation_cannot_accompany_slh_recovery(self):
         self.sign_ed('other-signing-key')
@@ -95,7 +96,8 @@ class SlhRecoveryTests(unittest.TestCase):
         key = http / update.ROTATED_KEY_ASSET
         shutil.copyfile(self.root / 'other-signing-key.pub', key)
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', update.KEY_ROTATION_NAMESPACE, '-f',
-                        str(self.root / 'fixture-signing-key'), str(key)], check=True, capture_output=True)
+                        str(self.root / 'fixture-signing-key'), str(key)], check=True, capture_output=True,
+                       timeout=60)
         catalog = http / 'latest.json'
         rows = json.loads(catalog.read_text())
         for name in (update.ROTATED_KEY_ASSET, update.ROTATION_ENDORSEMENT_ASSET):

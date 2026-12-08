@@ -19,7 +19,6 @@ import subprocess
 import tempfile
 import unittest
 import threading
-import uuid
 import yaml
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -32,11 +31,14 @@ from chronicle_ops.dump import file_sha256
 from chronicle_ops.envfile import set_env_values, read_env
 from chronicle_ops.migrations import migration_hashes
 from selfhost_fixture import (FIXTURE_POSTGRES_PASSWORD, AnonymousVolumeWatch, anonymous_volumes_removed,
-                              bundle_fixture_files)
+                              bundle_fixture_files, fixture_name, reserve_fixture_network)
 import test_restore_deployment as deployed
 import test_restore_schemas as schemas
 from test_forward_update import next_version
 from slh_fixture import slh_keygen, slh_sign
+
+
+UPDATE_TIMEOUT_SECONDS = 180
 
 
 class QuietHTTP(SimpleHTTPRequestHandler):
@@ -81,18 +83,17 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
 
     @classmethod
     def start_database(cls, initialize_tde=True):
-        cls.project = 'chronicle-sat-r1-fu2-drill-' + uuid.uuid4().hex
-        cls.subnet = subprocess.run([sys.executable, str(schemas.ROOT / 'selfhost/network-subnet.py'), 'select',
-                                     '10.251.2.0/24', cls.project], check=True, capture_output=True, text=True).stdout.strip()
+        cls.project = fixture_name('chronicle-sat-r1-fu2-drill')
         from selfhost_fixture import postgres_image
         cls.pg_image = postgres_image()
         cls.bootstrap = cls.work / 'bootstrap'
         cls.bootstrap.mkdir()
+        cls.subnet = reserve_fixture_network(f'{cls.project}_default', '10.251.2.0/24', project=cls.project)
         (cls.bootstrap / 'docker-compose.yml').write_text(yaml.safe_dump(cls.database_compose()))
         cls.volume_watch = AnonymousVolumeWatch(cls.project, cls.work)
         cls.addClassCleanup(cls.volume_watch.stop)
-        cls.volume_watch.start()
         cls.addClassCleanup(cls.remove_project)
+        cls.volume_watch.start()
         cls.dc_fixture(cls.bootstrap, 'up', '-d', '--wait', '--wait-timeout', '120', 'postgres')
         if initialize_tde:
             cls.docker('exec', '--user', '0', '-e', 'POSTGRES_HOST=127.0.0.1', cls.container,
@@ -224,7 +225,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         # publish_bundle removes its staging directory after the caller is finished.
         checksum = self.http / checksum.name
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', release.RELEASE_SIGNER,
-                        '-f', str(key), str(checksum)], check=True, capture_output=True)
+                        '-f', str(key), str(checksum)], check=True, capture_output=True, timeout=60)
         slh_sign(self.work / 'drill-slh-key', checksum)
         return self.http / name
 
@@ -288,7 +289,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         from chronicle_ops.common import run
         return run(args, **kwargs)
 
-    def invoke(self, host, *arguments):
+    def invoke(self, host, *arguments, timeout=UPDATE_TIMEOUT_SECONDS):
         os.chdir(host)
         request = self.work / 'driver.json'
         request.write_text(json.dumps(dict(work=str(self.work), http=str(self.http), backups=str(self.backups),
@@ -299,7 +300,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         environment = dict(os.environ, CHRONICLE_DRILL_STATE=str(request),
                            PATH=str(self.work / 'driver-bin') + os.pathsep + os.environ['PATH'])
         result = subprocess.run(['bash', str(host / 'chronicle'), 'update', *arguments],
-                                env=environment, capture_output=True, text=True, timeout=180)
+                                env=environment, capture_output=True, text=True, timeout=timeout)
         self.last_output = result.stdout + result.stderr
         print(self.last_output, flush=True)
         if result.returncode == 0:
@@ -330,7 +331,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             shutil.copytree(schemas.ROOT / 'chronicle-server/src/main/resources/db/migration', target)
             migrations(version, target)
         key = self.work / 'drill-signing-key'
-        subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True)
+        subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True, timeout=60)
         slh_keygen(self.work / 'drill-slh-key', self.work / 'drill-slh-key.pub')
         bundles = {version: self.build_bundle(version, source, key) for version, source in self.sources.items()}
         host = bundles[first] / 'selfhost'
@@ -382,7 +383,9 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             os.chdir(origin)
             server.shutdown()
             server.server_close()
-            thread.join()
+            thread.join(timeout=30)
+            if thread.is_alive():
+                raise AssertionError('the release catalog server was still serving 30 seconds after shutdown')
 
     def exercise_handoff(self, host, first, second):
         with self.release_catalog(first, second):
@@ -407,7 +410,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             stack.enter_context(patch('chronicle_ops.restore.compose', lambda *a, **k: self.compose(None, None, None, *a, **k)))
             stack.enter_context(patch('chronicle_ops.upgrade.run', self.command))
             docker_root = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'],
-                                         capture_output=True, text=True, check=True).stdout.strip()
+                                         capture_output=True, text=True, check=True, timeout=60).stdout.strip()
             if not Path(docker_root).exists():
                 # Docker Desktop keeps its data root inside its VM, so storage_report would measure it
                 # by running the bundle's PostgreSQL image, which in this drill is an unpullable
@@ -461,7 +464,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
     def assert_updated_by_one_rerun(self, host):
         # An interrupted update needs one rerun of ./chronicle update: it recovers, updates again and
         # exits 0 (invoke() also checks that the journal is gone and the data was kept).
-        self.assertEqual(0, self.invoke(host))
+        self.assertEqual(0, self.invoke(host, timeout=2 * UPDATE_TIMEOUT_SECONDS))
         owner = (self.work / 'state' / release.OWNER_FILE).read_text().strip()
         self.assertNotEqual(str(host.resolve()), owner)
         self.assertEqual(self.forward_version, self.schema_version())

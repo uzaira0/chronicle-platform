@@ -21,16 +21,17 @@ class SlhSignatureTests(unittest.TestCase):
             command = ['bash', str(script), '--key-dir', folder, '--public-key', str(public)]
             env = dict(os.environ, CHRONICLE_RELEASE_SLH_PASSPHRASE_FD='0')
             passphrase = b'synthetic enrollment test only\n'
-            subprocess.run(command, input=passphrase, env=env, check=True, capture_output=True)
+            subprocess.run(command, input=passphrase, env=env, check=True, capture_output=True, timeout=120)
             private = root / 'release-signing-slh-dsa.key'
             self.assertEqual(0o600, private.stat().st_mode & 0o777)
             original = public.read_bytes()
-            self.assertNotEqual(0, subprocess.run(command, input=passphrase, env=env, capture_output=True).returncode)
+            self.assertNotEqual(0, subprocess.run(command, input=passphrase, env=env, capture_output=True,
+                                                 timeout=120).returncode)
             self.assertEqual(original, public.read_bytes())
             sign = ['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', private, '-in', public,
                     '-passin', 'fd:0', '-out', root / 'signature']
-            self.assertNotEqual(0, subprocess.run(sign, input=b'wrong\n', capture_output=True).returncode)
-            subprocess.run(sign, input=passphrase, check=True, capture_output=True)
+            self.assertNotEqual(0, subprocess.run(sign, input=b'wrong\n', capture_output=True, timeout=120).returncode)
+            subprocess.run(sign, input=passphrase, check=True, capture_output=True, timeout=120)
             slh_signature.verify(public, root / 'signature', public)
 
     def test_nist_acvp_external_pure_context_is_bound_to_the_signature(self):

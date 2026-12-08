@@ -14,7 +14,8 @@ ops_python() {
     certificates)
       case "$2" in
         digest) printf '%s\n' fixture-certificates ;;
-        compare) printf '%s\n' unchanged ;;
+        compare) cat >/dev/null && printf '%s\n' unchanged; return ;;
+        record) cat >/dev/null; return ;;
       esac
       return 0 ;;
     reconcile)

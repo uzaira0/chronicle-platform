@@ -70,7 +70,7 @@ fi""")
 
     def verify(self):
         subprocess.run(['openssl', 'pkeyutl', '-verify', '-rawin', '-pubin', '-inkey', self.public,
-                        '-in', self.checksum, '-sigfile', self.output], check=True, capture_output=True)
+                        '-in', self.checksum, '-sigfile', self.output], check=True, capture_output=True, timeout=60)
 
     def test_macos_keychain_password_signs(self):
         result = self.sign()

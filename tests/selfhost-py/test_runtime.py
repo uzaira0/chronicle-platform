@@ -35,7 +35,7 @@ class RuntimeTests(unittest.TestCase):
                        PYTHONPATH=str(root / "selfhost") + os.pathsep + str(Path(__file__).parent))
             env.pop("PYTHONNOUSERSITE", None)
             user_site = subprocess.run([interpreter, "-s", "-c", "import site; print(site.getusersitepackages())"],
-                                      env=env, text=True, capture_output=True, check=True).stdout.strip()
+                                      env=env, text=True, capture_output=True, check=True, timeout=60).stdout.strip()
             Path(user_site).mkdir(parents=True)
             (Path(user_site) / "hostile.pth").write_text(
                 f'import os; os.environ[{HOSTILE_USER_SITE!r}] = {USER_SITE_LOADED!r}\n')
@@ -354,20 +354,20 @@ class OperatorCliTests(unittest.TestCase):
         from types import SimpleNamespace
         from chronicle_ops.reconcile import STOP_MARKER
         (self.state / "reconcile.sh").write_text("#!/usr/bin/env bash\n")
-        listed = ("3 2 * * * institutional-backup\n"
-                  "@reboot /srv/state/reconcile.sh # chronicle-reconcile:fixture\n"
-                  "*/15 * * * * /srv/state/reconcile.sh # chronicle-reconcile:fixture\n"
-                  "*/15 * * * * /srv/other/reconcile.sh # chronicle-reconcile:fixture-two\n")
+        listed = (b"3 2 * * * institutional-backup\n"
+                  b"@reboot /srv/state/reconcile.sh # chronicle-reconcile:fixture\n"
+                  b"*/15 * * * * /srv/state/reconcile.sh # chronicle-reconcile:fixture\n"
+                  b"*/15 * * * * /srv/other/reconcile.sh # chronicle-reconcile:fixture-two\n")
         written = []
         def crontab(args, **kwargs):
             if args == ["crontab", "-"]:
                 written.append(kwargs["input"])
-            return SimpleNamespace(returncode=0, stdout=listed, stderr="")
+            return SimpleNamespace(returncode=0, stdout=listed, stderr=b"")
         with patch("chronicle_ops.reconcile.shutil.which", return_value="/usr/bin/crontab"), \
              patch("chronicle_ops.reconcile.run", side_effect=crontab):
             self.assertEqual((0, "", ""), self.cli("reconcile", "uninstall"))
-        self.assertEqual(["3 2 * * * institutional-backup\n"
-                          "*/15 * * * * /srv/other/reconcile.sh # chronicle-reconcile:fixture-two\n"], written)
+        self.assertEqual([b"3 2 * * * institutional-backup\n"
+                          b"*/15 * * * * /srv/other/reconcile.sh # chronicle-reconcile:fixture-two\n"], written)
         self.assertFalse((self.state / "reconcile.sh").exists())
         self.assertTrue((self.state / STOP_MARKER).is_file())
 

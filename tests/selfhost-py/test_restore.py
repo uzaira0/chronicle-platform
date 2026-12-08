@@ -915,7 +915,8 @@ class RestoreAccountTests(unittest.TestCase):
         import yaml
         selfhost = Path(__file__).resolve().parents[2] / "selfhost"
         launcher = subprocess.run(["bash", "-c", 'source "$1"; printf "%s:%s" "$CHRONICLE_HOST_UID" "$CHRONICLE_HOST_GID"',
-                                   "bash", str(selfhost / "chronicle")], capture_output=True, text=True, check=True)
+                                   "bash", str(selfhost / "chronicle")], capture_output=True, text=True, check=True,
+                                  timeout=60)
         self.assertEqual(launcher.stdout, "{}:{}".format(os.getuid(), os.getgid()))
         restore = yaml.safe_load((selfhost / "docker-compose.yml").read_text())["services"]["restore"]
         writer = yaml.safe_load((selfhost / "overlays/backups.yml").read_text())["services"]["db-backup"]
@@ -961,7 +962,7 @@ class DumpTests(unittest.TestCase):
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
                            PYTHONPATH=str(Path(__file__).resolve().parents[2] / "selfhost"))
         result = subprocess.run([sys.executable, "-m", "chronicle_ops.dump", "/missing-restore-fixture.sql.gz"],
-                                env=environment, capture_output=True)
+                                env=environment, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, EXIT_REJECTED_BEFORE_MUTATION)
 
     def test_restore_and_rotation_scripts_get_the_dump_policy_and_validation_from_one_cli(self):

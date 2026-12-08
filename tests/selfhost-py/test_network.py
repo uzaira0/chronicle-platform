@@ -25,8 +25,9 @@ class NetworkPolicyTests(unittest.TestCase):
                 with self.subTest(address=address, shell=shell):
                     result = subprocess.run([shell, str(SELFHOST / "guard-config.sh"),
                                              "--validate-public-host", "[" + address + "]" if ":" in address else address],
-                                            capture_output=True)
+                                            capture_output=True, timeout=60)
                     self.assertEqual(result.returncode == 0, public, result.stderr)
                     result = subprocess.run([shell, "-c", 'set -u; source "$1"; specific_private_bind "$2"',
-                                             "policy", str(SELFHOST / "network-policy.sh"), address], capture_output=True)
+                                             "policy", str(SELFHOST / "network-policy.sh"), address], capture_output=True,
+                                            timeout=60)
                     self.assertEqual(result.returncode == 0, private, result.stderr)
