@@ -60,7 +60,10 @@ SCHEMA_SOURCES = {
     TDE_GENERATION_SCHEMA: RestoreSource.LIVE,
 }
 # Extension members (including access methods) follow their extension, not their schema.
-EXTENSION_SOURCES = {"plpgsql": RestoreSource.LIVE, "pg_tde": RestoreSource.LIVE, "pgcrypto": RestoreSource.LIVE}
+# pg_stat_statements: V17 installs it in public (the server preloads it); its view holds this
+# server's statement statistics, not study data.
+EXTENSION_SOURCES = {"plpgsql": RestoreSource.LIVE, "pg_tde": RestoreSource.LIVE, "pgcrypto": RestoreSource.LIVE,
+                     "pg_stat_statements": RestoreSource.LIVE}
 GLOBAL_SOURCES = dict.fromkeys(("pg_authid", "pg_database", "pg_tablespace"), RestoreSource.LIVE)
 PLATFORM_SOURCES = {
     "pg_am": dict.fromkeys(("heap", "btree", "hash", "gist", "spgist", "gin", "brin"), RestoreSource.LIVE),
@@ -79,10 +82,25 @@ PRESERVED_SCHEMAS = tuple(name for name, source in SCHEMA_SOURCES.items() if sou
 PRESERVED_EXTENSIONS = tuple(name for name, source in EXTENSION_SOURCES.items() if source == RestoreSource.LIVE)
 DUMP_EXCLUDE_OPTIONS = (tuple("--exclude-schema=" + name for name in PRESERVED_SCHEMAS) +
                         tuple("--exclude-extension=" + name for name in PRESERVED_EXTENSIONS))
-# Dumps carry no CREATE EXTENSION for live extensions, and Flyway never re-runs V1 over a restored
-# history: a fresh volume lacks pgcrypto unless restore creates it, and plpgsql callers of
-# public.hmac then fail only when called. PostgreSQL ships plpgsql; init-tde.sh owns pg_tde.
+# Dumps carry no CREATE EXTENSION for live extensions, and Flyway never re-runs V1 or V17 over a
+# restored history: a fresh volume lacks pgcrypto and pg_stat_statements unless restore creates
+# them, and plpgsql callers of public.hmac then fail only when called. PostgreSQL ships plpgsql;
+# init-tde.sh owns pg_tde. What V17 does after creating pg_stat_statements is repeated here: the
+# public schema's default privileges (docker/init-db-roles.sql) give the runtime roles every new
+# function, and resetting the statistics stays with the schema owner.
+_EXTENSION_FOLLOW_UP_SQL = {"pg_stat_statements": """DO $pg_stat_statements$
+DECLARE runtime_role text;
+BEGIN
+  REVOKE EXECUTE ON FUNCTION public.pg_stat_statements_reset FROM PUBLIC;
+  FOREACH runtime_role IN ARRAY ARRAY['chronicle_app', 'chronicle_admin', 'chronicle'] LOOP
+    IF to_regrole(quote_ident(runtime_role)) IS NOT NULL THEN
+      EXECUTE format('REVOKE EXECUTE ON FUNCTION public.pg_stat_statements_reset FROM %I', runtime_role);
+    END IF;
+  END LOOP;
+END $pg_stat_statements$;
+"""}
 RESTORE_EXTENSIONS_SQL = "".join(f'CREATE EXTENSION IF NOT EXISTS "{name}" WITH SCHEMA public;\n'
+                                 + _EXTENSION_FOLLOW_UP_SQL.get(name, "")
                                  for name in PRESERVED_EXTENSIONS if name not in ("plpgsql", "pg_tde"))
 
 # pg_shdepend catches role-owned objects outside the enumerated catalogs too. Unsupported

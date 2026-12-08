@@ -19,7 +19,7 @@ from chronicle_ops.dump import RESTORE_MUTATION_MARKER, COMPLETE, validate_dump,
 from chronicle_ops import release
 from chronicle_ops.release import ROLLBACK_DUMP
 from chronicle_ops.verify import DATABASE_PRIVILEGES_SQL
-from selfhost_fixture import FIXTURE_POSTGRES_APP_PASSWORD, FIXTURE_POSTGRES_PASSWORD, postgres_image, rotation_fixture
+from selfhost_fixture import FIXTURE_POSTGRES_APP_PASSWORD, FIXTURE_POSTGRES_PASSWORD, fixture_name, postgres_image, rotation_fixture
 from test_restore import DUMP
 
 
@@ -44,7 +44,7 @@ class PgTdeFixture(unittest.TestCase):
         cls.folder = tempfile.TemporaryDirectory(prefix="restore-schemas-")
         cls.addClassCleanup(cls.folder.cleanup)
         cls.work = Path(cls.folder.name)
-        cls.container = "chronicle-restore-schema-test-" + uuid.uuid4().hex
+        cls.container = fixture_name("chronicle-restore-schema-test")
         cls.start_database()
         cls.addClassCleanup(cls.docker, "rm", "-fv", cls.container)
 
@@ -302,7 +302,8 @@ class RestoreSchemaTests(PgTdeFixture):
     def test_candidate_dump_over_existing_key_evidence(self):
         # Give the source evidence a different generation date for the same key name.
         self.sql(f"UPDATE {KEY_SCHEMA}.chronicle_generated_key SET generated_at = '2000-01-01Z';")
-        path = self.dump("candidate.sql.gz")
+        options = tuple(option for option in DUMP_EXCLUDE_OPTIONS if option != "--exclude-schema=" + KEY_SCHEMA)
+        path = self.dump("candidate.sql.gz", *options)
         self.sql(f"UPDATE {KEY_SCHEMA}.chronicle_generated_key SET generated_at = "
                  f"('{self.key_before}'::json->>'generated_at')::timestamptz;")
         self.sql(INSERT_LIVE_AUDIT_SQL)
@@ -312,7 +313,7 @@ class RestoreSchemaTests(PgTdeFixture):
         self.assert_live_key_preserved()
 
     def test_older_dump_without_key_evidence(self):
-        path = self.dump("older.sql.gz", "--exclude-schema=" + KEY_SCHEMA)
+        path = self.dump("older.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         self.sql(INSERT_LIVE_AUDIT_SQL)
         result = self.restore(path)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -320,7 +321,7 @@ class RestoreSchemaTests(PgTdeFixture):
         self.assert_live_key_preserved()
 
     def test_failed_restore_preserves_live_schema_and_key(self):
-        path = self.dump("invalid.sql.gz")
+        path = self.dump("invalid.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         data = gzip.decompress(path.read_bytes()).replace(
             COMPLETE, b"SELECT pg_catalog.setval('public.missing_seq', 1, false);\n" + COMPLETE)
         path.write_bytes(gzip.compress(data))
@@ -329,6 +330,20 @@ class RestoreSchemaTests(PgTdeFixture):
         self.assertEqual(EXIT_RESTORE_TRANSACTION_ROLLED_BACK, result.returncode, result.stderr)
         self.assertIn('relation "public.missing_seq" does not exist', result.stderr)
         self.assertEqual("2", self.sql(AUDIT_COUNT_SQL))
+        self.assert_live_key_preserved()
+
+    def test_statement_statistics_extension_stays_live_through_a_restore(self):
+        # V17 installs pg_stat_statements in public. The catalog gate classifies its members as live,
+        # dumps leave it out, and the restore keeps the live extension.
+        self.sql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;")
+        self.addCleanup(self.sql, "DROP EXTENSION IF EXISTS pg_stat_statements;")
+        path = self.dump("statement-statistics.sql.gz", *DUMP_EXCLUDE_OPTIONS)
+        self.assertNotIn(b"pg_stat_statements", gzip.decompress(path.read_bytes()))
+        result = self.restore(path)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("public", self.sql(
+            "SELECT extnamespace::regnamespace FROM pg_extension WHERE extname = 'pg_stat_statements';"))
+        self.assertEqual("backup-row", self.sql(AUDIT_ROWS_SQL))
         self.assert_live_key_preserved()
 
     def test_unknown_live_schema_is_rejected_before_mutation(self):
@@ -493,6 +508,8 @@ class FreshVolumeRestoreTests(PgTdeFixture):
         self.sql("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public; "
                  "CREATE FUNCTION public.fixture_block_token(value text) RETURNS text LANGUAGE plpgsql AS "
                  "$$BEGIN RETURN encode(public.hmac(value, 'fixture', 'sha256'), 'hex'); END$$;")
+        # V17 installs pg_stat_statements; the dump leaves it out and the fresh volume lacks it too.
+        self.sql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;")
         path = self.dump("fresh-volumes.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         self.docker("rm", "-fv", self.container)
         self.start_database(initialize_tde=False)
@@ -509,6 +526,14 @@ class FreshVolumeRestoreTests(PgTdeFixture):
         self.assertEqual("t", self.sql("SELECT pg_tde_is_encrypted('public.audit'::regclass);"))
         self.assertEqual("", self.sql("SELECT to_regnamespace('chronicle_restore_continuity');"))
         self.assertEqual(64, len(self.sql("SELECT public.fixture_block_token('participant');")))
+        # Restore created it in public, and, as V17 does, kept its reset from the runtime roles that
+        # the public schema's default privileges (docker/init-db-roles.sql) give every new function.
+        self.assertEqual("public", self.sql(
+            "SELECT extnamespace::regnamespace FROM pg_extension WHERE extname = 'pg_stat_statements';"))
+        self.assertEqual("f|f", self.sql(
+            "SELECT has_function_privilege('chronicle_app', 'public.pg_stat_statements_reset(oid, oid, bigint, boolean)', "
+            "'EXECUTE')::text::char || '|' || has_function_privilege('chronicle_admin', "
+            "'public.pg_stat_statements_reset(oid, oid, bigint, boolean)', 'EXECUTE')::text::char;"))
 
 
 class RotationBackupTests(unittest.TestCase):

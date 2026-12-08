@@ -2,6 +2,10 @@
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=docker/restore-privileges.sh
+source "$script_dir/../restore-privileges.sh"
+# shellcheck source=docker/hetzner/restore-database.sh
+source "$script_dir/restore-database.sh"
 bundle=${1:?usage: restore-drill.sh BACKUP_BUNDLE}
 bundle=$(realpath "$bundle")
 secrets_dir=${CHRONICLE_SECRETS_DIR:?Set CHRONICLE_SECRETS_DIR}
@@ -95,33 +99,33 @@ if [[ "$((actual_pg_major / 10000))" != "$expected_pg_major" ]]; then
   exit 1
 fi
 
-podman exec -i "$container" sh -euc '
-  export PGPASSWORD="$(cat /run/secrets/postgres_password)"
-  exec pg_restore -h 127.0.0.1 -U chronicle -d chronicle \
-    --exit-on-error --no-owner --no-privileges
-' < "$bundle/chronicle.dump"
+# docker/restore-privileges.sh runs in the drill container as chronicle over TCP, and reads the
+# bundle's dump from stdin. The database is restored as restore-logical.sh restores it
+# (docker/hetzner/restore-database.sh): every role the dump's privileges name must exist, then
+# init-db-roles.sql, the backup's privileges and data, the move to tde_heap, and after all of them
+# the result must be the backup's and the runtime roles' privileges right.
+log_ok() { printf 'OK %s\n' "$*"; }
+log_err() { printf 'ERROR %s\n' "$*" >&2; }
+privilege_exec() {
+  local stdin=()
+  if [[ "${1:-}" == -i ]]; then
+    stdin=(-i)
+    shift
+  fi
+  podman exec ${stdin[@]+"${stdin[@]}"} "$container" sh -euc '
+    export PGPASSWORD="$(cat /run/secrets/postgres_password)" PGHOST=127.0.0.1 PGUSER=chronicle
+    exec "$@"
+  ' privilege-exec "$@"
+}
+backup_privilege_sql() {
+  privilege_exec -i pg_restore --create --schema-only -f - <"$bundle/chronicle.dump"
+}
+load_backup_privilege_statements
+verify_backup_privilege_roles
+restore_bundle_database Drill chronicle "$bundle/chronicle.dump"
 
-actual=$(podman exec -i "$container" sh -euc '
-  export PGPASSWORD="$(cat /run/secrets/postgres_password)"
-  psql -h 127.0.0.1 -U chronicle -d chronicle -X -v ON_ERROR_STOP=1 \
-    -f /docker-entrypoint-initdb.d/10-init-db-roles.sql >/dev/null
-  exec psql -h 127.0.0.1 -U chronicle -d chronicle -X -q -v ON_ERROR_STOP=1 -At
-' <<'SQL'
-DO $$
-DECLARE item record;
-BEGIN
-  FOR item IN
-    SELECT format('%I.%I', n.nspname, c.relname) AS relation_name
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    JOIN pg_am a ON a.oid = c.relam
-    WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.amname <> 'tde_heap'
-  LOOP
-    EXECUTE format('ALTER TABLE %s SET ACCESS METHOD tde_heap', item.relation_name);
-  END LOOP;
-END
-$$;
-
+# Read only from here: the oracle's counts and the TDE key.
+actual=$(privilege_sql chronicle <<'SQL'
 SELECT jsonb_build_object(
   'public_regular_tables', (
     SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -145,7 +149,7 @@ SELECT jsonb_build_object(
 SELECT pg_tde_verify_key();
 SQL
 )
-actual=$(head -n 1 <<<"$actual")
+actual=$(sed -n 1p <<<"$actual")
 expected=$(<"$bundle/oracle.json")
 jq -e -n --argjson expected "$expected" --argjson actual "$actual" '
   [

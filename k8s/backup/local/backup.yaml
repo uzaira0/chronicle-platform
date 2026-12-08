@@ -53,7 +53,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: backup
-              image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+              image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/bash
@@ -208,7 +208,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: verify
-              image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+              image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/bash
@@ -301,7 +301,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: restore-drill
-              image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+              image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/bash
@@ -341,11 +341,20 @@ spec:
                   mountPath: /work
                 - name: tmp
                   mountPath: /tmp
+                # The deployment's first-start scripts: the drill's role inventory is
+                # 10-init-db-roles.sql's, not the backup's.
+                - name: postgres-init
+                  mountPath: /postgres-init
+                  readOnly: true
           volumes:
             - name: scripts
               configMap:
                 name: chronicle-local-backup-scripts
                 defaultMode: 0550
+            - name: postgres-init
+              configMap:
+                name: chronicle-postgres-init
+                defaultMode: 0440
             - name: backups
               persistentVolumeClaim:
                 claimName: chronicle-local-backups

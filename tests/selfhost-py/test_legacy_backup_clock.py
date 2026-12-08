@@ -57,7 +57,9 @@ class BackupClockTests(unittest.TestCase):
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def legacy_entrypoint(self, name, metrics):
-        shutil.copy2(ROOT / "docker/backup-format.sh", self.root)
+        # The drills source these beside themselves.
+        for helper in ("backup-format.sh", "restore-privileges.sh", "drill-privileges.sh"):
+            shutil.copy2(ROOT / "docker" / helper, self.root)
         script = self.root / name
         source = (ROOT / "docker" / name).read_text()
         script.write_text(source.replace("/opt/chronicle/backups", str(self.root))

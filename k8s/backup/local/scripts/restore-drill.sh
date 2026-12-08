@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 if [ -z "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]; then
   echo "FATAL: missing BACKUP_ENCRYPTION_PASSPHRASE" >&2
   exit 1
@@ -89,12 +91,23 @@ openssl enc -aes-256-cbc -d -salt -pbkdf2 -iter 600000 \
   -out /work/database.dump \
   -pass env:BACKUP_ENCRYPTION_PASSPHRASE
 
+# The database and role the backup was taken of (backup.sh's manifest): the drill cluster's
+# bootstrap superuser is that role, as the deployment's postgres is (POSTGRES_USER), and owns what
+# the restore creates.
+source_role="$(python3 -I -c '
+import json, sys
+role = json.load(open(sys.argv[1]))["database"]["user"]
+if not isinstance(role, str) or not role:
+    sys.exit(1)
+print(role)
+' manifest.json)" || { echo "FATAL: manifest names no database role" >&2; exit 1; }
+
 mkdir -p /work/pgdata /work/pgsocket /work/tde-keyring
-initdb -D /work/pgdata --auth-local=trust --auth-host=trust >/work/initdb.log
+initdb -D /work/pgdata -U "$source_role" --encoding=UTF8 --auth-local=trust --auth-host=reject >/work/initdb.log
 
 pg_ctl -D /work/pgdata \
   -l /work/postgres.log \
-  -o "-c listen_addresses='' -c unix_socket_directories=/work/pgsocket -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements" \
+  -o "-c listen_addresses='' -c unix_socket_directories=/work/pgsocket -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements -c default_table_access_method=tde_heap" \
   -w start
 
 cleanup() {
@@ -102,17 +115,57 @@ cleanup() {
 }
 trap cleanup EXIT
 
-createdb -h /work/pgsocket -U postgres chronicle_restore
-psql -h /work/pgsocket -U postgres -d chronicle_restore -v ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE chronicle LOGIN;
-SQL
+# docker/restore-privileges.sh and docker/drill-privileges.sh (their copies in this ConfigMap) run
+# here against the drill cluster, as the backup's role, and read the decrypted dump.
+log_ok() { printf 'OK %s\n' "$*"; }
+log_err() { printf 'FATAL: %s\n' "$*" >&2; }
+privilege_exec() {
+  [ "${1:-}" != -i ] || shift
+  PGHOST=/work/pgsocket PGUSER="$source_role" "$@"
+}
+backup_privilege_sql() {
+  privilege_exec pg_restore --create --schema-only -f - /work/database.dump
+}
+# shellcheck source=docker/restore-privileges.sh
+source "$script_dir/restore-privileges.sh"
+# shellcheck source=docker/drill-privileges.sh
+source "$script_dir/drill-privileges.sh"
 
+# The roles of the deployment the backup would be restored to, from its own first-start script
+# (the chronicle-postgres-init ConfigMap's 10-init-db-roles.sql, run here in the maintenance
+# database), not from the backup. Every role the backup's privileges name must be one of them:
+# checked before the drill database exists, as restore-chronicle.sh checks before it changes
+# anything; a missing grantee is refused by name.
+if ! privilege_exec psql -X -q -v ON_ERROR_STOP=1 -d postgres -f /postgres-init/10-init-db-roles.sql >/work/init-db-roles.log 2>&1; then
+  cat /work/init-db-roles.log >&2
+  echo "FATAL: the deployment's roles could not be created from /postgres-init/10-init-db-roles.sql" >&2
+  exit 1
+fi
+if ! load_backup_privilege_statements || ! verify_backup_privilege_roles || ! read_backup_source_database; then
+  echo "FATAL: the backup cannot be restored with its privileges; no drill database was created" >&2
+  exit 1
+fi
+
+createdb -h /work/pgsocket -U "$source_role" -O "$source_role" chronicle_restore
+
+# As restore-chronicle.sh restores (docker/restore-privileges.sh): the backup's extensions are
+# created under its default privileges, pg_tde with a principal key of the drill database's own for
+# the tde_heap tables, and the database holds no default privileges while pg_restore creates the
+# other objects; pg_restore keeps the dump's GRANTs and REVOKEs. Then the backup's database
+# privileges are taken onto chronicle_restore and its privileges, statement and effective
+# (pg_stat_statements_reset included), must be the backup's, and the runtime roles' needs and
+# denials must hold.
+if ! apply_backup_default_privileges chronicle_restore \
+  || ! set_drill_tde_key chronicle_restore /work/tde-keyring/drill.per \
+  || ! create_backup_extensions chronicle_restore || ! reset_target_privileges chronicle_restore; then
+  echo "FATAL: the drill database could not be prepared as a restore prepares its target" >&2
+  exit 1
+fi
 if ! pg_restore \
   -h /work/pgsocket \
-  -U postgres \
+  -U "$source_role" \
   -d chronicle_restore \
   --no-owner \
-  --no-acl \
   --exit-on-error \
   /work/database.dump \
   >/work/pg_restore.log 2>&1; then
@@ -120,9 +173,16 @@ if ! pg_restore \
   tail -120 /work/pg_restore.log >&2 || true
   exit 1
 fi
+if ! apply_backup_database_privileges chronicle_restore "${DRILL_SOURCE_DATABASE:-chronicle_restore}" \
+  || ! verify_restored_privileges_equal_backup chronicle_restore "${DRILL_SOURCE_DATABASE:-chronicle_restore}" \
+  || ! verify_effective_privileges chronicle_restore \
+  || ! verify_runtime_role_privileges Drill chronicle_restore; then
+  echo "FATAL: the restored database's privileges are not the backup's" >&2
+  exit 1
+fi
 
-table_count="$(psql -h /work/pgsocket -U postgres -d chronicle_restore -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema');")"
-extension_count="$(psql -h /work/pgsocket -U postgres -d chronicle_restore -tAc "SELECT count(*) FROM pg_extension WHERE extname IN ('pg_tde','pgaudit');")"
+table_count="$(psql -h /work/pgsocket -U "$source_role" -d chronicle_restore -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema');")"
+extension_count="$(psql -h /work/pgsocket -U "$source_role" -d chronicle_restore -tAc "SELECT count(*) FROM pg_extension WHERE extname IN ('pg_tde','pgaudit');")"
 
 if [ "${table_count}" -lt 1 ]; then
   echo "FATAL: restored database has no application tables" >&2
@@ -134,4 +194,4 @@ if [ "${extension_count}" -lt 2 ]; then
   exit 1
 fi
 
-echo "Chronicle Kubernetes restore drill passed: tables=${table_count}, extensions=${extension_count}, source=${latest_dir}"
+echo "Chronicle Kubernetes restore drill passed: tables=${table_count}, extensions=${extension_count}, privileges=the backup's, source=${latest_dir}"

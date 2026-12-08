@@ -20,6 +20,9 @@ configMapGenerator:
       - backup.sh=scripts/backup.sh
       - verify-latest.sh=scripts/verify-latest.sh
       - restore-drill.sh=scripts/restore-drill.sh
+      # Generated copies of docker/restore-privileges.sh and docker/drill-privileges.sh: python3 scripts/generate-k8s-restore-helpers.py
+      - restore-privileges.sh=scripts/restore-privileges.sh
+      - drill-privileges.sh=scripts/drill-privileges.sh
   - name: chronicle-local-backup-evidence
     literals:
       - profile=chronicle-k8s-local-backup-v1

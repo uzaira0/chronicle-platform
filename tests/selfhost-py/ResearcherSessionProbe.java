@@ -6,7 +6,6 @@ import com.openlattice.chronicle.authorization.JwtBlocklist;
 import com.openlattice.chronicle.storage.ResolvedStorage;
 import com.openlattice.chronicle.storage.StorageResolver;
 import com.zaxxer.hikari.HikariDataSource;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -32,7 +31,7 @@ class ResearcherSessionProbe {
             var storage = Mockito.mock(StorageResolver.class);
             Mockito.when(storage.getDefaultPlatformStorage()).thenReturn(new ResolvedStorage(PostgresFlavor.VANILLA, dataSource));
             // Production wiring (AuthenticationServicesPod) takes the default UTC clock.
-            var sessions = new JwtBlocklist(hazelcast, storage, Clock.systemUTC());
+            var sessions = new JwtBlocklist(hazelcast, storage);
             var issued = Instant.ofEpochSecond(request.issuedAtEpoch());
             var window = Duration.ofHours(1);
             var expiry = issued.plus(window);

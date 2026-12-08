@@ -3,6 +3,10 @@ set -euo pipefail
 
 # shellcheck source=docker/backup-format.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../docker/backup-format.sh"
+# shellcheck source=docker/restore-privileges.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../docker/restore-privileges.sh"
+# shellcheck source=docker/drill-privileges.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../docker/drill-privileges.sh"
 
 # ---------------------------------------------------------------------------
 # Backup & Disaster Recovery Tests for Chronicle
@@ -65,6 +69,29 @@ log()  { printf "${CYAN}[INFO]${RESET}  %s\n" "$*"; }
 pass() { ((PASS_COUNT++)) || true; printf "${GREEN}[PASS]${RESET}  %s\n" "$*"; }
 fail() { ((FAIL_COUNT++)) || true; printf "${RED}[FAIL]${RESET}  %s\n" "$*"; }
 skip() { ((SKIP_COUNT++)) || true; printf "${YELLOW}[SKIP]${RESET}  %s\n" "$*"; }
+
+# docker/restore-privileges.sh and docker/drill-privileges.sh run in test 4's throwaway container
+# (DR_CONTAINER) over its local socket as DB_USER, and read the dump copied there.
+log_ok() { log "$*"; }
+log_err() { printf "${RED}[ERROR]${RESET} %s\n" "$*" >&2; }
+privilege_exec() {
+    local stdin=()
+    if [ "${1:-}" = -i ]; then
+        stdin=(-i)
+        shift
+    fi
+    docker exec ${stdin[@]+"${stdin[@]}"} -e PGUSER="$DB_USER" "$DR_CONTAINER" "$@"
+}
+backup_privilege_sql() {
+    privilege_exec pg_restore --create --schema-only -f - /tmp/restore.dump
+}
+# psql on the source database as DB_USER over TCP with the container's password, as
+# docker/backup-chronicle.sh connects (pg_hba-ssl.conf asks every connection for it).
+source_psql() { # <psql option...>
+    docker exec -i "$CONTAINER" sh -euc \
+        'export PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is unavailable}"; exec "$@"' \
+        chronicle-postgres-command psql -X -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" "$@"
+}
 warn() { ((WARN_COUNT++)) || true; printf "${YELLOW}[WARN]${RESET}  %s\n" "$*"; }
 
 section() {
@@ -266,26 +293,44 @@ else
     else
         DR_CONTAINER="chronicle-dr-test-$$"
         TEMP_RESOURCES+=("container:$DR_CONTAINER")
-        DR_PORT=45432
 
         log "Starting temporary PostgreSQL container: $DR_CONTAINER"
 
         # Detect the postgres image used by the source container
         PG_IMAGE=$(docker inspect "$CONTAINER" --format='{{.Config.Image}}' 2>/dev/null || echo "postgres:18")
 
+        # A cluster initialized as the deployment's postgres service initializes one
+        # (docker-compose.traefik.yml): its roles are the ones init-db-roles.sql creates, not the
+        # backup's, so a backup granting to any other role is refused here as a restore onto a
+        # rebuilt host refuses it; pg_tde, pgaudit and pg_stat_statements preloaded, tde_heap the
+        # default access method, the file key provider's principal key on the database and pgaudit
+        # created (init-audit-immutability.sh).
+        DR_APP_PASSWORD=$(openssl rand -hex 24)
         docker run -d \
             --name "$DR_CONTAINER" \
+            --network none \
             -e POSTGRES_USER="$DB_USER" \
             -e POSTGRES_PASSWORD="dr-test-password" \
+            -e POSTGRES_APP_PASSWORD="$DR_APP_PASSWORD" \
             -e POSTGRES_DB="$DB_NAME" \
-            -p "${DR_PORT}:5432" \
-            "$PG_IMAGE" >/dev/null 2>&1
+            -e POSTGRES_INITDB_ARGS=--encoding=UTF8 \
+            -e ENABLE_PG_TDE=1 \
+            -e PG_TDE_KEY_PROVIDER=file \
+            -v "$PROJECT_ROOT/docker/init-db-roles.sql:/docker-entrypoint-initdb.d/10-init-db-roles.sql:ro" \
+            -v "$PROJECT_ROOT/docker/hetzner/postgres/set-app-role-password.sh:/docker-entrypoint-initdb.d/15-set-app-role-password.sh:ro" \
+            -v "$PROJECT_ROOT/selfhost/database-app-role.sql:/etc/chronicle/database-app-role.sql:ro" \
+            -v "$PROJECT_ROOT/docker/init-db-encryption.sh:/docker-entrypoint-initdb.d/20-init-db-encryption.sh:ro" \
+            -v "$PROJECT_ROOT/docker/init-audit-immutability.sh:/docker-entrypoint-initdb.d/30-init-audit-immutability.sh:ro" \
+            "$PG_IMAGE" postgres -c password_encryption=scram-sha-256 \
+            -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements \
+            -c default_table_access_method=tde_heap >/dev/null 2>&1
 
-        # Wait for the temporary container to be ready
+        # Wait for the temporary container to be ready: over TCP, which the entrypoint's
+        # temporary server running the initialization scripts does not listen on.
         log "Waiting for temporary container to accept connections..."
         READY=false
-        for _ in {1..30}; do
-            if docker exec "$DR_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+        for _ in {1..90}; do
+            if docker exec "$DR_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
                 READY=true
                 break
             fi
@@ -307,18 +352,59 @@ else
                 docker cp "$RESTORE_TMP" "${DR_CONTAINER}:/tmp/restore.dump" 2>/dev/null
                 docker exec -u root "$DR_CONTAINER" chmod 644 /tmp/restore.dump 2>/dev/null
 
-                if docker exec "$DR_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" \
-                    --no-owner --no-privileges --clean --if-exists \
-                    /tmp/restore.dump >/dev/null 2>&1; then
+                # The dump is restored with its privileges, as restore-chronicle.sh restores it
+                # (docker/restore-privileges.sh): every role they name must be one this cluster
+                # has, checked before anything is loaded, and no role is created for the backup;
+                # the privileges init-db-roles.sql left are reset, the backup's extensions created
+                # under its default privileges, the dump loaded, its database privileges applied.
+                # The result must be the backup's privilege statements, each relevant role's
+                # effective privileges must be what the restored ACLs grant it
+                # (docker/drill-privileges.sh) and what it holds on the source database, and the
+                # runtime role's needs and denials (docker/restore-privileges.sh) must hold.
+                DR_LOADED=false
+                if ! load_backup_privilege_statements; then
+                    fail "Test 4a: the backup's privileges could not be read"
+                elif ! verify_backup_privilege_roles; then
+                    fail "Test 4a: the backup grants to a role a rebuilt deployment (init-db-roles.sql) does not have: a restore refuses it, and nothing was loaded"
+                elif ! reset_target_privileges "$DB_NAME" || ! apply_backup_default_privileges "$DB_NAME" \
+                    || ! create_backup_extensions "$DB_NAME" || ! reset_target_privileges "$DB_NAME"; then
+                    fail "Test 4a: the temporary database could not be prepared as a restore prepares its target"
+                elif DR_RESTORE_OUTPUT=$(docker exec "$DR_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" \
+                    --no-owner --exit-on-error \
+                    /tmp/restore.dump 2>&1); then
+                    DR_LOADED=true
                     pass "Test 4a: Backup restored successfully to temporary container"
                 else
-                    # pg_restore may return non-zero for warnings; check if tables exist
-                    TABLE_COUNT=$(docker exec "$DR_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -A \
-                        -c "SELECT COUNT(*) FROM pg_class WHERE relkind='r' AND relnamespace=(SELECT oid FROM pg_namespace WHERE nspname='public');" 2>/dev/null || echo "0")
-                    if [ "$TABLE_COUNT" -gt 0 ]; then
-                        pass "Test 4a: Backup restored with warnings ($TABLE_COUNT tables created)"
+                    fail "Test 4a: Backup restore failed: $(printf '%s' "$DR_RESTORE_OUTPUT" | tail -n 3 | tr '\n' ' ')"
+                fi
+                if [ "$DR_LOADED" = true ]; then
+                    if apply_backup_database_privileges "$DB_NAME" && verify_restored_privileges_equal_backup "$DB_NAME"; then
+                        pass "Test 4a: the restored database has the backup's privileges"
                     else
-                        fail "Test 4a: Backup restore failed -- no tables created"
+                        fail "Test 4a: the restored database's privileges are not the backup's"
+                    fi
+                    if verify_effective_privileges "$DB_NAME"; then
+                        pass "Test 4a: each role's effective privileges on the restored database are what the backup's ACLs grant"
+                    else
+                        fail "Test 4a: a role's effective privileges on the restored database are not what the backup's ACLs grant"
+                    fi
+                    if DR_ROLES=$(drill_relevant_roles) \
+                        && DR_SOURCE_HELD=$(source_psql -v ON_ERROR_STOP=1 -qAt -v roles="$DR_ROLES" \
+                            <<<"$DRILL_EFFECTIVE_PRIVILEGES_SQL" | grep '^held|') \
+                        && DR_RESTORED_HELD=$(privilege_sql "$DB_NAME" -v roles="$DR_ROLES" <<<"$DRILL_EFFECTIVE_PRIVILEGES_SQL" | grep '^held|'); then
+                        if [ "$DR_SOURCE_HELD" = "$DR_RESTORED_HELD" ]; then
+                            DR_RESET=$(grep 'pg_stat_statements_reset(' <<<"$DR_SOURCE_HELD" | cut -d'|' -f2 | tr '\n' ' ' | sed 's/ $//' || true)
+                            pass "Test 4a: each role's effective privileges on the restored database are the source's ($(wc -l <<<"$DR_SOURCE_HELD" | tr -d ' ') privileges held; EXECUTE on pg_stat_statements_reset: ${DR_RESET:-none of them})"
+                        else
+                            fail "Test 4a: effective privileges differ from the source's: $(diff <(printf '%s\n' "$DR_SOURCE_HELD") <(printf '%s\n' "$DR_RESTORED_HELD") | sed -n 's/^</source only:/p; s/^>/restored only:/p' | sed -n '1,20p' | tr '\n' ' ')"
+                        fi
+                    else
+                        fail "Test 4a: the effective privileges of the source and restored databases could not be read"
+                    fi
+                    if verify_runtime_role_privileges "Test 4a" "$DB_NAME"; then
+                        pass "Test 4a: the runtime roles' needs and denials hold on the restored database"
+                    else
+                        fail "Test 4a: the runtime roles' needs or denials do not hold on the restored database"
                     fi
                 fi
 
@@ -329,7 +415,9 @@ else
                 TABLES=$(docker exec "$DR_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -A \
                     -c "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;" 2>/dev/null || echo "")
 
-                if [ -z "$TABLES" ]; then
+                if [ "$DR_LOADED" != true ]; then
+                    skip "Test 4b: nothing was restored to compare"
+                elif [ -z "$TABLES" ]; then
                     fail "Test 4b: No tables found in restored database"
                 else
                     MISMATCH=0
@@ -337,8 +425,8 @@ else
                     while IFS= read -r table; do
                         [ -z "$table" ] && continue
 
-                        SOURCE_COUNT=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -A \
-                            -c "SELECT COUNT(*) FROM \"$table\";" 2>/dev/null || echo "error")
+                        SOURCE_COUNT=$(source_psql -t -A \
+                            -c "SELECT COUNT(*) FROM \"$table\";" </dev/null 2>/dev/null || echo "error")
                         RESTORED_COUNT=$(docker exec "$DR_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -A \
                             -c "SELECT COUNT(*) FROM \"$table\";" 2>/dev/null || echo "error")
 

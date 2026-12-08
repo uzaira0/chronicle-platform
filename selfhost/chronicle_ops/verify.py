@@ -54,19 +54,47 @@ DATABASE_PRIVILEGES_UNAVAILABLE = 2
 DATABASE_PRIVILEGES_RECOVERY = "Recover a reviewed backup that preserves ACLs"
 DATABASE_PRIVILEGES_RETRY = "Restore database connectivity and rerun doctor"
 
+# Every revoke of docker/init-db-roles.sql, as (kind, object, role, privileges it must not hold,
+# whether the object must exist) rows; tests/quality/test_runtime_role_revokes.py fails when a row
+# is missing or one is not revoked there. The audit, audit-buffer, outbox and restore-receipt rows
+# fail on a missing table, as they always did; the others check a table or function only when the
+# schema has it.
 DATABASE_PRIVILEGES_SQL = """
 SELECT NOT EXISTS (
     SELECT 1 FROM (VALUES
-        ('chronicle_app', 'audit', 'SELECT,UPDATE,DELETE,TRUNCATE'),
-        ('chronicle_app', 'audit_buffer', 'SELECT,UPDATE,DELETE,TRUNCATE'),
-        ('chronicle_admin', 'audit', 'UPDATE,DELETE,TRUNCATE'),
-        ('chronicle_admin', 'audit_buffer', 'UPDATE,DELETE,TRUNCATE'),
-        ('chronicle_app', 'data_deletion_audit_outbox', 'DELETE,TRUNCATE'),
-        ('chronicle_app', 'restore_continuity_reconciliations', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'),
-        ('chronicle_admin', 'restore_continuity_reconciliations', 'INSERT,UPDATE,DELETE,TRUNCATE')
-    ) AS forbidden(role_name, table_name, privileges)
-    WHERE to_regclass('public.' || table_name) IS NULL
-       OR has_table_privilege(role_name, to_regclass('public.' || table_name), privileges)
+        ('schema', 'public', 'public', 'CREATE', false),
+        ('schema', 'public', 'chronicle_app', 'CREATE', false),
+        ('schema', 'public', 'chronicle_admin', 'CREATE', false),
+        ('table', 'chronicle_participant_token_key', 'public', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'chronicle_participant_token_key', 'chronicle_app', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'chronicle_participant_token_key', 'chronicle_admin', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'audit_logs', 'chronicle_app', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'audit_logs', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'audit', 'chronicle_app', 'SELECT,UPDATE,DELETE,TRUNCATE', true),
+        ('table', 'audit', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', true),
+        ('table', 'audit_buffer', 'chronicle_app', 'SELECT,UPDATE,DELETE,TRUNCATE', true),
+        ('table', 'audit_buffer', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', true),
+        ('table', 'study_settings_audit', 'chronicle_app', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'study_settings_audit', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'participant_collection_acknowledgment', 'chronicle_app', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'participant_collection_acknowledgment', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'mobile_withdrawal_requests', 'chronicle_app', 'UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'mobile_withdrawal_requests', 'chronicle_admin', 'INSERT,UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'data_deletion_audit_outbox', 'chronicle_app', 'DELETE,TRUNCATE', true),
+        ('table', 'data_collection_settings_revisions', 'chronicle_app', 'INSERT,UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'data_collection_settings_revisions', 'chronicle_admin', 'INSERT,UPDATE,DELETE,TRUNCATE', false),
+        ('table', 'restore_continuity_reconciliations', 'chronicle_app', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', true),
+        ('table', 'restore_continuity_reconciliations', 'chronicle_admin', 'INSERT,UPDATE,DELETE,TRUNCATE', true),
+        ('function', 'record_data_collection_settings_revision()', 'chronicle_app', 'EXECUTE', false),
+        ('function', 'record_data_collection_settings_revision()', 'chronicle_admin', 'EXECUTE', false)
+    ) AS forbidden(kind, object_name, role_name, privileges, required)
+    WHERE CASE kind
+        WHEN 'schema' THEN has_schema_privilege(role_name, object_name, privileges)
+        WHEN 'table' THEN CASE WHEN to_regclass('public.' || object_name) IS NULL THEN required
+                               ELSE has_table_privilege(role_name, to_regclass('public.' || object_name), privileges) END
+        WHEN 'function' THEN CASE WHEN to_regprocedure('public.' || object_name) IS NULL THEN required
+                                  ELSE has_function_privilege(role_name, to_regprocedure('public.' || object_name), privileges) END
+    END
 ) AND NOT EXISTS (
     SELECT 1 FROM (VALUES
         ('chronicle_app', 'studies', 'SELECT'),

@@ -15,8 +15,9 @@ the live copies: the key record describes this host's keyring, not the backup's 
 A dump that still contains the key record restores; its copy is discarded inside the restore
 transaction. `chronicle_ops/dump.py` owns the restore policy: application objects in
 `public` come from the dump; continuity, key-generation evidence and installed `pg_tde`,
-`pgcrypto` and `plpgsql` extension members stay live and are excluded from dumps. Restore
-creates `pgcrypto` before replay when the database lacks it (a fresh volume), and the backup
+`pgcrypto`, `pg_stat_statements` and `plpgsql` extension members stay live and are excluded from
+dumps. Restore creates each of `pgcrypto` and `pg_stat_statements` before replay when the database
+lacks it (a fresh volume), and keeps `pg_stat_statements_reset` from the runtime roles as V17 does; the backup
 self-check restores into scratch the same way, so a dump that needs a missing extension fails
 there. Role definitions stay live; dump object ownership
 is normalized to the restore user by `--no-owner`, while ACLs are restored.
@@ -510,5 +511,6 @@ Use the automatic database check and the periodic recovery exercise together.
   [Recovery plan and exercise record](#recovery-plan-and-exercise-record), on an isolated
   host at the frequency the plan sets.
 
-Do not replay a dump by hand into another PostgreSQL. Dumps leave out `pgcrypto` and
-`pg_tde`, so such a replay can miss tables and functions even when its row counts match.
+Do not replay a dump by hand into another PostgreSQL. Dumps leave out `pgcrypto`,
+`pg_stat_statements` and `pg_tde`, so such a replay can miss tables and functions even when its row
+counts match.

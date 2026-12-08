@@ -7,10 +7,16 @@
 #
 # This script:
 #   1. Decrypts the backup using the backup encryption key
-#   2. Restores to a temporary test database (chronicle_drill_test)
-#   3. Runs validation (table count, row counts on key tables)
-#   4. Drops the test database
-#   5. Reports pass/fail
+#   2. Checks every role the backup's privileges name exists in this cluster, before anything is
+#      created: a missing grantee is refused by name, as restore-chronicle.sh refuses it
+#   3. Restores to a temporary test database of its own (chronicle_drill_<random>, created
+#      exclusively, as its staged dump and keyring are) as restore-chronicle.sh
+#      restores (docker/restore-privileges.sh), with the backup's database privileges remapped onto
+#      it, and checks its privileges, statement and effective, are the backup's
+#      (docker/drill-privileges.sh)
+#   4. Runs validation (table count, row counts on key tables)
+#   5. Drops the test database and its work directory, and nothing it did not create
+#   6. Reports pass/fail
 #
 # Schedule quarterly: 0 4 1 */3 * /opt/chronicle/docker/restore-drill.sh <latest-backup>
 
@@ -18,11 +24,16 @@ set -euo pipefail
 
 # shellcheck source=docker/backup-format.sh
 source "$(dirname "${BASH_SOURCE[0]}")/backup-format.sh"
+# shellcheck source=docker/restore-privileges.sh
+source "$(dirname "${BASH_SOURCE[0]}")/restore-privileges.sh"
+# shellcheck source=docker/drill-privileges.sh
+source "$(dirname "${BASH_SOURCE[0]}")/drill-privileges.sh"
 
 DEFAULT_KEY="/etc/chronicle/backup-encryption-key"
 CONTAINER="chronicle-postgres"
 DB_USER="chronicle"
-DRILL_DB="chronicle_drill_test"
+# This run's drill database (DRILL_DB) and its work directory in the PostgreSQL container
+# (DRILL_DUMP, DRILL_KEYRING) are created by docker/drill-privileges.sh under names of their own.
 
 # Colors
 RED='\033[0;31m'
@@ -48,15 +59,28 @@ sha256() {
     sha256sum "$1" | awk '{print $1}'
 }
 
+# Commands in the PostgreSQL container go through docker/drill-privileges.sh's postgres_exec (as
+# DB_USER, with the container's password); docker/restore-privileges.sh and
+# docker/drill-privileges.sh run there too, and read the dump staged at DRILL_DUMP.
+privilege_exec() { postgres_exec "$@"; }
+backup_privilege_sql() {
+    postgres_exec pg_restore --create --schema-only -f - "$DRILL_DUMP"
+}
+drill_sql() { # <database> <sql>
+    postgres_exec psql -X -v ON_ERROR_STOP=1 -d "$1" -t -A -c "$2"
+}
+
 # ── Cleanup on exit ──────────────────────────────────────────────────────────
+# Only what this run created: release_drill_resources removes nothing before stage_drill_dump and
+# create_drill_database have created this run's own work directory and database.
 TEMP_FILES=()
 cleanup() {
+    local status=$?
     log "Cleaning up..."
-    # Drop drill database if it exists
-    docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -c \
-        "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>/dev/null || true
+    release_drill_resources || status=1
     # Remove temp files
     rm -f "${TEMP_FILES[@]}" 2>/dev/null || true
+    exit "$status"
 }
 trap cleanup EXIT
 
@@ -100,7 +124,7 @@ echo -e "==========================================${NC}"
 echo ""
 echo "  Backup:    $(basename "$BACKUP_DIR")"
 echo "  Key:       $KEY_FILE"
-echo "  Drill DB:  $DRILL_DB"
+echo "  Drill DB:  chronicle_drill_<random>, this run's own"
 echo "  Date:      $(date -Iseconds)"
 echo ""
 
@@ -148,44 +172,68 @@ else
     exit 1
 fi
 
-# ── Step 3: Restore to temporary database ────────────────────────────────────
-log_step 3 "Restore to temporary database '${DRILL_DB}'"
+# ── Step 3: Roles, then restore to temporary database ────────────────────────
+log_step 3 "Restore to a temporary database of this run's own"
 
-# Drop drill DB if it somehow exists
-docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -c \
-    "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>/dev/null || true
-
-# Create drill database
-docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -c \
-    "CREATE DATABASE ${DRILL_DB} OWNER ${DB_USER};" 2>&1
-
-# Copy dump into container and restore
-docker cp "$DUMP_TMP" "${CONTAINER}:/tmp/drill-restore.dump"
-docker exec -u root "$CONTAINER" chmod 644 /tmp/drill-restore.dump
-
-# --exit-on-error: without it pg_restore reports errors and still exits 0, so a half-restored
-# archive used to reach the PASS report. Its status is the drill's primary signal.
-RESTORE_STATUS=0
-RESTORE_OUTPUT=$(docker exec "$CONTAINER" pg_restore \
-    --exit-on-error \
-    -U "$DB_USER" -d "$DRILL_DB" --no-owner --no-acl \
-    /tmp/drill-restore.dump 2>&1) || RESTORE_STATUS=$?
-
-docker exec -u root "$CONTAINER" rm -f /tmp/drill-restore.dump
+if ! stage_drill_dump "$DUMP_TMP"; then
+    exit 1
+fi
 rm -f "$DUMP_TMP"
 
+# Roles are cluster-wide and not part of the dump: every role the backup's privileges name must
+# exist in this cluster, checked before the drill database exists, as restore-chronicle.sh checks
+# them before it changes anything. The backup's own database privileges name the database it was
+# taken of; they are taken onto the drill database.
+if ! load_backup_privilege_statements || ! verify_backup_privilege_roles \
+    || ! read_backup_source_database; then
+    log_err "The backup cannot be restored with its privileges; no drill database was created"
+    exit 1
+fi
+
+# A database of this run's own: no existing database is dropped or reused.
+if ! create_drill_database "$DB_USER"; then
+    exit 1
+fi
+
+# As restore-chronicle.sh restores (docker/restore-privileges.sh): the backup's extensions are
+# created under its default privileges, pg_tde with a principal key of the drill database's own
+# for the tde_heap tables, and the database holds no default privileges while pg_restore creates
+# the other objects. --exit-on-error: without it pg_restore reports errors and still exits 0, so a
+# half-restored archive used to reach the PASS report. Its status is the drill's primary signal.
+if ! apply_backup_default_privileges "$DRILL_DB" \
+    || ! set_drill_tde_key "$DRILL_DB" "$DRILL_KEYRING" \
+    || ! create_backup_extensions "$DRILL_DB" || ! reset_target_privileges "$DRILL_DB"; then
+    log_err "The drill database could not be prepared as a restore prepares its target"
+    exit 1
+fi
+RESTORE_STATUS=0
+RESTORE_OUTPUT=$(postgres_exec pg_restore \
+    --exit-on-error \
+    -d "$DRILL_DB" --no-owner \
+    "$DRILL_DUMP" 2>&1) || RESTORE_STATUS=$?
+
 if [ "$RESTORE_STATUS" -ne 0 ]; then
-    log_err "pg_restore failed (exit ${RESTORE_STATUS}) — the backup is not restorable"
+    log_err "pg_restore failed (exit ${RESTORE_STATUS}; it stops at the first error) — the backup is not restorable"
     printf '%s\n' "$RESTORE_OUTPUT" >&2
     exit 1
 fi
 log_ok "Database restore completed"
 
+# The drill database's privileges are the backup's: its database privileges as remapped, every
+# privilege statement pg_dump writes for it, what each relevant role can actually do on it
+# (pg_stat_statements_reset included), and what the runtime role needs and must not have.
+if ! apply_backup_database_privileges "$DRILL_DB" "${DRILL_SOURCE_DATABASE:-$DRILL_DB}" \
+    || ! verify_restored_privileges_equal_backup "$DRILL_DB" "${DRILL_SOURCE_DATABASE:-$DRILL_DB}" \
+    || ! verify_effective_privileges "$DRILL_DB" || ! verify_runtime_role_privileges Drill "$DRILL_DB"; then
+    log_err "The restored database's privileges are not the backup's — the backup does not restore as it was taken"
+    exit 1
+fi
+
 # ── Step 4: Validate restored data ──────────────────────────────────────────
 log_step 4 "Validate restored data"
 
 # Table count
-TABLE_COUNT=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DRILL_DB" -t -A -c \
+TABLE_COUNT=$(drill_sql "$DRILL_DB" \
     "SELECT COUNT(*) FROM pg_class WHERE relkind='r' AND relnamespace=(SELECT oid FROM pg_namespace WHERE nspname='public');")
 
 if [ "$TABLE_COUNT" -gt 0 ]; then
@@ -211,10 +259,10 @@ printf "  %-35s %s\n" "TABLE" "ROW COUNT"
 printf "  %-35s %s\n" "-----" "---------"
 
 for TABLE in "${KEY_TABLES[@]}"; do
-    EXISTS=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DRILL_DB" -t -A -c \
+    EXISTS=$(drill_sql "$DRILL_DB" \
         "SELECT EXISTS(SELECT 1 FROM pg_class WHERE relname='${TABLE}' AND relnamespace=(SELECT oid FROM pg_namespace WHERE nspname='public'));")
     if [ "$EXISTS" = "t" ]; then
-        ROW_COUNT=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DRILL_DB" -t -A -c \
+        ROW_COUNT=$(drill_sql "$DRILL_DB" \
             "SELECT COUNT(*) FROM ${TABLE};" 2>/dev/null || echo "ERROR")
         printf "  %-35s %s\n" "$TABLE" "$ROW_COUNT"
         if [ "$ROW_COUNT" = "ERROR" ]; then
@@ -272,9 +320,14 @@ fi
 # ── Step 6: Drop drill database (cleanup runs via trap, but be explicit) ─────
 log_step 6 "Cleanup"
 
-docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -c \
-    "DROP DATABASE IF EXISTS ${DRILL_DB};" 2>&1
-log_ok "Drill database '${DRILL_DB}' dropped"
+# In a condition: under errexit a failed cleanup (a database that cannot be dropped, kept with its
+# key) would otherwise end the drill here, before the result below records it as failed.
+DROPPED_DB=$DRILL_DB
+if ! release_drill_resources || [ -n "$DRILL_DB" ] || [ -n "$DRILL_WORKDIR" ]; then
+    ERRORS=$((ERRORS + 1))
+else
+    log_ok "Drill database '${DROPPED_DB}' and its work directory removed"
+fi
 
 # ── Report ────────────────────────────────────────────────────────────────────
 DRILL_END=$(date +%s)
