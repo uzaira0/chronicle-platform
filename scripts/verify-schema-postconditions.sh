@@ -10,59 +10,73 @@
 #   1. flyway_schema_history exists, has no failed entries, and no pending corpus files
 #   2. RLS enabled+forced on the security-critical tables
 #   2b. Runtime roles cannot mutate immutable withdrawal/revision evidence
-#   3. 32 RESTRICTIVE deletion-quarantine policies (current corpus)
+#   3. RESTRICTIVE deletion-quarantine policies: V1's 31, and from V11 the 7 on its iOS source tables
+#   (checks 3, 6 and 7 apply from the migration that establishes them, by the database's own
+#   ledger version; below it a check says so and is not a pass)
 #   4. Re-issued orphan tables exist (V55-V58: webhooks, orgs, refresh tokens)
 #   4b. Audit handoff/immutability triggers present (V54/V59)
 #   5. TDE coverage: every public table on tde_heap (excluding flyway_schema_history until
 #      migrate-tde.sh has run after the deploy)
+#   6. Every public foreign key has a usable leading-column index (V17)
+#   7. pg_stat_statements is installed (V17); query statistics and a representative plan recorded
 
 set -euo pipefail
 
-# Credentials come exclusively from the protected deployment env file below. Drop
-# any inherited copies before the first host helper or Docker client is launched.
+# The verifier runs psql inside the postgres container as that container's own POSTGRES_USER, on
+# its own POSTGRES_DB, with its own password (POSTGRES_PASSWORD or POSTGRES_PASSWORD_FILE): the
+# database deploy.sh reads the schema state of and the owner migration runs against. Nothing it
+# checks or authenticates with comes from an env file, so no password reaches this host's argv,
+# environment or output. Drop any inherited copies before the first host helper or Docker client.
 unset POSTGRES_PASSWORD PGPASSWORD FLYWAY_PASSWORD
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-ENV_FILE="${CHRONICLE_ENV_FILE:-${PROJECT_ROOT}/docker/.env}"
 MIGRATION_DIR="${PROJECT_ROOT}/chronicle-server/src/main/resources/db/migration"
 # Overridable for cutover rehearsals against a scratch container.
 PG_CONTAINER="${CHRONICLE_PG_CONTAINER:-chronicle-postgres}"
+# A deploy's verification (scripts/deploy.sh sets CHRONICLE_POSTCONDITIONS_FOR_DEPLOY=1) names the
+# postgres container of its Compose project by id and runs every check: the rehearsal overrides
+# (a default container name, CHRONICLE_SKIP_TDE_CHECK) cannot reach it.
+if [[ "${CHRONICLE_POSTCONDITIONS_FOR_DEPLOY:-0}" == 1 ]]; then
+  if [[ -z "${CHRONICLE_PG_CONTAINER:-}" ]]; then
+    echo "ERROR: a deploy verification needs the postgres container deploy.sh resolved (CHRONICLE_PG_CONTAINER). No schema checks were run." >&2
+    exit 1
+  fi
+  if [[ "${CHRONICLE_SKIP_TDE_CHECK:-0}" != 0 ]]; then
+    echo "ERROR: CHRONICLE_SKIP_TDE_CHECK is for rehearsals; a deploy verification runs the TDE check. No schema checks were run." >&2
+    exit 1
+  fi
+fi
+# The database the caller expects these checks to be about (deploy.sh passes the one it read from
+# the postgres service). When set, a container running any other database is refused.
+EXPECTED_DATABASE="${CHRONICLE_EXPECTED_DATABASE:-}"
 
-[[ -f "${ENV_FILE}" ]] || { echo "ERROR: env file not found: ${ENV_FILE}" >&2; exit 1; }
 [[ -d "${MIGRATION_DIR}" ]] || { echo "ERROR: migration dir not found: ${MIGRATION_DIR}" >&2; exit 1; }
-
-# `|| true`: under set -euo pipefail a missing key would otherwise kill the script at
-# the assignment, silently — before the explicit diagnostic below can fire.
-pg_env() { { grep -E "^$1=" "${ENV_FILE}" | sed -n 1p | cut -d= -f2-; } || true; }
-PGUSER="$(pg_env POSTGRES_USER)"
-PGPASSWORD="$(pg_env POSTGRES_PASSWORD)"
-PGDB="$(pg_env POSTGRES_DB)"
-[[ -n "${PGUSER}" && -n "${PGPASSWORD}" && -n "${PGDB}" ]] || {
-  echo "ERROR: POSTGRES_USER/POSTGRES_PASSWORD/POSTGRES_DB missing from ${ENV_FILE}" >&2; exit 1;
-}
 
 # PGOPTIONS disables parallel gather: parallel scans over pg_tde tables have
 # crashed this cluster before, and as an env option it leaves psql output clean.
 psql_scalar() {
   local query="$1"
-  {
-    printf '%s\n' "${PGPASSWORD}"
-    printf '%s\n' "${query}"
-  } | docker exec -i \
+  printf '%s\n' "${query}" | docker exec -i \
     -e PGOPTIONS="-c max_parallel_workers_per_gather=0" \
     "${PG_CONTAINER}" \
     /bin/bash -euc '
-      IFS= read -r PGPASSWORD
       IFS= read -r query
+      PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "${POSTGRES_PASSWORD_FILE:?}")}"
       export PGPASSWORD
-      exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$1" -d "$2" -Atc "$query"
-    ' chronicle-schema-verifier "${PGUSER}" "${PGDB}"
+      exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}" -Atc "$query"
+    '
 }
 
 FAILURES=0
+# The database's own schema version: the highest successful versioned migration in its ledger (set
+# by check 1; 0 when the ledger is missing, which check 1 fails).
+SCHEMA_VERSION=0
 fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
 ok()   { echo "  ok: $*"; }
+# A check whose invariant a later migration establishes than the database's ledger has reached:
+# deploy.sh also verifies an earlier deployment's database (recovery start, rollback, adoption).
+not_yet() { echo "  not applicable yet (not a pass): $*"; }
 
 # Connectivity first: without this, a down/restarting postgres container makes check 1
 # report "flyway_schema_history does not exist" — a schema-catastrophe message for what
@@ -72,6 +86,14 @@ if [[ "$(psql_scalar "SELECT 1" 2>/dev/null || true)" != "1" ]]; then
   echo "       container down, or credentials wrong. No schema checks were run." >&2
   exit 1
 fi
+
+DATABASE="$(psql_scalar "SELECT current_database()")"
+if [[ -n "${EXPECTED_DATABASE}" && "${DATABASE}" != "${EXPECTED_DATABASE}" ]]; then
+  echo "ERROR: container '${PG_CONTAINER}' runs database '${DATABASE}', not the expected '${EXPECTED_DATABASE}'." >&2
+  echo "       No schema checks were run." >&2
+  exit 1
+fi
+echo "Checking database ${DATABASE} in container ${PG_CONTAINER}"
 
 echo "== 1. Flyway ledger =="
 if [[ "$(psql_scalar "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL")" != "t" ]]; then
@@ -83,8 +105,15 @@ else
   # Pending check: every V<n> file at or below the corpus max must be applied or baselined-over.
   MAX_FILE_VERSION="$(ls "${MIGRATION_DIR}"/V*.sql | sed -E 's/.*V([0-9]+)__.*/\1/' | sort -n | tail -1)"
   MAX_DB_VERSION="$(psql_scalar "SELECT COALESCE(MAX(version::int), 0) FROM flyway_schema_history WHERE success AND version ~ '^[0-9]+$'")"
+  SCHEMA_VERSION="${MAX_DB_VERSION}"
   if [[ "${MAX_DB_VERSION}" -ge "${MAX_FILE_VERSION}" ]]; then
     ok "ledger at V${MAX_DB_VERSION} >= corpus V${MAX_FILE_VERSION}"
+  elif [[ "${CHRONICLE_POSTCONDITIONS_ALLOW_BEHIND:-0}" == 1 ]]; then
+    # deploy.sh before a recovery start, a rollback or an adoption: the database is on an earlier
+    # deployment's schema, behind the checkout's corpus (the release being deployed). The ledger is
+    # checked up to its own version below.
+    ok "ledger at V${MAX_DB_VERSION}, behind corpus V${MAX_FILE_VERSION} (an earlier deployment's schema)"
+    CORPUS_LIMIT="${MAX_DB_VERSION}"
   else
     fail "ledger at V${MAX_DB_VERSION} but corpus has V${MAX_FILE_VERSION} — pending migrations"
   fi
@@ -92,7 +121,8 @@ else
   # Gap check: MAX() alone misses a deleted/skipped ledger row below the max. Count the
   # corpus files above the baseline and require the same number of successful ledger rows.
   BASELINE_VERSION="$(psql_scalar "SELECT COALESCE(MAX(version::int), 0) FROM flyway_schema_history WHERE type = 'BASELINE' AND version ~ '^[0-9]+$'")"
-  FILES_ABOVE_BASELINE="$(ls "${MIGRATION_DIR}"/V*.sql | sed -E 's/.*V([0-9]+)__.*/\1/' | awk -v b="${BASELINE_VERSION}" '$1 > b' | wc -l)"
+  FILES_ABOVE_BASELINE="$(ls "${MIGRATION_DIR}"/V*.sql | sed -E 's/.*V([0-9]+)__.*/\1/' |
+    awk -v b="${BASELINE_VERSION}" -v limit="${CORPUS_LIMIT:-}" '$1 > b && (limit == "" || $1 <= limit)' | wc -l)"
   ROWS_ABOVE_BASELINE="$(psql_scalar "SELECT count(*) FROM flyway_schema_history WHERE success AND type = 'SQL' AND version ~ '^[0-9]+$' AND version::int > ${BASELINE_VERSION}")"
   if [[ "${ROWS_ABOVE_BASELINE}" -eq "${FILES_ABOVE_BASELINE}" ]]; then
     ok "no ledger gaps above baseline V${BASELINE_VERSION} (${ROWS_ABOVE_BASELINE} applied)"
@@ -150,10 +180,15 @@ RUNTIME_LEDGER_EXECUTE="$(psql_scalar "SELECT has_function_privilege('chronicle_
 [[ "${RUNTIME_LEDGER_EXECUTE}" == "f" ]] && ok "runtime roles cannot invoke the revision recorder" || fail "a runtime role can invoke the revision recorder"
 
 echo "== 3. Deletion quarantine policies =="
-# Keep the expected count in sync with FlywayMigrationCorpusTest.testDeletionLedgerAndParticipantAccess
-# (chronicle-server) — both assert the current registry size independently.
+# V1 creates 31; V11 adds one for each of the seven iOS source tables it creates (ios_screen_state_events,
+# ios_motion_activity, ios_pedometer, ios_battery, ios_network_path_events, ios_sound_classification,
+# ios_user_identification). A database migrated by the published 2026.12.7 (V11) has 38.
+QUARANTINE_POLICIES_V1=31
+QUARANTINE_POLICIES_V11=38
+if (( SCHEMA_VERSION >= 11 )); then EXPECTED_QP="${QUARANTINE_POLICIES_V11}"; else EXPECTED_QP="${QUARANTINE_POLICIES_V1}"; fi
 QP="$(psql_scalar "SELECT count(*) FROM pg_policies WHERE policyname LIKE 'deletion_quarantine_%' AND permissive='RESTRICTIVE'")"
-[[ "${QP}" == "32" ]] && ok "32 restrictive quarantine policies" || fail "expected 32 quarantine policies, found ${QP}"
+[[ "${QP}" == "${EXPECTED_QP}" ]] && ok "${EXPECTED_QP} restrictive quarantine policies at V${SCHEMA_VERSION}" ||
+  fail "expected ${EXPECTED_QP} quarantine policies at V${SCHEMA_VERSION}, found ${QP}"
 
 echo "== 4. Re-issued orphan tables (V55-V58) =="
 for t in webhook_registrations webhook_deliveries; do
@@ -181,14 +216,24 @@ FLYWAY_AM="$(psql_scalar "SELECT a.amname FROM pg_class c JOIN pg_am a ON c.rela
 fi
 
 echo "== 6. Foreign-key indexes =="
+# V17 indexes the foreign keys V1 declared without one.
 MISSING_FK_INDEXES="$(psql_scalar "SELECT COALESCE(string_agg(c.conrelid::regclass::text || '.' || c.conname, ', ' ORDER BY c.conrelid::regclass::text, c.conname), '') FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE c.contype='f' AND n.nspname='public' AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid=c.conrelid AND i.indisvalid AND i.indisready AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts >= cardinality(c.conkey) AND (i.indkey::smallint[])[0:cardinality(c.conkey)-1] @> c.conkey)")"
-[[ -z "$MISSING_FK_INDEXES" ]] && ok "all foreign keys have usable leading-column indexes" || fail "foreign keys without indexes: $MISSING_FK_INDEXES"
+if (( SCHEMA_VERSION < 17 )); then
+  not_yet "V17 indexes every foreign key; the database is at V${SCHEMA_VERSION}${MISSING_FK_INDEXES:+ (without one: $MISSING_FK_INDEXES)}"
+elif [[ -z "$MISSING_FK_INDEXES" ]]; then
+  ok "all foreign keys have usable leading-column indexes"
+else
+  fail "foreign keys without indexes: $MISSING_FK_INDEXES"
+fi
 
 echo "== 7. Query statistics and representative plans =="
 EVIDENCE_DIR="${CHRONICLE_SCHEMA_EVIDENCE_DIR:-${PROJECT_ROOT}/build/schema-evidence}"
 umask 077
 mkdir -p "$EVIDENCE_DIR"
-if [[ "$(psql_scalar "SELECT to_regclass('public.pg_stat_statements') IS NOT NULL")" == t ]]; then
+# V17 installs pg_stat_statements in the application database; the server preloads it.
+if (( SCHEMA_VERSION < 17 )); then
+  not_yet "V17 installs pg_stat_statements; the database is at V${SCHEMA_VERSION}"
+elif [[ "$(psql_scalar "SELECT to_regclass('public.pg_stat_statements') IS NOT NULL")" == t ]]; then
   psql_scalar "SELECT queryid, calls, round((total_exec_time / NULLIF(calls,0))::numeric,3) AS mean_ms, rows, shared_blks_hit, shared_blks_read FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) ORDER BY total_exec_time DESC LIMIT 20" >"$EVIDENCE_DIR/query-statistics.tsv"
   ok "normalized query fingerprints/statistics recorded without SQL text"
 else

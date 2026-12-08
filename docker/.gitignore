@@ -26,3 +26,6 @@ tls/*.pem
 
 # CrowdSec bouncer config (contains API key — generated at deploy time)
 traefik/dynamic/crowdsec-waf.yml
+
+# CA private keys a restore kept aside (restore-chronicle.sh CA_KEY_ARCHIVE)
+postgres-ssl-kept-keys/

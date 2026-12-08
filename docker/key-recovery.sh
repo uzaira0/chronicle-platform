@@ -197,7 +197,7 @@ if [ "$KEY_TYPE" = "tde" ] && [ "$WRITE_KEYRING" = true ]; then
     # Write the key hex to a temp file, copy into container keyring directory
     TMP_KEY=$(mktemp)
     echo -n "$RECOVERED_KEY" > "$TMP_KEY"
-    docker cp "$TMP_KEY" "${CONTAINER}:/var/lib/postgresql/tde-keyring/recovered-principal-key"
+    copy_into_container "$CONTAINER" "$TMP_KEY" /var/lib/postgresql/tde-keyring/recovered-principal-key root
     docker exec -u root "$CONTAINER" chown postgres:postgres /var/lib/postgresql/tde-keyring/recovered-principal-key
     docker exec -u root "$CONTAINER" chmod 600 /var/lib/postgresql/tde-keyring/recovered-principal-key
     rm -f "$TMP_KEY"

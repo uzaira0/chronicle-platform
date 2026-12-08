@@ -534,7 +534,7 @@ log "Backup: $BACKUP_DIR/.env.$TIMESTAMP"
 if ! $DRY_RUN; then
   log ""
   log "Post-rotation checklist:"
-  log "  1. Verify backend readiness:  curl -fsS http://localhost:40320/chronicle/internal/health/ready"
+  log "  1. Verify backend readiness:  docker inspect --format '{{.State.Health.Status}}' chronicle-backend   (healthy; the backend publishes no host port)"
   log "  2. Verify Traefik health:  docker exec edge-traefik traefik healthcheck"
   log "  3. Verify Grafana login:   open https://\$(grep DOMAIN $ENV_FILE | cut -d= -f2)/grafana"
   log "  4. Update the secret rotation log with today's date"

@@ -3,9 +3,9 @@
 # Automated, encrypted backups of database, TDE keyring, config/secrets, and audit logs.
 #
 # Usage:
-#   ./backup-chronicle.sh [--full|--verify|--list|--prune]
+#   ./backup-chronicle.sh [--full|--verify [bundle]|--list|--prune]
 #     --full    (default) Create a full encrypted backup
-#     --verify  Decrypt and validate the latest backup
+#     --verify  Decrypt and validate the latest backup, or the named bundle under the backup root
 #     --list    List all backup directories with retention tags
 #     --prune   Remove old backups per retention policy
 #
@@ -15,11 +15,20 @@
 #
 # Retention: 7 daily, 4 weekly (Sunday), 3 monthly (1st of month).
 # Pruning starts after --verify succeeds and keeps that recovery point until another passes.
+#
+# The deployment backed up: the database and role are the shell's POSTGRES_DB and POSTGRES_USER,
+# else the env file's (CHRONICLE_BACKUP_ENV_FILE, else docker/.env.production.local, else
+# docker/.env), else chronicle; with COMPOSE_PROJECT_NAME set, the postgres container must belong
+# to that Compose project. CHRONICLE_BACKUP_ROOT moves the bundles (default /opt/chronicle/backups).
 
 set -euo pipefail
 
 # shellcheck source=docker/backup-format.sh
 source "$(dirname "${BASH_SOURCE[0]}")/backup-format.sh"
+# The record of the extension members' privileges (extension_member_acls_copy_sql), one definition
+# with the restore that sets and checks them.
+# shellcheck source=docker/restore-privileges.sh
+source "$(dirname "${BASH_SOURCE[0]}")/restore-privileges.sh"
 
 # Cleanup temp files on exit (especially important for unencrypted dumps)
 TEMP_FILES=()
@@ -32,13 +41,13 @@ trap cleanup EXIT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-BACKUP_ROOT="/opt/chronicle/backups"
+BACKUP_ROOT="${CHRONICLE_BACKUP_ROOT:-/opt/chronicle/backups}"
 # Store encryption key OUTSIDE the backup directory.
 # Default location: /etc/chronicle/backup-encryption-key (root-only readable)
 KEY_FILE="${CHRONICLE_BACKUP_KEY:-/etc/chronicle/backup-encryption-key}"
 CONTAINER="chronicle-postgres"
 BACKEND_CONTAINER="chronicle-backend"
-DB_USER="chronicle"
+DB_USER="chronicle"          # resolve_database_identity
 DB_NAME="chronicle"
 # Connect over TCP (-h 127.0.0.1), NOT the default local unix socket: the socket
 # matches pg_hba "local all all peer" and docker-exec's OS user != the DB role, so
@@ -75,6 +84,40 @@ check_prereqs() {
         log_err "PostgreSQL container '$CONTAINER' is not running"
         exit 1
     fi
+
+    local project
+    project=$(docker inspect "$CONTAINER" --format='{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true)
+    if [ -n "${COMPOSE_PROJECT_NAME:-}" ] && [ "$project" != "$COMPOSE_PROJECT_NAME" ]; then
+        log_err "PostgreSQL container '$CONTAINER' belongs to Compose project '${project}', not '${COMPOSE_PROJECT_NAME}'"
+        exit 1
+    fi
+    # The project the manifest binds the bundle to, with its database and role.
+    if [[ ! "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+        log_err "PostgreSQL container '$CONTAINER' belongs to no Compose project ('${project}'); a bundle names the deployment it is of"
+        exit 1
+    fi
+    BACKUP_COMPOSE_PROJECT="$project"
+}
+
+env_file_setting() { # <env file> <key>: the last value the file sets, unquoted
+    [ -f "$1" ] || return 0
+    awk -v key="$2" 'index($0, key "=") == 1 { value = substr($0, length(key) + 2) } END {
+        gsub(/^["\047]|["\047]$/, "", value); print value }' "$1"
+}
+
+# The database and role of the deployment being backed up, resolved as Compose interpolates the
+# postgres service's POSTGRES_DB and POSTGRES_USER: the shell first, then the env file.
+resolve_database_identity() {
+    local env_file
+    env_file=$(resolve_env_config_file)
+    DB_NAME="${POSTGRES_DB:-$(env_file_setting "$env_file" POSTGRES_DB)}"
+    DB_USER="${POSTGRES_USER:-$(env_file_setting "$env_file" POSTGRES_USER)}"
+    DB_NAME="${DB_NAME:-chronicle}"
+    DB_USER="${DB_USER:-chronicle}"
+    if [[ ! "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ || ! "$DB_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        log_err "Database '${DB_NAME}' and role '${DB_USER}' must be plain identifiers"
+        exit 1
+    fi
 }
 
 encrypt_file() {
@@ -97,6 +140,18 @@ archive_contains_entry() {
     local archive="$1"
     local pattern="$2"
     tar -tzf "$archive" 2>/dev/null | grep -E -- "$pattern" >/dev/null
+}
+
+# Prints the first entry of a config-secrets archive that restore-chronicle.sh would refuse.
+config_archive_unexpected_entry() { # <archive> <env file name>
+    local entry kind
+    while IFS= read -r entry; do
+        entry=${entry#./}
+        [ -n "$entry" ] || continue
+        kind="file"
+        case "$entry" in */) kind=dir; entry=${entry%/} ;; esac
+        config_archive_entry_allowed "$entry" "$2" "$kind" || { printf '%s\n' "$entry"; return 0; }
+    done < <(tar -tzf "$1")
 }
 
 sha256() {
@@ -290,6 +345,9 @@ create_deployment_manifest_archive() {
         git_dirty=true
     fi
 
+    # The record of the extension members' privileges, taken with the dump (backup_database).
+    cp -- "${EXTENSION_ACLS_TMP:?}" "${stage}/deployment/${EXTENSION_MEMBER_ACLS_FILE}"
+
     cat > "${stage}/deployment/deployment-manifest.json" <<MANIFEST
 {
     "schema_version": ${BACKUP_MANIFEST_VERSION},
@@ -330,6 +388,20 @@ MANIFEST
     rm -f "$deployment_tmp"
 }
 
+# The effective privileges of every extension member of the database, as the bundle records them
+# (docker/restore-privileges.sh, extension_member_acls_copy_sql): pg_dump writes a member's
+# privileges only relative to what it had when its extension was created, which the restore's
+# target never has, so the restore sets them from this record.
+capture_extension_member_acls() {
+    local copy
+    copy=$(extension_member_acls_copy_sql) || return 1
+    if ! postgres_exec psql -X -v ON_ERROR_STOP=1 -q -P pager=off \
+        -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -c "$copy"; then
+        log_err "Unable to record the privileges of the database's extension members"
+        return 1
+    fi
+}
+
 backup_database() {
     # 1. Database dump
     log "  Dumping database..."
@@ -347,8 +419,17 @@ backup_database() {
     PRE_TDE_PROVIDER_NAME="$CAPTURE_TDE_PROVIDER_NAME"
     PRE_TDE_KEY_NAME="$CAPTURE_TDE_KEY_NAME"
     DUMP_TMP=$(mktemp); TEMP_FILES+=("$DUMP_TMP")
+    EXTENSION_ACLS_TMP=$(mktemp); TEMP_FILES+=("$EXTENSION_ACLS_TMP")
+    local extension_acls_after
+    if ! capture_extension_member_acls >"$EXTENSION_ACLS_TMP"; then
+        exit 1
+    fi
     postgres_exec pg_dump -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -Fc -Z6 > "$DUMP_TMP"
-    if ! capture_database_contract; then
+    if ! capture_database_contract || ! extension_acls_after=$(capture_extension_member_acls); then
+        exit 1
+    fi
+    if [ "$extension_acls_after" != "$(cat "$EXTENSION_ACLS_TMP")" ]; then
+        log_err "The privileges of an extension member changed during pg_dump; refusing a backup whose record of them may not be the dump's"
         exit 1
     fi
     if [ "$CAPTURE_TABLE_COUNT" != "$PRE_TABLE_COUNT" ] \
@@ -402,13 +483,24 @@ backup_configuration() {
     cp "$ENV_CONFIG_FILE" "${CONFIG_STAGE}/$(basename "$ENV_CONFIG_FILE")"
     cp "${SCRIPT_DIR}/rhizome-docker.yaml" "${CONFIG_STAGE}/rhizome-docker.yaml"
     cp "${SCRIPT_DIR}/chronicle-auth.yaml" "${CONFIG_STAGE}/chronicle-auth.yaml"
-    if ( cd "$SCRIPT_DIR" && tar -cf - --exclude=postgres-ssl/server/server.key postgres-ssl/ ) \
-        | tar -xf - -C "$CONFIG_STAGE"; then
-        :
-    else
-        log_err "Unable to stage PostgreSQL TLS configuration"
-        exit 1
-    fi
+    # Only the postgres-ssl files restore-chronicle.sh accepts (BACKUP_CONFIG_SSL_FILES in
+    # backup-format.sh). Archiving the whole directory took the CA private key that
+    # init-postgres-ssl.sh writes to postgres-ssl/ca/ca.key, and restore-chronicle.sh then refused
+    # every such bundle ("Config archive contains an unexpected file").
+    local ssl_file ssl_entry
+    for ssl_file in "${BACKUP_CONFIG_SSL_FILES[@]}"; do
+        [ "$ssl_file" != server/server.key ] && [ -f "${SCRIPT_DIR}/postgres-ssl/${ssl_file}" ] || continue
+        if ! mkdir -p "$(dirname "${CONFIG_STAGE}/postgres-ssl/${ssl_file}")" \
+            || ! cp -p "${SCRIPT_DIR}/postgres-ssl/${ssl_file}" "${CONFIG_STAGE}/postgres-ssl/${ssl_file}"; then
+            log_err "Unable to stage PostgreSQL TLS configuration (postgres-ssl/${ssl_file})"
+            exit 1
+        fi
+    done
+    while IFS= read -r -d '' ssl_entry; do
+        ssl_entry="postgres-ssl/${ssl_entry#"${SCRIPT_DIR}/postgres-ssl/"}"
+        config_archive_entry_allowed "$ssl_entry" "" file \
+            || log_warn "  ${ssl_entry} is not archived: restore-chronicle.sh does not restore it"
+    done < <(find "${SCRIPT_DIR}/postgres-ssl" -mindepth 1 ! -type d -print0)
     if docker exec "$CONTAINER" cat /etc/postgres-ssl-src/server.key > "$CONFIG_STAGE/postgres-ssl/server/server.key" 2>/dev/null \
         && [ -s "$CONFIG_STAGE/postgres-ssl/server/server.key" ]; then
         chmod 600 "$CONFIG_STAGE/postgres-ssl/server/server.key"
@@ -474,6 +566,11 @@ write_backup_manifest() {
         "provider": "${CAPTURE_TDE_PROVIDER}",
         "provider_name": "${CAPTURE_TDE_PROVIDER_NAME}",
         "principal_key_name": "${CAPTURE_TDE_KEY_NAME}"
+    },
+    "deployment": {
+        "compose_project": "$(json_escape "$BACKUP_COMPOSE_PROJECT")",
+        "database": "$(json_escape "$DB_NAME")",
+        "role": "$(json_escape "$DB_USER")"
     },
     "flyway": {
         "history_format": "jsonb-array-lines/v1",
@@ -558,6 +655,12 @@ do_full_backup() {
     chmod 600 "${BACKUP_DIR}"/*
     mv -T "$BACKUP_DIR" "$BACKUP_ROOT/$TIMESTAMP"
     BACKUP_DIR="$BACKUP_ROOT/$TIMESTAMP"
+    # The exact bundle this run published, for a caller that verifies and records it
+    # (scripts/deploy.sh): another backup job may publish a newer one at any moment.
+    if [ -n "${CHRONICLE_BACKUP_PUBLISHED_FILE:-}" ]; then
+        printf '%s\n' "$BACKUP_DIR" >"${CHRONICLE_BACKUP_PUBLISHED_FILE}.part"
+        mv -f "${CHRONICLE_BACKUP_PUBLISHED_FILE}.part" "$CHRONICLE_BACKUP_PUBLISHED_FILE"
+    fi
 
     log ""
     log "Backup complete: ${BACKUP_DIR}"
@@ -569,11 +672,20 @@ do_full_backup() {
     do_prune
 }
 
-do_verify() {
+do_verify() { # [bundle]
     check_prereqs
 
-    # Find latest backup
-    LATEST=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
+    # The named bundle (one published under the backup root), else the latest backup.
+    if [ -n "${1:-}" ]; then
+        LATEST="$1"
+        if [ "$(dirname "$LATEST")" != "$BACKUP_ROOT" ] || [ -L "$LATEST" ] || [ ! -d "$LATEST" ] \
+            || [[ ! "$(basename "$LATEST")" =~ ^[0-9]{8}_[0-9]{6}(\.[1-9][0-9]*)?$ ]]; then
+            log_err "Not a backup bundle under ${BACKUP_ROOT}: ${LATEST}"
+            exit 1
+        fi
+    else
+        LATEST=$(backup_bundles "$BACKUP_ROOT" | sed -n 1p)
+    fi
     if [ -z "$LATEST" ]; then
         log_err "No backups found in ${BACKUP_ROOT}"
         exit 1
@@ -588,6 +700,22 @@ do_verify() {
         exit 1
     fi
     log_ok "manifest.json present"
+
+    # A v2 bundle (the published release's format) names no deployment, so nothing here can tie it
+    # to this one; restore-chronicle.sh alone identifies one, against the live deployment.
+    if [ "$(sed -n 's/^[[:space:]]*"schema_version":[[:space:]]*\([0-9]*\).*/\1/p' "${LATEST}/manifest.json" | sed -n 1p)" = 2 ]; then
+        log_err "$(basename "$LATEST") is a v2 bundle of the published release: its manifest names no deployment, so --verify cannot tell which deployment it is of. restore-chronicle.sh restores a v2 bundle only after the live deployment shows it was taken of it (LEGACY_V2_RESTORE); take a backup with --full for a bundle --verify accepts"
+        exit 1
+    fi
+    # The bundle is of this deployment: its manifest names the Compose project, database and role
+    # being verified for.
+    local taken_of
+    taken_of=$(manifest_deployment "${LATEST}/manifest.json" || true)
+    if [ "$taken_of" != "${BACKUP_COMPOSE_PROJECT}|${DB_NAME}|${DB_USER}" ]; then
+        log_err "The bundle was taken of '${taken_of:-an unnamed deployment}' (project|database|role), not ${BACKUP_COMPOSE_PROJECT}|${DB_NAME}|${DB_USER}"
+        exit 1
+    fi
+    log_ok "manifest names this deployment (${taken_of})"
 
     REQUIRED_ARTIFACTS=(database.dump.enc tde-keyring.tar.gz.enc config-secrets.tar.gz.enc deployment-manifest.tar.gz.enc)
     if grep -q '"audit-logs.tar.gz.enc"' "${LATEST}/manifest.json" || [ "$(json_bool "$AUDIT_BACKUP_REQUIRED")" = true ]; then
@@ -626,14 +754,13 @@ do_verify() {
         fi
     done
 
-    # Decrypt and validate database dump (use pg_restore inside container)
+    # Decrypt and validate database dump (pg_restore inside the container reads it on stdin: the
+    # production postgres container is read_only, so `docker cp` into it is refused and, under
+    # set -e, ended --verify with no message).
     log "  Validating database dump..."
     DUMP_TMP=$(mktemp)
     if decrypt_file "${LATEST}/database.dump.enc" "$DUMP_TMP"; then
-        docker cp "$DUMP_TMP" "${CONTAINER}:/tmp/verify.dump" 2>/dev/null
-        docker exec -u root "$CONTAINER" chmod 644 /tmp/verify.dump 2>/dev/null
-        TABLE_LIST=$(docker exec "$CONTAINER" pg_restore --list /tmp/verify.dump 2>/dev/null | grep -c "TABLE " || true)
-        docker exec -u root "$CONTAINER" rm -f /tmp/verify.dump 2>/dev/null
+        TABLE_LIST=$(docker exec -i "$CONTAINER" pg_restore --list <"$DUMP_TMP" 2>/dev/null | grep -c "TABLE " || true)
         if [ "$TABLE_LIST" -gt 0 ]; then
             log_ok "  database.dump.enc decrypts OK (${TABLE_LIST} table entries)"
         else
@@ -665,14 +792,21 @@ do_verify() {
 
     # Decrypt and validate config/secrets bundle
     log "  Validating config/secrets archive..."
+    # The env file the bundle was taken with (manifest env_config_file), as restore-chronicle.sh requires.
+    VERIFY_ENV_NAME=$(sed -n 's/.*"env_config_file": *"\(\.env[A-Za-z0-9._-]*\)".*/\1/p' "${LATEST}/manifest.json" | sed -n 1p)
+    VERIFY_ENV_NAME="${VERIFY_ENV_NAME:-.env.production.local}"
     CONFIG_VERIFY_TMP=$(mktemp)
     if decrypt_file "${LATEST}/config-secrets.tar.gz.enc" "$CONFIG_VERIFY_TMP"; then
         if tar -tzf "$CONFIG_VERIFY_TMP" >/dev/null 2>&1; then
-            if archive_contains_entry "$CONFIG_VERIFY_TMP" '(^|/)\.env.production.local$|(^|/)\.env$'; then
-                log_ok "  config-secrets.tar.gz.enc decrypts OK"
-            else
+            if ! archive_contains_entry "$CONFIG_VERIFY_TMP" "(^|/)${VERIFY_ENV_NAME//./\\.}\$"; then
                 log_err "  config-secrets.tar.gz.enc lacks an env file"
                 ERRORS=$((ERRORS + 1))
+            elif CONFIG_UNEXPECTED=$(config_archive_unexpected_entry "$CONFIG_VERIFY_TMP" "$VERIFY_ENV_NAME") \
+                && [ -n "$CONFIG_UNEXPECTED" ]; then
+                log_err "  config-secrets.tar.gz.enc holds ${CONFIG_UNEXPECTED}, which restore-chronicle.sh refuses"
+                ERRORS=$((ERRORS + 1))
+            else
+                log_ok "  config-secrets.tar.gz.enc decrypts OK"
             fi
         else
             log_err "  config-secrets.tar.gz.enc decrypted but tar is invalid"
@@ -693,6 +827,11 @@ do_verify() {
         else
             log_err "  deployment-manifest.tar.gz.enc lacks deployment/deployment-manifest.json"
             ERRORS=$((ERRORS + 1))
+        fi
+        if archive_contains_entry "$DEPLOY_VERIFY_TMP" "deployment/${EXTENSION_MEMBER_ACLS_FILE//./\\.}\$"; then
+            log_ok "  deployment-manifest.tar.gz.enc records the extension members' privileges"
+        else
+            log_warn "  deployment-manifest.tar.gz.enc has no record of the extension members' privileges (written before backups recorded them): a restore gives them what the target's default privileges give at CREATE EXTENSION"
         fi
     else
         log_err "  deployment-manifest.tar.gz.enc decryption FAILED"
@@ -856,11 +995,17 @@ case "$MODE" in
 esac
 
 case "$MODE" in
+    --full|--verify)
+        resolve_database_identity
+        ;;
+esac
+
+case "$MODE" in
     --full)
         do_full_backup
         ;;
     --verify)
-        do_verify
+        do_verify "${2:-}"
         ;;
     --list)
         do_list
@@ -869,7 +1014,7 @@ case "$MODE" in
         do_prune
         ;;
     *)
-        echo "Usage: $0 [--full|--verify|--list|--prune]"
+        echo "Usage: $0 [--full|--verify [bundle]|--list|--prune]"
         exit 1
         ;;
 esac

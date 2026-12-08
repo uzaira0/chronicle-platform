@@ -3,17 +3,31 @@
 # Idempotent script to enable Transparent Data Encryption on sensitive tables.
 #
 # Usage: ./migrate-tde.sh
-# Runs via docker exec against the running chronicle-postgres container.
+#        CHRONICLE_TDE_KEY_ONLY=true sets the provider and principal key and converts no tables
+#        (restore-chronicle.sh, on the recreated database before pg_restore); false (the default)
+#        converts them too; anything else is refused.
+#        CHRONICLE_TDE_CONTAINER=<container id or name> names the postgres container to act on;
+#        scripts/deploy.sh and restore-chronicle.sh pass the id of their Compose project's postgres
+#        service (restore-chronicle.sh sets both variables explicitly at each call), so the
+#        daemon-global name (another project's container on the same Docker daemon) is never used
+#        in its place.
+# Runs via docker exec against the running postgres container (chronicle-postgres when none is
+# given), with that container's own POSTGRES_USER, POSTGRES_DB and password.
 #
 # Prerequisites:
-#   - chronicle-postgres container running
+#   - the postgres container running
 #   - shared_preload_libraries includes pg_tde (set in docker-compose.traefik.yml)
 #
 # pg_tde version: 2.2 (Percona PostgreSQL 18.4)
 
 set -euo pipefail
 
-CONTAINER="chronicle-postgres"
+CONTAINER="${CHRONICLE_TDE_CONTAINER:-chronicle-postgres}"
+KEY_ONLY="${CHRONICLE_TDE_KEY_ONLY:-false}"
+case "$KEY_ONLY" in
+    true|false) ;;
+    *) echo "CHRONICLE_TDE_KEY_ONLY must be true or false, not '${KEY_ONLY}'" >&2; exit 2 ;;
+esac
 DB_USER="chronicle"
 DB_NAME="chronicle"
 
@@ -186,7 +200,15 @@ echo "5. Configuring key provider..."
 PROVIDER_EXISTS=$(run_psql "SELECT COUNT(*) FROM pg_tde_list_all_database_key_providers() WHERE name = '${PROVIDER_NAME}';")
 if [ "$EXPECTED_PROVIDER" = file ]; then
     if [ "$PROVIDER_EXISTS" -gt 0 ]; then
-        run_psql_verbose "SELECT pg_tde_change_database_key_provider_file('${PROVIDER_NAME}', '${KEYRING_FILE}');" >/dev/null
+        # Changed only when it reads another file. pg_tde 2.2 checks a changed provider against
+        # every database's principal key with the same provider id, and database provider ids
+        # restart at 1 in each database: re-pointing this provider at the file it already reads
+        # fails ("key ... used by database ... not found in modified key provider") whenever another
+        # database keeps its key in a file of its own.
+        CURRENT_PROVIDER_FILE=$(run_psql "SELECT options->>'path' FROM pg_tde_list_all_database_key_providers() WHERE name = '${PROVIDER_NAME}' AND type = 'file';")
+        if [ "$CURRENT_PROVIDER_FILE" != "$KEYRING_FILE" ]; then
+            run_psql_verbose "SELECT pg_tde_change_database_key_provider_file('${PROVIDER_NAME}', '${KEYRING_FILE}');" >/dev/null
+        fi
     else
         run_psql_verbose "SELECT pg_tde_add_database_key_provider_file('${PROVIDER_NAME}', '${KEYRING_FILE}');" >/dev/null
     fi
@@ -231,6 +253,12 @@ fi
 run_psql_verbose "SELECT pg_tde_verify_key();" >/dev/null
 echo -e "   ${GREEN}Principal key set${NC}"
 echo ""
+if [ "$KEY_ONLY" = true ]; then
+    # restore-chronicle.sh: the principal key for a recreated, still empty database, before
+    # pg_restore creates its tables; the tables are checked after the restore.
+    echo -e "${GREEN}Principal key ready (CHRONICLE_TDE_KEY_ONLY): no tables converted${NC}"
+    exit 0
+fi
 
 # Step 7: Convert public application tables to tde_heap
 echo "7. Discovering and converting public application tables to tde_heap..."

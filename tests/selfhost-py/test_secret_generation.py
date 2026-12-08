@@ -29,7 +29,8 @@ class SelfhostSetupFixture(unittest.TestCase):
         self.environment = dict(os.environ, HOME=str(fixture), PATH=str(fixture / 'bin') + os.pathsep + os.environ['PATH'],
                                 CHRONICLE_HOST_UID=str(os.getuid()), CHRONICLE_HOST_GID=str(os.getgid()),
                                 CHRONICLE_RECONCILE_ENABLED='false')
-        compose_plugin = shutil.which('docker-compose') or str(Path.home() / '.docker/cli-plugins/docker-compose')
+        docker_config = Path(os.environ.get('DOCKER_CONFIG') or Path.home() / '.docker')
+        compose_plugin = shutil.which('docker-compose') or str(docker_config / 'cli-plugins/docker-compose')
         if Path(compose_plugin).is_file():
             config = fixture / 'docker-config'
             (config / 'cli-plugins').mkdir(parents=True)
@@ -55,6 +56,11 @@ class SecretGenerationTests(SelfhostSetupFixture):
         scripts = self.host.parent / 'scripts'
         scripts.mkdir()
         shutil.copy2(ROOT / 'scripts/deploy.sh', scripts / 'deploy.sh')
+        # deploy.sh sources these from ../docker (tests/quality/test_script_copies_bring_their_sources.py).
+        docker = self.host.parent / 'docker'
+        docker.mkdir(exist_ok=True)
+        for name in ('deployment-state.sh', 'backup-format.sh'):
+            shutil.copy2(ROOT / 'docker' / name, docker / name)
         flyway = scripts / 'flyway-migrate.sh'
         flyway.write_text('#!/bin/sh\nexit 0\n')
         flyway.chmod(0o755)

@@ -202,9 +202,13 @@ increment_and_report() {
 case "${1:-}" in
   exec)
     [[ " $* " == *' -i '* ]] || { printf 'Docker exec must consume stdin\n' >&2; exit 93; }
-    IFS= read -r received_password || { printf 'password input was missing\n' >&2; exit 94; }
-    verify_password "$received_password"
-    unset received_password
+    # The schema verifier authenticates inside the container with the container's own password, so
+    # no password crosses Docker at all; the others send theirs on stdin.
+    if [[ "${FAKE_DOCKER_MODE:?}" != schema ]]; then
+      IFS= read -r received_password || { printf 'password input was missing\n' >&2; exit 94; }
+      verify_password "$received_password"
+      unset received_password
+    fi
     query="$(/bin/cat)"
     [[ -n "$query" ]] || { printf 'SQL input was missing\n' >&2; exit 95; }
     case "${FAKE_DOCKER_MODE:?}" in
@@ -444,6 +448,25 @@ if [[ -d "$flyway_failure_case/secret-parent" ]] &&
   fail 'flyway-migrate retained a secret temporary file after client failure'
 fi
 assert_no_secret_material "$flyway_failure_case" 'flyway-migrate failure path'
+
+# The Flyway CLI skips the framework tables and indexes the owner migration command creates before
+# Flyway (V16 needs one of them), so flyway-migrate.sh refuses to apply migrations before it reads the
+# env file or starts Docker, and deploy.sh migrates through the backend image's migrate service.
+flyway_migrate_case="$(prepare_case flyway-migrate-refused)"
+flyway_migrate_status=0
+(
+  common_case_environment flyway "$flyway_migrate_case"
+  export CHRONICLE_ENV_FILE="$flyway_migrate_case/absent.env"
+  exec "$ROOT_DIR/scripts/flyway-migrate.sh" migrate
+) >"$flyway_migrate_case/output" 2>&1 || flyway_migrate_status=$?
+[[ "$flyway_migrate_status" -eq 2 ]] || fail "flyway-migrate migrate exited $flyway_migrate_status, expected the refusal (2)"
+grep -q 'owner migration command' "$flyway_migrate_case/output" || fail 'flyway-migrate migrate did not name the owner migration command'
+[[ ! -s "$flyway_migrate_case/docker.argv" ]] || fail 'flyway-migrate migrate started Docker'
+grep -q 'compose_cmd run --rm migrate' "$ROOT_DIR/scripts/deploy.sh" ||
+  fail 'deploy.sh must apply migrations with the migrate service (the owner migration command)'
+if grep -Eq 'flyway_runner\}?"? migrate' "$ROOT_DIR/scripts/deploy.sh"; then
+  fail 'deploy.sh must not apply migrations with the Flyway CLI runner'
+fi
 
 run_flyway_signal_case() {
   local signal_name="$1" expected_status="$2" case_slug="$3"

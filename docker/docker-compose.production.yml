@@ -24,8 +24,8 @@ services:
     image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE to the backend registry path}@sha256:${BACKEND_DIGEST:?deploy.sh resolves the pulled tag to its immutable digest}
     # Production JVM tuning
     environment:
-      CHRONICLE_SERVER_XMS: ${BACKEND_XMS:-"-Xms1g"}
-      CHRONICLE_SERVER_XMX: ${BACKEND_XMX:-"-Xmx3g"}
+      CHRONICLE_SERVER_XMS: ${BACKEND_XMS:--Xms1g}
+      CHRONICLE_SERVER_XMX: ${BACKEND_XMX:--Xmx3g}
       # Disable development mode
       JAVA_OPTS: >-
         -XX:+UseG1GC
@@ -58,6 +58,14 @@ services:
         max-size: "50m"
         max-file: "10"
         tag: "chronicle-backend"
+
+  # deploy.sh runs the owner migration command from the backend image it is deploying.
+  migrate:
+    security_opt: !override ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    build: !reset null
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE to the backend registry path}@sha256:${BACKEND_DIGEST:?deploy.sh resolves the pulled tag to its immutable digest}
 
   # Override frontend to use pre-built ghcr.io image instead of local build
   chronicle-frontend:

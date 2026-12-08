@@ -188,13 +188,14 @@ class ApiProbeCredentialTransportTest(unittest.TestCase):
             project = folder / "project"
             (project / "scripts").mkdir(parents=True)
             (project / "chronicle-web").mkdir()
+            (project / "chronicle-server").mkdir()
             script = project / "scripts/run-web-e2e.sh"
             shutil.copy2(ROOT / "scripts/run-web-e2e.sh", script)
             commands = folder / "commands"
-            gradle = project / "gradlew"
+            gradle = project / "chronicle-server/gradlew"
             gradle.write_text(
                 '#!/usr/bin/env python3\nfrom pathlib import Path\nimport os,sys,time\n'
-                'assert ":chronicle-server:test" in sys.argv\n'
+                'assert sys.argv[1:3] == ["-PdevelopmentMode=true", ":test"]\n'
                 'done=Path(next(arg.split("=",1)[1] for arg in sys.argv if arg.startswith("-Dchronicle.playwright.backend.doneFile=")))\n'
                 'deadline=time.monotonic()+5\n'
                 'while not done.exists() and time.monotonic()<deadline: time.sleep(0.01)\n'
@@ -230,19 +231,16 @@ class ApiProbeCredentialTransportTest(unittest.TestCase):
             self.assertEqual([], list(work.iterdir()))
 
     def test_deploy_local_readiness_ignores_inherited_proxy_and_curl_config(self):
-        wait = self.function_source("scripts/deploy.sh", "wait_for_healthy")
-        verify = self.function_source("scripts/deploy.sh", "verify_deployment")
-        calls = (
-            (self.request_command(wait, '"${url}"'), 'url="$BASE_URL/chronicle/internal/health/ready"'),
-            (self.request_command(verify, "http://127.0.0.1:40320/").replace(
-                "http://127.0.0.1:40320", '"$BASE_URL"'), ""),
-            (self.request_command(verify, "http://127.0.0.1:8080/").replace(
-                "http://127.0.0.1:8080", '"$BASE_URL"'), ""),
-        )
-        for command, setup in calls:
-            with self.subTest(command=command), self.inherited_proxy() as (folder, environment, captures, proxy_captures):
-                result = self.run_fragment(folder, environment, command, setup)
-                self.assert_local_transport(result, captures, proxy_captures)
+        # The backend and frontend publish no host port (Traefik reaches them on the Compose network), so
+        # deploy.sh reads each service's readiness from the health Docker reports for its Compose healthcheck
+        # (service_health) and sends no HTTP request from the host that an inherited proxy or curl config could
+        # redirect. A host request added back must first pass this file's local-transport check, as local-ci's do.
+        source = (ROOT / "scripts/deploy.sh").read_text()
+        requests = [f"scripts/deploy.sh:{number}: {line.strip()}" for number, line in enumerate(source.splitlines(), 1)
+                    if not line.lstrip().startswith("#") and any(word in line.split() for word in ("curl", "wget"))]
+        self.assertEqual([], requests)
+        self.assertIn('health="$(service_health ', self.function_source("scripts/deploy.sh", "wait_for_healthy"))
+        self.assertIn("{{.State.Health.Status}}", self.function_source("scripts/deploy.sh", "service_health"))
 
     def test_ci_local_readiness_ignores_inherited_proxy_and_curl_config(self):
         source = self.function_source("scripts/local-ci.sh", "run_ci_smoke_stack")

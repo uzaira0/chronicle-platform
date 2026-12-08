@@ -1,22 +1,23 @@
 #!/bin/bash
-# Flyway migration runner for the Chronicle deployment host.
+# Flyway status runner for the Chronicle deployment host.
 #
 # Runs the official Flyway CLI container against the live chronicle-postgres instance,
-# using the SQL corpus checked out in this repository (language-neutral: no JVM app
-# involvement). Used by scripts/deploy.sh and the backend deploy poller BEFORE the
-# backend container is recreated, so a failed migration aborts the deploy and the
-# backend never restarts into a broken schema.
+# using the SQL corpus checked out in this repository, to report or validate migration
+# state. It does not apply migrations: the Flyway CLI alone skips the framework bootstrap
+# (the Kotlin-declared tables and indexes the owner migration command creates before
+# Flyway, which V16 requires). scripts/deploy.sh applies migrations with the backend
+# image's owner command (the `migrate` Compose service, FlywayMigrationCommand) while the
+# backend is stopped, and uses this script for its dry-run status.
 #
 # Usage:
-#   scripts/flyway-migrate.sh migrate    # apply pending migrations (fail-closed)
 #   scripts/flyway-migrate.sh info       # show migration status
 #   scripts/flyway-migrate.sh validate   # checksum/naming validation only
 #
 # Fresh-database semantics: if flyway_schema_history does not exist yet AND the schema
-# has no framework tables, this script exits 0 without migrating — the backend's own
-# FlywayMigrationService performs the framework bootstrap + first migrate at startup.
-# A non-empty schema WITHOUT history is an operator error (un-baselined database) and
-# fails loudly. Production was baselined explicitly; see docs/db/MIGRATION-LEDGER-AUDIT.md.
+# has no framework tables, this script exits 0: the owner migration command performs the
+# framework bootstrap and the first migrate. A non-empty schema WITHOUT history is an
+# operator error (un-baselined database) and fails loudly. Production was baselined
+# explicitly; see docs/db/MIGRATION-LEDGER-AUDIT.md.
 
 set -euo pipefail
 umask 077
@@ -40,10 +41,15 @@ PG_CONTAINER="${CHRONICLE_PG_CONTAINER:-chronicle-postgres}"
 PG_NETWORK="${CHRONICLE_PG_NETWORK:-chronicle_chronicle-internal}"
 PG_SSLMODE="${CHRONICLE_PG_SSLMODE:-require}"
 
-ACTION="${1:-migrate}"
+ACTION="${1:-info}"
 case "${ACTION}" in
-  migrate|info|validate) ;;
-  *) echo "Usage: $0 [migrate|info|validate]" >&2; exit 2 ;;
+  info|validate) ;;
+  migrate)
+    echo "ERROR: the Flyway CLI does not create the framework tables and indexes; apply migrations with" >&2
+    echo "       the owner migration command (scripts/deploy.sh runs the migrate Compose service)." >&2
+    exit 2
+    ;;
+  *) echo "Usage: $0 [info|validate]" >&2; exit 2 ;;
 esac
 
 [[ -f "${ENV_FILE}" ]] || { echo "ERROR: env file not found: ${ENV_FILE}" >&2; exit 1; }
@@ -84,7 +90,7 @@ TABLE_COUNT="$(psql_scalar "SELECT count(*) FROM pg_class c JOIN pg_namespace n 
 
 if [[ "${HISTORY_EXISTS}" != "t" ]]; then
   if [[ "${TABLE_COUNT}" == "0" ]]; then
-    echo "Fresh database (no tables, no flyway_schema_history) — backend startup will bootstrap and migrate."
+    echo "Fresh database (no tables, no flyway_schema_history) — the owner migration command bootstraps and migrates it."
     exit 0
   fi
   echo "ERROR: schema has ${TABLE_COUNT} tables but no flyway_schema_history." >&2

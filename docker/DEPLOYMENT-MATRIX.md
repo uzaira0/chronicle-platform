@@ -4,17 +4,17 @@ Use this matrix to choose the correct Docker Compose entrypoint. The compose fil
 
 | Scenario | Primary compose file(s) | When to use it | Notes |
 |----------|-------------------------|----------------|-------|
-| Local legacy all-in-one dev stack | `docker-compose.yml` | Quick local stack with bundled nginx | Uses the older local nginx flow documented in [README.md](/opt/chronicle/docker/README.md). |
-| Source-checkout Traefik stack | `docker-compose.traefik.yml` | Developer-only stack built from this checkout behind an existing Traefik network | Its Chronicle image tags are local build outputs, not release pulls. Production uses `scripts/deploy.sh` with the production overlay. |
-| Hardened Traefik overlay | `docker-compose.traefik.yml` + `docker-compose.security.yml` | When WAF, rate-limit overlays, or fail2ban/logging protections are required | See [security/README.md](/opt/chronicle/docker/security/README.md). |
-| Legacy standalone reverse proxy | `docker-compose.prod.yml` with `--profile legacy-standalone` | Historical nginx-based stack only; not the active production path | Prefer `docker-compose.traefik.yml` plus `docker-compose.production.yml` through `scripts/deploy.sh`, or the `prod-backend` branch workflow for backend-only deploys. |
+| Local legacy all-in-one dev stack | `docker-compose.yml` | Quick local stack with bundled nginx | Uses the older local nginx flow documented in [README.md](README.md). |
+| Source-checkout Traefik stack | `docker-compose.traefik.yml` | Developer-only stack built from this checkout behind an existing Traefik network | Its Chronicle image tags are local build outputs, not release pulls. The digest-pinned Traefik deployment uses `scripts/deploy.sh` with the production overlay; a study operator's install uses `selfhost/` ([DEPLOYMENT.md](DEPLOYMENT.md)). |
+| Legacy standalone reverse proxy | `docker-compose.prod.yml` with `--profile legacy-standalone` | Historical nginx-based stack only; not the active production path | Prefer `docker-compose.traefik.yml` plus `docker-compose.production.yml` through `scripts/deploy.sh`. Every route migrates with the backend image's owner command (the `migrate` service) while the backend is stopped; `scripts/flyway-migrate.sh` only reports `info` and `validate`. |
 | Monitoring/event overlays | Base compose + `docker-compose.loki.yml` or `docker-compose.opensearch.yml` or `docker-compose.kafka.yml` | Add SIEM, log search, or event-streaming components to an existing deployment | Do not treat these as standalone entrypoints. Kafka requires `KAFKA_CLUSTER_ID`, `KAFKA_USER`, and `KAFKA_PASSWORD` in an untracked env file. |
 | Temporal workflows | Base compose + `docker-compose.temporal.yml` | Add durable workflow engine for notifications, upload pipelines, scheduled ops | Requires base PostgreSQL. Admin tools via `--profile tools`. |
-| RHEL 9 dedicated server | `docker-compose.traefik.yml` + `docker-compose.production.yml` or `k8s/overlays/production` | Internal dedicated host migration | Start with [docs/RHEL9-DEDICATED-SERVER-RUNBOOK.md](../docs/RHEL9-DEDICATED-SERVER-RUNBOOK.md). A 4-core/8 GB host is constrained; do not colocate the full monitoring/SSO/WAF stack there. |
+| RHEL 9 dedicated server | `docker-compose.traefik.yml` + `docker-compose.production.yml` or `k8s/overlays/production` | Internal dedicated host migration | See [RHEL 9 and RKE2 provisioning](../deploy/ansible/README.md) for Kubernetes or [Traefik deployment](DEPLOYMENT.md) for Compose. Keep the full monitoring, SSO, and WAF stack off a 4-core/8 GB host. |
 
 ## Current Defaults
 
-- The root [README.md](/opt/chronicle/README.md) assumes `docker-compose.traefik.yml`.
+- The root [README.md](../README.md) assumes `docker-compose.traefik.yml`, which
+  defines the CrowdSec WAF and router rate limits for the Traefik stack.
 - The active web auth path uses `/chronicle/v3/auth/session` plus
   `/chronicle/v3/auth/testing-login` in test-friendly environments.
 - `docker/chronicle-config.json` is only a manual-diagnostics artifact produced by
@@ -35,6 +35,31 @@ docker compose -f docker/docker-compose.traefik.yml -f docker/docker-compose.tem
 
 Production Compose resolves the requested release tags once, records the resulting digests,
 and runs the services by `repository@sha256:digest`; rollback uses the recorded digest too.
+`scripts/deploy.sh` keeps, per Docker daemon and Compose project in
+`${CHRONICLE_DEPLOY_STATE_ROOT:-/var/lib/chronicle/deploy-state}/<daemon id>/<project>/`, the last
+deployment that passed every check (images, digests and the schema it ran on) apart from the
+deploy in progress, and holds that folder's lock (`<project>.lock`, shared with
+`docker/restore-chronicle.sh`) from its first schema read until it exits. Every checkout that
+addresses the same daemon and project uses the same records and lock (`docker/deployment-state.sh`).
+
+An installation upgraded from a `deploy.sh` that kept flat records in the checkout
+(`.deploy-state/current-*`, up to f6fcad0d) has no record in that folder. Before its first deploy,
+run `scripts/deploy.sh --adopt-legacy-records --environment <env>`: it adopts the flat `current-*`
+record as the verified deployment only when the backend and frontend containers run exactly those
+images and the deployment passes verification and the schema postconditions, on the schema it
+reads then; `previous-*` becomes the rollback target when `previous-schema-state` names its schema.
+When adoption refuses (the containers run other images, or a check fails), the next successful
+deploy establishes the new verified baseline, and until then no rollback target or verified backup
+exists for recovery by restore.
+Before migrating it takes a backup with `docker/backup-chronicle.sh --full` and checks it with
+`--verify`, for the deployment's own database. It restarts a stopped backend, or restores images
+alone, only onto the schema those images were verified on. When a deploy fails after a migration
+committed (or is interrupted, or fails a health check, the verification or a schema
+postcondition), it stops the new backend, says whether Docker confirmed the stop, and prints the
+schema version and the `docker/restore-chronicle.sh` command that restores that verified backup
+with the verified images into the deployment's Compose project and database. Without a verified
+deployment or backup it says that recovery by restore is unavailable and why. `--rollback`
+refuses over a migrated database.
 The Compose base file's locally built Chronicle images are for source-checkout development and
 are not release inputs.
 

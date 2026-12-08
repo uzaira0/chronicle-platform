@@ -27,3 +27,13 @@ rules:
     pattern-regex: '(?m)^\s*privileged:\s*true\s*$'
     paths:
       include: ['*.yml', '*.yaml']
+  - id: shell-docker-cp-into-container
+    languages: [generic]
+    message: >-
+      docker cp into a container is refused when its root filesystem is read-only, as the production
+      postgres service's is (even into its tmpfs); stream the file with copy_into_container
+      (docker/backup-format.sh) or docker exec -i.
+    severity: ERROR
+    pattern-regex: 'docker\s+cp\s+(?:-\S+\s+)*(?:"[^":]*"|[^\s":]+)\s+(?:"[^"]*:|[^\s"]*:)'
+    paths:
+      include: ['*.sh']
