@@ -8,6 +8,70 @@ the next unused version on or after that day (2026.12.2, 2026.12.3 and 2026.12.4
 checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
 follows, and `./chronicle update` would refuse it.
 
+## [Unreleased]
+
+## [2026.12.8]
+
+Self-host bundle and server: post-quantum key exchange on every TLS listener Chronicle
+configures, no new RSA-2048 keys, one enrolled device per participant, and Android app usage kept
+per device. Update in place with `./chronicle update`. The update runs six database migrations
+(V12 to V17) while the application is stopped; they add and drop indexes, columns and database
+rules and rewrite no stored row. Details of the TLS and key changes and the full key inventory:
+selfhost/docs/POST-QUANTUM-CRYPTO.md.
+
+### Changed
+
+- Every TLS listener speaks TLS 1.3 and offers the ML-KEM hybrids X25519MLKEM768,
+  SecP384r1MLKEM1024 and SecP256r1MLKEM768 first: the pool, public and dashboard listeners, Grafana,
+  and PostgreSQL in every stack. Listeners that phones, browsers and load balancers reach keep X25519
+  after the hybrids. The bundle's internal hops (web to backend, PostgreSQL) accept only the hybrids.
+- Load balancers: the pool listener is TLS 1.3 only on a fresh setup. An update from 2026.12.7 or
+  earlier behind a load balancer sets `POOL_LISTENER_MIN_TLS=tls1.2` so the load balancer keeps
+  reaching the pool, and config-guard warns about it at every start. Enable TLS 1.3 and
+  X25519MLKEM768 on the load balancer's server-side profile, then set `POOL_LISTENER_MIN_TLS=tls1.3`.
+  BIG-IP needs 17.5.1 or later.
+- cert-init generates P-384 keys signed with SHA-384 instead of RSA-2048. An existing RSA-2048 CA is
+  kept, because the load balancer or researchers' machines trust it, and is warned about at every
+  start; the certificates it signs are reissued as P-384 on the next start. Replace the CA when the
+  trust can be updated (selfhost/docs/SECRET-ROTATION.md).
+- Dashboard session tokens are HS512 when `JWT_SECRET` is 64 bytes or longer, which setup and
+  `./chronicle rotate-secret jwt` now write. A shorter secret keeps signing HS256 until its next
+  rotation; sessions survive the update and the rotation.
+- PostgreSQL TDE creates new keys with AES-256.
+- A participant has one enrolled device at a time (V15). While one device is enrolled, the server
+  refuses a second device's enrollment for that participant ("Participant already has an enrolled
+  device") until the first is revoked.
+- Android app usage is stored per enrolled device (V13, V14), so identical events from two devices
+  stay two rows. The Android usage download has two more columns, in CSV and in every JSON version:
+  `random_device_id` and `uncertain_reread` (true or false; empty for rows stored before this
+  release). Preprocessors must accept both.
+- Every download has one fixed row order: diary and questionnaire downloads by submission, sensor
+  rows by sample time and then sample id.
+- The database image is Percona Distribution for PostgreSQL 18.7.1-2 (PostgreSQL 18.7, pg_tde
+  2.2.2). It uses the data directory of 18.7.1-1 as it is.
+- V16 drops the two single-column indexes on Android sensor rows (study and device); the study,
+  participant and sample time index serves every export, erasure, purge and study count. V17
+  indexes five foreign keys and installs `pg_stat_statements` in the application database, and a
+  restore recreates it.
+- The `./chronicle` preflight warns when the host clock is not synchronized or no time-wait service
+  is enabled. Monitoring alerts when the host clock is unsynchronized or off by more than 0.05 s
+  (selfhost/docs/MONITORING-RUNBOOK.md, Host time setup).
+
+### Removed
+
+- The server's RS256 token mode and its `/.well-known/jwks.json` endpoint. Only the server verified
+  those tokens. A Docker deployment that still sets `JWT_ALGORITHM=RS256` keeps running: the
+  backend signs with `JWT_SECRET`, logs a warning to remove the setting, and RS256 sessions sign in
+  again. The self-host bundle never passed `JWT_ALGORITHM` to the backend.
+- The server's comparison of its own clock with the database's (V12). It no longer answers uploads,
+  status polls, the daily survey and deadline edits with 503 "The server clocks disagree", and no
+  longer marks a pause or stop as disputed.
+
+### Fixed
+
+- The scheduled reconcile keeps every other line of the operator's crontab byte for byte, and
+  writes the crontab only when its own entries change.
+
 ## [2026.12.7]
 
 Server and dashboard fix with two monitoring image updates, updated in place from 2026.12.6 with
