@@ -3,8 +3,10 @@
 # Runs once on first initdb (placed in /docker-entrypoint-initdb.d/).
 set -eu
 
-psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<-EOSQL
-    ALTER ROLE ${POSTGRES_USER} WITH REPLICATION;
+# The role is a psql variable quoted as an identifier (:"role"): an unquoted Chronicle_Owner is
+# chronicle_owner to PostgreSQL, and the ALTER would fail before the slot is created.
+psql -v ON_ERROR_STOP=1 -v role="${POSTGRES_USER}" --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<-'EOSQL'
+    ALTER ROLE :"role" WITH REPLICATION;
 
     -- Create a physical replication slot so WAL segments are retained until
     -- the replica has consumed them (prevents WAL recycling during catch-up).

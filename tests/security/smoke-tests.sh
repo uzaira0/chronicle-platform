@@ -633,7 +633,7 @@ if require_container "$PG_CONTAINER" "PostgreSQL checks"; then
   if [ "$trust_remote" = "0" ]; then
     pass "PostgreSQL no trust auth for remote connections"
   elif [ "$trust_remote" = "check_failed" ]; then
-    hba_trust=$(docker exec "$PG_CONTAINER" sh -c 'grep -E "^host" /data/db/pg_hba.conf 2>/dev/null || grep -E "^host" /pgdata/pg_hba.conf 2>/dev/null | grep -v "127.0.0.1" | grep -v "::1" | grep "trust"' 2>/dev/null || echo "")
+    hba_trust=$(docker exec "$PG_CONTAINER" sh -c 'grep -E "^host" /var/lib/postgresql/ssl-run/pg_hba.conf 2>/dev/null || grep -E "^host" /pgdata/pg_hba.conf 2>/dev/null | grep -v "127.0.0.1" | grep -v "::1" | grep "trust"' 2>/dev/null || echo "")
     if [ -z "$hba_trust" ]; then
       pass "PostgreSQL no trust auth for remote connections (pg_hba.conf check)"
     else

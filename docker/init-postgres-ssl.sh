@@ -267,61 +267,22 @@ EOF
     echo_info "PKCS12 keystore generated: ${CLIENT_DIR}/client.p12 (password in ${CLIENT_DIR}/p12-password)"
 }
 
-# Generate PostgreSQL SSL configuration snippet
-generate_postgres_ssl_config() {
-    echo_info "Generating PostgreSQL SSL configuration..."
-
-    cat > "${SSL_DIR}/postgresql-ssl.conf" << 'EOF'
-# PostgreSQL SSL Configuration
-# Add these settings to postgresql.conf or mount as a config file
-
-# Enable SSL
-ssl = on
-
-# Certificate files (paths relative to data directory or absolute)
-ssl_cert_file = '/var/lib/postgresql/ssl/server.crt'
-ssl_key_file = '/var/lib/postgresql/ssl/server.key'
-ssl_ca_file = '/var/lib/postgresql/ssl/ca.crt'
-
-# SSL protocol settings
-ssl_min_protocol_version = 'TLSv1.2'
-ssl_prefer_server_ciphers = on
-
-# Cipher suites (modern, secure configuration)
-# TLS 1.3 ciphers are automatically included when TLS 1.3 is available
-ssl_ciphers = 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256'
-
-# Optional: Require client certificates (mTLS)
-# Uncomment for mutual TLS authentication
-# ssl_crl_file = '/var/lib/postgresql/ssl/crl.pem'
-EOF
-
-    # Generate pg_hba.conf snippet for SSL
-    cat > "${SSL_DIR}/pg_hba-ssl.conf" << 'EOF'
-# PostgreSQL Host-Based Authentication with SSL
-# Add these lines to pg_hba.conf
-
-# TYPE  DATABASE        USER            ADDRESS                 METHOD
-
-# Reject all non-SSL connections from remote hosts
-# hostnossl all          all             0.0.0.0/0               reject
-# hostnossl all          all             ::/0                    reject
-
-# Require SSL for all remote connections
-hostssl all             all             0.0.0.0/0               scram-sha-256
-hostssl all             all             ::/0                    scram-sha-256
-
-# Local connections (within container) - SSL optional
-host    all             all             127.0.0.1/32            scram-sha-256
-host    all             all             ::1/128                 scram-sha-256
-
-# Docker network connections with SSL required
-hostssl all             all             172.16.0.0/12           scram-sha-256
-hostssl all             all             10.0.0.0/8              scram-sha-256
-hostssl all             all             192.168.0.0/16          scram-sha-256
-EOF
-
-    echo_info "PostgreSQL configuration files generated in ${SSL_DIR}/"
+# The server's pg_hba rules and TLS settings are not generated. docker/postgres-ssl/pg_hba-ssl.conf
+# is the one HBA policy: the postgres and postgres-replica services stage it and name it as hba_file
+# (docker/docker-compose.traefik.yml), and backups archive it. A second copy written here replaced
+# it with rules that had no local socket rule (a fresh volume could not initialize: the entrypoint's
+# first-start scripts log in over the socket) and no replication rule (a new replica could not
+# pg_basebackup). postgresql-ssl.conf is likewise the repository's file. This only checks both are
+# present; restore them from the repository if they are not.
+check_postgres_ssl_config() {
+    local file
+    for file in pg_hba-ssl.conf postgresql-ssl.conf; do
+        if [[ ! -f "${SSL_DIR}/${file}" || ! -s "${SSL_DIR}/${file}" ]]; then
+            echo_error "${SSL_DIR}/${file} is missing; it is part of the repository and is not generated"
+            return 1
+        fi
+    done
+    echo_info "Using the repository's ${SSL_DIR}/pg_hba-ssl.conf and postgresql-ssl.conf (not generated)"
 }
 
 # Verify SSL configuration
@@ -410,7 +371,7 @@ print_summary() {
     echo "  Client Key:         ${CLIENT_DIR}/client.key"
     echo "  Client PKCS12:      ${CLIENT_DIR}/client.p12"
     echo ""
-    echo "Configuration files:"
+    echo "Configuration files (the repository's, not generated):"
     echo "  PostgreSQL config:  ${SSL_DIR}/postgresql-ssl.conf"
     echo "  pg_hba.conf:        ${SSL_DIR}/pg_hba-ssl.conf"
     echo ""
@@ -454,7 +415,7 @@ main() {
             generate_ca
             generate_server_cert
             generate_client_cert
-            generate_postgres_ssl_config
+            check_postgres_ssl_config
             print_summary
             ;;
         renew)

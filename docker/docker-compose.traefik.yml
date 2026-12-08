@@ -225,7 +225,7 @@ services:
   # Uses Percona Distribution for PostgreSQL with the pg_tde extension (encryption at rest)
   # SSL/TLS encryption in transit protects data between application and database
   postgres:
-    image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+    image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
     container_name: chronicle-postgres
     # The wrapper prepares root-owned named volumes and TLS material, then the
     # upstream Percona entrypoint drops to postgres before starting the server.
@@ -272,6 +272,8 @@ services:
       - postgres_data:/data/db
       # TDE keyring storage (for file-based provider - development only)
       - postgres_tde_keyring:/var/lib/postgresql/tde-keyring
+      # WAL archive (archive_command), outside PGDATA so a fresh volume can be initialized
+      - postgres_wal_archive:/var/lib/postgresql/wal-archive
       # RLS roles (chronicle_app / chronicle_admin) — MUST run first: the backend's
       # request-path RLS wrapper does SET ROLE chronicle_app on every authenticated
       # request, and init-audit-immutability references the roles.
@@ -288,9 +290,12 @@ services:
       - ./postgres-ssl/server/server.crt:/etc/postgres-ssl-src/server.crt:ro,z
       - ./postgres-ssl/server/server.key:/etc/postgres-ssl-src/server.key:ro,z
       - ./postgres-ssl/ca/ca.crt:/etc/postgres-ssl-src/ca.crt:ro,z
-      # Mount custom pg_hba.conf to enforce SSL for external connections
-      # Percona 17.5 uses PGDATA=/data/db by default (confirmed via SHOW hba_file)
-      - ./postgres-ssl/pg_hba-ssl.conf:/data/db/pg_hba.conf:ro,z
+      # The pg_hba rules (SSL required for every non-loopback connection). Staged outside PGDATA:
+      # a read-only bind inside /data/db stops the Percona entrypoint, which chowns everything in
+      # PGDATA, and makes initdb find the directory not empty. The wrapper copies it to ssl-run and
+      # the command names that copy as hba_file, so the server reads this file on every start,
+      # whatever pg_hba.conf the volume holds.
+      - ./postgres-ssl/pg_hba-ssl.conf:/etc/postgres-ssl-src/pg_hba.conf:ro,z
     networks:
       - chronicle-internal
     healthcheck:
@@ -312,33 +317,39 @@ services:
       - -eu
       - -c
       - |
-        mkdir -p /var/lib/postgresql/ssl-run /var/lib/postgresql/tde-keyring /data/db/wal_archive
+        # The WAL archive is its own volume outside PGDATA (/data/db): anything created
+        # in /data/db before the first initdb makes initdb refuse the directory.
+        mkdir -p /var/lib/postgresql/ssl-run /var/lib/postgresql/tde-keyring /var/lib/postgresql/wal-archive
         # Named volumes are initially root-owned. The upstream entrypoint drops to
         # postgres before sourcing initdb scripts, so prepare the keyring here while
         # this wrapper still has the narrowly granted CHOWN/FOWNER capabilities.
         chown -R 26:26 /var/lib/postgresql/tde-keyring
         chmod 700 /var/lib/postgresql/tde-keyring
-        chown 26:26 /data/db/wal_archive
-        chmod 700 /data/db/wal_archive
+        chown 26:26 /var/lib/postgresql/wal-archive
+        chmod 700 /var/lib/postgresql/wal-archive
         cp /etc/postgres-ssl-src/server.crt /var/lib/postgresql/ssl-run/
         cp /etc/postgres-ssl-src/server.key /var/lib/postgresql/ssl-run/
         cp /etc/postgres-ssl-src/ca.crt     /var/lib/postgresql/ssl-run/
+        cp /etc/postgres-ssl-src/pg_hba.conf /var/lib/postgresql/ssl-run/
         if [ "$${PG_TDE_KEY_PROVIDER:-file}" = vault ]; then
           [ -n "$${PG_TDE_VAULT_TOKEN:-}" ] || { echo "FATAL: PG_TDE_VAULT_TOKEN is required for Vault-backed TDE" >&2; exit 1; }
           printf '%s' "$$PG_TDE_VAULT_TOKEN" > "$$PG_TDE_VAULT_TOKEN_PATH"
         fi
         chown -R 26:26 /var/lib/postgresql/ssl-run
-        chmod 600 /var/lib/postgresql/ssl-run/server.key
+        chmod 600 /var/lib/postgresql/ssl-run/server.key /var/lib/postgresql/ssl-run/pg_hba.conf
         [ ! -f "$$PG_TDE_VAULT_TOKEN_PATH" ] || chmod 600 "$$PG_TDE_VAULT_TOKEN_PATH"
         chmod 644 /var/lib/postgresql/ssl-run/server.crt /var/lib/postgresql/ssl-run/ca.crt
         exec /entrypoint.sh "$@"
       - --
     command: >
+      -c hba_file=/var/lib/postgresql/ssl-run/pg_hba.conf
       -c ssl=on
       -c ssl_cert_file=/var/lib/postgresql/ssl-run/server.crt
       -c ssl_key_file=/var/lib/postgresql/ssl-run/server.key
       -c ssl_ca_file=/var/lib/postgresql/ssl-run/ca.crt
-      -c ssl_min_protocol_version=TLSv1.2
+      -c ssl_min_protocol_version=TLSv1.3
+      -c ssl_groups=X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519
+      -c ssl_tls13_ciphers=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
       -c ssl_prefer_server_ciphers=on
       -c password_encryption=scram-sha-256
       -c default_table_access_method=tde_heap
@@ -346,6 +357,7 @@ services:
       -c idle_in_transaction_session_timeout=60000
       -c lock_timeout=30000
       -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements
+      -c pg_tde.cipher=aes_256
       -c pg_stat_statements.track=all
       -c pgaudit.log=ddl,role,write
       -c pgaudit.log_catalog=off
@@ -354,7 +366,7 @@ services:
       -c pgaudit.log_statement_once=on
       -c wal_level=replica
       -c archive_mode=on
-      -c archive_command='test ! -f /data/db/wal_archive/%f && cp %p /data/db/wal_archive/%f'
+      -c archive_command='test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f'
       -c max_wal_senders=3
       -c max_parallel_workers_per_gather=0
       -c shared_buffers=512MB
@@ -368,7 +380,7 @@ services:
           pids: 512
 
   postgres-replica:
-    image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+    image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
     container_name: chronicle-postgres-replica
     user: "0:0"
     restart: unless-stopped
@@ -409,6 +421,10 @@ services:
       - ./postgres-ssl/server/server.crt:/etc/postgres-ssl-src/server.crt:ro,z
       - ./postgres-ssl/server/server.key:/etc/postgres-ssl-src/server.key:ro,z
       - ./postgres-ssl/ca/ca.crt:/etc/postgres-ssl-src/ca.crt:ro,z
+      # The primary's pg_hba rules. pg_basebackup copies the primary's PGDATA, whose pg_hba.conf is
+      # the image's generic one (it accepts remote logins without TLS); the command stages this file
+      # in ssl-run and names it as hba_file, as the primary does, so both nodes enforce one policy.
+      - ./postgres-ssl/pg_hba-ssl.conf:/etc/postgres-ssl-src/pg_hba.conf:ro,z
     networks:
       - chronicle-internal
     healthcheck:
@@ -434,12 +450,13 @@ services:
       cp /etc/postgres-ssl-src/server.crt /var/lib/postgresql/ssl-run/
       cp /etc/postgres-ssl-src/server.key /var/lib/postgresql/ssl-run/
       cp /etc/postgres-ssl-src/ca.crt     /var/lib/postgresql/ssl-run/
+      cp /etc/postgres-ssl-src/pg_hba.conf /var/lib/postgresql/ssl-run/
       if [ "$${PG_TDE_KEY_PROVIDER:-file}" = vault ]; then
         [ -n "$${PG_TDE_VAULT_TOKEN:-}" ] || { echo "FATAL: PG_TDE_VAULT_TOKEN is required for Vault-backed TDE" >&2; exit 1; }
         printf "%s" "$$PG_TDE_VAULT_TOKEN" > "$$PG_TDE_VAULT_TOKEN_PATH"
       fi
       chown -R 26:26 /var/lib/postgresql/ssl-run
-      chmod 600 /var/lib/postgresql/ssl-run/server.key
+      chmod 600 /var/lib/postgresql/ssl-run/server.key /var/lib/postgresql/ssl-run/pg_hba.conf
       [ ! -f "$$PG_TDE_VAULT_TOKEN_PATH" ] || chmod 600 "$$PG_TDE_VAULT_TOKEN_PATH"
       chmod 644 /var/lib/postgresql/ssl-run/server.crt /var/lib/postgresql/ssl-run/ca.crt
       mkdir -p /pgdata/data
@@ -449,8 +466,10 @@ services:
         echo "Initializing replica from primary..."
         rm -rf /pgdata/data/*
         until pg_isready -h postgres -p 5432 -U "${POSTGRES_USER}"; do sleep 2; done
-        echo "Ensuring primary has REPLICATION privilege and slot..."
-        gosu postgres psql -h postgres -p 5432 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "ALTER ROLE ${POSTGRES_USER} WITH REPLICATION;"
+        # init-replication.sh grants REPLICATION to the configured role, by its exact name, when the
+        # primary is first initialized; it is not repeated here (an unquoted ALTER ROLE folds
+        # Chronicle_Owner to chronicle_owner). The slot is recreated if it was dropped.
+        echo "Ensuring primary has slot chronicle_replica_1..."
         gosu postgres psql -h postgres -p 5432 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = '"'"'chronicle_replica_1'"'"') THEN pg_create_physical_replication_slot('"'"'chronicle_replica_1'"'"') ELSE NULL END;"
         if ! gosu postgres pg_basebackup -h postgres -p 5432 -U "${POSTGRES_USER}" -D /pgdata/data -Fp -Xs -P -R --slot=chronicle_replica_1; then
           echo "pg_basebackup failed — cleaning up partial data directory"
@@ -461,12 +480,15 @@ services:
         chmod 700 /pgdata/data
       fi
       exec gosu postgres postgres -D /pgdata/data \
+        -c hba_file=/var/lib/postgresql/ssl-run/pg_hba.conf \
         -c hot_standby=on \
         -c ssl=on \
         -c ssl_cert_file=/var/lib/postgresql/ssl-run/server.crt \
         -c ssl_key_file=/var/lib/postgresql/ssl-run/server.key \
         -c ssl_ca_file=/var/lib/postgresql/ssl-run/ca.crt \
-        -c ssl_min_protocol_version=TLSv1.2 \
+        -c ssl_min_protocol_version=TLSv1.3 \
+        -c ssl_groups=X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519 \
+        -c ssl_tls13_ciphers=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256 \
         -c ssl_prefer_server_ciphers=on \
         -c password_encryption=scram-sha-256 \
         -c default_table_access_method=tde_heap \
@@ -474,6 +496,7 @@ services:
         -c idle_in_transaction_session_timeout=60000 \
         -c lock_timeout=30000 \
         -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements \
+        -c pg_tde.cipher=aes_256 \
         -c pg_stat_statements.track=all \
         -c pgaudit.log=ddl,role,write \
         -c pgaudit.log_catalog=off \
@@ -829,11 +852,10 @@ services:
       # Path to CA certificate for server certificate verification
       POSTGRES_SSL_ROOT_CERT: /app/ssl/ca.crt
       JWT_SECRET: ${JWT_SECRET}
-      # JWT algorithm and key configuration (RS256 opt-in, HS256 default)
-      CHRONICLE_SECURITY_JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      CHRONICLE_SECURITY_JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-}
-      CHRONICLE_SECURITY_JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-}
-      CHRONICLE_SECURITY_JWT_KEY_ID: ${JWT_KEY_ID:-}
+      # Dashboard tokens are HMAC-signed with JWT_SECRET (signingAlgorithm in chronicle-auth.yaml,
+      # HS512). JWT_ALGORITHM is passed only so a deployment still asking for the removed RS256 mode
+      # gets a startup warning naming it; the backend runs on HMAC either way.
+      CHRONICLE_SECURITY_JWT_ALGORITHM: ${JWT_ALGORITHM:-}
       # OIDC broker integration. Keycloak is the local broker; institutional providers attach there.
       OIDC_ENABLED: ${OIDC_ENABLED:-false}
       OIDC_PROVIDER_LABEL: ${OIDC_PROVIDER_LABEL:-Institution SSO}
@@ -915,7 +937,7 @@ services:
       - ./vault.yaml.template:/server/config/vault.yaml.template:ro,z
       - ./cors.yaml.template:/server/config/cors.yaml.template:ro,z
     secrets:
-      # Read by the JVM directly; the host file is 0644 (docs/DEMO-2026-09-RUNBOOK.md).
+      # Read directly by the JVM from the Compose secret mount.
       - chronicle_security_metrics_password
     # Render config templates from env vars, then start Java with /server/config on classpath
     command:
@@ -1577,6 +1599,8 @@ volumes:
   # Separate volume for TDE keyring to ensure key persistence
   # IMPORTANT: Back up this volume securely - loss of keys means loss of encrypted data
   postgres_tde_keyring:
+  # WAL segments archive_command copies; outside PGDATA (see the postgres service)
+  postgres_wal_archive:
   # Audit logs volume
   # Contains JSON-formatted audit entries for compliance and SIEM integration
   # Retention: 2190 days (6 years)
