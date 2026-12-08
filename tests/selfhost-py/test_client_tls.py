@@ -227,11 +227,17 @@ class DashboardCaNameConstraintTests(unittest.TestCase):
             tls = Path(folder) / 'tls'
             tls.mkdir()
             layout_through_2026_12_3(tls)
-            balancer = ('internal-ca.crt', 'internal-ca.key', 'internal-cert.pem', 'internal-key.pem')
+            balancer = ('internal-ca.crt', 'internal-ca.key')
             before = {name: (tls / name).read_bytes() for name in balancer}
+            leaf = (tls / 'internal-cert.pem').read_bytes()
             result = run_cert_init(tls, TLS_MODE='behind-proxy', POOL_LISTENER_TLS='true')
             self.assertEqual(0, result.returncode, result.stderr)
+            # The CA the load balancer trusts is kept, and warned about for its RSA-2048 key; the RSA-2048
+            # leaf it signed is reissued as P-384 under it, so the load balancer needs no change.
             self.assertEqual(before, {name: (tls / name).read_bytes() for name in balancer})
+            self.assertIn('has a key below RSA-3072/P-384', result.stderr)
+            self.assertNotEqual(leaf, (tls / 'internal-cert.pem').read_bytes())
+            self.assertIn('ASN1 OID: secp384r1', openssl('x509', '-noout', '-text', '-in', tls / 'internal-cert.pem').stdout)
             self.assertIn('X509v3 Name Constraints: critical',
                           openssl('x509', '-noout', '-text', '-in', tls / 'dashboard-ca.crt').stdout)
             dashboard = (tls / 'dashboard-cert.pem', tls / 'dashboard-key.pem')

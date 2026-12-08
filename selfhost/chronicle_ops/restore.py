@@ -535,7 +535,7 @@ def archive_rollback_settings(current, state, destination=None):
 # One decision: the pool listener's address, the sources it admits and its transport. guard-config.sh
 # refuses an off-host bind without TLS or a recorded waiver, so rollback moves the candidate's group whole.
 POOL_LISTENER_SETTINGS = frozenset({'HTTP_BIND', 'POOL_ALLOWED_IPS', 'CADDY_TRUSTED_PROXIES',
-                                    'POOL_LISTENER_TLS', 'POOL_PLAINTEXT_WAIVER'})
+                                    'POOL_LISTENER_TLS', 'POOL_PLAINTEXT_WAIVER', 'POOL_LISTENER_MIN_TLS'})
 
 ROLLBACK_PHASES = ('rollback-restore', 'rollback-restored', 'rollback-down',
                    'rollback-settings', 'rollback-owner', 'rollback-started', 'rollback-verified')

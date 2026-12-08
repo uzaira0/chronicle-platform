@@ -181,9 +181,23 @@
 	respond /prometheus/* 404
 }
 
+# Every TLS listener this stack serves: TLS 1.3 only, so each connection can use an ML-KEM hybrid
+# key exchange. x25519mlkem768 is what phones (Chronicle for Android, iOS 26 and later) and current
+# browsers offer; secp384r1mlkem1024 and secp256r1mlkem768 are the NIST-curve hybrids, the first at
+# ML-KEM-1024 (named for Caddy in caddy/module/main.go). Go picks among these itself, hybrids
+# before classical. x25519 stays for clients with no hybrid yet (iOS before 26, older browsers,
+# load balancers before BIG-IP 17.5.1); they still get TLS 1.3 with classical key exchange.
+# tests/security/selfhost-pq-tls.sh checks the negotiated group on every listener.
+(chronicle_tls_policy) {
+	protocols {args[0]} tls1.3
+	curves x25519mlkem768 secp384r1mlkem1024 secp256r1mlkem768 x25519
+}
+
 # Certificate files YOU provide, mounted from ./tls by the mode-*-tls/-internal overlays. Never ACME.
 (chronicle_tls) {
-	tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
+	tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem {
+		import chronicle_tls_policy tls1.3
+	}
 }
 
 (chronicle_pool_guard) {
@@ -192,19 +206,29 @@
 }
 
 # Every hop to the backend is TLS, verified against the certificate cert-init issues it
-# (SAN DNS:backend). A caller adds transport settings as a block: `import chronicle_backend { ... }`.
+# (SAN DNS:backend). Both ends ship in this bundle and the backend's JVM (Temurin 25.0.5 and later)
+# negotiates ML-KEM hybrids, so this hop offers nothing else: a backend that cannot do it fails the
+# request instead of carrying participant data under classical key exchange.
+# A caller adds transport settings as a block: `import chronicle_backend { ... }`.
 (chronicle_backend) {
 	header_up X-Forwarded-For {client_ip}
 	header_up X-Real-IP {client_ip}
 	transport http {
 		tls_trust_pool file /etc/caddy/backend-tls/backend.crt
+		# Hybrids only: the backend's JDK 25.0.5 answers a client that also offers an X25519 key share
+		# with X25519. It supports X25519MLKEM768; secp384r1mlkem1024 is there for a JDK that adds it.
+		tls_curves x25519mlkem768 secp384r1mlkem1024
 		{block}
 	}
 }
 
 # Optional TLS on the behind-proxy pool listener (POOL_LISTENER_TLS, checked by guard-config.sh).
+# POOL_LISTENER_MIN_TLS is tls1.3 unless the operator's load balancer cannot re-encrypt with TLS 1.3
+# (guard-config.sh accepts tls1.2 only with a warning; docs/POST-QUANTUM-CRYPTO.md).
 (chronicle_pool_tls_true) {
-	tls /etc/caddy/certs/internal-cert.pem /etc/caddy/certs/internal-key.pem
+	tls /etc/caddy/certs/internal-cert.pem /etc/caddy/certs/internal-key.pem {
+		import chronicle_tls_policy {$POOL_LISTENER_MIN_TLS:tls1.3}
+	}
 }
 (chronicle_pool_tls_false) {
 }

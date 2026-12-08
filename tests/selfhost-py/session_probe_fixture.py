@@ -34,7 +34,7 @@ elif url.endswith('/chronicle/v3/study'):
   segment=token.split('.')[1]
   payload=json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
   signed='.'.join(token.split('.')[:2]).encode()
-  signature=base64.urlsafe_b64encode(hmac.new(os.environ['JWT_SECRET'].encode(),signed,hashlib.sha256).digest()).decode().rstrip('=')
+  signature=base64.urlsafe_b64encode(hmac.new(os.environ['JWT_SECRET'].encode(),signed,hashlib.sha512).digest()).decode().rstrip('=')
   assert payload.get('sub')=='fixture-user' and payload.get('custom')=='preserved'
   valid=hmac.compare_digest(token.split('.')[2],signature) and payload.get('iss')=='fixture-issuer' and payload.get('aud')=='fixture-audience'
   status='200' if valid and payload['exp']>time.time() else '401'
@@ -56,8 +56,8 @@ def run_session_probe(mode, signing_key='synthetic-secret'):
         claims = {'sub': 'fixture-user', 'iss': 'fixture-issuer', 'aud': 'fixture-audience',
                   'custom': 'preserved', 'exp': 4102444800}
         encoded = lambda value: base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
-        signing = encoded({'alg': 'HS256', 'typ': 'JWT'}) + '.' + encoded(claims)
-        signature = base64.urlsafe_b64encode(hmac.new(b'synthetic-secret', signing.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+        signing = encoded({'alg': 'HS512', 'typ': 'JWT'}) + '.' + encoded(claims)
+        signature = base64.urlsafe_b64encode(hmac.new(b'synthetic-secret', signing.encode(), hashlib.sha512).digest()).decode().rstrip('=')
         return subprocess.run(['bash', str(ROOT / 'tests/security/session-management-tests.sh')],
             env=dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH'], BASE_URL='https://fixture.invalid',
                      AUTH_TOKEN=signing + '.' + signature, JWT_SECRET=signing_key,

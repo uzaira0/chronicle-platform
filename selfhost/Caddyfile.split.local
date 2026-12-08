@@ -80,7 +80,12 @@ import snippets.caddy
 # PUBLIC — reachable from the local network, TLS from the internal CA.
 # ---------------------------------------------------------------------------
 https://{$DOMAIN} {
-	tls internal
+	# key_type: the leaf the local CA issues is P-384 (the CA itself is Caddy's; see
+	# docs/POST-QUANTUM-CRYPTO.md).
+	tls internal {
+		import chronicle_tls_policy tls1.3
+		key_type p384
+	}
 
 	import chronicle_common
 
@@ -123,7 +128,9 @@ http://{$DOMAIN} {
 	# A bare :PORT block reached by IP: Caddy's internal CA has no name to issue for here,
 	# so this one uses the pair cert-init generates from ./tls/dashboard-ca.crt (with the right
 	# IP SANs). Replace both files to use a real certificate.
-	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem
+	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem {
+		import chronicle_tls_policy tls1.3
+	}
 
 	import chronicle_common
 	# The dashboard reads the root here (same origin) and puts it in each invitation link;

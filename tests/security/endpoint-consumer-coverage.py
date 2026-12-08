@@ -61,7 +61,6 @@ API_ONLY.update({
     "EncryptionHealthService.encryptionHealth": "Authenticated operator API for encryption readiness; authorization and internal-contract tests enumerate it.",
     "InternalHealthController.live": "The selfhost readiness/probe scripts consume the internal liveness contract.",
     "InternalHealthController.ready": "The selfhost readiness/probe scripts consume the dependency readiness contract.",
-    "JwksController.getJwks": "JWT verifiers fetch the published RS256 public keys.",
     "NotificationController.sendNotifications": "Retained NotificationApi command refuses unsupported participant delivery with 501; it never reports a successful no-op.",
     "NotificationController.updateNotificationStatus": "Twilio invokes the configured delivery-status callback.",
     "ParticipantFormAccessController.createAccessCode": "Native reminder clients issue participant form capabilities through the v4 alias.",

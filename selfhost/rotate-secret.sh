@@ -1108,7 +1108,8 @@ rotate_jwt() {
   fi
   configure_apply jwt
   OLD_SECRET="${JWT_SECRET:?JWT_SECRET is not set}"
-  NEW_SECRET="$(openssl rand -hex 32)"
+  # 64 bytes: the HS512 key size.
+  NEW_SECRET="$(openssl rand -hex 64)"
   begin_transaction jwt rotate
   if [[ "$REVOKE_JWT_SESSIONS" == true ]]; then
     env_update JWT_SECRET "$NEW_SECRET" JWT_SECRET_PREVIOUS "" JWT_SECRET_PREVIOUS_EXPIRES_AT 0

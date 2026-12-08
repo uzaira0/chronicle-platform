@@ -15,6 +15,73 @@
     "AuthenticatedUser"
   ],
   "rememberMe": false,
+  "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "rsa-4096-generated",
+        "providerId": "rsa-generated",
+        "subComponents": {},
+        "config": {
+          "keySize": [
+            "4096"
+          ],
+          "algorithm": [
+            "RS256"
+          ],
+          "priority": [
+            "100"
+          ],
+          "enabled": [
+            "true"
+          ],
+          "active": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "hmac-generated-hs512",
+        "providerId": "hmac-generated",
+        "subComponents": {},
+        "config": {
+          "secretSize": [
+            "64"
+          ],
+          "algorithm": [
+            "HS512"
+          ],
+          "priority": [
+            "100"
+          ],
+          "enabled": [
+            "true"
+          ],
+          "active": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "aes-256-generated",
+        "providerId": "aes-generated",
+        "subComponents": {},
+        "config": {
+          "secretSize": [
+            "32"
+          ],
+          "priority": [
+            "100"
+          ],
+          "enabled": [
+            "true"
+          ],
+          "active": [
+            "true"
+          ]
+        }
+      }
+    ]
+  },
   "roles": {
     "realm": [
       {

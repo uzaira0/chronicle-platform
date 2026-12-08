@@ -188,13 +188,18 @@ python3 - "$AMBIENT_TOKEN_FILE" "$SENTINEL" <<'PY'
 import base64
 import hashlib
 import hmac
+import json
 import pathlib
 import sys
 
 token = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").strip()
 header, payload, signature = token.split(".")
+# docker/generate-jwt.sh signs dashboard tokens HS512 (the server's algorithm for a key of 64 bytes or more).
+algorithm = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))["alg"]
+if algorithm != "HS512":
+    raise SystemExit(f"diagnostic JWT header names {algorithm}, not HS512")
 expected = base64.urlsafe_b64encode(
-    hmac.new(sys.argv[2].encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    hmac.new(sys.argv[2].encode(), f"{header}.{payload}".encode(), hashlib.sha512).digest()
 ).rstrip(b"=").decode()
 if not hmac.compare_digest(signature, expected):
     raise SystemExit("ambient JWT secret was not retained through the private input fd")

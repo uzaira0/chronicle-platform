@@ -10,6 +10,9 @@ CERT_INIT_SCRIPT="${SELFHOST_CERT_INIT_SCRIPT:-$ROOT_DIR/selfhost/cert-init.sh}"
 RUN_PARENT="${TMPDIR:-${ROOT_DIR}/build/operator-test-runs}/selfhost-cert-init"
 mkdir -p "$RUN_PARENT"
 RUN_DIR=$(mktemp -d "${RUN_PARENT}/run.XXXXXX")
+# The physical path, as chronicle_ops spells a path it is given: a TMPDIR ending in "/" (macOS) or reached
+# through a symlink (/var -> /private/var) would otherwise make the same file compare unequal.
+RUN_DIR=$(cd "$RUN_DIR" && pwd -P)
 trap 'rm -rf -- "$RUN_DIR"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -31,6 +34,10 @@ pair_matches() { # <cert> <key>
   [[ "$(openssl x509 -in "$1" -noout -pubkey)" == "$(openssl pkey -in "$2" -pubout)" ]]
 }
 mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+key_is_p384() { # <certificate>: an ECDSA P-384 key, signed with SHA-384 or by an older RSA CA
+  local text; text=$(openssl x509 -noout -text -in "$1")
+  grep -Fq 'Public Key Algorithm: id-ecPublicKey' <<<"$text" && grep -Eq 'NIST CURVE: P-384|ASN1 OID: secp384r1' <<<"$text"
+}
 
 # Fresh generation publishes a matching pair, leaves no temporaries, and keeps the files
 # owned by the owner of ./tls, group 0, key 0640.
@@ -44,7 +51,12 @@ grep -Eq "^$(id -u):0 $TLS/\.?internal-key" "$CERT_INIT_CHOWN_LOG" \
   || fail 'key was not left owned by the ./tls owner in group 0'
 grep -Fxq "$(id -u):0 $TLS/internal-ca.srl" "$CERT_INIT_CHOWN_LOG" \
   || fail 'CA serial file was not left owned by the ./tls owner in group 0'
-echo 'PASS: fresh internal pair generated atomically, operator-owned, group-readable by Caddy'
+key_is_p384 "$TLS/internal-ca.crt" && key_is_p384 "$TLS/internal-cert.pem" || fail 'fresh pool CA or leaf is not P-384'
+grep -Fq 'Signature Algorithm: ecdsa-with-SHA384' <<<"$(openssl x509 -noout -text -in "$TLS/internal-cert.pem")" ||
+  fail 'fresh pool leaf is not signed with ECDSA SHA-384'
+! grep -Fq 'Key Encipherment' <<<"$(openssl x509 -noout -text -in "$TLS/internal-cert.pem")" ||
+  fail 'an ECDSA leaf claims key encipherment'
+echo 'PASS: fresh internal pair generated atomically, operator-owned, group-readable by Caddy, P-384 throughout'
 anchor=$(sha256sum "$TLS/internal-ca.crt")
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal \
   INTERNAL_BIND=100.64.25.1 INTERNAL_CERT_SANS=DNS:dashboard.mgmt.example.org \
@@ -132,11 +144,18 @@ chmod 600 "$UPGRADE/internal-ca.key"
 sign_leaf "$UPGRADE/internal-ca.crt" "$UPGRADE/internal-ca.key" DNS:localhost,DNS:web,IP:127.0.0.1,IP:::1,IP:10.20.0.5 "$UPGRADE/internal-cert.pem"
 mv "$UPGRADE/internal-cert.pem.key" "$UPGRADE/internal-key.pem"
 mv "$UPGRADE/internal-cert.pem.csr" "$UPGRADE/internal-cert.pem.ext" "$RUN_DIR/"
-before=$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key internal-cert.pem internal-key.pem)
+before=$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key)
+old_leaf=$(sha256sum <"$UPGRADE/internal-cert.pem")
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$UPGRADE" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal POOL_LISTENER_TLS=true HTTP_BIND=10.20.0.5 \
   bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 || { cat "$RUN_DIR/output" >&2; fail 'behind-proxy upgrade failed'; }
-[[ "$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key internal-cert.pem internal-key.pem)" == "$before" ]] ||
-  fail 'the upgrade changed the CA or leaf the load balancer relies on'
+[[ "$(cd "$UPGRADE" && sha256sum internal-ca.crt internal-ca.key)" == "$before" ]] ||
+  fail 'the upgrade changed the CA the load balancer relies on'
+# The RSA-2048 leaf of those releases is reissued as P-384 under the same CA; the CA is only reported.
+[[ $(sha256sum <"$UPGRADE/internal-cert.pem") != "$old_leaf" ]] || fail 'the upgrade kept the RSA-2048 pool leaf'
+key_is_p384 "$UPGRADE/internal-cert.pem" || fail 'the reissued pool leaf is not P-384'
+[[ -s "$UPGRADE/internal-cert.pem.expired" ]] || fail 'the RSA-2048 pool leaf was not kept aside'
+grep -Fq 'internal-ca.crt (the load balancer trusts it) has a key below RSA-3072/P-384' "$RUN_DIR/output" ||
+  { cat "$RUN_DIR/output" >&2; fail 'no warning for the RSA-2048 pool listener CA'; }
 grep -Fq 'X509v3 Name Constraints: critical' <<<"$(openssl x509 -noout -text -in "$UPGRADE/dashboard-ca.crt")" ||
   fail 'the upgrade did not create a constrained dashboard CA'
 openssl verify -CAfile "$UPGRADE/dashboard-ca.crt" -verify_hostname localhost "$UPGRADE/dashboard-cert.pem" >/dev/null ||
@@ -146,7 +165,7 @@ openssl verify -CAfile "$UPGRADE/dashboard-ca.crt" -verify_hostname localhost "$
 # What the topology test's HAProxy checks: ssl verify required ca-file <internal-ca.crt> verifyhost localhost.
 openssl verify -CAfile "$UPGRADE/internal-ca.crt" -verify_hostname localhost "$UPGRADE/internal-cert.pem" >/dev/null ||
   fail 'the load balancer can no longer verify the pool listener'
-echo 'PASS: a behind-proxy upgrade keeps the load balancer CA and pool leaf byte for byte and adds a constrained dashboard CA'
+echo 'PASS: a behind-proxy upgrade keeps the load balancer CA byte for byte, reissues its RSA-2048 leaf as P-384 and adds a constrained dashboard CA'
 
 # An operator's own certificate in internal-cert.pem (any subject but the generated one) keeps
 # serving researchers: it is copied to the dashboard's files once.
@@ -235,6 +254,8 @@ cp "$RUN_DIR/own-key.pem" "$TLS/key.pem"   # renewal with a plain cp
 cert_init own-tls || { cat "$RUN_DIR/output" >&2; fail 'matching own-tls pair refused'; }
 grep -Fqx "$(id -u):0 $TLS/key.pem" "$CERT_INIT_CHOWN_LOG" || fail 'own key not left with the ./tls owner'
 [[ "$(mode "$TLS/key.pem")" == 640 ]] || fail 'own key mode is not 0640'
+grep -Fq 'cert.pem has a key below RSA-3072/P-384; at its next renewal' "$RUN_DIR/output" ||
+  fail 'no warning for an RSA-2048 operator certificate'
 echo 'PASS: own-tls pair validated and left operator-owned'
 echo 'PASS: selfhost-cert-init'
 
@@ -263,7 +284,26 @@ openssl pkcs12 -in "$RUN_DIR/backend-tls/backend.p12" -passin pass: -info -noout
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=public \
   MONITORING_ENABLED=true GRAFANA_BIND=192.168.25.1 bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/service-output" 2>&1
 openssl verify -CAfile "$TLS/monitoring.crt" -verify_ip 192.168.25.1 "$TLS/monitoring.crt" >/dev/null || fail "changed Grafana binding did not renew its certificate"
-echo 'PASS: PostgreSQL/backend/Grafana service TLS material generated and validated'
+for pair in "$RUN_DIR/postgres-tls/postgres" "$RUN_DIR/backend-tls/backend" "$TLS/monitoring"; do
+  key_is_p384 "$pair.crt" || fail "service certificate $pair.crt is not P-384"
+done
+# A service pair from an older release (RSA-2048) is replaced on the next start, even when still valid.
+openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -subj /CN=postgres \
+  -addext 'subjectAltName=DNS:postgres,DNS:localhost,IP:127.0.0.1' \
+  -keyout "$RUN_DIR/postgres-tls/postgres.key" -out "$RUN_DIR/postgres-tls/postgres.crt" >/dev/null 2>&1
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=public \
+  POSTGRES_TLS_DIR="$RUN_DIR/postgres-tls" bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/service-output" 2>&1
+key_is_p384 "$RUN_DIR/postgres-tls/postgres.crt" || fail 'an RSA-2048 service pair from an older release was kept'
+pair_matches "$RUN_DIR/postgres-tls/postgres.crt" "$RUN_DIR/postgres-tls/postgres.key" || fail 'replaced service pair does not match'
+# RSA-3072 meets the policy and is left alone.
+openssl req -x509 -newkey rsa:3072 -sha256 -days 825 -nodes -subj /CN=postgres \
+  -addext 'subjectAltName=DNS:postgres,DNS:localhost,IP:127.0.0.1' \
+  -keyout "$RUN_DIR/postgres-tls/postgres.key" -out "$RUN_DIR/postgres-tls/postgres.crt" >/dev/null 2>&1
+rsa3072=$(sha256sum <"$RUN_DIR/postgres-tls/postgres.crt")
+env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=public \
+  POSTGRES_TLS_DIR="$RUN_DIR/postgres-tls" bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/service-output" 2>&1
+[[ $(sha256sum <"$RUN_DIR/postgres-tls/postgres.crt") == "$rsa3072" ]] || fail 'an RSA-3072 service pair was replaced'
+echo 'PASS: PostgreSQL/backend/Grafana service TLS material generated as P-384 and validated; RSA-2048 pairs replaced, RSA-3072 kept'
 
 # Institutional dashboard leaves only need the configured management identity.
 TLS="$RUN_DIR/operator-tls"
@@ -280,7 +320,10 @@ env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXP
 [[ $(sha256sum "$TLS/dashboard-cert.pem") == "$operator_digest" ]] || fail 'operator management certificate replaced'
 selected_anchor=$(selfhost_python -c \
   'from chronicle_ops.common import dashboard_ca; import sys; print(dashboard_ca(sys.argv[1]))' "$TLS")
-[[ "$selected_anchor" == "$TLS/dashboard-cert.pem" ]] || fail 'unrelated retained CA selected for the operator certificate'
+[[ "$selected_anchor" == "$TLS/dashboard-cert.pem" ]] || {
+  openssl verify -no_check_time -CAfile "$TLS/dashboard-ca.crt" "$TLS/dashboard-cert.pem" >&2 || true
+  fail "unrelated retained CA selected for the operator certificate (selected: ${selected_anchor:-nothing}; openssl $(command -v openssl))"
+}
 env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$TLS" TLS_MODE=behind-proxy DASHBOARD_EXPOSURE=internal \
   DASHBOARD_BASE_URL=https://wrong.example.org \
   bash "$CERT_INIT_SCRIPT" >"$RUN_DIR/output" 2>&1 && fail 'operator certificate accepted for wrong management identity'

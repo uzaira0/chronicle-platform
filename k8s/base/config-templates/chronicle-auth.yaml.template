@@ -7,7 +7,7 @@ configurations:
     audience: "dummy-client-id"
     secret: "${JWT_SECRET}"
     base64EncodedSecret: false
-    signingAlgorithm: "HS256"
+    signingAlgorithm: "HS512"
     testingTokenIssuer: true
   - name: "oidc-broker"
     issuer: "${OIDC_ISSUER}"

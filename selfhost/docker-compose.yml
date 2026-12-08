@@ -133,6 +133,7 @@ services:
       HTTP_BIND: ${HTTP_BIND:-127.0.0.1}
       POOL_LISTENER_TLS: ${POOL_LISTENER_TLS:-true}
       POOL_PLAINTEXT_WAIVER: ${POOL_PLAINTEXT_WAIVER:-}
+      POOL_LISTENER_MIN_TLS: ${POOL_LISTENER_MIN_TLS:-tls1.3}
       INTERNAL_BIND: ${INTERNAL_BIND:-127.0.0.1}
       INTERNAL_PORT: ${INTERNAL_PORT:-8081}
       DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:-}
@@ -470,14 +471,26 @@ services:
       # the argument conditional would mean templating the whole command block.
       - -c
       - shared_preload_libraries=pg_tde,pg_stat_statements
+      # Keys created from now on use AES-256 (pg_tde's default is AES-128). Existing relation keys
+      # keep their cipher until the table is rewritten; see docs/POST-QUANTUM-CRYPTO.md.
+      - -c
+      - pg_tde.cipher=aes_256
       - -c
       - ssl=on
       - -c
       - ssl_cert_file=/etc/postgres-tls/postgres.crt
       - -c
       - ssl_key_file=/etc/postgres-tls/postgres.key
+      # Every client of this server ships in this bundle (the backend and migrate JVMs, and libpq
+      # in the postgres image), and each offers the hybrid post-quantum key exchange, so TLS 1.3
+      # with ML-KEM hybrids only: a client that cannot do it fails instead of quietly using
+      # classical key exchange. tests/security/pq-tls-handshakes.sh checks both client kinds.
       - -c
-      - ssl_min_protocol_version=TLSv1.2
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_groups=X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768
+      - -c
+      - ssl_tls13_ciphers=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
       - -c
       - hba_file=/etc/postgres-hba.conf
       # A parallel scan or aggregate over a pg_tde table segfaults the backend and takes
@@ -783,6 +796,8 @@ services:
       POOL_ALLOWED_IPS: ${POOL_ALLOWED_IPS:-0.0.0.0/0 ::/0}
       # Selects TLS on the behind-proxy pool listener (Caddyfile.split).
       POOL_LISTENER_TLS: ${POOL_LISTENER_TLS:-true}
+      # Lowest TLS version that listener accepts from the load balancer (guard-config.sh).
+      POOL_LISTENER_MIN_TLS: ${POOL_LISTENER_MIN_TLS:-tls1.3}
       # Compose resolves the default before Caddy parses its configuration, giving the
       # dashboard the same canonical participant origin rendered into backend manifests.
       CHRONICLE_PUBLIC_BASE_URL: "${CHRONICLE_PUBLIC_BASE_URL:-https://${DOMAIN}}"

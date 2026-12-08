@@ -126,14 +126,20 @@ RETIRED_DEFAULTS = {
 
 
 CORE_PREFIX_KEY = "CHRONICLE_CORE_PREFIX"
+POOL_MIN_TLS_KEY = "POOL_LISTENER_MIN_TLS"
+# The last release whose pool listener accepted TLS 1.2. Its load balancer may not speak TLS 1.3 to the
+# pool yet (F5 BIG-IP ships TLS 1.3 disabled in its SSL profiles), so its update keeps TLS 1.2 there.
+LAST_TLS12_POOL_RELEASE = "2026.12.7"
 
 
-def migrate_settings(old, hash_password, select_core=None):
+def migrate_settings(old, hash_password, select_core=None, previous_version=None):
     """Every settings migration an update can derive by itself, as (settings, notes).
 
     Renamed keys move to their new name; a secret that only these services share is generated as
     setup would; a cleartext dashboard password is replaced by its bcrypt hash; a release from
     before the internal core network gets a free CHRONICLE_CORE_PREFIX from select_core(subnet).
+    An update from a release whose pool listener accepted TLS 1.2 (previous_version) keeps accepting it
+    behind a load balancer, with config-guard's warning, until the operator sets POOL_LISTENER_MIN_TLS=tls1.3.
     The database passwords must match the existing database, so a missing one is the one refusal."""
     import json
     from .credentials import GENERATION_DATES_KEY, GRAFANA, INTERNAL_WEB, JWT, METRICS, POSTGRES, POSTGRES_APP
@@ -168,6 +174,10 @@ def migrate_settings(old, hash_password, select_core=None):
         prefix = select_core(value(settings, "CHRONICLE_SUBNET", "172.28.0.0/16"))
         settings[CORE_PREFIX_KEY] = quote_env(prefix)
         notes.append(f"{CORE_PREFIX_KEY} was not set; the internal core and ingress networks use {prefix}.0/24")
+    if previous_version is not None and not value(settings, POOL_MIN_TLS_KEY) and pool_listener_was_tls12(settings, previous_version):
+        settings[POOL_MIN_TLS_KEY] = "tls1.2"
+        notes.append(f"{POOL_MIN_TLS_KEY}=tls1.2 keeps the load balancer's TLS 1.2 connections to the pool listener working; "
+                     "enable TLS 1.3 with X25519MLKEM768 on its server-side profile, then set tls1.3")
     from .egress import ALERT_EGRESS_ENV, alert_egress
     derived = alert_egress(settings)
     if value(settings, ALERT_EGRESS_ENV) != derived:
@@ -180,6 +190,19 @@ def migrate_settings(old, hash_password, select_core=None):
         settings["DASHBOARD_PASSWORD_HASH"] = quote_env(hashed)
         notes.append("DASHBOARD_PASSWORD_HASH held a cleartext password; it now holds its bcrypt hash")
     return settings, notes
+
+
+def pool_listener_was_tls12(settings, previous_version):
+    """A behind-proxy deployment whose pool listener served TLS on a release that accepted TLS 1.2 there."""
+    from .release import parse_version
+    if parse_version(previous_version.removeprefix("v"), "release manifest") > parse_version(LAST_TLS12_POOL_RELEASE, "env_migration"):
+        return False
+    if value(settings, "POOL_LISTENER_TLS", "true") != "true":
+        return False
+    try:
+        return deployment_mode(value(settings, "COMPOSE_FILE")) is DeploymentMode.BEHIND_PROXY
+    except ValueError:
+        return False
 
 
 def dashboard_login_settings(settings, names):

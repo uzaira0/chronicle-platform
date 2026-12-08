@@ -12,7 +12,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/api-client.sh"
 # Optional env vars:
 #   BACKEND_URL   - full base URL (default: http://host.example.internal)
 #   AUTH_TOKEN    - pre-supplied valid JWT (auto-generated if absent)
-#   JWT_SECRET    - HS256 signing key (read from .env if absent)
+#   JWT_SECRET    - HS512 signing key (read from .env if absent)
 # ---------------------------------------------------------------------------
 
 BACKEND_URL="${BACKEND_URL:-http://host.example.internal}"
@@ -54,14 +54,14 @@ b64url() {
     openssl base64 -e -A | tr '+/' '-_' | tr -d '='
 }
 
-# Build an HS256 JWT with custom payload fields
+# Build an HS512 JWT (the dashboard token algorithm) with custom payload fields
 make_jwt() {
     local payload_json="$1" secret="$2"
-    local hdr='{"alg":"HS256","typ":"JWT"}'
+    local hdr='{"alg":"HS512","typ":"JWT"}'
     local h p sig
     h=$(printf '%s' "$hdr" | b64url)
     p=$(printf '%s' "$payload_json" | b64url)
-    sig=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -hmac "$secret" -binary | b64url)
+    sig=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha512 -hmac "$secret" -binary | b64url)
     printf '%s.%s.%s' "$h" "$p" "$sig"
 }
 

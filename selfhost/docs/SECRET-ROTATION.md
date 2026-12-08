@@ -90,6 +90,12 @@ listener CA, with `dashboard-ca.crt`, `dashboard-ca.key`, `dashboard-cert.pem` a
 `dashboard-key.pem` as the four files. An operator-supplied `dashboard-cert.pem` is not signed
 by this CA; renew it with its issuer.
 
+After 2026.12.7 cert-init generates every CA and certificate with a P-384 key signed with
+SHA-384. A dashboard CA from 2026.12.7 or earlier is RSA-2048; cert-init keeps it (researcher
+machines trust it) and prints a warning at every start until it is replaced as above. The
+leaf it signs is reissued as P-384 on the next start under the same CA, so nothing has to be
+trusted again for that.
+
 ## Pool listener CA
 
 `tls/internal-ca.key` signs `tls/internal-cert.pem`, which the pool listener serves when
@@ -124,6 +130,12 @@ trusts with `$TLS_DIR/internal-ca.crt` and remove trust in the old one there. Th
 `./chronicle verify`.
 
 An operator-supplied `internal-cert.pem` is not signed by this CA; renew it with its issuer.
+
+A pool listener CA from 2026.12.7 or earlier is RSA-2048. cert-init keeps it, because the
+load balancer trusts it, reissues the leaf as P-384 under it on the next start, and warns at
+every start until the CA is replaced with the recipe above, which issues a P-384 CA. Schedule
+that with whoever runs the load balancer: the new `internal-ca.crt` has to be trusted there
+before the pool comes back (docs/POST-QUANTUM-CRYPTO.md has the BIG-IP settings for this hop).
 
 ## TDE-specific recovery facts
 

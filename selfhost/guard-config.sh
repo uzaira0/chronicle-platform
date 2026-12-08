@@ -323,6 +323,7 @@ warn() { printf '  %swarn%s %s\n' "$YEL" "$RST" "$1"; }
 : "${HTTP_BIND:=127.0.0.1}"
 : "${POOL_LISTENER_TLS:=true}"
 : "${POOL_PLAINTEXT_WAIVER:=}"
+: "${POOL_LISTENER_MIN_TLS:=tls1.3}"
 : "${INTERNAL_BIND:=127.0.0.1}"
 : "${INTERNAL_PORT:=8081}"
 : "${DASHBOARD_PASSWORD_HASH:=}"
@@ -554,20 +555,25 @@ for s in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD CHRONICLE_INTERNAL_WEB_SECRET; 
   fi
 done
 
-# 32, not 16, and it is a hard requirement rather than advice: JWT_SECRET is an HS256
+# 32, not 16, and it is a hard requirement rather than advice: JWT_SECRET is an HMAC
 # signing key, and Spring's NimbusJwtDecoder rejects anything under 256 bits outright with
 # "The secret length must be at least 256 bits". Nothing about that is visible at startup --
 # the backend boots, reports healthy, and serves the dashboard. The failure appears only
 # when someone logs in, as HTTP 500 "configured testing token is invalid", which reads as a
 # broken build rather than a short string in .env. A hand-typed passphrase lands under 32
 # characters very easily; `openssl rand -base64 32` gives 44.
+# HS512 needs 64 bytes (RFC 7518 section 3.2). Setup and `./chronicle rotate-secret jwt` write
+# longer keys; a shorter one from an older setup signs HS256 (ChronicleJwtClientConfiguration.
+# macAlgorithm) until that rotation, which keeps every session.
 v="${JWT_SECRET:-}"
 if [[ -z "$v" ]]; then
   bad "JWT_SECRET is not set"
 elif [[ ${#v} -lt 32 ]]; then
-  bad "JWT_SECRET is only ${#v} characters; HS256 needs at least 32 (256 bits)"
+  bad "JWT_SECRET is only ${#v} characters; the HMAC signing key needs at least 32 (256 bits)"
   printf '       Below that, the dashboard signs in and fails with 500 "configured testing\n'
-  printf '       token is invalid". Generate one: openssl rand -base64 32\n'
+  printf '       token is invalid". Generate one: openssl rand -base64 64\n'
+elif [[ ${#v} -lt 64 ]]; then
+  warn "JWT_SECRET is ${#v} characters; dashboard tokens are HS256 until it is 64 or more (HS512): ./chronicle rotate-secret jwt"
 fi
 if [[ ! "${DASHBOARD_SESSION_MINUTES:-480}" =~ ^[1-9][0-9]{0,4}$ ]]; then
   bad "DASHBOARD_SESSION_MINUTES must be a whole number of minutes, for example 480"
@@ -783,6 +789,11 @@ elif [[ -n "$TLS_MODE" ]]; then
   :
   if [[ "$POOL_LISTENER_TLS" == true ]]; then
     ok "pool listener ${HTTP_BIND} serves TLS with ./tls/internal-cert.pem (trust ./tls/internal-ca.crt on the load balancer)"
+    case "$POOL_LISTENER_MIN_TLS" in
+      tls1.3) ok "pool listener accepts TLS 1.3 only; the load balancer must offer X25519MLKEM768 for a post-quantum hop" ;;
+      tls1.2) warn "POOL_LISTENER_MIN_TLS=tls1.2: a load balancer without TLS 1.3 reaches the pool listener with classical key exchange. Enable TLS 1.3 and X25519MLKEM768 on its server-side profile, then remove the setting" ;;
+      *) bad "POOL_LISTENER_MIN_TLS must be tls1.3 or tls1.2 (received '${POOL_LISTENER_MIN_TLS}')" ;;
+    esac
   elif pool_plaintext_waived "$POOL_PLAINTEXT_WAIVER"; then
     warn "pool listener ${HTTP_BIND} serves plain HTTP under recorded waiver: ${POOL_PLAINTEXT_WAIVER}"
   else

@@ -17,7 +17,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/api-client.sh"
 # Optional:
 #   BASE_URL          - backend URL (default: http://localhost:40320)
 #   AUTH_TOKEN        - valid JWT for authenticated requests
-#   JWT_SECRET        - HS256 signing key (enables crafted-token tests)
+#   JWT_SECRET        - HS512 signing key (enables crafted-token tests)
 #   OLD_JWT_SECRET    - previous signing key (for secret-rotation test)
 #   NEW_JWT_SECRET    - current signing key (for secret-rotation test)
 # ---------------------------------------------------------------------------
@@ -82,7 +82,7 @@ differential_probe() {
     fi
 }
 
-# Create an HS256-signed JWT with the given payload JSON and secret.
+# Create an HS512-signed JWT with the given payload JSON and secret.
 # Usage: make_jwt <payload_json> <secret>
 make_jwt() {
     local payload_json="$1" secret="$2"
@@ -92,10 +92,10 @@ import hmac, hashlib, base64, json, sys
 def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
 
-header = b64url(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',',':')).encode())
+header = b64url(json.dumps({'alg': 'HS512', 'typ': 'JWT'}, separators=(',',':')).encode())
 payload = b64url(json.dumps(json.loads(sys.argv[1]), separators=(',',':')).encode())
 signing_input = f'{header}.{payload}'
-sig = hmac.new(sys.argv[2].encode(), signing_input.encode(), hashlib.sha256).digest()
+sig = hmac.new(sys.argv[2].encode(), signing_input.encode(), hashlib.sha512).digest()
 print(f'{signing_input}.{b64url(sig)}')
 " "$payload_json" "$secret"
 }
@@ -259,7 +259,7 @@ fi
 # ---------------------------------------------------------------------------
 header "Test 6: Concurrent Session Handling"
 
-log "Chronicle uses stateless HS256 JWTs for authentication."
+log "Chronicle uses stateless HS512 JWTs for authentication."
 log "Multiple valid JWTs can exist simultaneously because:"
 log "  - JWTs are self-contained; the backend validates signature + expiry only."
 log "  - There is no server-side session store or token revocation list."

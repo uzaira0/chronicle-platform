@@ -317,7 +317,7 @@ class Upgrade:
         """Apply every settings migration the update can derive; only an underivable value refuses."""
         image = value(read_env(self.candidate / '.env.example'), 'CADDY_IMAGE')
         self.settings, notes = migrate_settings(self.settings, lambda password: caddy_hash(image, password),
-                                                select_core=self.select_core)
+                                                select_core=self.select_core, previous_version=version)
         _, dropped = compose_selection(self.settings, self.previous)
         kept = self.state / LOCAL_EDITS_DIR / version
         for name in dropped:

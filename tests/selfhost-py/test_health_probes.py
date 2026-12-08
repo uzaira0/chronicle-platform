@@ -48,7 +48,9 @@ class HealthProbeTests(unittest.TestCase):
         for variant in variants:
             with self.subTest(variant=variant.name):
                 internal = caddy_blocks(variant.read_text())[":8081"]
-                self.assertTrue(any(re.fullmatch(r"tls \S+\.pem \S+\.pem", line) for line in internal))
+                # The certificate pair, with the TLS 1.3 policy block (selfhost/caddy/snippets.caddy chronicle_tls_policy).
+                self.assertTrue(any(re.fullmatch(r"tls \S+\.pem \S+\.pem \{", line) for line in internal))
+                self.assertIn("import chronicle_tls_policy tls1.3", internal)
                 route = internal[internal.index("route {") + 1:]
                 self.assertEqual("import chronicle_health", route[0])
         # The operational probe's side (verified against the dashboard CA, never -k, 204 only) runs

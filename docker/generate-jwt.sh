@@ -155,10 +155,10 @@ payload = {
     "exp": now + int(ttl_text),
     "jti": secrets.token_hex(16),
 }
-header_segment = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+header_segment = b64url(json.dumps({"alg": "HS512", "typ": "JWT"}, separators=(",", ":")).encode())
 payload_segment = b64url(json.dumps(payload, separators=(",", ":")).encode())
 signing_input = f"{header_segment}.{payload_segment}".encode("ascii")
-signature = b64url(hmac.new(secret, signing_input, hashlib.sha256).digest())
+signature = b64url(hmac.new(secret, signing_input, hashlib.sha512).digest())
 token = f"{header_segment}.{payload_segment}.{signature}\n"
 with open(output_path, "w", encoding="ascii", newline="") as output:
     output.write(token)

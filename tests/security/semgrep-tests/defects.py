@@ -59,3 +59,29 @@ subprocess.Popen([bash, str(probe)], env=env)
 
 # ok: host-system-bash-argv
 run([*command, "exec", "-T", "postgres", "/bin/bash", "-ceu", 'pg_dump "$1"', "bash", options], check=True)
+
+
+# ruleid: dashboard-jwt-hs256-signature
+expected = hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+
+signing_input = f"{header}.{payload}"
+# ruleid: dashboard-jwt-hs256-signature
+signature = hmac.new(secret, signing_input.encode(), hashlib.sha256).digest()
+
+# ruleid: dashboard-jwt-hs256-signature
+header = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+
+# ok: dashboard-jwt-hs256-signature
+expected = hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha512).digest()
+
+# ok: dashboard-jwt-hs256-signature
+header = b64url(json.dumps({"alg": "HS512", "typ": "JWT"}).encode())
+
+# ruleid: dashboard-jwt-hs256-signature
+shell = 'sig=$(printf "%s.%s" "$h" "$p" | openssl dgst -sha256 -hmac "$secret" -binary | b64url)'
+
+# ok: dashboard-jwt-hs256-signature
+shell = 'sig=$(printf "%s.%s" "$h" "$p" | openssl dgst -sha512 -hmac "$secret" -binary | b64url)'
+
+# ok: dashboard-jwt-hs256-signature
+fingerprint = hmac.new(key, value.encode(), hashlib.sha256).hexdigest()

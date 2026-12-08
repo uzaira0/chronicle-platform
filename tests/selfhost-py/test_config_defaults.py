@@ -125,6 +125,22 @@ class MonitoringStorageTests(unittest.TestCase):
         kept, _ = migrate_settings(dict(self.OLD, METRICS_MIN_FREE_DISK_BYTES='12884901888'), lambda password: password)
         self.assertEqual('12884901888', kept['METRICS_MIN_FREE_DISK_BYTES'])
 
+    def test_update_keeps_tls12_on_the_pool_listener_a_load_balancer_already_reaches(self):
+        # The pool listener is TLS 1.3 only after 2026.12.7. A BIG-IP's server SSL profile ships with
+        # TLS 1.3 disabled, so an update from 2026.12.7 or earlier behind a load balancer keeps TLS 1.2
+        # there (config-guard warns) instead of taking the pool down; setup and later updates do not.
+        from chronicle_ops.env_migration import migrate_settings
+        behind_proxy = dict(self.OLD, COMPOSE_FILE='docker-compose.yml:overlays/mode-behind-proxy-internal.yml')
+        settings, notes = migrate_settings(behind_proxy, lambda password: password, previous_version='2026.12.7')
+        self.assertEqual('tls1.2', settings['POOL_LISTENER_MIN_TLS'])
+        self.assertTrue(any('X25519MLKEM768' in note for note in notes), notes)
+        for unchanged, version in ((behind_proxy, '2026.12.8'), (dict(behind_proxy, POOL_LISTENER_MIN_TLS='tls1.3'), '2026.12.7'),
+                                   (dict(behind_proxy, POOL_LISTENER_TLS='false'), '2026.12.7'),
+                                   (dict(self.OLD, COMPOSE_FILE='docker-compose.yml:overlays/mode-own-tls-internal.yml'), '2026.12.7')):
+            with self.subTest(version=version, settings={key: unchanged.get(key) for key in ('COMPOSE_FILE', 'POOL_LISTENER_TLS', 'POOL_LISTENER_MIN_TLS')}):
+                migrated, _ = migrate_settings(unchanged, lambda password: password, previous_version=version)
+                self.assertEqual(unchanged.get('POOL_LISTENER_MIN_TLS'), migrated.get('POOL_LISTENER_MIN_TLS'))
+
     def test_guard_warns_when_the_metrics_reserve_is_below_the_update_floor(self):
         import os
         import subprocess

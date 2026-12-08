@@ -50,6 +50,16 @@ rules:
   - metavariable-regex:
       metavariable: $METHOD
       regex: ^(?:execute|executemany|executescript)$
+- id: dashboard-jwt-hs256-signature
+  languages:
+  - generic
+  severity: ERROR
+  message: >-
+    Dashboard tokens are HS512 (docker/generate-jwt.sh, ChronicleServerSecurityPod); sign or check them with
+    SHA-512 and an "alg" of HS512. An HMAC-SHA-256 fixture rejects every real token.
+  # Line-based so it also reads the Python heredocs and openssl calls inside shell fixtures, where the
+  # 2026-12-07 operator-secret-edge-guardrails.sh check still verified HMAC-SHA-256 after the signer moved.
+  pattern-regex: (?i)hmac\.new\([^\n]*(?:\{\w+\}\.\{\w+\}|signing)[^\n]*hashlib\.sha256|openssl[ \t]+dgst[ \t]+-sha256[ \t]+-hmac|["']alg["'][ \t]*:[ \t]*["']HS256["']
 - id: tautological-assertion
   languages:
   - kotlin

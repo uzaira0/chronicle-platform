@@ -74,7 +74,9 @@ http://{$DOMAIN} {
 	# TLS so the dashboard password is never sent in the clear. `./chronicle up` generates
 	# this pair (with the right IP SANs) from ./tls/dashboard-ca.crt if it is absent; replace
 	# both files to use a real certificate. Browsers warn until that CA is trusted.
-	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem
+	tls /etc/caddy/certs/dashboard-cert.pem /etc/caddy/certs/dashboard-key.pem {
+		import chronicle_tls_policy tls1.3
+	}
 
 	import chronicle_common
 

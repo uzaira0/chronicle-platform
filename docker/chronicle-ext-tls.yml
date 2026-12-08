@@ -9,6 +9,9 @@
 #   3. Copy this file to /etc/dokploy/traefik/dynamic/chronicle-ext-tls.yml
 #   4. Traefik auto-reloads dynamic config (no restart needed)
 
+# TLS versions and key exchange groups come from tls.options.default in traefik-tls.yml (TLS 1.3,
+# ML-KEM hybrids first), which lives in the same dynamic directory; defining `default` here too
+# would make Traefik reject both definitions.
 tls:
   certificates:
     - certFile: /etc/dokploy/traefik/dynamic/certificates/chronicle-ext.crt

@@ -18,6 +18,13 @@ fileExistenceTests:
     path: /usr/lib/rpm/macros.d/macros.qt5-srpm
     shouldExist: false
 commandTests:
+  # libpq and every OpenSSL client offer the ML-KEM hybrids the bundle's PostgreSQL requires
+  # (Dockerfile.postgres, Dockerfile.backup); RHEL's DEFAULT crypto policy offers none.
+  - name: OpenSSL clients offer X25519MLKEM768 first
+    command: sh
+    args: [-ec, 'grep "^Groups" /etc/crypto-policies/back-ends/opensslcnf.config']
+    expectedOutput: ['Groups = \*X25519MLKEM768:\*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:']
+    exitCode: 0
   - name: PostgreSQL 18 dump tool
     command: pg_dump
     args: [--version]

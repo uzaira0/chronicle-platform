@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == 'rand -hex 32' ]] || exit 81
-cat "${SELFHOST_ROTATION_TEST_GENERATED_FILE}"
+# rotate-secret.sh asks for 32 bytes for passwords and web secrets, and 64 bytes (HS512) for the JWT key.
+case "$*" in
+  'rand -hex 32') cat "${SELFHOST_ROTATION_TEST_GENERATED_FILE}" ;;
+  'rand -hex 64') cat "${SELFHOST_ROTATION_TEST_GENERATED_JWT_FILE}" ;;
+  *) exit 81 ;;
+esac
 printf '\n'

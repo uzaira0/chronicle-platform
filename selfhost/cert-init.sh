@@ -45,6 +45,32 @@ valid_now() {
   openssl verify -partial_chain -trusted "$1" "$1" >/dev/null 2>&1
 }
 
+# Keys cert-init generates are ECDSA P-384, signed with SHA-384: the strongest key that every
+# verifier of these certificates accepts. Browsers and the institution's load balancer verify the
+# two CAs; the JVM, Go and OpenSSL verify the service pairs. None of them is ML-DSA: the backend's
+# JVM cannot use an ML-DSA certificate in TLS and browsers do not verify one
+# (docs/POST-QUANTUM-CRYPTO.md).
+NEW_KEY=(-newkey ec -pkeyopt ec_paramgen_curve:P-384)
+# A key weaker than that: RSA under 3072 bits, or EC under 384. A generated leaf or service pair with
+# one is replaced like an expiring one; a CA with one is only reported, because replacing a CA
+# changes what its clients trust.
+weak_key() { # <certificate>
+  local text bits
+  text="$(openssl x509 -noout -text -in "$1" 2>/dev/null)" || return 1
+  [[ "$text" =~ Public-Key:\ \(([0-9]+)\ bit\) ]] || return 1
+  bits="${BASH_REMATCH[1]}"
+  if [[ "$text" == *'Public Key Algorithm: rsaEncryption'* ]]; then ((bits < 3072)); else ((bits < 384)); fi
+}
+report_weak_ca() { # <CA certificate> <what> <rotation section>
+  weak_key "$1" || return 0
+  echo "  warn ${1#"$TLS_DIR"/} ($2) has a key below RSA-3072/P-384. It is kept so existing trust does not" >&2
+  echo "       break; replace it as in docs/SECRET-ROTATION.md ($3). New CAs are P-384." >&2
+}
+report_weak_operator_certificate() { # <certificate>: one the operator supplied, renewed by its issuer
+  weak_key "$1" || return 0
+  echo "  warn ${1#"$TLS_DIR"/} has a key below RSA-3072/P-384; at its next renewal ask the issuer for a P-384 or RSA-3072 key" >&2
+}
+
 covers_sans() { # certificate SANs
   local identity check_option
   for identity in ${2//,/ }; do
@@ -63,11 +89,12 @@ prepare_service_pair() { # directory name SAN owner [key mode]
     renew=true
   else
     covers_sans "$crt" "$san" || renew=true
+    ! weak_key "$crt" || renew=true
   fi
   if [[ "$renew" == true ]]; then
     tmp_crt="$(mktemp "$directory/.cert.XXXXXX")"
     tmp_key="$(mktemp "$directory/.key.XXXXXX")"
-    if ! openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+    if ! openssl req -x509 "${NEW_KEY[@]}" -sha384 -days 825 -nodes \
         -keyout "$tmp_key" -out "$tmp_crt" -subj "/CN=$name" \
         -addext "subjectAltName=$san" >/dev/null 2>&1 || ! valid_pair "$tmp_crt" "$tmp_key"; then
       rm -f "$tmp_crt" "$tmp_key"
@@ -127,6 +154,7 @@ if [[ "$TLS_MODE" == own-tls ]]; then
     }
     protect "$TLS_DIR/cert.pem" 644
     protect "$TLS_DIR/key.pem" 640
+    report_weak_operator_certificate "$TLS_DIR/cert.pem"
     if valid_now "$TLS_DIR/cert.pem"; then
       echo "  ok   ./tls/cert.pem and ./tls/key.pem prepared for Caddy"
     else
@@ -191,6 +219,7 @@ prepare_pool_pair() (
   [[ -n "$EXTRA_SANS" ]] && SAN="${SAN},${EXTRA_SANS}"
   REQUIRED_SAN="$(management_san)"
   SAN="${SAN},${REQUIRED_SAN}"
+  [[ ! -s "$CA_CRT" ]] || report_weak_ca "$CA_CRT" 'the load balancer trusts it' 'Pool listener CA'
 
   # Idempotent, so replacing these two files with a real certificate survives every `up`.
   preserve_as=""
@@ -207,6 +236,8 @@ prepare_pool_pair() (
       fi
       local_sans_match=false
       covers_sans "$CRT" "${REQUIRED_SAN}${EXTRA_SANS:+,$EXTRA_SANS}" && local_sans_match=true
+      # A generated leaf with a weak key is reissued under the same CA, so the load balancer's trust holds.
+      [[ "$expiring" == true ]] || ! weak_key "$CRT" || expiring=weak
       if [[ "$local_sans_match" == false && "$(openssl x509 -noout -subject -nameopt RFC2253 -in "$CRT" 2>/dev/null)" != 'subject=CN=chronicle-dashboard' ]]; then
         covers_sans "$CRT" "$REQUIRED_SAN" || {
           echo "FATAL: operator internal certificate does not cover management identity: $REQUIRED_SAN" >&2
@@ -215,8 +246,9 @@ prepare_pool_pair() (
       fi
       if [[ ( "$expiring" == false && "$local_sans_match" == true ) ||
         "$(openssl x509 -noout -subject -nameopt RFC2253 -in "$CRT" 2>/dev/null)" != 'subject=CN=chronicle-dashboard' ]]; then
-        [[ "$expiring" == false ]] ||
+        [[ "$expiring" != true ]] ||
           echo "  warn ./tls/internal-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
+        report_weak_operator_certificate "$CRT"
         protect "$CRT" 644
         protect "$KEY" 640
         echo "  ok   pool listener certificate already present (./tls/internal-cert.pem)"
@@ -244,7 +276,7 @@ prepare_pool_pair() (
   TMP_CA_CRT="$TMP_CRT.ca"
   trap 'rm -f "$TMP_KEY" "$TMP_CRT" "$TMP_CSR" "$TMP_EXT" "$TMP_CA_KEY" "$TMP_CA_CRT"' EXIT
   if [[ ! -e "$CA_CRT" && ! -L "$CA_CRT" && ! -e "$CA_KEY" && ! -L "$CA_KEY" ]]; then
-    openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    openssl req -x509 "${NEW_KEY[@]}" -sha384 -days 3650 -nodes \
       -keyout "$TMP_CA_KEY" -out "$TMP_CA_CRT" -subj '/CN=Chronicle pool listener CA' \
       -addext 'basicConstraints=critical,CA:TRUE' \
       -addext 'subjectKeyIdentifier=hash' \
@@ -259,11 +291,11 @@ prepare_pool_pair() (
     echo 'FATAL: check the host clock and pool listener CA validity and signing key before replacing the pool listener certificate' >&2
     exit 1
   fi
-  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
-  { openssl req -new -newkey rsa:2048 -sha256 -nodes -keyout "$TMP_KEY" -out "$TMP_CSR" \
+  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
+  { openssl req -new "${NEW_KEY[@]}" -sha384 -nodes -keyout "$TMP_KEY" -out "$TMP_CSR" \
       -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
     openssl x509 -req -in "$TMP_CSR" -CA "$CA_CRT" -CAkey "$CA_KEY" -CAcreateserial \
-      -days 825 -sha256 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
+      -days 825 -sha384 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
     echo 'FATAL: could not generate the pool listener certificate' >&2; exit 1;
   }
 
@@ -326,7 +358,7 @@ prepare_dashboard_pair() (
     [[ ",$NAME_CONSTRAINTS," == *",permitted;$identity,"* ]] || NAME_CONSTRAINTS+=",permitted;$identity"
   done
   new_dashboard_ca() { # <key> <certificate>
-    openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    openssl req -x509 "${NEW_KEY[@]}" -sha384 -days 3650 -nodes \
       -keyout "$1" -out "$2" -subj '/CN=Chronicle dashboard CA' \
       -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
       -addext 'subjectKeyIdentifier=hash' \
@@ -358,7 +390,7 @@ prepare_dashboard_pair() (
     [[ "$ca_reviewed" == false ]] || return 0
     ca_reviewed=true
     [[ -e "$CA_CRT" || -L "$CA_CRT" ]] || return 0
-    dashboard_ca_limited && return 0
+    dashboard_ca_limited && { report_weak_ca "$CA_CRT" 'researchers trust it' 'Dashboard CA'; return 0; }
     if [[ -L "$CA_CRT" || -L "$CA_KEY" ]] || ! valid_pair "$CA_CRT" "$CA_KEY" || [[ "$(subject_of "$CA_CRT")" != "$OURS" ]]; then
       echo "  warn ./tls/dashboard-ca.crt is not limited to this dashboard's names ($SAN); do not trust it on a workstation." >&2
       echo '       cert-init replaces only a CA it generated whose key is in ./tls. Replace this one as in' >&2
@@ -410,12 +442,14 @@ prepare_dashboard_pair() (
       keep_leaf=$operator_leaf
       if [[ "$operator_leaf" == false ]]; then
         review_dashboard_ca
+        # A weak generated leaf is reissued under the same CA, so researchers' trust holds.
         [[ "$expiring" == false && "$local_sans_match" == true && "$replace_ca" == false ]] && leaf_from_ca &&
-          keep_leaf=true
+          ! weak_key "$CRT" && keep_leaf=true
       fi
       if [[ "$keep_leaf" == true ]]; then
         [[ "$expiring" == false ]] ||
           echo "  warn ./tls/dashboard-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
+        [[ "$operator_leaf" == false ]] || report_weak_operator_certificate "$CRT"
         protect "$CRT" 644
         protect "$KEY" 640
         echo "  ok   dashboard certificate already present (./tls/dashboard-cert.pem)"
@@ -454,11 +488,11 @@ prepare_dashboard_pair() (
     echo 'FATAL: check the host clock and dashboard CA validity and signing key before replacing the dashboard certificate' >&2
     exit 1
   fi
-  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
-  { openssl req -new -newkey rsa:2048 -sha256 -nodes -keyout "$TMP_KEY" -out "$TMP_CSR" \
+  printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
+  { openssl req -new "${NEW_KEY[@]}" -sha384 -nodes -keyout "$TMP_KEY" -out "$TMP_CSR" \
       -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
     openssl x509 -req -in "$TMP_CSR" -CA "$signer_crt" -CAkey "$signer_key" -set_serial "0x$(openssl rand -hex 16)" \
-      -days 825 -sha256 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
+      -days 825 -sha384 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
     echo 'FATAL: could not generate the dashboard certificate' >&2; exit 1;
   }
   # Every name in the leaf must be one the CA may sign for.

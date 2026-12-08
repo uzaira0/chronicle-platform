@@ -19,7 +19,7 @@ services:
   # Root only to hand the empty volume to uid 26.
   postgres-volume-init:
     profiles: ["legacy-standalone"]
-    image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+    image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
     restart: "no"
     user: "0:0"
     network_mode: none
@@ -40,7 +40,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 2g
     profiles: ["legacy-standalone"]
-    image: percona/percona-distribution-postgresql:18.7.1-1@sha256:25b6ee7e12e0fb6eb57001b6a89023168b03ae33827e834beb69139b3c092ce7
+    image: percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
     container_name: chronicle-postgres
     restart: unless-stopped
     cap_drop: ["ALL"]
@@ -111,7 +111,9 @@ services:
       -c ssl_cert_file=/var/lib/postgresql/ssl/server.crt
       -c ssl_key_file=/var/lib/postgresql/ssl/server.key
       -c ssl_ca_file=/var/lib/postgresql/ssl/ca.crt
-      -c ssl_min_protocol_version=TLSv1.2
+      -c ssl_min_protocol_version=TLSv1.3
+      -c ssl_groups=X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519
+      -c ssl_tls13_ciphers=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
       -c ssl_prefer_server_ciphers=on
 
   # Chronicle Backend API
@@ -164,8 +166,8 @@ services:
     container_name: chronicle-backend
     restart: unless-stopped
     environment:
-      CHRONICLE_SERVER_XMS: ${BACKEND_XMS:-"-Xms512m"}
-      CHRONICLE_SERVER_XMX: ${BACKEND_XMX:-"-Xmx2g"}
+      CHRONICLE_SERVER_XMS: ${BACKEND_XMS:--Xms512m}
+      CHRONICLE_SERVER_XMX: ${BACKEND_XMX:--Xmx2g}
       CHRONICLE_SERVER_ARGS: "local postgres medialocal"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -184,11 +186,10 @@ services:
       # Path to CA certificate for server certificate verification
       POSTGRES_SSL_ROOT_CERT: /app/ssl/ca.crt
       JWT_SECRET: ${JWT_SECRET}
-      # JWT algorithm and key configuration (RS256 opt-in, HS256 default)
-      CHRONICLE_SECURITY_JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      CHRONICLE_SECURITY_JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-}
-      CHRONICLE_SECURITY_JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-}
-      CHRONICLE_SECURITY_JWT_KEY_ID: ${JWT_KEY_ID:-}
+      # Dashboard tokens are HMAC-signed with JWT_SECRET (signingAlgorithm in chronicle-auth.yaml,
+      # HS512). JWT_ALGORITHM is passed only so a deployment still asking for the removed RS256 mode
+      # gets a startup warning naming it; the backend runs on HMAC either way.
+      CHRONICLE_SECURITY_JWT_ALGORITHM: ${JWT_ALGORITHM:-}
       # MFA enforcement via RFC 8176 amr/acr claims. Production requires true.
       # Confirm explicit mfa, pwd+possession, or an approved current-session acr.
       CHRONICLE_SECURITY_REQUIRE_MFA: ${CHRONICLE_SECURITY_REQUIRE_MFA:?Set CHRONICLE_SECURITY_REQUIRE_MFA=true for production}
@@ -197,7 +198,7 @@ services:
       # Token expiry configuration
       CHRONICLE_SECURITY_JWT_ACCESS_TOKEN_EXPIRY_MINUTES: ${ACCESS_TOKEN_EXPIRY_MINUTES:-15}
       CHRONICLE_SECURITY_JWT_REFRESH_TOKEN_EXPIRY_DAYS: ${REFRESH_TOKEN_EXPIRY_DAYS:-7}
-      CORS_ORIGINS: ${CORS_ORIGINS:-"https://${DOMAIN}"}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://${DOMAIN}}
       # Audit log directory
       # Logs are written in JSON format for SIEM integration
       AUDIT_LOG_DIR: /var/log/chronicle

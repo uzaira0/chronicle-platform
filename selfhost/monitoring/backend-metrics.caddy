@@ -1,11 +1,16 @@
 # Monitoring has no route to the application network. Only this scrape path crosses it.
 :9091 {
-	tls /etc/caddy/backend-tls/backend.crt /etc/caddy/backend-tls/backend.key
+	# TLS 1.3 with ML-KEM hybrids first (same policy as caddy/snippets.caddy); the scraper is VictoriaMetrics.
+	tls /etc/caddy/backend-tls/backend.crt /etc/caddy/backend-tls/backend.key {
+		protocols tls1.3
+		curves x25519mlkem768 secp384r1mlkem1024 secp256r1mlkem768 x25519
+	}
 	route {
 		@metrics path /prometheus/
 		reverse_proxy @metrics https://backend:8443 {
 			transport http {
 				tls_trust_pool file /etc/caddy/backend-tls/backend.crt
+				tls_curves x25519mlkem768 secp384r1mlkem1024
 			}
 		}
 		respond 404

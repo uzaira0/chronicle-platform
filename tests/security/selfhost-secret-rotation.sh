@@ -32,6 +32,9 @@ OLD_INTERNAL='fixture-old-internal-web-secret-0123456789'
 OLD_GRAFANA='fixture-old-grafana-password-0123456789'
 DASHBOARD_PASSWORD='fixture-"quoted\dashboard-password-0123456789'
 GENERATED='abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'
+# rotate_jwt asks openssl for 64 bytes (the HS512 key size): 128 hex characters.
+GENERATED_JWT='0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\
+'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'
 BCRYPT='$2a$14$fixturebcryptvalueabcdefghijklmnopqrstuv0123456789ABCDE'
 NEW_BCRYPT='$2a$14$fixtureforwardhashvalueabcdefghijklmnopqrst0123456789'
 
@@ -52,6 +55,7 @@ setup_case() {
   GRAFANA_PASSWORD_FILE="${CASE_DIR}/grafana-password"
   TDE_STATE_FILE="${CASE_DIR}/tde-state"
   GENERATED_FILE="${CASE_DIR}/generated-secret"
+  GENERATED_JWT_FILE="${CASE_DIR}/generated-jwt-secret"
   DASHBOARD_FILE="${CASE_DIR}/dashboard-password"
   BCRYPT_FILE="${CASE_DIR}/bcrypt"
   FAIL_FIRST_UP_FILE="${CASE_DIR}/fail-first-up"
@@ -73,6 +77,7 @@ EOF
   write_secret_file "$GRAFANA_PASSWORD_FILE" "$OLD_GRAFANA"
   write_secret_file "$TDE_STATE_FILE" 'chronicle_key|chronicle_keyring'
   write_secret_file "$GENERATED_FILE" "$GENERATED"
+  write_secret_file "$GENERATED_JWT_FILE" "$GENERATED_JWT"
   write_secret_file "$DASHBOARD_FILE" "$DASHBOARD_PASSWORD"
   write_secret_file "$BCRYPT_FILE" "$BCRYPT"
 
@@ -119,6 +124,7 @@ run_rotation() {
     "PATH=${COMMAND_DIR}:${PATH}"
     "SELFHOST_ROTATION_TEST_REAL_PYTHON=${REAL_PYTHON}"
     "SELFHOST_ROTATION_TEST_GENERATED_FILE=${GENERATED_FILE}"
+    "SELFHOST_ROTATION_TEST_GENERATED_JWT_FILE=${GENERATED_JWT_FILE}"
     "SELFHOST_ROTATION_TEST_DASHBOARD_FILE=${DASHBOARD_FILE}"
     "SELFHOST_ROTATION_TEST_BCRYPT_FILE=${BCRYPT_FILE}"
     "SELFHOST_ROTATION_TEST_OLD_POSTGRES_FILE=${CASE_OLD_POSTGRES_FILE:-$DB_PASSWORD_FILE}"
@@ -202,7 +208,7 @@ assert_custody() {
     fi
   fi
   for secret in "$OLD_POSTGRES" "$OLD_POSTGRES_APP" "$OLD_JWT" "$OLD_METRICS" \
-    "$OLD_INTERNAL" "$OLD_GRAFANA" "$DASHBOARD_PASSWORD" "$GENERATED"; do
+    "$OLD_INTERNAL" "$OLD_GRAFANA" "$DASHBOARD_PASSWORD" "$GENERATED" "$GENERATED_JWT"; do
     ! grep -Fq "$secret" "$output" || fail "secret was printed"
     [[ ! -e "$args" ]] || ! grep -Fq "$secret" "$args" || fail "secret reached subprocess argv"
   done
@@ -213,7 +219,7 @@ assert_custody() {
   [[ -n "$receipt" && -s "$receipt" ]] || fail "successful rotation emitted no receipt"
   /bin/chmod 0600 "$receipt" 2>/dev/null || true
   for secret in "$OLD_POSTGRES" "$OLD_POSTGRES_APP" "$OLD_JWT" "$OLD_METRICS" \
-    "$OLD_INTERNAL" "$OLD_GRAFANA" "$DASHBOARD_PASSWORD" "$GENERATED"; do
+    "$OLD_INTERNAL" "$OLD_GRAFANA" "$DASHBOARD_PASSWORD" "$GENERATED" "$GENERATED_JWT"; do
     ! grep -Fq "$secret" "$receipt" || fail "receipt contains a secret"
   done
 }
@@ -340,7 +346,8 @@ set -e
 
 setup_case jwt
 run_rotation false --yes jwt
-grep -Fqx "JWT_SECRET='$GENERATED'" "${SELFHOST_DIR}/.env" || fail "JWT secret was not updated"
+grep -Fqx "JWT_SECRET='$GENERATED_JWT'" "${SELFHOST_DIR}/.env" || fail "JWT secret was not updated"
+grep -Eqx "JWT_SECRET='[0-9a-f]{128}'" "${SELFHOST_DIR}/.env" || fail "JWT rotation did not write a 64-byte HS512 key"
 grep -Fqx "JWT_SECRET_PREVIOUS='$OLD_JWT'" "${SELFHOST_DIR}/.env" || fail "routine JWT rotation did not retain its previous key"
 "$REAL_PYTHON" - "$SELFHOST_DIR" <<'PY_JWT_WINDOW'
 from pathlib import Path
@@ -557,9 +564,9 @@ done
 
 setup_case recover-jwt-forward
 write_transaction jwt rotate env-published
-replace_env_value JWT_SECRET "$GENERATED"
+replace_env_value JWT_SECRET "$GENERATED_JWT"
 run_rotation false --yes recover --forward
-grep -Fqx "JWT_SECRET='$GENERATED'" "${SELFHOST_DIR}/.env" \
+grep -Fqx "JWT_SECRET='$GENERATED_JWT'" "${SELFHOST_DIR}/.env" \
   || fail "JWT forward recovery did not retain the published secret"
 assert_custody "$OUTPUT" "$ARGS_LOG"
 

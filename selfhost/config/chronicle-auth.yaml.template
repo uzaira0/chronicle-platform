@@ -13,7 +13,7 @@ configurations:
     previousSecret: "${JWT_SECRET_PREVIOUS}"
     previousSecretExpiresAt: ${JWT_SECRET_PREVIOUS_EXPIRES_AT}
     base64EncodedSecret: false
-    signingAlgorithm: "HS256"
+    signingAlgorithm: "HS512"
     testingTokenIssuer: true
   - name: "oidc-broker"
     issuer: ""

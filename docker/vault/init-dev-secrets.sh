@@ -30,7 +30,7 @@ vault kv put secret/chronicle/database \
 
 echo "Seeding chronicle/jwt..."
 vault kv put secret/chronicle/jwt \
-    secret="dev-jwt-secret-256bit-minimum-length-for-hs256-signing-algorithm"
+    secret="dev-jwt-secret-512bit-minimum-length-for-hs512-signing-algorithm"
 
 echo "Seeding chronicle/smtp..."
 vault kv put secret/chronicle/smtp \

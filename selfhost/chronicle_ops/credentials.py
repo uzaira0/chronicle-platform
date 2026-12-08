@@ -53,7 +53,8 @@ def setup_credentials(existing, preserved: dict[str, str]):
     for secret in SETUP_SECRETS:
         credential = preserved[secret.env_key]
         if not credential:
-            credential = base64.b64encode(secrets.token_bytes(32)).decode('ascii')
+            # JWT_SECRET keys HMAC-SHA-512 (HS512), whose key is 64 bytes (RFC 7518 section 3.2).
+            credential = base64.b64encode(secrets.token_bytes(64 if secret is JWT else 32)).decode('ascii')
             dates[secret.name] = datetime.now(timezone.utc).isoformat()
         credentials[secret.env_key] = credential
     return SetupCredentials(values=credentials, generated_at=dates)
