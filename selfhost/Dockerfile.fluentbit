@@ -4,36 +4,44 @@
 # 1.21.3-5+deb13u2 builds. The image is distroless, so unpack them in a Debian 13 stage.
 # Fluent Bit 5.2.1 (image of 2026-11-24) ships these builds. Its image also moves libssl3t64 to
 # 3.5.9-1~deb13u1 and to another Debian point release, so six entries of .trivyignore.yaml must be
-# re-keyed and rechecked with that pin. Drop this stage and its copies in the change that pins 5.2.1.
+# re-keyed and rechecked with that pin. Drop the krb5 replacements in the change that pins 5.2.1.
+# The vendor image also ships libc6 2.41-12+deb13u4, affected by CVE-2026-136270 (OUTPUT_CHARSET
+# privilege escalation under AT_SECURE). Drop its replacement when Fluent Bit ships libc6 >= 2.41-12+deb13u6.
 #checkov:skip=CKV_DOCKER_2: selfhost/overlays/monitoring.yml probes /api/v1/health; the distroless image has no shell for a HEALTHCHECK.
-FROM debian:13-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS krb5
+FROM debian:13-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS packages
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /pkg
 # Match .deb files by package name, not architecture, so source builds on arm64 work too.
 # apt-install-aged.sh downloads exact builds from the live mirror or the snapshot;
-# scripts/os-package-pins.py refreshes and checks the pins. All four builds have passed the wait.
-# The vendor image has one status.d record per package and no file lists for these four packages.
+# scripts/os-package-pins.py refreshes and checks the pins.
+# The vendor image has one status.d record per package and a separate md5sums file for libc6.
 RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/sbin/apt-install-aged.sh \
-    sh /usr/local/sbin/apt-install-aged.sh debian 20261205T000000Z --download \
-      --pin libgssapi-krb5-2=1.21.3-5+deb13u2 libk5crypto3=1.21.3-5+deb13u2 libkrb5-3=1.21.3-5+deb13u2 \
+    sh /usr/local/sbin/apt-install-aged.sh debian 20261209T000000Z --download \
+      --pin libc6=2.41-12+deb13u6 libgssapi-krb5-2=1.21.3-5+deb13u2 libk5crypto3=1.21.3-5+deb13u2 libkrb5-3=1.21.3-5+deb13u2 \
         libkrb5support0=1.21.3-5+deb13u2 && \
     mkdir -p /out/var/lib/dpkg/status.d && \
-    for package in libgssapi-krb5-2 libk5crypto3 libkrb5-3 libkrb5support0; do \
+    for package in libc6 libgssapi-krb5-2 libk5crypto3 libkrb5-3 libkrb5support0; do \
       deb="$(echo "${package}"_*.deb)" && test -f "$deb" && \
       dpkg-deb -x "$deb" /out && \
       dpkg-deb -f "$deb" > "/out/var/lib/dpkg/status.d/$package" || exit 1; \
-    done
+    done && \
+    dpkg-deb -e libc6_*.deb libc6-control && \
+    cp libc6-control/md5sums /out/var/lib/dpkg/status.d/libc6.md5sums
 
 FROM fluent/fluent-bit:5.2.0@sha256:e2718c47aaab7d99587fdffe78818549bdd09dee5e30a9199d2ff3da6e2c7628
 # /usr/lib/<multiarch triplet>/ for the build architecture (x86_64-linux-gnu in releases).
-COPY --from=krb5 /out/usr/lib/ /usr/lib/
-COPY --from=krb5 /out/usr/share/doc/libgssapi-krb5-2/ /usr/share/doc/libgssapi-krb5-2/
-COPY --from=krb5 /out/var/lib/dpkg/status.d/libgssapi-krb5-2 /var/lib/dpkg/status.d/libgssapi-krb5-2
-COPY --from=krb5 /out/usr/share/doc/libk5crypto3/ /usr/share/doc/libk5crypto3/
-COPY --from=krb5 /out/var/lib/dpkg/status.d/libk5crypto3 /var/lib/dpkg/status.d/libk5crypto3
-COPY --from=krb5 /out/usr/share/doc/libkrb5-3/ /usr/share/doc/libkrb5-3/
-COPY --from=krb5 /out/var/lib/dpkg/status.d/libkrb5-3 /var/lib/dpkg/status.d/libkrb5-3
-COPY --from=krb5 /out/usr/share/doc/libkrb5support0/ /usr/share/doc/libkrb5support0/
-COPY --from=krb5 /out/var/lib/dpkg/status.d/libkrb5support0 /var/lib/dpkg/status.d/libkrb5support0
+COPY --from=packages /out/usr/lib/ /usr/lib/
+COPY --from=packages /out/etc/ld.so.conf.d/ /etc/ld.so.conf.d/
+COPY --from=packages /out/usr/share/doc/libc6/ /usr/share/doc/libc6/
+COPY --from=packages /out/usr/share/lintian/overrides/libc6 /usr/share/lintian/overrides/libc6
+COPY --from=packages /out/var/lib/dpkg/status.d/libc6 /out/var/lib/dpkg/status.d/libc6.md5sums /var/lib/dpkg/status.d/
+COPY --from=packages /out/usr/share/doc/libgssapi-krb5-2/ /usr/share/doc/libgssapi-krb5-2/
+COPY --from=packages /out/var/lib/dpkg/status.d/libgssapi-krb5-2 /var/lib/dpkg/status.d/libgssapi-krb5-2
+COPY --from=packages /out/usr/share/doc/libk5crypto3/ /usr/share/doc/libk5crypto3/
+COPY --from=packages /out/var/lib/dpkg/status.d/libk5crypto3 /var/lib/dpkg/status.d/libk5crypto3
+COPY --from=packages /out/usr/share/doc/libkrb5-3/ /usr/share/doc/libkrb5-3/
+COPY --from=packages /out/var/lib/dpkg/status.d/libkrb5-3 /var/lib/dpkg/status.d/libkrb5-3
+COPY --from=packages /out/usr/share/doc/libkrb5support0/ /usr/share/doc/libkrb5support0/
+COPY --from=packages /out/var/lib/dpkg/status.d/libkrb5support0 /var/lib/dpkg/status.d/libkrb5support0
 # Same user as selfhost/overlays/monitoring.yml, so the image is never root by default.
 USER 100:101

@@ -1200,3 +1200,9 @@ ecosystem = "pypi"
 name = "schemathesis"
 reviewer = "pq-crypto worker session 2026-12-07 on the coordinator's instruction (Orca term_bf0d8340: provision the release's missing tools through gate_tools); not a new dependency: local-ci.sh api-probes already required schemathesis 4.x on PATH"
 reason = "scripts/local-ci.sh ensure_schemathesis installs the 4.34.1 wheel (sha256 pinned in toolchain-manifest.yaml gate_tools) for api-probes' Schemathesis run."
+
+[[addition]]
+ecosystem = "deb"
+name = "debian/libc6"
+reviewer = "main session 2026-12-11 under the owner's approval in chat (CVE-2026-136270 fix for 2026.12.8); archive, version and image checked as the reason says"
+reason = "Already shipped unpinned in fluent/fluent-bit:5.2.0 at 2.41-12+deb13u4 (its status.d/libc6). selfhost/Dockerfile.fluentbit now replaces it with Debian 13 trixie-security's 2.41-12+deb13u6 (snapshot 20261209T000000Z), the build that fixes CVE-2026-136270."

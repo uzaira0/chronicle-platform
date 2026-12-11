@@ -21,3 +21,11 @@ version = "v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b98
 reviewer = "release maintainer, 2026-12-06 (owner's standing ruling of 2026-12-01)"
 note = "GHCR gives no registry timestamp, so only the publisher dates this image: GitHub release v0.61.1, published 2026-11-18T20:46:56Z (api.github.com/repos/google/cadvisor/releases/tags/v0.61.1, read 2026-12-06), past the 14-day wait since 2026-12-02. The pin is the OCI index, like every other third-party pin; its linux/amd64 manifest is sha256:9def5b7a01cbf75bad93197bacc08f8e9139223c02083c940dbbd4811a48fb1b (docker buildx imagetools inspect, 2026-12-06), the image the 2026.12.7 release scan reads. The v0.61.0...v0.61.1 compare was read on 2026-12-02: a bootstrap build fix, two sysinfo cache-count fixes and the cgroups dependency bump; no change to the flags or mounts Chronicle uses."
 expires = 2026-12-30
+
+[[exception]]
+ecosystem = "deb"
+name = "debian/libc6"
+version = "2.41-12+deb13u6"
+reviewer = "release maintainer, 2026-12-11 (owner's approval in chat for 2026.12.8)"
+note = "Security fix, not a new dependency: fluent/fluent-bit:5.2.0 ships libc6 2.41-12+deb13u4 with CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which fails the 2026.12.8 release scan. Debian's fix 2.41-12+deb13u6 is from trixie-security, first_seen on snapshot.debian.org 2026-12-08T17:36:08Z. The age gate cannot see the vendor image's old version, so it applies the 7-day new-name wait instead of the 3-day security wait (which would pass 2026-12-11 17:36Z). The built image starts (Fluent Bit v5.2.0), its 284 libc6 files match the package md5sums, and trivy HIGH/CRITICAL reports 0."
+expires = 2026-12-30
