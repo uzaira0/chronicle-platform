@@ -110,6 +110,14 @@ cleanup() {
     printf 'FAIL: the run left container %s\n' "$SOURCE"
     status=1
   fi
+  # On Linux the k8s backup container (uid 26) leaves 0700 backup folders this user cannot delete; uid 26 removes them.
+  # Each backups folder is mounted on its own: the folders above it are 0700 under umask 077.
+  local backups
+  for backups in "$RUN_DIR"/k8s/*/backups; do
+    [[ -n "${K8S_IMAGE:-}" && -d "$backups" ]] || continue
+    "$REAL_DOCKER" run --rm --network none --user 26:26 -v "$backups:/b" --entrypoint /bin/sh "$K8S_IMAGE" \
+      -c 'rm -rf /b/*' >/dev/null 2>&1 || true
+  done
   /bin/rm -rf -- "${RUN_DIR:?}"
   exit "$status"
 }
@@ -681,7 +689,9 @@ EOF
 printf 'createdb %s\n' "$*" >>/out/commands
 exec /usr/pgsql-18/bin/createdb "$@"
 EOF
-  /bin/chmod 0755 "$root/shim/pg_ctl" "$root/shim/createdb"
+  # The drill runs as uid 26: under umask 077 a 0700 shim directory hides the shims and the real pg_ctl runs, so
+  # no snapshot is written.
+  /bin/chmod 0755 "$root/shim" "$root/shim/pg_ctl" "$root/shim/createdb"
   /bin/chmod a+rwx "$root/out"
   DRILL_STATUS=0
   "$REAL_DOCKER" run --rm --network none --user 26:26 \
