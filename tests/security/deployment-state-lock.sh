@@ -128,7 +128,7 @@ marker_of() { # <project>
 id_in() { # <filesystem> <project>
   cat "$RUN_DIR/fs-$1/deploy-state/daemon-test/$2/state-root-id" 2>/dev/null || true
 }
-mode_of() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null; }
+mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 
 # (1) The first run binds the project to its record folder: it writes a random identifier there, once,
 # readable by its owner only, and the daemon's marker carries that identifier with host and path.

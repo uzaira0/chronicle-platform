@@ -21,11 +21,7 @@ AUTH_TOKEN_DIR="$(dirname "$AUTH_TOKEN_FILE_VALUE")"
   printf 'ERROR: AUTH_TOKEN_FILE must be a current-owner regular non-symlink file\n' >&2
   return 1
 }
-if token_mode="$(stat -c '%a' "$AUTH_TOKEN_FILE_VALUE" 2>/dev/null)"; then
-  :
-else
-  token_mode="$(stat -f '%Lp' "$AUTH_TOKEN_FILE_VALUE")"
-fi
+token_mode="$(stat -c '%a' "$AUTH_TOKEN_FILE_VALUE" 2>/dev/null || stat -f '%Lp' "$AUTH_TOKEN_FILE_VALUE")"
 [[ "$token_mode" == "600" ]] || {
   printf 'ERROR: AUTH_TOKEN_FILE must have mode 0600\n' >&2
   return 1

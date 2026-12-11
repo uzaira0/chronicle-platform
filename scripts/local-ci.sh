@@ -269,11 +269,7 @@ dependency_check_data_snapshot() {
     printf 'files:\n'
     while IFS= read -r file; do
       [[ -z "$file" ]] && continue
-      if stat -f '%z	%Sm	%N' "$file" >/dev/null 2>&1; then
-        stat -f '%z	%Sm	%N' "$file"
-      else
-        stat -c '%s	%y	%n' "$file"
-      fi
+      stat -c '%s	%y	%n' "$file" 2>/dev/null || stat -f '%z	%Sm	%N' "$file"
     done < <(find "$data_dir" -maxdepth 1 -type f -print 2>/dev/null | sort)
   } > "$output"
 }
@@ -292,11 +288,7 @@ diagnose_dependency_check_data() {
   printf '[local-ci] Dependency-Check lock file(s) present before fresh update:\n' >&2
   while IFS= read -r lock_file; do
     [[ -z "$lock_file" ]] && continue
-    if stat -f '%Sm %N' "$lock_file" >/dev/null 2>&1; then
-      stat -f '[local-ci]   %Sm %N' "$lock_file" >&2
-    else
-      stat -c '[local-ci]   %y %n' "$lock_file" >&2
-    fi
+    { stat -c '[local-ci]   %y %n' "$lock_file" 2>/dev/null || stat -f '[local-ci]   %Sm %N' "$lock_file"; } >&2
   done <<<"$lock_listing"
 
   local active_processes
@@ -2228,11 +2220,7 @@ job_depcheck_locks() {
   printf '[local-ci] Dependency-Check lock file(s) present:\n' >&2
   while IFS= read -r lock_file; do
     [[ -z "$lock_file" ]] && continue
-    if stat -f '%Sm %N' "$lock_file" >/dev/null 2>&1; then
-      stat -f '[local-ci]   %Sm %N' "$lock_file" >&2
-    else
-      stat -c '[local-ci]   %y %n' "$lock_file" >&2
-    fi
+    { stat -c '[local-ci]   %y %n' "$lock_file" 2>/dev/null || stat -f '[local-ci]   %Sm %N' "$lock_file"; } >&2
   done <<<"$lock_listing"
 
   if [[ -n "$active_processes" ]]; then
