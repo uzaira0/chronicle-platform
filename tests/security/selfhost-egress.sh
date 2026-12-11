@@ -77,7 +77,7 @@ probe() {
 in_netns() { # SERVICE COMMAND -> probe in SERVICE's network namespace; error when SERVICE is not running
   local id
   id="$(container "$1")"
-  if [[ -z "$id" ]]; then echo error; return; fi
+  if [[ -z "$id" ]]; then echo error; return 0; fi
   probe "container:${id}" "$2"
 }
 

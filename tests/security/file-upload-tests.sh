@@ -55,10 +55,10 @@ expect_rejection() {
     if [[ "$code" == "$expected" ]]; then
       if [[ -n "$reason" ]] && ! jq -e --arg expected "$reason" '.code == $expected' "$response_body" >/dev/null; then
         log_fail "$label returned HTTP $code for a different rejection reason"
-        return
+        return $?
       fi
       log_pass "$label rejected with HTTP $code"
-      return
+      return $?
     fi
   done
   log_fail "$label returned unexpected HTTP $code"

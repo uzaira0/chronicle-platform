@@ -90,15 +90,15 @@ security_runner_classify() {
 
   if [ "$exit_code" -eq 0 ]; then
     printf 'PASS'
-    return
+    return $?
   fi
   if [ "$exit_code" -eq 126 ] || [ "$exit_code" -eq 127 ]; then
     printf 'BLOCKED'
-    return
+    return $?
   fi
   if [ "$exit_code" -ge 128 ]; then
     printf 'ERROR'
-    return
+    return $?
   fi
   case "$policy" in
     scanner|guardrail)
@@ -178,10 +178,10 @@ security_runner_finalize() {
   local original_exit="${1:-0}"
   if [ "$SECURITY_RUNNER_INITIALIZED" -ne 1 ]; then
     SECURITY_RUNNER_EXIT_CODE="$original_exit"
-    return
+    return $?
   fi
   if [ "$SECURITY_RUNNER_FINALIZED" -eq 1 ]; then
-    return
+    return $?
   fi
 
   local result

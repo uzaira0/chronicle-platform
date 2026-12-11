@@ -99,7 +99,7 @@ certificate_expiry() {
 public_tls_expiry() {
   if [[ "$1" != https://* || "$DOMAIN" == unknown ]] || ! command -v timeout >/dev/null 2>&1 ||
       ! command -v openssl >/dev/null 2>&1; then
-    return
+    return $?
   fi
   local tls_authority tls_target tls_server_name
   local -a tls_sni_args=() tls_trust_args=()

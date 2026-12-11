@@ -33,7 +33,7 @@ watch_clock() {
       echo "Host clock changed by ${delta}s relative to uptime; restarting the backup scheduler after any active dump." >&2
       # go-cron handles TERM by stopping the schedule and waiting for active jobs.
       kill -TERM "$$"
-      return
+      return $?
     fi
   done
 }

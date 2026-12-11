@@ -150,7 +150,7 @@ trap cleanup_private_inputs EXIT
 vlogs_count() { # LogsQL filter → count within $WINDOW
   local ip
   ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
-    chronicle-victoria-logs 2>/dev/null) || { echo 0; return; }
+    chronicle-victoria-logs 2>/dev/null) || { echo 0; return 0; }
   curl -s --max-time 10 "http://${ip}:9428/select/logsql/query" \
     --data-urlencode "query=_time:${WINDOW} $1 | stats count() as hits" \
     | jq -r '.hits // 0' 2>/dev/null || echo 0

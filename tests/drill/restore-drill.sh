@@ -165,8 +165,8 @@ for name in sorted(serving):
 '
 serving_problems() {
   local config inventory
-  config="$(dc config --format json 2>/dev/null)" || { echo "docker compose config failed"; return; }
-  inventory="$(dc ps --all --format json 2>/dev/null)" || { echo "docker compose ps failed"; return; }
+  config="$(dc config --format json 2>/dev/null)" || { echo "docker compose config failed"; return 0; }
+  inventory="$(dc ps --all --format json 2>/dev/null)" || { echo "docker compose ps failed"; return 0; }
   python3 -I -c "${SERVING_PY}" "${config}" <<<"${inventory}" 2>&1
 }
 serving_count() {

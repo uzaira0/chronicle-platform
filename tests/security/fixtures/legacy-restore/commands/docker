@@ -55,13 +55,13 @@ application_state() {
   local container_name="$1"
   if [[ -f "${STATE_DIR}/all.stopped" || -f "${STATE_DIR}/${container_name}.stopped" ]]; then
     printf 'exited\n'
-    return
+    return $?
   fi
   if [[ -f "${LEGACY_RESTORE_TEST_FULL_START_MARKER:?}" ]]; then
     case "$container_name" in
       edge-traefik|chronicle-backend|chronicle-frontend|chronicle-preprocessing-frontend)
         printf 'running\n'
-        return
+        return $?
         ;;
     esac
   fi
@@ -75,7 +75,7 @@ health_state() {
   local container_name="$1"
   if [[ "$container_name" == "${LEGACY_RESTORE_TEST_HEALTH_FAILURE_CONTAINER:-}" ]]; then
     printf 'unhealthy\n'
-    return
+    return $?
   fi
   case "$container_name" in
     chronicle-backend) printf '%s\n' "${LEGACY_RESTORE_TEST_BACKEND_HEALTH:-healthy}" ;;

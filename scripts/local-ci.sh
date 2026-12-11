@@ -206,7 +206,7 @@ run_with_timeout() {
   shift
   if [[ "$seconds" == "0" ]]; then
     "$@"
-    return
+    return $?
   fi
   require_cmd python3 "install Python 3 or set CHRONICLE_DEPCHECK_UPDATE_TIMEOUT_SECONDS=0 for supervised runs"
   python3 - "$seconds" "$@" <<'PY'
@@ -262,7 +262,7 @@ dependency_check_data_snapshot() {
     printf 'data_dir\t%s\n' "$data_dir"
     if [[ ! -d "$data_dir" ]]; then
       printf 'status\tmissing\n'
-      return
+      return $?
     fi
     printf 'status\tpresent\n'
     printf 'locks\t%s\n' "$(dependency_check_lock_listing | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
@@ -277,12 +277,12 @@ dependency_check_data_snapshot() {
 diagnose_dependency_check_data() {
   local data_dir="$CHRONICLE_DEPCHECK_DATA_DIR"
   if [[ ! -d "$data_dir" ]]; then
-    return
+    return $?
   fi
   local lock_listing
   lock_listing="$(dependency_check_lock_listing)"
   if [[ -z "$lock_listing" ]]; then
-    return
+    return $?
   fi
 
   printf '[local-ci] Dependency-Check lock file(s) present before fresh update:\n' >&2
@@ -892,7 +892,7 @@ ensure_schemathesis() {
   sha256_check "$sha" "$wheel"
   # The verified wheel, in its own uv tool environment under LOCAL_BIN_DIR; its command lands beside the other tools.
   UV_TOOL_DIR="$LOCAL_BIN_DIR/uv-tools" UV_TOOL_BIN_DIR="$LOCAL_BIN_DIR" \
-    uv tool install --quiet --force --python '>=3.12,<3.14' "$wheel" || return
+    uv tool install --quiet --force --python '>=3.12,<3.14' "$wheel" || return $?
   rm -rf "$directory"
 }
 
@@ -1001,21 +1001,21 @@ job_engineering() {
   ensure_ast_grep
   require_cmd ruff "install Ruff"
   require_cmd shellcheck "install ShellCheck"
-  run_job unit-fast || return
-  run_unit_tests quality slow || return
-  run_unit_tests security slow || return
-  require_semgrep_pin || return
+  run_job unit-fast || return $?
+  run_unit_tests quality slow || return $?
+  run_unit_tests security slow || return $?
+  require_semgrep_pin || return $?
   for project in "$ROOT_DIR" "$ROOT_DIR/chronicle" "$ROOT_DIR/chronicle-server" "$ROOT_DIR/chronicle-web"; do
     (cd "$project" && ast-grep scan --config sgconfig.yml \
       --globs '!**/lint/**' --globs '!tests/security/fixtures/**' --globs '!docker/**' --globs '!k8s/**' \
       --globs '!tests/security/semgrep-tests/**' --globs '!chronicle-ios/**' . &&
-      ast-grep test --config sgconfig.yml --skip-snapshot-tests) || return
+      ast-grep test --config sgconfig.yml --skip-snapshot-tests) || return $?
   done
   # The scan above leaves out docker/ and k8s/ and never enters a hidden directory. Their scripts
   # run under pipefail too, so the pipeline rule reads them here.
   (cd "$ROOT_DIR" && ast-grep scan --config sgconfig.yml \
-    --filter '^pipeline-consumer-leaves-early-shell$' docker k8s .maestro) || return
-  semgrep --test --config "$ROOT_DIR/tests/security/semgrep" "$ROOT_DIR/tests/security/semgrep-tests" || return
+    --filter '^pipeline-consumer-leaves-early-shell$' docker k8s .maestro) || return $?
+  semgrep --test --config "$ROOT_DIR/tests/security/semgrep" "$ROOT_DIR/tests/security/semgrep-tests" || return $?
   semgrep --error --metrics off --disable-version-check --no-git-ignore --timeout 0 \
     --config "$ROOT_DIR/tests/security/semgrep" \
     --include '*.kt' --include '*.java' --include '*.py' --include '*.ts' --include '*.tsx' \
@@ -1063,11 +1063,11 @@ run_unit_tests() { # <quality|security> <fast|slow>: as `unittest discover -s te
 
 job_unit_fast() {
   # The unit tests and source checks engineering ran after detekt; `release` runs them in stage 0.
-  run_unit_tests quality fast || return
-  run_unit_tests security fast || return
-  python3 "$ROOT_DIR/scripts/check-bun-script-references.py" || return
-  python3 "$ROOT_DIR/scripts/check-python-shell.py" || return
-  python3 "$ROOT_DIR/scripts/check-machine-paths.py" || return
+  run_unit_tests quality fast || return $?
+  run_unit_tests security fast || return $?
+  python3 "$ROOT_DIR/scripts/check-bun-script-references.py" || return $?
+  python3 "$ROOT_DIR/scripts/check-python-shell.py" || return $?
+  python3 "$ROOT_DIR/scripts/check-machine-paths.py" || return $?
   python3 "$ROOT_DIR/scripts/generate-engineering-rules.py" --check
 }
 
@@ -1087,17 +1087,17 @@ job_release_tools() {
 
 release_pinned_tools() {
   # The checksum-pinned tools release jobs download into LOCAL_BIN_DIR, fetched here instead of minutes in.
-  ensure_detekt || return
-  ensure_ast_grep || return
-  ensure_pmd || return
-  ensure_bearer || return
-  ensure_bearer_rules || return
-  ensure_osv_scanner || return
-  ensure_grype || return
-  ensure_syft || return
-  ensure_hadolint || return
-  ensure_squawk || return
-  ensure_schemathesis || return
+  ensure_detekt || return $?
+  ensure_ast_grep || return $?
+  ensure_pmd || return $?
+  ensure_bearer || return $?
+  ensure_bearer_rules || return $?
+  ensure_osv_scanner || return $?
+  ensure_grype || return $?
+  ensure_syft || return $?
+  ensure_hadolint || return $?
+  ensure_squawk || return $?
+  ensure_schemathesis || return $?
   ensure_container_structure_test
 }
 
@@ -1131,8 +1131,8 @@ job_diff_coverage() {
   if [[ -n "${CHRONICLE_DIFF_BASE:-}" ]]; then
     args=(--base "$CHRONICLE_DIFF_BASE")
   fi
-  bash "$ROOT_DIR/tests/quality/diff-coverage-selftest.sh" || return
-  python3 "$ROOT_DIR/tests/quality/test_diff_coverage_reports.py" || return
+  bash "$ROOT_DIR/tests/quality/diff-coverage-selftest.sh" || return $?
+  python3 "$ROOT_DIR/tests/quality/test_diff_coverage_reports.py" || return $?
   (cd "$ROOT_DIR" && scripts/diff-coverage.py "${args[@]}" --gate-reports)
 }
 
@@ -1158,7 +1158,7 @@ job_duplication() {
   require_cmd python3
   # The pinned PMD (job_pmd's): check-duplication.py runs `pmd cpd` from PATH.
   require_jdk21
-  ensure_pmd || return
+  ensure_pmd || return $?
   local PATH="$LOCAL_BIN_DIR/pmd-${PMD_VERSION}/bin:$PATH"
   local args=()
   if [[ "${CHRONICLE_DUPLICATION_UPDATE_BASELINE:-0}" == "1" ]]; then
@@ -1171,7 +1171,7 @@ job_duplication() {
 job_migration_lint() {
   require_cmd git
   require_cmd python3
-  ensure_squawk || return
+  ensure_squawk || return $?
   local server_dir="$ROOT_DIR/chronicle-server" base file status=0 count=0
   base="${CHRONICLE_MIGRATION_BASE:-}"
   if [[ -n "$base" ]]; then
@@ -1273,7 +1273,7 @@ job_web_e2e() {
 }
 
 job_api_probes() {
-  ensure_schemathesis || return
+  ensure_schemathesis || return $?
   bash "$ROOT_DIR/tests/security/backend-api-probes.sh"
 }
 
@@ -1651,7 +1651,7 @@ job_image_gate() (
     source "$ROOT_DIR/scripts/release-image-lib.sh"
     local tree metadata id image_check_failures=() completed=()
     local -A tags ids
-    tree="$(git -C "$source" rev-parse "$revision^{tree}")" || return
+    tree="$(git -C "$source" rev-parse "$revision^{tree}")" || return $?
     metadata="$(release_image_metadata_dir "$release" "$revision")"
     for component in "${RELEASE_IMAGE_ORDER[@]}"; do
       if [[ -n "${CHRONICLE_DEPENDENCY_DISK_FLOOR:-}" ]]; then
@@ -2168,7 +2168,7 @@ job_gitleaks() {
   # Ignore fingerprints live in tests/security/gitleaks-ignore/<name>.gitleaksignore.
   require_cmd gitleaks "install gitleaks (brew install gitleaks)"
   local root_revision
-  root_revision="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')" || return
+  root_revision="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')" || return $?
   {
     printf '160000 commit %s\t.\0' "$root_revision"
     git -C "$ROOT_DIR" ls-tree --full-tree -r -z "$root_revision"

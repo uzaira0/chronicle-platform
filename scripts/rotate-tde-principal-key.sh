@@ -209,13 +209,13 @@ update_vault_metadata() {
   if $DRY_RUN; then
     log "[dry-run] Would update Vault metadata at ${kv_path}:"
     log "[dry-run]   vault kv patch ${kv_path} rotated_at=<now> rotated_key=${NEW_KEY_NAME}"
-    return
+    return $?
   fi
 
   if ! command -v vault >/dev/null 2>&1; then
     warn "vault CLI not found — skipping Vault metadata update at ${kv_path}"
     warn "Record the rotation manually: rotated_at + rotated_key=${NEW_KEY_NAME}"
-    return
+    return $?
   fi
 
   # Mirror how init-vault.sh writes this secret (rotated_at uses date -Iseconds,

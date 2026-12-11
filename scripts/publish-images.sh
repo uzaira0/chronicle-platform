@@ -292,7 +292,7 @@ scan_publication_source() (
   if [[ -n "$dry_run" ]]; then
     run bash "$root/scripts/deps-sandbox.sh" --network registries --mount "$reports:/reports" --env CHRONICLE_LOCAL_CI_REPORT_DIR=/reports \
       '<snapshot>' -- bash scripts/local-ci.sh bun-audit osv
-    return
+    return $?
   fi
   if [[ ${CHRONICLE_RELEASE_SLH_PASSPHRASE_FD:-} =~ ^[0-9]+$ ]]; then
     exec {CHRONICLE_RELEASE_SLH_PASSPHRASE_FD}<&-

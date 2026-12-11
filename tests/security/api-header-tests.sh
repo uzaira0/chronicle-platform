@@ -110,7 +110,7 @@ check_security_headers() {
     # Skip header checks on error responses (Spring's error handler doesn't set security headers)
     if [ -n "$http_code" ] && [ "$http_code" -ge 400 ] 2>/dev/null && [ "$http_code" != "401" ]; then
         skip "$label — HTTP $http_code (error response, headers not checked)"
-        return
+        return $?
     fi
 
     if [ -z "$hdrs" ]; then
@@ -121,7 +121,7 @@ check_security_headers() {
         skip "$label — endpoint unreachable (Server leak)"
         skip "$label — endpoint unreachable (HSTS)"
         skip "$label — endpoint unreachable (Referrer-Policy)"
-        return
+        return $?
     fi
 
     # X-Content-Type-Options: nosniff

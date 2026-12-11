@@ -46,7 +46,7 @@ report_fixture_failure() {
   local output_file="$1" description="$2"
   if grep -F -f "$PATTERN_FILE" "$output_file" >/dev/null 2>&1; then
     fail "$description failed and its output contained the password sentinel"
-    return
+    return $?
   fi
   printf '%s fixture output:\n' "$description" >&2
   /bin/cat "$output_file" >&2

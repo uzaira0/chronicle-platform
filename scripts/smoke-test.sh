@@ -116,7 +116,7 @@ check_not_status() {
   if [[ "$http_code" == "000" ]]; then
     printf "${RED}[FAIL]${NC} %-50s unreachable\n" "$label"
     FAIL=$((FAIL + 1))
-    return
+    return $?
   fi
 
   local is_bad=false

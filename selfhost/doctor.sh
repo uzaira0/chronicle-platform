@@ -142,7 +142,7 @@ doctor_check_database() {
   if ! privileges_contract="$(ops_python -c \
     'from chronicle_ops.verify import DATABASE_PRIVILEGES_VIOLATION, DATABASE_PRIVILEGES_RECOVERY, DATABASE_PRIVILEGES_RETRY; print("\x1f".join((str(DATABASE_PRIVILEGES_VIOLATION), DATABASE_PRIVILEGES_RECOVERY, DATABASE_PRIVILEGES_RETRY)))')" || [[ -z "$privileges_contract" ]]; then
     doctor_add database-privileges fail "Could not load database privilege checks" "Repair the installed diagnostic package and rerun doctor"
-    return
+    return $?
   fi
   IFS=$'\x1f' read -r privileges_violation privileges_recovery privileges_retry <<<"$privileges_contract"
   privileges_message=$(ops_python database-privileges 2>/dev/null) || privileges_status=$?

@@ -23,7 +23,7 @@ fi
 install_docker() {
     if command -v docker &> /dev/null; then
         echo "[✓] Docker already installed"
-        return
+        return 0
     fi
 
     echo "[*] Installing Docker..."
@@ -59,7 +59,7 @@ clone_repo() {
         echo "[*] Pulling latest changes..."
         cd "$INSTALL_DIR"
         git pull --recurse-submodules
-        return
+        return $?
     fi
 
     echo "[*] Cloning repository to $INSTALL_DIR..."
@@ -80,7 +80,7 @@ configure_env() {
     
     if [ -f .env.production.local ]; then
         echo "[✓] .env.production.local already exists"
-        return
+        return 0
     fi
 
     echo "[*] Creating untracked production env file from template..."
@@ -106,12 +106,12 @@ initial_build() {
     
     if ! [ -f .env.production.local ]; then
         echo "[!] Skipping validation - .env.production.local not configured"
-        return
+        return 0
     fi
 
     if grep -Eq "CHANGE_ME|chronicle.example.com|example.com" .env.production.local; then
         echo "[!] Skipping compose validation - .env.production.local still contains template values"
-        return
+        return 0
     fi
 
     echo "[*] Validating production compose rendering..."

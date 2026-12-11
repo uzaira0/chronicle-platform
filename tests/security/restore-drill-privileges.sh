@@ -462,7 +462,7 @@ drop_blocked_checks() { # <drill> <root>
   workdir="${workdir%/keyring.per}"
   if [[ -z "$database" || -z "$workdir" ]]; then
     fail "$drill drop-blocked: the drill never dropped a TDE drill database (database '${database}', work directory '${workdir}')"
-    return
+    return $?
   fi
   if (( DRILL_STATUS != 0 )); then
     pass "$drill drop-blocked: the drill exits nonzero when its database cannot be dropped"
@@ -562,7 +562,7 @@ concurrent_cases() { # <drill>
     : >"$first/pause/resume"
     wait
     cat "$first/output"
-    return
+    return $?
   fi
   state="$(first_drill_state "$first")"
   printf '    first drill paused holding: %s\n' "$state"

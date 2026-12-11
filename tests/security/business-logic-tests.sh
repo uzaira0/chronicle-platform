@@ -70,7 +70,7 @@ assert_status() {
     for expected in "$@"; do
         if [[ "$actual" == "$expected" ]]; then
             pass "${label} (HTTP ${actual})"
-            return
+            return $?
         fi
     done
     fail "${label} — expected HTTP $(IFS=/; echo "$*") but got ${actual}"

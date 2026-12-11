@@ -802,7 +802,7 @@ expect_rows() { # <label> <database> <query> <expected>
 # ---------------------------------------------------------------------------------------------
 case_identifiers() {
   printf '\n=== identifiers: target Study_A (role Chronicle_Owner) beside study_a and chronicle_owner ===\n'
-  if ! start_deployment ident Study_A Chronicle_Owner; then fail 'identifiers: deployment did not start'; return; fi
+  if ! start_deployment ident Study_A Chronicle_Owner; then fail 'identifiers: deployment did not start'; return $?; fi
   # Review 2A-r3 item 2: three legitimate privilege shapes of a mixed-case deployment, each of which
   # made the reviewed restore fail after the DROP: a database ACL in the quoted name
   # (GRANT CONNECT ON DATABASE "Study_A"), a database-wide default privilege (no IN SCHEMA) to an
@@ -816,7 +816,7 @@ case_identifiers() {
       CREATE TABLE rik_extra.extra_rows (id integer)' >/dev/null ||
      ! privileges_before="$(privilege_snapshot "$DB")" || ! run_backup; then
     fail 'identifiers: seeding or backup failed'
-    return
+    return $?
   fi
   sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null
   sql postgres 'CREATE DATABASE study_a' >/dev/null
@@ -895,8 +895,8 @@ expect_siblings_readable() { # <label>
 
 case_keyring() {
   printf '\n=== keyring: restore chronicle_kr beside encrypted siblings whose keys postdate the backup ===\n'
-  if ! start_deployment keyring chronicle_kr chronicle; then fail 'keyring: deployment did not start'; return; fi
-  if ! seed_target || ! run_backup; then fail 'keyring: seeding or backup failed'; return; fi
+  if ! start_deployment keyring chronicle_kr chronicle; then fail 'keyring: deployment did not start'; return $?; fi
+  if ! seed_target || ! run_backup; then fail 'keyring: seeding or backup failed'; return $?; fi
   sibling sib_shared sibling-shared "$KEYRING" sibling-shared-key
   sibling sib_own sibling-own /var/lib/postgresql/tde-keyring/sibling-own.per sibling-own-key
   sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null
@@ -918,7 +918,7 @@ case_keyring() {
   local index before after
   if ! index="$(keyring_record_index chronicle-principal-key)"; then
     fail 'keyring: the live keyring has no chronicle-principal-key record'
-    return
+    return $?
   fi
   # shellcheck disable=SC2016 # expanded in the container
   pg_shell postgres 'head -c 32 /dev/urandom | dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null' \
@@ -969,7 +969,7 @@ case_keyring() {
   printf '\n--- keyring concurrent-append ---\n'
   if ! index="$(keyring_record_index chronicle-principal-key)"; then
     fail 'keyring: the live keyring has no chronicle-principal-key record'
-    return
+    return $?
   fi
   # shellcheck disable=SC2016 # expanded in the container
   pg_shell postgres '{ dd if="$1" bs=292 count="$2" 2>/dev/null; dd if="$1" bs=292 skip="$(($2 + 1))" 2>/dev/null; } >"$1.cut"
@@ -998,7 +998,7 @@ case_keyring() {
   printf '\n--- keyring missing-appended ---\n'
   if ! index="$(keyring_record_index chronicle-principal-key)"; then
     fail 'keyring: the live keyring has no chronicle-principal-key record'
-    return
+    return $?
   fi
   # shellcheck disable=SC2016 # expanded in the container
   pg_shell postgres '{ dd if="$1" bs=292 count="$2" 2>/dev/null; dd if="$1" bs=292 skip="$(($2 + 1))" 2>/dev/null; } >"$1.cut"
@@ -1069,14 +1069,14 @@ keyswap_live() {
 
 case_keyswap() {
   printf '\n=== keyswap: the live key of the backup key name is the target'"'"'s own and differs from the backup'"'"'s ===\n'
-  if ! start_deployment keyswap chronicle_ks chronicle; then fail 'keyswap: deployment did not start'; return; fi
-  if ! seed_target || ! run_backup; then fail 'keyswap: seeding or backup failed'; return; fi
+  if ! start_deployment keyswap chronicle_ks chronicle; then fail 'keyswap: deployment did not start'; return $?; fi
+  if ! seed_target || ! run_backup; then fail 'keyswap: seeding or backup failed'; return $?; fi
   local live_key keyring_before keyring_after started_before started_after
 
   printf '\n--- keyswap term-at-drop ---\n'
   if ! keyswap_live || ! live_key="$(keyring_record_sha chronicle-principal-key)" || ! keyring_before="$(keyring_sha)"; then
     fail 'keyswap term-at-drop: the live deployment could not be set up'
-    return
+    return $?
   fi
   RIK_TERM_AT=drop
   run_restore restore-keyswap-term.log
@@ -1102,7 +1102,7 @@ case_keyswap() {
   if ! keyswap_live || ! live_key="$(keyring_record_sha chronicle-principal-key)" || ! keyring_before="$(keyring_sha)" ||
      ! sql "$DB" "BEGIN; INSERT INTO restore_marker VALUES ('prepared'); PREPARE TRANSACTION 'keyswap_hold';" >/dev/null; then
     fail 'keyswap drop-refused: the live deployment with a prepared transaction could not be set up'
-    return
+    return $?
   fi
   run_restore restore-keyswap-prepared.log
   if (( RESTORE_STATUS != 0 )) && grep -q "Unable to drop database $DB" "$RESTORE_LOG"; then
@@ -1127,7 +1127,7 @@ case_keyswap() {
        INSERT INTO sibling_rows VALUES ('sib_conflict row');" >/dev/null ||
      ! keyring_before="$(keyring_sha)" || ! started_before="$(started_at)"; then
     fail 'keyswap conflict-running: the live deployment with a conflicting sibling could not be set up'
-    return
+    return $?
   fi
   run_restore restore-keyswap-conflict-running.log
   started_after="$(started_at)" || started_after=unknown
@@ -1150,7 +1150,7 @@ case_keyswap() {
   [[ "$keyring_before" == "$keyring_after" ]] || fail 'keyswap conflict-running: the live keyring changed'
 
   printf '\n--- keyswap conflict-stopped ---\n'
-  if ! "$REAL_DOCKER" stop "$PG" >/dev/null; then fail 'keyswap conflict-stopped: postgres could not be stopped'; return; fi
+  if ! "$REAL_DOCKER" stop "$PG" >/dev/null; then fail 'keyswap conflict-stopped: postgres could not be stopped'; return $?; fi
   run_restore restore-keyswap-conflict-stopped.log
   if (( RESTORE_STATUS != 0 )) && grep -q 'sib_conflict' "$RESTORE_LOG"; then
     pass 'keyswap conflict-stopped: the restore refused, naming sib_conflict'
@@ -1165,14 +1165,14 @@ case_keyswap() {
   else
     fail 'keyswap conflict-stopped: the refusal does not leave postgres as it found it, or does not report it'
   fi
-  "$REAL_DOCKER" start "$PG" >/dev/null && wait_for_sql || { fail 'keyswap conflict-stopped: postgres did not come back'; return; }
+  "$REAL_DOCKER" start "$PG" >/dev/null && wait_for_sql || { fail 'keyswap conflict-stopped: postgres did not come back'; return $?; }
   [[ "$(keyring_sha)" == "$keyring_after" ]] || fail 'keyswap conflict-stopped: the live keyring changed'
   expect_old_target_readable 'keyswap conflict'
   expect_rows 'keyswap conflict: encrypted sibling sib_conflict is readable' sib_conflict \
     "SELECT string_agg(note, ',') FROM sibling_rows" 'sib_conflict row'
 
   printf '\n--- keyswap complete ---\n'
-  sql postgres 'DROP DATABASE sib_conflict' >/dev/null || { fail 'keyswap complete: sib_conflict could not be dropped'; return; }
+  sql postgres 'DROP DATABASE sib_conflict' >/dev/null || { fail 'keyswap complete: sib_conflict could not be dropped'; return $?; }
   run_restore restore-keyswap-complete.log
   if restore_reached_startup; then
     pass "keyswap complete: the restore ran every database step (exit $RESTORE_STATUS at the shimmed application startup)"
@@ -1192,7 +1192,7 @@ case_keyswap() {
   printf '\n--- keyswap sql-race ---\n'
   if ! keyswap_live || ! live_key="$(keyring_record_sha chronicle-principal-key)"; then
     fail 'keyswap sql-race: the live deployment could not be set up'
-    return
+    return $?
   fi
   /bin/rm -f -- "$DEPLOY/sql-raced"
   RIK_KEYRING_SQL_RACE=1
@@ -1243,8 +1243,8 @@ run_second_checkout_rollback() { # <log name>
 
 case_fence() {
   printf '\n=== fence: an interrupted restore of chronicle_fe fences deploy.sh until a restore completes ===\n'
-  if ! start_deployment fence chronicle_fe chronicle; then fail 'fence: deployment did not start'; return; fi
-  if ! seed_target || ! run_backup; then fail 'fence: seeding or backup failed'; return; fi
+  if ! start_deployment fence chronicle_fe chronicle; then fail 'fence: deployment did not start'; return $?; fi
+  if ! seed_target || ! run_backup; then fail 'fence: seeding or backup failed'; return $?; fi
   sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null
   local daemon state record started_before
   daemon="$("$REAL_DOCKER" info --format '{{.ID}}' | tr ':' '_')"
@@ -1413,13 +1413,13 @@ EOF
 
 case_hba() {
   printf '\n=== hba: the restored config keeps the checkout'"'"'s pg_hba-ssl.conf and postgresql-ssl.conf ===\n'
-  if ! start_deployment hba chronicle_hb chronicle; then fail 'hba: deployment did not start'; return; fi
+  if ! start_deployment hba chronicle_hb chronicle; then fail 'hba: deployment did not start'; return $?; fi
   local ssl="$DEPLOY/docker/postgres-ssl" file archived="$DEPLOY/config-secrets.tar.gz"
-  if ! seed_target; then fail 'hba: seeding failed'; return; fi
+  if ! seed_target; then fail 'hba: seeding failed'; return $?; fi
   write_old_generator_ssl_config "$ssl"
   local host_ca_key_digest
   host_ca_key_digest="$(sha256sum "$ssl/ca/ca.key")"
-  if ! run_backup; then fail 'hba: backup failed'; return; fi
+  if ! run_backup; then fail 'hba: backup failed'; return $?; fi
   for file in pg_hba-ssl.conf postgresql-ssl.conf; do /bin/cp -p "$ROOT_DIR/docker/postgres-ssl/$file" "$ssl/$file"; done
   if bundle_decrypt "$BUNDLE/config-secrets.tar.gz.enc" "$archived" &&
      archive_member "$archived" postgres-ssl/pg_hba-ssl.conf | grep '^hostssl all  *all  *0.0.0.0/0' >/dev/null &&
@@ -1500,7 +1500,7 @@ case_hba() {
   # (init-postgres-ssl.sh --renew) must work without a manual step.
   printf '\n--- hba fresh host without the CA private key ---\n'
   local primary_ca replica_tls
-  if ! remove_run_project "$PROJECT"; then fail 'hba fresh-host: the project could not be removed'; return; fi
+  if ! remove_run_project "$PROJECT"; then fail 'hba fresh-host: the project could not be removed'; return $?; fi
   /bin/rm -rf -- "${ssl:?}/ca" "${ssl:?}/server" "${ssl:?}/client"
   RIK_CONFIG_ANSWER=y
   RIK_SERVING=1
@@ -1625,21 +1625,21 @@ case_legacy() {
   /bin/mkdir -p "$bundles"
   other_v2="$bundles/20261201_010000"
   # The other deployment: the same database and role names, its own TDE key and Flyway history.
-  if ! start_deployment legacyother chronicle chronicle; then fail 'legacy: the other deployment did not start'; return; fi
+  if ! start_deployment legacyother chronicle chronicle; then fail 'legacy: the other deployment did not start'; return $?; fi
   /bin/cp "$DEPLOY/backup-key" "$shared_key"
   if ! seed_target || ! run_backup || ! make_v2_bundle "$BUNDLE" "$other_v2"; then
     fail 'legacy: the other deployment'"'"'s v2 bundle could not be made'
-    return
+    return $?
   fi
   # The deployment restored (start_deployment removes the other one first), its backups encrypted with the same backup key.
-  if ! start_deployment legacy chronicle chronicle; then fail 'legacy: deployment did not start'; return; fi
+  if ! start_deployment legacy chronicle chronicle; then fail 'legacy: deployment did not start'; return $?; fi
   /bin/cp "$shared_key" "$DEPLOY/backup-key"
   live_v2="$DEPLOY/backups/20261201_020000"   # under the backup root, where --verify takes a bundle
   if ! seed_target || ! run_backup || ! make_v2_bundle "$BUNDLE" "$live_v2"; then
     fail 'legacy: the v2 bundle could not be made'
-    return
+    return $?
   fi
-  sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || { fail 'legacy: seeding failed'; return; }
+  sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || { fail 'legacy: seeding failed'; return $?; }
 
   printf '\n--- legacy verify ---\n'
   BUNDLE="$live_v2"
@@ -1670,7 +1670,7 @@ case_legacy() {
 
   printf '\n--- legacy no-live ---\n'
   BUNDLE="$live_v2"
-  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'legacy no-live: postgres could not be stopped'; return; }
+  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'legacy no-live: postgres could not be stopped'; return $?; }
   run_restore restore-legacy-nolive.log
   if (( RESTORE_STATUS != 0 )) && grep -q 'identified only against the live database' "$RESTORE_LOG" &&
      ! grep -q 'Stopping all services' "$RESTORE_LOG"; then
@@ -1683,7 +1683,7 @@ case_legacy() {
   else
     fail 'legacy no-live: the refused restore started postgres'
   fi
-  "$REAL_DOCKER" start "$PG" >/dev/null && wait_for_sql || { fail 'legacy: postgres did not come back'; return; }
+  "$REAL_DOCKER" start "$PG" >/dev/null && wait_for_sql || { fail 'legacy: postgres did not come back'; return $?; }
 
   # Review 2A-r3 (v2 identity for cloned deployments): the target's own v2 bundle matches the live
   # database, but so would one of a clone of this deployment (same names, key and Flyway history):
@@ -1839,27 +1839,27 @@ case_legacy_vault() {
   RIK_TDE_PROVIDER=vault
   # The other deployment: the same database, role, key and provider names, its own Vault, key and Flyway history.
   if ! start_deployment vaultother chronicle chronicle; then
-    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: the other deployment did not start'; return
+    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: the other deployment did not start'; return $?
   fi
   /bin/cp "$DEPLOY/backup-key" "$shared_key"
   if ! seed_target || ! run_backup || ! make_v2_bundle "$BUNDLE" "$other_v2"; then
-    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: the other deployment'"'"'s v2 bundle could not be made'; return
+    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: the other deployment'"'"'s v2 bundle could not be made'; return $?
   fi
   if ! start_deployment vault chronicle chronicle; then
-    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: deployment did not start'; return
+    RIK_TDE_PROVIDER="file"; fail 'legacy-vault: deployment did not start'; return $?
   fi
   RIK_TDE_PROVIDER="file"
   /bin/cp "$shared_key" "$DEPLOY/backup-key"
   live_v2="$DEPLOY/backups/20261201_020000"
   if ! seed_target || ! run_backup || ! make_v2_bundle "$BUNDLE" "$live_v2"; then
-    fail 'legacy-vault: the v2 bundle could not be made'; return
+    fail 'legacy-vault: the v2 bundle could not be made'; return $?
   fi
   custody="$(sql "$DB" "SELECT k.key_name || '|' || k.provider_name || '|' || p.type FROM pg_tde_key_info() k JOIN pg_tde_list_all_database_key_providers() p ON p.name = k.provider_name")"
   if [[ "$custody" == 'chronicle-principal-key|chronicle-vault|vault-v2' ]]; then
     pass "legacy-vault: $DB is encrypted under chronicle-principal-key in the deployment's Vault (provider vault-v2)"
   else
     fail "legacy-vault: $DB is not under the Vault provider (${custody:-no key}); the case does not test the Vault path"
-    return
+    return $?
   fi
   # The clone's v2 bundle: a backup of the target's database holding a row the target then loses,
   # as a copy of its volumes (or a restore of one of its backups) that went on by itself would
@@ -1868,9 +1868,9 @@ case_legacy_vault() {
   local clone_v2="$bundles/20261201_030000"
   if ! sql "$DB" "INSERT INTO restore_marker VALUES ('clone-only')" >/dev/null || ! run_backup ||
      ! make_v2_bundle "$BUNDLE" "$clone_v2" || ! sql "$DB" "DELETE FROM restore_marker WHERE note = 'clone-only'" >/dev/null; then
-    fail 'legacy-vault: the clone'"'"'s v2 bundle could not be made'; return
+    fail 'legacy-vault: the clone'"'"'s v2 bundle could not be made'; return $?
   fi
-  sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || { fail 'legacy-vault: seeding failed'; return; }
+  sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || { fail 'legacy-vault: seeding failed'; return $?; }
 
   printf '\n--- legacy-vault other ---\n'
   BUNDLE="$other_v2"
@@ -1957,7 +1957,7 @@ privilege_snapshot() { # <db>
 
 case_privileges() {
   printf '\n=== privileges: the restored chronicle_pv has the backup'"'"'s privileges, grants and revokes ===\n'
-  if ! start_deployment privileges chronicle_pv chronicle; then fail 'privileges: deployment did not start'; return; fi
+  if ! start_deployment privileges chronicle_pv chronicle; then fail 'privileges: deployment did not start'; return $?; fi
   local before after daemon record
   daemon="$("$REAL_DOCKER" info --format '{{.ID}}' | tr ':' '_')"
   record="$DEPLOY/deploy-state/$daemon/$PROJECT/restore-in-progress"
@@ -1980,9 +1980,9 @@ case_privileges() {
      ! "$REAL_DOCKER" exec -e PGPASSWORD="$PG_PASSWORD" "$PG" psql -X -v ON_ERROR_STOP=1 -q -h 127.0.0.1 \
         -U "$ROLE" -d "$DB" -f /docker-entrypoint-initdb.d/10-init-db-roles.sql >/dev/null 2>&1; then
     fail 'privileges: seeding failed'
-    return
+    return $?
   fi
-  if ! before="$(privilege_snapshot "$DB")" || ! run_backup; then fail 'privileges: snapshot or backup failed'; return; fi
+  if ! before="$(privilege_snapshot "$DB")" || ! run_backup; then fail 'privileges: snapshot or backup failed'; return $?; fi
   if grep '^relation studies r .*chronicle_app=arwd/' <<<"$before" >/dev/null &&
      grep '^relation audit r .*chronicle_app=a/' <<<"$before" >/dev/null &&
      grep '^default ' <<<"$before" >/dev/null && grep '^database .*chronicle_app=c/' <<<"$before" >/dev/null &&
@@ -2024,7 +2024,7 @@ case_privileges() {
   if ! sql "$DB" "CREATE ROLE rik_gone NOLOGIN; GRANT SELECT ON studies TO rik_gone" >/dev/null || ! run_backup ||
      ! sql "$DB" "REVOKE SELECT ON studies FROM rik_gone; DROP ROLE rik_gone; INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null; then
     fail 'privileges missing-role: setup failed'
-    return
+    return $?
   fi
   # Review 2A-r3 item 1: the missing grantee is found in the live preflight, before step 2 replaces
   # the config files (confirmed here) and before any service stops.
@@ -2061,7 +2061,7 @@ case_privileges() {
   # The same with postgres stopped beforehand: the restore starts postgres alone for the check, and
   # stops it again when it refuses.
   printf '\n--- privileges missing role, postgres stopped ---\n'
-  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'privileges missing-role stopped: postgres could not be stopped'; return; }
+  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'privileges missing-role stopped: postgres could not be stopped'; return $?; }
   RIK_CONFIG_ANSWER=y
   run_restore restore-privileges-missing-role-stopped.log
   RIK_CONFIG_ANSWER=n
@@ -2092,7 +2092,7 @@ case_privileges() {
           (SELECT oid::regprocedure FROM pg_proc WHERE proname = 'pg_stat_statements_reset')); END \$\$" >/dev/null ||
      ! run_backup || ! sql "$DB" "GRANT rik_monitor TO chronicle_app; INSERT INTO restore_marker VALUES ('after-monitor-backup')" >/dev/null; then
     fail 'privileges inherited-reset: setup failed'
-    return
+    return $?
   fi
   started_before="$(started_at)"
   RIK_SERVING=1
@@ -2121,7 +2121,7 @@ case_privileges() {
   if ! sql "$DB" "CREATE SCHEMA rik_tools; CREATE FUNCTION rik_tools.pg_stat_statements_reset() RETURNS void LANGUAGE sql AS ''" >/dev/null ||
      ! run_backup || ! sql postgres 'GRANT rik_monitor TO chronicle_app WITH INHERIT FALSE, SET FALSE' >/dev/null; then
     fail 'privileges noroute: setup failed'
-    return
+    return $?
   fi
   run_restore restore-privileges-noroute.log
   if restore_reached_startup && grep -q 'no runtime role can execute pg_stat_statements_reset' "$RESTORE_LOG" &&
@@ -2135,7 +2135,7 @@ case_privileges() {
 
 case_target() {
   printf '\n=== target: the restore acts on its own project'"'"'s postgres container ===\n'
-  if ! start_deployment target chronicle_tg chronicle; then fail 'target: deployment did not start'; return; fi
+  if ! start_deployment target chronicle_tg chronicle; then fail 'target: deployment did not start'; return $?; fi
   local image other_pg="${PROJECT}-other-postgres" other_pg_id
   image="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"]["postgres"]["image"])' "$DEPLOY/compose.json")"
   # Another project's postgres container, never started: the restore must not reach it.
@@ -2144,7 +2144,7 @@ case_target() {
         --label "com.docker.compose.project=${PROJECT}-other" --label com.docker.compose.service=postgres "$image")"; then
     fail 'target: seeding, backup or the other project'"'"'s container failed'
     "$REAL_DOCKER" rm -f "$other_pg" >/dev/null 2>&1
-    return
+    return $?
   fi
   sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || fail 'target: seeding failed'
 
@@ -2195,7 +2195,7 @@ case_target() {
   # labels, and never another project's.
   printf '\n--- target with the project'"'"'s postgres stopped ---\n'
   sql "$DB" "INSERT INTO restore_marker VALUES ('after-backup')" >/dev/null || fail 'target stopped: seeding failed'
-  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'target stopped: postgres could not be stopped'; return; }
+  "$REAL_DOCKER" stop "$PG" >/dev/null || { fail 'target stopped: postgres could not be stopped'; return $?; }
   : >"$DEPLOY/docker-commands"
   run_restore restore-target-stopped.log
   if restore_reached_startup && grep -q 'starting it alone for the checks' "$RESTORE_LOG"; then
@@ -2219,7 +2219,7 @@ case_target() {
      ! holder_id="$("$REAL_DOCKER" create --name "$PG" --network none \
         --label "com.docker.compose.project=${PROJECT}-holder" --label com.docker.compose.service=postgres "$image")"; then
     fail 'target name-held: setup failed'
-    return
+    return $?
   fi
   : >"$DEPLOY/docker-commands"
   run_restore restore-target-name-held.log
@@ -2272,7 +2272,7 @@ PY
 
 case_extacl() {
   printf '\n=== extacl: extension members keep the privileges the source gave them ===\n'
-  if ! start_deployment extacl chronicle_xe chronicle; then fail 'extacl: deployment did not start'; return; fi
+  if ! start_deployment extacl chronicle_xe chronicle; then fail 'extacl: deployment did not start'; return $?; fi
   local before after recorded_bundle
   view_acl() { grep '^relation pg_stat_statements v ' <<<"$1" | sed 's/^relation pg_stat_statements v //'; }
 
@@ -2285,7 +2285,7 @@ case_extacl() {
       ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE INSERT ON TABLES FROM chronicle_app" >/dev/null ||
      ! before="$(privilege_snapshot "$DB")" || ! run_backup; then
     fail 'extacl after: seeding or backup failed'
-    return
+    return $?
   fi
   recorded_bundle="$BUNDLE"
   if [[ "$(view_acl "$before")" == *'chronicle_app=arwd/'* ]] && grep -q '^default .* r .*chronicle_app=rwd/' <<<"$before"; then
@@ -2309,7 +2309,7 @@ case_extacl() {
       REVOKE EXECUTE ON FUNCTION public.pg_stat_statements_reset FROM PUBLIC, chronicle_app, chronicle_admin, chronicle" >/dev/null ||
      ! before="$(privilege_snapshot "$DB")" || ! run_backup; then
     fail 'extacl before: seeding or backup failed'
-    return
+    return $?
   fi
   if [[ "$(view_acl "$before")" == *'chronicle_app=rwd/'* ]]; then
     pass 'extacl before: the source'"'"'s pg_stat_statements views grant chronicle_app rwd'
@@ -2328,7 +2328,7 @@ case_extacl() {
   printf '\n--- extacl bundle without the record ---\n'
   if ! make_unrecorded_bundle "$recorded_bundle" "$DEPLOY/backups/20261201_040000"; then
     fail 'extacl unrecorded: the bundle could not be made'
-    return
+    return $?
   fi
   BUNDLE="$DEPLOY/backups/20261201_040000"
   run_restore restore-extacl-unrecorded.log

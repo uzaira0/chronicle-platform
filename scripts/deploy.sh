@@ -166,7 +166,7 @@ compose_cmd() {
     "${#compose_options[@]}" "${compose_options[@]}" "$@" </dev/null)" || listed=""
   if [[ -z "$listed" ]]; then
     docker compose "${compose_options[@]}" "$@"
-    return
+    return $?
   fi
   project="${listed%% *}"
   anonymous="${listed#* }"
@@ -191,17 +191,17 @@ compose_cmd() {
 env_file_path() {
   if [[ -n "${ENV_FILE_ARG}" ]]; then
     printf '%s\n' "${ENV_FILE_ARG}"
-    return
+    return $?
   fi
 
   if [[ -n "${ENVIRONMENT}" && -f "${DOCKER_DIR}/.env.${ENVIRONMENT}.local" ]]; then
     printf '%s\n' "${DOCKER_DIR}/.env.${ENVIRONMENT}.local"
-    return
+    return $?
   fi
 
   if [[ -n "${ENVIRONMENT}" && -f "${DOCKER_DIR}/.env.${ENVIRONMENT}" ]]; then
     printf '%s\n' "${DOCKER_DIR}/.env.${ENVIRONMENT}"
-    return
+    return $?
   fi
 
   printf '%s\n' "${DOCKER_DIR}/.env"
@@ -365,11 +365,11 @@ validate_args() {
   validate_env_file
 
   if [[ "${VERIFY_ONLY}" == true ]]; then
-    return
+    return 0
   fi
 
   if [[ "${ROLLBACK}" == true || "${ADOPT_LEGACY}" == true ]]; then
-    return
+    return 0
   fi
 
   if [[ -z "${IMAGE_TAG}" ]]; then
@@ -583,9 +583,9 @@ backend_container_state() {
   for id in ${ids}; do
     state="$(docker inspect --format '{{.State.Running}}' "${id}" 2>/dev/null || true)"
     case "${state}" in
-      true) printf 'running'; return ;;
+      true) printf 'running'; return $? ;;
       false) seen=1 ;;
-      *) printf 'unknown'; return ;;
+      *) printf 'unknown'; return $? ;;
     esac
   done
   if (( seen )); then printf 'stopped'; else printf 'unknown'; fi
@@ -669,7 +669,7 @@ service_health() {
   container="$(compose_cmd ps -q "${compose_service}" 2>/dev/null | sed -n 1p)" || container=""
   if [[ -z "${container}" ]]; then
     printf 'absent'
-    return
+    return $?
   fi
   docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
     "${container}" 2>/dev/null || printf 'unknown'
@@ -1342,7 +1342,7 @@ recover_backend() { # <reason>
   if ! stop_backend; then
     log_error "${reason} — deploy.sh could not confirm that the backend stopped, so it starts no backend"
     report_fail_closed "${reason}"
-    return
+    return $?
   fi
   if prior_backend_restartable; then
     put_back=container
@@ -1354,7 +1354,7 @@ recover_backend() { # <reason>
     if [[ -n "${blocked}" ]]; then
       log_error "${reason} — ${blocked}, so neither the previous container nor the previous images can come back alone; the backend stays stopped"
       report_fail_closed "${reason}"
-      return
+      return $?
     fi
     put_back=images
   fi
@@ -1362,7 +1362,7 @@ recover_backend() { # <reason>
     log_error "${reason} — the schema postconditions fail on the database as it is now ($(describe_schema_state "${POST_SCHEMA_STATE}")), so no backend starts on it"
     log_error "The backend is stopped (Docker reports container chronicle-backend not running): repair the database invariant reported above, then run deploy.sh --rollback."
     record_backend_stopped "${reason}; the schema postconditions fail on the database as it is now"
-    return
+    return $?
   fi
   if [[ "${put_back}" == container ]]; then
     log_error "${reason} — the backend container this deploy stopped (${PRIOR_BACKEND_ID:0:12}, ${STOPPED_BACKEND_IMAGE}) runs on the database's schema ($(describe_schema_state "${POST_SCHEMA_STATE}")); starting it again"
@@ -1372,12 +1372,12 @@ recover_backend() { # <reason>
       else
         record_recovery_unverified "${reason}" "the previous backend container ${PRIOR_BACKEND_ID:0:12}"
       fi
-      return
+      return $?
     fi
     log_error "The previous backend container did not come back healthy (Docker reports it $(backend_container_state))"
     stop_backend_and_say "start it once the cause is fixed with: docker start ${PRIOR_BACKEND_ID}"
     record_backend_stopped "${reason}; the previous backend container did not come back healthy"
-    return
+    return $?
   fi
   log_error "${reason} — the database is on the verified deployment's schema, restoring its images"
   # In a subshell: a failed pull exits it, not this handler.

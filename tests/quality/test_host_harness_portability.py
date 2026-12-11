@@ -23,7 +23,14 @@ on Linux: each sets `umask 077` and copies docker/ (or files from it) with plain
 init-db-roles.sql and the other init scripts were 0600, and the PostgreSQL container's postgres user
 could not read them through the bind mount ("Permission denied"). Docker Desktop on macOS maps the file's
 owner to the container user and hides this. Copy those files with `cp -p`, which keeps the tracked modes
-(0644/0755, the modes scripts/build-selfhost-release.py gives them in the release bundle)."""
+(0644/0755, the modes scripts/build-selfhost-release.py gives them in the release bundle).
+
+deploy-migration-failclosed.sh failed eight cases on Linux with every fake Docker call exiting 0:
+scripts/deploy.sh's EXIT trap (on_fenced_exit, after `die`) called compose_cmd, which ends in
+`docker compose …; return`. Bash 5.2 (Debian 13, the gate's Linux) gives a bare `return` in a function
+run from a trap handler the status from before the trap, here the 1 of `exit 1`; bash 5.3 and 3.2 (this
+Mac) give the last command's. So stop_backend reported a failed stop and read_schema_state an unknown
+schema. Write `return $?`, which means the same thing everywhere and is right in a trap on every bash."""
 import os
 import re
 import subprocess
@@ -61,6 +68,10 @@ PRIVATE_UMASK = re.compile(r'(?m)^\s*umask\s+0?077\b')
 # A cp command: its flags, then the rest of the command up to the next `;`, `&&` or `||`.
 CP_COMMAND = re.compile(r'(?:^|[;&|(]|\bthen|\bdo)\s*(?:/bin/)?cp\s+((?:-[A-Za-z]+\s+)*)((?:[^;&|]|\|(?!\|))*)')
 REPO_SOURCE = re.compile(r'\$\{?(?:ROOT_DIR|ROOT|REPO_ROOT|PROJECT_ROOT)\}?/([^"\s]*)')
+# `return` with no status, as a command: after a line start, a separator or a keyword, and followed by
+# the end of the command.
+BARE_RETURN = re.compile(r'(?:^|[;&|{(]|\bthen|\belse|\bdo)\s*return\s*(?:$|[;&|)}]|#)')
+HEREDOC = re.compile(r'<<-?\s*([\'"]?)([A-Za-z_][A-Za-z0-9_]*)\1')
 
 
 def findings(text):
@@ -129,6 +140,25 @@ def private_umask_copies_of_mounted_files(text, mounted, mounted_dirs):
                 if hit:
                     offenders.append(line.strip())
                     break
+    return offenders
+
+
+def bare_returns(text):
+    """Shell lines with a `return` that names no status. Heredoc bodies (Python, SQL, fixtures) and
+    comment lines are skipped."""
+    offenders, terminator = [], None
+    for line in text.splitlines():
+        if terminator is not None:
+            if line.strip() == terminator:
+                terminator = None
+            continue
+        if line.lstrip().startswith('#'):
+            continue
+        heredoc = HEREDOC.search(line)
+        if heredoc:
+            terminator = heredoc.group(2)
+        if BARE_RETURN.search(line[:heredoc.start()] if heredoc else line):
+            offenders.append(line.strip())
     return offenders
 
 
@@ -243,6 +273,37 @@ class HostHarnessPortabilityTests(unittest.TestCase):
             '# /bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"\n', mounted, mounted_dirs))
         self.assertEqual([], private_umask_copies_of_mounted_files(
             '/bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"\n', mounted, mounted_dirs))
+
+    def test_no_tracked_shell_script_returns_without_a_status(self):
+        offenders = {}
+        for name in tracked_shell_scripts():
+            found = bare_returns((ROOT / name).read_text(errors='replace'))
+            if found:
+                offenders[name] = found
+        self.assertEqual({}, offenders)
+
+    def test_the_return_check_catches_the_2026_12_8_lines(self):
+        # Negative control: scripts/deploy.sh's compose_cmd and backend_container_state at d3e5c267,
+        # an early return after a failed command, and one inside braces.
+        for line in ('    docker compose "${compose_options[@]}" "$@"\n    return\n',
+                     "      true) printf 'running'; return ;;\n",
+                     '  run_job unit-fast || return\n',
+                     '  [[ -n "$v" ]] && { printf \'%s\' "$v"; return; }\n',
+                     '  if [[ -z "$id" ]]; then echo error; return; fi\n'):
+            with self.subTest(line=line):
+                self.assertEqual(1, len(bare_returns(line)))
+        self.assertEqual([], bare_returns(
+            '    return $?\n  run_job unit-fast || return $?\n  return 0\n  return "$status"\n'
+            '# a comment that says return\n  echo "return to the menu"\n'
+            "python3 - <<'PY'\ndef f():\n    return\nPY\n"
+            '  return_code=1\n  returns=2\n'))
+        # Bash itself: a bare return in a function run from an EXIT trap after `exit 1`. On bash 5.2
+        # it gives 1 (the pre-trap status), on 5.3 and 3.2 it gives 0; `return $?` gives 0 on all.
+        probe = ('f() { true; return; }; g() { true; return $?; }\n'
+                 'trap \'f; a=$?; g; printf "%s %s" "$a" "$?"\' EXIT\nexit 1\n')
+        bare, explicit = subprocess.run(['bash', '-c', probe], check=False, capture_output=True, text=True).stdout.split()
+        self.assertEqual('0', explicit)
+        self.assertIn(bare, ('0', '1'))
 
     def test_the_stat_order_check_catches_the_2026_12_8_line(self):
         # Negative control: tests/security/deployment-state-lock.sh:131 at d3e5c267, scripts/deploy.sh's

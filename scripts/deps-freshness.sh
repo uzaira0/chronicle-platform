@@ -115,7 +115,7 @@ hub_latest_major() { # repo tag-regex-after-major pinned-tag: the next major's n
   major="$(cut -d. -f1 <<<"$3")"
   for m in $((major + 1)) "$major"; do
     v="$(hub_latest "$repo" "^$m$tail" "$m.")"
-    [[ -n "$v" ]] && { printf '%s' "$v"; return; }
+    [[ -n "$v" ]] && { printf '%s' "$v"; return $?; }
   done
 }
 maven_latest() { # metadata-url

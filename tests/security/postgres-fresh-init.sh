@@ -229,7 +229,7 @@ SQL
   done
   if [[ "$state" != '1|true' ]]; then
     fail "role ${ROLE} ${when}: primary TLS-streaming standbys|slot active = '${state}', not 1|true"
-    return
+    return $?
   fi
   lsn="$(node_sql "$PRIMARY" <<<'SELECT pg_current_wal_flush_lsn();')"
   for _ in $(seq 1 "$STREAM_TIMEOUT"); do
@@ -314,7 +314,7 @@ if [[ "$STATUS" != "running healthy" ]]; then
   show_log "$PRIMARY" postgres
   fail "a fresh postgres_data volume did not initialize for role ${ROLE} (container: ${STATUS})"
   remove_project "$PROJECT" || fail "removing Compose project ${PROJECT} failed"
-  return
+  return $?
 fi
 pass "a fresh postgres_data volume initializes with the shipped postgres service (role ${ROLE})"
 # init-replication.sh grants REPLICATION to the configured role itself (by its exact name) and
@@ -534,13 +534,13 @@ migration_case() { # <label> [<earlier image>]
     printf 'POSTGRES_USER=%s\nPOSTGRES_DB=%s\nPOSTGRES_PASSWORD=%s\n' "$ROLE" "$DATABASE" "$PG_PASSWORD"
     printf 'POSTGRES_APP_PASSWORD=%s\nPG_TDE_KEY_PROVIDER=file\n' "$(openssl rand -hex 24)"
   } >"$RUN_DIR/${PROJECT}.env"
-  write_model "$RUN_DIR/docker" "$PROJECT" "${earlier:-$MIGRATE_IMAGE}" "$SECRETS" || return
-  "${COMPOSE[@]}" up -d postgres >"$RUN_DIR/${PROJECT}-up.log" 2>&1 || { /bin/cat "$RUN_DIR/${PROJECT}-up.log" >&2; fail "${label}: docker compose up postgres failed"; return; }
+  write_model "$RUN_DIR/docker" "$PROJECT" "${earlier:-$MIGRATE_IMAGE}" "$SECRETS" || return $?
+  "${COMPOSE[@]}" up -d postgres >"$RUN_DIR/${PROJECT}-up.log" 2>&1 || { /bin/cat "$RUN_DIR/${PROJECT}-up.log" >&2; fail "${label}: docker compose up postgres failed"; return $?; }
   wait_healthy "$PRIMARY"
   if [[ "$STATUS" != "running healthy" ]]; then
     show_log "$PRIMARY" postgres
     fail "${label}: a fresh postgres_data volume did not initialize (container: ${STATUS})"
-    return
+    return $?
   fi
   db_sql "$PRIMARY" postgres <<<'CREATE DATABASE study_a;' >/dev/null
   superuser="$(db_sql "$PRIMARY" "$DATABASE" <<<'SELECT rolsuper::text FROM pg_roles WHERE rolname = current_user;')"
@@ -548,7 +548,7 @@ migration_case() { # <label> [<earlier image>]
     fail "${label}: the migration role ${ROLE} superuser = '${superuser}'"
   if [[ -n "$earlier" ]]; then
     when="${label} volume, before the update"
-    run_migrate "$earlier" "$when" "$label-before" || return
+    run_migrate "$earlier" "$when" "$label-before" || return $?
     run_verifier "${label}-before" CHRONICLE_POSTCONDITIONS_FOR_DEPLOY=1 CHRONICLE_POSTCONDITIONS_ALLOW_BEHIND=1
     if [[ "$VERIFIER_STATUS" -eq 0 ]] &&
        grep -q 'not applicable yet (not a pass): V17 indexes every foreign key' "$RUN_DIR/${PROJECT}-verify-${label}-before.log" &&
@@ -561,7 +561,7 @@ migration_case() { # <label> [<earlier image>]
   else
     when="${label} volume"
   fi
-  run_migrate "$MIGRATE_IMAGE" "$when" "$label-after" || return
+  run_migrate "$MIGRATE_IMAGE" "$when" "$label-after" || return $?
   v17_checks "$when"
   run_verifier "$label-after" CHRONICLE_POSTCONDITIONS_FOR_DEPLOY=1
   if [[ "$VERIFIER_STATUS" -eq 0 ]] && grep -q 'SCHEMA POSTCONDITIONS: all green' "$RUN_DIR/${PROJECT}-verify-${label}-after.log"; then

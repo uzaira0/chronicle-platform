@@ -44,7 +44,7 @@ check_jdk() {
   else
     printf '[missing] java (required JDK 21+ for Gradle validation; JDK 25 is the project standard)\n'
     critical_missing=$((critical_missing + 1))
-    return
+    return $?
   fi
 
   version="$("$java_bin" -version 2>&1 | awk -F '"' '/version/ && !found { print $2; found = 1 }')"

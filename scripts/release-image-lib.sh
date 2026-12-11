@@ -27,7 +27,7 @@ image = next(image for image in SOURCE_IMAGES if image.component == sys.argv[1])
 context = os.path.normpath('selfhost/' + image.context)
 print(context, os.path.relpath('selfhost/' + image.dockerfile, context))
 PY_IMAGE_PATHS
-  ) || return
+  ) || return $?
   read -r context dockerfile <<<"$paths"
   tag=$(release_image_tag "$release" "$revision" "$component")
   metadata=$(release_image_metadata_dir "$release" "$revision")
@@ -47,9 +47,9 @@ PY_IMAGE_PATHS
     printf '(tracked archive of %q at "$revision") | ' "$context"
     printf '%q ' env BUILDX_METADATA_PROVENANCE=max docker build "${args[@]}" -
     printf '\n'
-    return
+    return $?
   fi
-  (umask 077; mkdir -p "$metadata") || return
+  (umask 077; mkdir -p "$metadata") || return $?
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tools/selfhost" python3 -c 'from chronicle_ops.images import SOURCE_IMAGES; import sys
 next(image for image in SOURCE_IMAGES if image.component == sys.argv[3]).archive(sys.argv[1], sys.argv[2], sys.stdout.buffer)' \
     "$source" "$revision" "$component" | BUILDX_METADATA_PROVENANCE=max docker build "${args[@]}" -

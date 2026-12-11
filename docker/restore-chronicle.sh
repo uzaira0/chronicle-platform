@@ -784,7 +784,7 @@ compose_cmd() {
     fi
     if [ -z "$anonymous" ]; then
         docker compose "${args[@]}" "$@"
-        return
+        return $?
     fi
     # The subshell has its own signal handlers: an interrupt during Compose still stops Compose,
     # and the removal runs before this script's handlers do.

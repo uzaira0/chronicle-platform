@@ -147,7 +147,7 @@ env_set() {
   local key="$1" secret_file="$2" length tmp_file
   if $DRY_RUN; then
     log "[dry-run] Would set $key=<redacted>"
-    return
+    return $?
   fi
   require_private_file "$secret_file" "$key replacement secret"
   length="$(wc -c < "$secret_file" | tr -d '[:space:]')"
@@ -213,7 +213,7 @@ dc() {
     "${#compose_options[@]}" "${compose_options[@]}" "$@" </dev/null)" || listed=""
   if [[ -z "$listed" ]]; then
     CHRONICLE_ENV_FILE="$ENV_FILE" docker compose "${compose_options[@]}" "$@"
-    return
+    return $?
   fi
   project="${listed%% *}"
   anonymous="${listed#* }"
@@ -363,7 +363,7 @@ rotate_jwt_secret() {
   log "Rotating JWT_SECRET (all active sessions will be invalidated)..."
   if ! $DRY_RUN && ! confirm "This invalidates ALL user sessions. Continue?"; then
     warn "Skipped JWT_SECRET rotation"
-    return
+    return $?
   fi
   env_set JWT_SECRET "$new_file"
   RESTART_NEEDED[chronicle-backend]=1

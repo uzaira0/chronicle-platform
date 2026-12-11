@@ -235,7 +235,7 @@ cmd_push() {
   [[ "$(git -C "$wt" rev-parse 'HEAD^{tree}')" == "$tree" ]] || fail "$label: curated tree differs from the filtered snapshot; run stage again and commit the rest"
   if [[ -n "$tip" && $replace -eq 0 ]]; then
     [[ "$(git -C "$wt" merge-base "$tip" HEAD 2>/dev/null)" == "$tip" ]] || fail "$label: curated branch is not a fast-forward of public/$branch"
-    [[ "$tip" != "$curated" ]] || { echo "$label: nothing new to publish" >&2; return; }
+    [[ "$tip" != "$curated" ]] || { echo "$label: nothing new to publish" >&2; return 0; }
   fi
   gate_tree "$label" "$tree"
   gate_commits "$label" "$([[ $replace -eq 1 ]] && echo '' || echo "$tip")" "$curated"
@@ -243,7 +243,7 @@ cmd_push() {
   if [[ -n "$tip" && $replace -eq 0 ]]; then n="$(git -C "$wt" rev-list --count "$tip..HEAD")"; else n="$(git -C "$wt" rev-list --count HEAD)"; fi
   if [[ "$dry" -eq 1 ]]; then
     echo "$label: would push $n commit(s) to $slug:$branch (tip ${curated:0:8}$([[ $replace -eq 1 ]] && echo ', replacing history'))" >&2
-    return
+    return 0
   fi
   if [[ $replace -eq 1 ]]; then
     git -C "$dir" push -q -f public "$curated:refs/heads/$branch"

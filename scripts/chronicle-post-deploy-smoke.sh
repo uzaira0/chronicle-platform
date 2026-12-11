@@ -127,20 +127,20 @@ check_prometheus_not_exposed() {
   if [[ ",401,403,404,429," == *",$status,"* ]]; then
     rm -f "$body_file"
     pass "prometheus route not exposed" "${path} -> HTTP ${status}"
-    return
+    return $?
   fi
 
   if grep -Eq '^(# HELP|# TYPE)[[:space:]]|^jvm_|^http_server_requests_' "$body_file" ||
     printf '%s\n' "$content_type" | grep -Ei 'text/plain|openmetrics|prometheus' >/dev/null; then
     rm -f "$body_file"
     fail "prometheus route not exposed" "${path} returned metrics-looking content"
-    return
+    return $?
   fi
 
   if [[ "$status" == "200" ]] && printf '%s\n' "$content_type" | grep -Ei 'text/html' >/dev/null; then
     rm -f "$body_file"
     pass "prometheus route not exposed" "${path} -> frontend fallback HTML"
-    return
+    return $?
   fi
 
   rm -f "$body_file"
@@ -180,7 +180,7 @@ check_body_absent() {
   if grep -Eiq "$pattern" "$body_file"; then
     rm -f "$body_file"
     fail "$label" "${path} leaked sensitive/internal response content"
-    return
+    return $?
   fi
   rm -f "$body_file"
   pass "$label" "${path} -> HTTP ${status:-curl_failed}; no sensitive/internal body markers"

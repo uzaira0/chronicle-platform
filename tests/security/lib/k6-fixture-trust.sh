@@ -22,7 +22,7 @@ k6_run_trusting_fixture_ca() {
   shift
   if [[ -z ${SSL_CERT_FILE:-} || $(uname -s) != Darwin ]]; then
     k6 run "$@"
-    return
+    return $?
   fi
   [[ -f $SSL_CERT_FILE ]] || { echo "SSL_CERT_FILE does not exist: $SSL_CERT_FILE" >&2; return 2; }
   : "${ROOT_DIR:?ROOT_DIR is required}" "${REPORT_DIR:?REPORT_DIR is required}"

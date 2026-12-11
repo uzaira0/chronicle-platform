@@ -727,7 +727,7 @@ assert_restore_command() { # <case dir> <label> <project> <database> <bundle>
   local case_dir="$1" label="$2" received
   if ! received="$(run_printed_restore "$case_dir")"; then
     fail "$label: no runnable restore command was printed"
-    return
+    return $?
   fi
   local expected="project=$3 db=$4 role=chronicle backend=${BACKEND_REPO}@sha256:${OLD_BACKEND_DIGEST} frontend=${FRONTEND_REPO}@sha256:${OLD_FRONTEND_DIGEST} env=$case_dir/project/docker/.env.staging args=$5 $case_dir/backup-key"
   [[ "$received" == "$expected" ]] ||

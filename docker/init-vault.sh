@@ -322,7 +322,7 @@ read_secret() {
 
     if [ -n "$value" ]; then
         echo "$value"
-        return
+        return 0
     fi
 
     if [ "$PROMPT_SECRETS" = "true" ] && [ -t 0 ]; then

@@ -290,17 +290,17 @@ resolve_env_config_file() {
         else
             printf '%s\n' "${SCRIPT_DIR}/${CHRONICLE_BACKUP_ENV_FILE}"
         fi
-        return
+        return $?
     fi
 
     if [ -f "${SCRIPT_DIR}/.env.production.local" ]; then
         printf '%s\n' "${SCRIPT_DIR}/.env.production.local"
-        return
+        return $?
     fi
 
     if [ -f "${SCRIPT_DIR}/.env" ]; then
         printf '%s\n' "${SCRIPT_DIR}/.env"
-        return
+        return $?
     fi
 
     printf '%s\n' "${SCRIPT_DIR}/.env.production.local"
@@ -919,14 +919,14 @@ do_prune() {
 
     if [ "$TOTAL" -eq 0 ]; then
         log "  No backups to prune"
-        return
+        return $?
     fi
 
     local verified
     verified=$(readlink "$BACKUP_ROOT/.verified" || true)
     if [[ -z "$verified" || "$verified" == */* || ! -f "$BACKUP_ROOT/$verified/manifest.json" ]]; then
         log_warn "Keeping completed backups until --verify confirms a recovery point"
-        return
+        return $?
     fi
 
     DAILY_KEPT=0
