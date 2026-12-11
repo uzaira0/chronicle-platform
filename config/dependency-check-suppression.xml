@@ -53,24 +53,24 @@
          ==================================================================== -->
 
 
-    <suppress until="2026-12-11Z">
+    <suppress until="2027-01-10Z">
         <notes><![CDATA[
             flyway-database-postgresql is Flyway's Java database adapter, not
             the PostgreSQL server. Its coincidental version 11.20.3 caused the
             postgresql:postgresql CPE to attach server CVEs to the adapter.
-            Owner: uzaira0. Rechecked 2026-11-06: the runtime still resolves 11.20.3.
+            Owner: uzaira0. Rechecked 2026-12-11: the runtime still resolves 11.20.3.
         ]]></notes>
         <packageUrl regex="true">^pkg:maven/org\.flywaydb/flyway-database-postgresql@11\.20\.3$</packageUrl>
         <cpe>cpe:/a:postgresql:postgresql</cpe>
     </suppress>
 
 
-    <suppress until="2026-12-11Z">
+    <suppress until="2027-01-10Z">
         <notes><![CDATA[
             CVE-2026-42154 affects the Go Prometheus server's /api/v1/read
             endpoint. The io.prometheus:simpleclient Java metrics libraries
             neither implement nor expose that Prometheus server endpoint.
-            Owner: uzaira0. Rechecked 2026-11-06: the runtime resolves simpleclient 0.16.0.
+            Owner: uzaira0. Rechecked 2026-12-11: the runtime resolves simpleclient 0.16.0.
         ]]></notes>
         <packageUrl regex="true">^pkg:maven/io\.prometheus/simpleclient(_[a-z_]+)?@0\.16\.0$</packageUrl>
         <cve>CVE-2026-42154</cve>
