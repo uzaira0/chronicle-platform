@@ -2,7 +2,7 @@
 # Commit: d00896ab15f6da29e0449390315a36c3bbda5082 (debian.Dockerfile, MIT).
 # Build with selfhost/ as context (scripts and the shared dump validator).
 # Keep upstream scripts, defaults, scheduler version and Debian hook semantics intact.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS builder
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
 
 # go-cron v0.0.11 and its dependencies are fixed by backup-image/go-cron/go.mod and go.sum (a module whose
 # only content is the `tool` requirement); -mod=readonly fails the build if they would change.
@@ -25,7 +25,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG DEBIANUTILS_VERSION=5.23.2
 ARG DEBIANUTILS_SHA256=79e524b7526dba2ec5c409d0ee52ebec135815cf5b2907375d444122e0594b69
 RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/sbin/apt-install-aged.sh \
-    sh /usr/local/sbin/apt-install-aged.sh debian 20261113T000000Z \
+    sh /usr/local/sbin/apt-install-aged.sh debian 20261127T000000Z \
       --add xz-utils \
       --pin xz-utils=5.4.1-1+deb12u2 \
     && mkdir -p /tmp/debianutils /out \

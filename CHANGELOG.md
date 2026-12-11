@@ -72,6 +72,15 @@ selfhost/docs/POST-QUANTUM-CRYPTO.md.
 - The scheduled reconcile keeps every other line of the operator's crontab byte for byte, and
   writes the crontab only when its own entries change.
 
+### Security
+
+- Caddy, the forwarder, the backup scheduler and the rebuilt Grafana server are compiled with Go
+  1.27.5 and golang.org/x/net 0.64.0, which fix GO-2026-7051, GO-2026-7052, GO-2026-7037,
+  GO-2026-7039, GO-2026-7038 and GO-2026-7049 (CPU and memory exhaustion in net/http, ReverseProxy,
+  mime/multipart and encoding/json, and an HTTPS-proxy HTTP/2 connection reused for the wrong host).
+  Caddy also moves to go-chi/chi 5.5.0 (GO-2026-6824).
+- The Fluent Bit image replaces libc6 with Debian 2.41-12+deb13u6 (CVE-2026-136270).
+
 ## [2026.12.7]
 
 Server and dashboard fix with two monitoring image updates, updated in place from 2026.12.6 with

@@ -149,14 +149,6 @@ effectiveUntil = 2026-12-21
 reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-12-06: the 2026.12.7 Android source still pins AGP 9.0.1. This exact package remains in the Android verification catalog and is absent from the app lockfile."
 
 [[PackageOverrides]]
-name = "golang.org/x/crypto"
-version = "0.58.0"
-ecosystem = "Go"
-vulnerability.ignore = true
-effectiveUntil = 2026-12-31
-reason = "GO-2026-5932 covers only golang.org/x/crypto/openpgp (unmaintained; fixed only by a pseudo-version that removes it). The caddy build (selfhost/caddy/module) links no openpgp package: `go list -deps -tags nobadger,nomysql,nopgx .` lists 0 golang.org/x/crypto/openpgp packages (triage 2026-11-06, dependency-intake lane). Drop when x/crypto ships a release without openpgp. Owner: uzaira0 (selfhost images). Rechecked 2026-11-06."
-
-[[PackageOverrides]]
 name = "org.json:json"
 version = "20231013"
 ecosystem = "Maven"
@@ -171,3 +163,11 @@ ecosystem = "npm"
 vulnerability.ignore = true
 effectiveUntil = 2026-12-12
 reason = "GHSA-3924-r96c-gp9w (CVE-2026-141514, low; published 2026-12-04, first reported to this repository by the 2026.12.6 cut's scan on 2026-12-05): a caller that passes minimatch() an options object with a __proto__ key can flip the case-sensitivity of the cached matcher for later callers of the same pattern; affects 11.0.6 to 11.0.9, fixed in 11.0.10. chronicle-web/bun.lock resolves the 11.0.9 override for development tooling only: @redocly/openapi-core and @stryker-mutator/core. They build minimatch options from repository configuration. Drop when the override can move to 11.0.10 after 2026-12-07 19:39:15.988 UTC. Owner: uzaira0 (web build). Rechecked 2026-12-06."
+
+[[PackageOverrides]]
+name = "stdlib"
+version = "1.26.99"
+ecosystem = "Go"
+vulnerability.ignore = true
+effectiveUntil = 2027-01-10
+reason = "Read from `go 1.26` in docker/traefik/plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/go.mod, a vendored Traefik middleware that is never compiled: Traefik v3.7.12 runs it in its Yaegi interpreter against the symbols of its own stdlib (pkg/plugins/middlewareyaegi.go), and the pinned traefik:v3.7.12 index (docker/docker-compose.traefik.yml) is built with Go 1.26.7 per its SPDX attestation. GO-2026-7038 affects encoding/json from 1.27.0 and encoding/json/v2, which Go 1.26 builds only under GOEXPERIMENT=jsonv2. No release image or self-host bundle carries Traefik or the plugin (Caddy is the release proxy; scripts/publish-images.sh, scripts/build-selfhost-release.py). Every compiled Chronicle Go module requires go 1.27.5. Owner: uzaira0 (dev and hetzner Traefik). Rechecked 2026-12-11."

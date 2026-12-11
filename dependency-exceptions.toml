@@ -29,3 +29,35 @@ version = "2.41-12+deb13u6"
 reviewer = "release maintainer, 2026-12-11 (owner's approval in chat for 2026.12.8)"
 note = "Security fix, not a new dependency: fluent/fluent-bit:5.2.0 ships libc6 2.41-12+deb13u4 with CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which fails the 2026.12.8 release scan. Debian's fix 2.41-12+deb13u6 is from trixie-security, first_seen on snapshot.debian.org 2026-12-08T17:36:08Z. The age gate cannot see the vendor image's old version, so it applies the 7-day new-name wait instead of the 3-day security wait (which would pass 2026-12-11 17:36Z). The built image starts (Fluent Bit v5.2.0), its 284 libc6 files match the package md5sums, and trivy HIGH/CRITICAL reports 0."
 expires = 2026-12-30
+
+[[exception]]
+ecosystem = "oci"
+name = "docker.io/library/golang"
+version = "1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 Go fixes only)"
+note = "Go 1.27.5 fixes six net/http, mime/multipart and encoding/json advisories that fail the 2026.12.11 release source scan (GO-2026-7051, 7052, 7037, 7039, 7038, 7049; published 2026-12-08), reachable in Caddy on the public listener (net/http server, ReverseProxy), chronicle-forward, go-cron and the rebuilt Grafana server. Builds go-cron (Dockerfile.backup) and the Grafana server (Dockerfile.grafana). Checked 2026-12-11: all 15674 files under /usr/local/go in the linux/amd64 image are byte-identical to go1.27.5.linux-amd64.tar.gz from go.dev (sha256 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91). The 7-day wait ends 2026-12-15T19:25Z; remove this entry then."
+expires = 2026-12-30
+
+[[exception]]
+ecosystem = "oci"
+name = "docker.io/library/caddy"
+version = "2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 Go fixes only)"
+note = "Same advisories and review as docker.io/library/golang 1.27.5-bookworm above: the Caddy 2.11.9 builder re-pushed on Go 1.27.5; xcaddy compiles the public edge and chronicle-forward with it. Checked 2026-12-11: all 15674 files under /usr/local/go in the linux/amd64 image are byte-identical to go1.27.5.linux-amd64.tar.gz from go.dev (sha256 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91). The 7-day wait ends 2026-12-15T20:53Z; remove this entry then."
+expires = 2026-12-30
+
+[[exception]]
+ecosystem = "go"
+name = "golang.org/x/net"
+version = "v0.64.0"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 Go fixes only)"
+note = "Fixes GO-2026-7051 (idna CPU) and GO-2026-7052 (http2 ReverseProxy trailers) in x/net 0.62.0, which Caddy (selfhost/caddy/module) and the rebuilt Grafana server link. Published 2026-12-08T21:49Z on proxy.golang.org; go.sum h1 hashes match sum.golang.org. Same Go-team release train as Go 1.27.5. The 14-day wait ends 2026-12-22T22:16Z; remove this entry then."
+expires = 2026-12-30
+
+[[exception]]
+ecosystem = "go"
+name = "golang.org/x/crypto"
+version = "v0.60.0"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 Go fixes only)"
+note = "Raised only because x/net v0.64.0 requires it (minimum version selection in selfhost/caddy/module). Published 2026-12-04T22:11Z on proxy.golang.org; go.sum h1 hashes match sum.golang.org. It also carries the GO-2026-5932 fix that the removed x/crypto 0.58.0 OSV waiver covered. The 14-day wait ends 2026-12-18T22:37Z; remove this entry then."
+expires = 2026-12-30

@@ -20,11 +20,11 @@ RUN wget -q -O /plugin.zip "https://grafana.com/api/plugins/victoriametrics-logs
 # The 13.2.5 server binary links go-jose v4.1.4 (HIGH advisory fixed in 4.1.6; trivy gate in
 # scripts/publish-images.sh) and is built with Go 1.26.10. Rebuild the same tag with Grafana's release flags
 # (Makefile build-go: CGO off, -trimpath, -buildvcs=false, version ldflags; buildstamp from the release binary)
-# with Go 1.27.4 (GO-2026-6859, the net/http MaxBytesReader header race, is fixed there), go-jose raised to 4.1.8
-# and golang.org/x/net raised to 0.62.0 (CVE-2026-78661, x/net/html tokenizer denial of service; 13.2.5 links
-# 0.60.0). 13.2.5 already requires kin-openapi 0.151.0 and brotli 1.2.7.
-# Drop this stage once a Grafana release image links go-jose 4.1.6 and x/net 0.62.0 or newer.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS server
+# with Go 1.27.5, go-jose raised to 4.1.8
+# and golang.org/x/net raised to 0.64.0 (CVE-2026-78661 x/net/html tokenizer denial of service, GO-2026-7051 idna,
+# GO-2026-7052 http2; 13.2.5 links 0.60.0). 13.2.5 already requires kin-openapi 0.151.0 and brotli 1.2.7.
+# Drop this stage once a Grafana release image links go-jose 4.1.6 and x/net 0.64.0 or newer.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS server
 ARG TARGETOS
 ARG TARGETARCH
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -37,7 +37,7 @@ ARG GRAFANA_BUILDSTAMP=1793032020
 # renovate: datasource=go depName=github.com/go-jose/go-jose/v4
 ARG GO_JOSE_V4_VERSION=v4.1.8
 # renovate: datasource=go depName=golang.org/x/net
-ARG GOLANG_X_NET_VERSION=v0.62.0
+ARG GOLANG_X_NET_VERSION=v0.64.0
 RUN git clone --quiet --depth 1 --branch "${GRAFANA_SOURCE_TAG}" https://github.com/grafana/grafana /src && \
     test "$(git -C /src rev-parse HEAD)" = "${GRAFANA_SOURCE_COMMIT}"
 WORKDIR /src
@@ -58,8 +58,8 @@ USER root
 # (os-packages/apk-install-aged.sh; scripts/os-package-pins.py refreshes the pins).
 RUN --mount=type=bind,source=os-packages/apk-install-aged.sh,target=/usr/local/sbin/apk-install-aged.sh \
     sh /usr/local/sbin/apk-install-aged.sh v3.24 \
-      --upgrade alpine-release=3.24.4-r0 apk-tools=3.0.9-r0 libapk=3.0.9-r0 libcrypto3=3.5.9-r1 \
-        libssl3=3.5.9-r1 tzdata=2026f-r0 zlib=1.4-r0
+      --upgrade alpine-release=3.24.4-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 libcrypto3=3.5.10-r0 \
+        libssl3=3.5.10-r0 ssl_client=1.37.0-r32 tzdata=2026f-r0 zlib=1.4-r0 zstd-libs=1.6.0-r1
 # Ship only the bundled datasource Chronicle provisions (prometheus 13.2.4, Go 1.27.3). The other twelve were
 # already disabled by GF_PLUGINS_DISABLE_PLUGINS (overlays/monitoring.yml); deleting them drops their Go findings
 # instead of waiving them.
