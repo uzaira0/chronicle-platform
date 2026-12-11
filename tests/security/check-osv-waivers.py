@@ -7,7 +7,8 @@ osv-scanner refuses unknown keys in its config, so the owner and the recheck dat
 reason text: "Owner: NAME." and "Rechecked YYYY-MM-DD".
 A PackageOverrides entry must still name a version the repository resolves (a Gradle lockfile, a
 Gradle verification-metadata catalog that OSV scans as a lockfile, a go.sum or a bun.lock under
---root, default the config's directory); an entry for a version nothing resolves is stale.
+--root, default the config's directory); an entry for a version nothing resolves is stale. Go's
+`stdlib` resolves from a go.mod `go` line, read as osv-scanner reads it: `go 1.26` is 1.26.99.
 """
 import datetime
 import os
@@ -26,7 +27,7 @@ WAIVERS = (("IgnoredVulns", "ignoreUntil"), ("PackageOverrides", "effectiveUntil
 OWNER = re.compile(r'\bOwner: ?\S')
 RECHECK = re.compile(r'\bRechecked (\d{4}-\d{2}-\d{2})\b')
 SKIP = {'.git', 'node_modules', 'build', '.gradle', '.local', '.refs', '.work'}
-RESOLVED_NAMES = {'gradle.lockfile', 'verification-metadata.xml', 'go.sum', 'bun.lock'}
+RESOLVED_NAMES = {'gradle.lockfile', 'verification-metadata.xml', 'go.sum', 'go.mod', 'bun.lock'}
 
 
 def resolved_texts(root):
@@ -48,6 +49,9 @@ def resolved(texts, name, version):
                                    + r'" version="' + re.escape(version) + r'"'))
     patterns.append(re.compile(r'(?m)^' + re.escape(name) + r' v' + re.escape(version.removeprefix('v')) + r'[ /]'))
     patterns.append(re.compile(re.escape(f'"{name}@{version}"')))
+    if name == 'stdlib':
+        go_line = version.removesuffix('.99') if version.count('.') == 2 and version.endswith('.99') else version
+        patterns.append(re.compile(r'(?m)^go ' + re.escape(go_line) + r'\s*$'))
     return any(pattern.search(text) for text in texts for pattern in patterns)
 
 
@@ -102,6 +106,10 @@ def self_test() -> None:
     assert problems({"PackageOverrides": [{k: v for k, v in package.items() if k != "version"}]}, now)
     assert problems({"PackageOverrides": [dict(package, effectiveUntil=(now + datetime.timedelta(days=MAX_DAYS + 1)).date())]}, now)
     assert problems({"PackageOverrides": [dict(package) for _ in range(4)]}, now)
+    assert resolved(["module m\n\ngo 1.26\n"], "stdlib", "1.26.99")
+    assert resolved(["module m\n\ngo 1.27.5\n"], "stdlib", "1.27.5")
+    assert not resolved(["module m\n\ngo 1.27.5\n"], "stdlib", "1.26.99")
+    assert not resolved(["module m\n\ngo 1.26.1\n"], "stdlib", "1.26.99")
 
 
 if __name__ == "__main__":
