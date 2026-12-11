@@ -16,7 +16,15 @@ The order of that pair matters. The 2026.12.8 gate ran tests/security/deployment
 and failed with "has mode … 600, not 600": its `mode_of` tried `stat -f '%Lp' FILE` first. GNU `stat -f`
 means file-system status; it prints the file system of FILE, fails on the operand '%Lp', and the GNU
 fallback then appends "600" to that output. scripts/deploy.sh's `file_mode` had the same order. Try the
-GNU form first: BSD stat refuses `-c` with nothing on stdout, so the BSD fallback's answer stands alone."""
+GNU form first: BSD stat refuses `-c` with nothing on stdout, so the BSD fallback's answer stands alone.
+
+The same gate then failed postgres-fresh-init, restore-identifiers-keyring and restore-drill-privileges
+on Linux: each sets `umask 077` and copies docker/ (or files from it) with plain `cp`, so the copies of
+init-db-roles.sql and the other init scripts were 0600, and the PostgreSQL container's postgres user
+could not read them through the bind mount ("Permission denied"). Docker Desktop on macOS maps the file's
+owner to the container user and hides this. Copy those files with `cp -p`, which keeps the tracked modes
+(0644/0755, the modes scripts/build-selfhost-release.py gives them in the release bundle)."""
+import os
 import re
 import subprocess
 import unittest
@@ -45,6 +53,14 @@ GNU_STAT_CALL = re.compile(r'(?<![\w-])stat\s+(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c\b
 # A line ending in one of these continues the same command on the next line.
 CONTINUED = re.compile(r'(?:\|\||&&|\||\\)\s*$')
 SHELL_SHEBANG = re.compile(r'#!.*\b(?:ba|da|z)?sh\b')
+# The shipped Compose files; their short-syntax bind mounts (`- ./file:/target`) name the repository
+# files containers read. (A git pathspec `*` also matches `/`, so these reach subdirectories.)
+COMPOSE_FILES = ('docker/*compose*.yml', 'selfhost/*.yml')
+BIND_SOURCE = re.compile(r'(?m)^\s*-\s*["\']?(\.{1,2}/[^:"\'\s]+):')
+PRIVATE_UMASK = re.compile(r'(?m)^\s*umask\s+0?077\b')
+# A cp command: its flags, then the rest of the command up to the next `;`, `&&` or `||`.
+CP_COMMAND = re.compile(r'(?:^|[;&|(]|\bthen|\bdo)\s*(?:/bin/)?cp\s+((?:-[A-Za-z]+\s+)*)((?:[^;&|]|\|(?!\|))*)')
+REPO_SOURCE = re.compile(r'\$\{?(?:ROOT_DIR|ROOT|REPO_ROOT|PROJECT_ROOT)\}?/([^"\s]*)')
 
 
 def findings(text):
@@ -78,6 +94,41 @@ def bsd_stat_before_gnu(text):
             if gnu is None or gnu.start() > bsd.start():
                 offenders.append(command)
                 break
+    return offenders
+
+
+def bind_mount_sources():
+    """Repository paths the shipped Compose files bind-mount, and every directory above them."""
+    files = set()
+    for name in tracked(*COMPOSE_FILES):
+        base = os.path.dirname(name)
+        for source in BIND_SOURCE.findall((ROOT / name).read_text(errors='replace')):
+            files.add(os.path.normpath(os.path.join(base, source)))
+    directories = {str(parent) for path in files for parent in Path(path).parents if str(parent) != '.'}
+    return files, directories
+
+
+def private_umask_copies_of_mounted_files(text, mounted, mounted_dirs):
+    """In a script under `umask 077`, plain `cp` commands that copy a bind-mounted repository file, a
+    directory holding one, or a `$variable` member of such a directory: the copy is 0600."""
+    if not PRIVATE_UMASK.search(text):
+        return []
+    offenders = []
+    for line in text.splitlines():
+        if line.lstrip().startswith('#'):
+            continue
+        for flags, arguments in CP_COMMAND.findall(line):
+            if re.search(r'-[A-Za-z]*[pa]', flags):
+                continue
+            for source in REPO_SOURCE.findall(arguments):
+                source = source.rstrip('/')
+                if '$' in source:
+                    hit = source.split('$', 1)[0].rstrip('/') in mounted_dirs
+                else:
+                    hit = source in mounted or source in mounted_dirs
+                if hit:
+                    offenders.append(line.strip())
+                    break
     return offenders
 
 
@@ -156,6 +207,42 @@ class HostHarnessPortabilityTests(unittest.TestCase):
             if found:
                 offenders[name] = found
         self.assertEqual({}, offenders)
+
+    def test_no_private_umask_script_copies_a_bind_mounted_file_without_its_mode(self):
+        mounted, mounted_dirs = bind_mount_sources()
+        offenders = {}
+        for name in tracked_shell_scripts():
+            found = private_umask_copies_of_mounted_files((ROOT / name).read_text(errors='replace'),
+                                                          mounted, mounted_dirs)
+            if found:
+                offenders[name] = found
+        self.assertEqual({}, offenders)
+
+    def test_the_mount_copy_check_catches_the_2026_12_8_lines(self):
+        mounted, mounted_dirs = bind_mount_sources()
+        # The Compose files are read: the init files the postgres service runs are among the sources.
+        self.assertIn('docker/init-db-roles.sql', mounted)
+        self.assertIn('selfhost/database-app-role.sql', mounted)
+        self.assertIn('docker', mounted_dirs)
+        # Negative control: the d3e5c267 lines of the three suites that failed on Linux.
+        for line in ('/bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"',
+                     '  /bin/cp -R "$ROOT_DIR/docker" "$DEPLOY/docker"',
+                     '    [[ ! -f "$ROOT_DIR/docker/$file" ]] || /bin/cp "$ROOT_DIR/docker/$file" "$root/docker/$file"',
+                     '  /bin/cp "$ROOT_DIR/selfhost/database-app-role.sql" "$root/selfhost/database-app-role.sql"',
+                     '  for file in a b; do /bin/cp "$ROOT_DIR/docker/postgres-ssl/$file" "$ssl/$file"; done'):
+            with self.subTest(line=line):
+                self.assertEqual([line.strip()], private_umask_copies_of_mounted_files(
+                    'umask 077\n' + line + '\n', mounted, mounted_dirs))
+        # The same copies with -p, a copy of a file no container mounts, a copy from outside the
+        # repository, a comment, and a plain copy in a script without umask 077.
+        self.assertEqual([], private_umask_copies_of_mounted_files(
+            'umask 077\n/bin/cp -pR "$ROOT_DIR/docker" "$RUN_DIR/docker"\n'
+            '/bin/cp -p "$ROOT_DIR/selfhost/database-app-role.sql" "$root/selfhost/database-app-role.sql"\n'
+            '/bin/cp "$ROOT_DIR/scripts/deploy.sh" "$case_dir/project/scripts/deploy.sh"\n'
+            '/bin/cp -R "$1" "$2"\n'
+            '# /bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"\n', mounted, mounted_dirs))
+        self.assertEqual([], private_umask_copies_of_mounted_files(
+            '/bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"\n', mounted, mounted_dirs))
 
     def test_the_stat_order_check_catches_the_2026_12_8_line(self):
         # Negative control: tests/security/deployment-state-lock.sh:131 at d3e5c267, scripts/deploy.sh's

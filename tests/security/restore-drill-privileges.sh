@@ -255,7 +255,7 @@ run_drill() { # <drill> <root>
   local drill="$1" root="$2" script
   /bin/mkdir -p "$root/docker"
   for script in backup-format.sh restore-privileges.sh drill-privileges.sh; do
-    [[ ! -f "$ROOT_DIR/docker/$script" ]] || /bin/cp "$ROOT_DIR/docker/$script" "$root/docker/$script"
+    [[ ! -f "$ROOT_DIR/docker/$script" ]] || /bin/cp -p "$ROOT_DIR/docker/$script" "$root/docker/$script"
   done
   case "$drill" in
     restore-drill) script=restore-drill.sh ;;
@@ -604,11 +604,13 @@ dr_lines() { # <log> <number>
 run_dr() { # <root>
   local root="$1" file name
   /bin/mkdir -p "$root/tests/security" "$root/docker/hetzner/postgres" "$root/selfhost" "$root/gnubin"
+  # -p keeps the tracked modes: backup-dr-test.sh bind-mounts these into a PostgreSQL container, whose
+  # postgres user cannot read a 0600 copy (umask 077) on Linux.
   for file in backup-format.sh restore-privileges.sh drill-privileges.sh init-db-roles.sql init-db-encryption.sh \
               init-audit-immutability.sh hetzner/postgres/set-app-role-password.sh; do
-    [[ ! -f "$ROOT_DIR/docker/$file" ]] || /bin/cp "$ROOT_DIR/docker/$file" "$root/docker/$file"
+    [[ ! -f "$ROOT_DIR/docker/$file" ]] || /bin/cp -p "$ROOT_DIR/docker/$file" "$root/docker/$file"
   done
-  /bin/cp "$ROOT_DIR/selfhost/database-app-role.sql" "$root/selfhost/database-app-role.sql"
+  /bin/cp -p "$ROOT_DIR/selfhost/database-app-role.sql" "$root/selfhost/database-app-role.sql"
   printf '#!/usr/bin/env bash\nexit 0\n' >"$root/docker/backup-chronicle.sh"
   for name in stat date readlink; do
     if command -v "g$name" >/dev/null; then /bin/ln -s "$(command -v "g$name")" "$root/gnubin/$name"; fi

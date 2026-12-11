@@ -524,7 +524,9 @@ start_deployment() { # <case> <database> <role>
   ROLE="$3"
   PROJECTS+=("$PROJECT")
   /bin/mkdir -p "$DEPLOY/deploy/cue" "$DEPLOY/backups" "$DEPLOY/restore-state"
-  /bin/cp -R "$ROOT_DIR/docker" "$DEPLOY/docker"
+  # -p keeps the tracked modes (0644/0755, as the release bundle ships them): under umask 077 a plain
+  # copy is 0600, which the container's postgres user cannot read on Linux (Docker Desktop hides it).
+  /bin/cp -pR "$ROOT_DIR/docker" "$DEPLOY/docker"
   /bin/cp "$ROOT_DIR/deploy/cue/profiles.cue" "$DEPLOY/deploy/cue/profiles.cue"
   local ssl="$DEPLOY/docker/postgres-ssl"
   /bin/mkdir -p "$ssl/ca" "$ssl/server"
@@ -1418,7 +1420,7 @@ case_hba() {
   local host_ca_key_digest
   host_ca_key_digest="$(sha256sum "$ssl/ca/ca.key")"
   if ! run_backup; then fail 'hba: backup failed'; return; fi
-  for file in pg_hba-ssl.conf postgresql-ssl.conf; do /bin/cp "$ROOT_DIR/docker/postgres-ssl/$file" "$ssl/$file"; done
+  for file in pg_hba-ssl.conf postgresql-ssl.conf; do /bin/cp -p "$ROOT_DIR/docker/postgres-ssl/$file" "$ssl/$file"; done
   if bundle_decrypt "$BUNDLE/config-secrets.tar.gz.enc" "$archived" &&
      archive_member "$archived" postgres-ssl/pg_hba-ssl.conf | grep '^hostssl all  *all  *0.0.0.0/0' >/dev/null &&
      ! archive_member "$archived" postgres-ssl/pg_hba-ssl.conf | grep '^local' >/dev/null; then

@@ -124,7 +124,9 @@ synthetic_tls() { # <postgres-ssl dir>
   /bin/chmod 0644 "$ssl/server/server.key" "$ssl/server/server.crt" "$ssl/ca/ca.crt"
 }
 
-/bin/cp -R "$ROOT_DIR/docker" "$RUN_DIR/docker"
+# -p keeps the tracked modes (0644/0755, as the release bundle ships them): under umask 077 a plain
+# copy is 0600, which the container's postgres user cannot read on Linux (Docker Desktop hides it).
+/bin/cp -pR "$ROOT_DIR/docker" "$RUN_DIR/docker"
 synthetic_tls "$RUN_DIR/docker/postgres-ssl"
 
 docker compose -f "$ROOT_DIR/docker/docker-compose.traefik.yml" -f "$ROOT_DIR/docker/docker-compose.production.yml" \
@@ -605,7 +607,7 @@ fresh_init_case Chronicle_Owner "$RUN_DIR/docker" chronicle-owner yes
 # restored host then cannot initialize a fresh volume or build a new replica until restore installs,
 # or requires, the repository's pg_hba-ssl.conf.
 GEN_DOCKER="$RUN_DIR/docker-generated"
-/bin/cp -R "$ROOT_DIR/docker" "$GEN_DOCKER"
+/bin/cp -pR "$ROOT_DIR/docker" "$GEN_DOCKER"
 /bin/rm -rf -- "${GEN_DOCKER:?}/postgres-ssl/ca" "${GEN_DOCKER:?}/postgres-ssl/server" "${GEN_DOCKER:?}/postgres-ssl/client"
 pg_image="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"]["postgres"]["image"])' "$RUN_DIR/merged.json")"
 # shellcheck disable=SC2016 # $1 is expanded by the container's bash, not here.

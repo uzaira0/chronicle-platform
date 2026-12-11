@@ -99,6 +99,9 @@ if base_branch:
 part = target + '.part'
 with open(part, 'w', encoding='utf-8') as handle:
     json.dump(config, handle, indent=2)
+# The Renovate image runs as uid 12021 and reads this file through a bind mount; under umask 077 it
+# would be 0600 and unreadable to it on Linux. It holds no secret (the token is passed by environment).
+os.chmod(part, 0o644)
 os.replace(part, target)
 PY
 
