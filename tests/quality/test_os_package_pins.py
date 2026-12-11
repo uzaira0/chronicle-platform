@@ -90,9 +90,9 @@ class ReleaseDockerfileTests(unittest.TestCase):
                     self.assertEqual([], [name for name in sections['add'] if name not in pinned])
                     self.assertTrue(all('=' in w for w in sections['pin'] + sections['upgrade']))
                     self.assertTrue(call.stage_from and '@sha256:' in call.stage_from, call.stage_from)
-        # Backend (builder and runtime), frontend, Caddy, Grafana, backup builder and Fluent Bit.
-        # Percona 18.7.1-2 ships the fixed runtime RPMs for backup and Postgres.
-        self.assertEqual(7, calls)
+        # Backend (builder and runtime), frontend, Caddy, Grafana, backup (builder apt, runtime dnf), Fluent Bit
+        # and Postgres (dnf). The two dnf calls take Red Hat's fixed glibc, which Percona 18.7.1-2 predates.
+        self.assertEqual(9, calls)
 
     def test_each_helper_exists_and_is_posix_sh(self):
         for helper in os_packages.HELPERS:

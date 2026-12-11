@@ -348,5 +348,135 @@
     "recorded_advisories": [
       "CVE-2026-53914"
     ]
+  },
+  "selfhost/Dockerfile.backup::glibc": {
+    "pin": "glibc-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.backup::glibc-common": {
+    "pin": "glibc-common-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-common-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.backup::glibc-gconv-extra": {
+    "pin": "glibc-gconv-extra-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-gconv-extra-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.backup::glibc-headers": {
+    "pin": "glibc-headers-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-headers-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.backup::glibc-langpack-en": {
+    "pin": "glibc-langpack-en-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-langpack-en-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.backup::glibc-minimal-langpack": {
+    "pin": "glibc-minimal-langpack-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-minimal-langpack-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc": {
+    "pin": "glibc-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc-common": {
+    "pin": "glibc-common-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-common-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc-gconv-extra": {
+    "pin": "glibc-gconv-extra-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-gconv-extra-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc-headers": {
+    "pin": "glibc-headers-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-headers-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc-langpack-en": {
+    "pin": "glibc-langpack-en-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-langpack-en-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::glibc-minimal-langpack": {
+    "pin": "glibc-minimal-langpack-2.34-290.el9_9.2",
+    "reason": "The pinned Percona 18.7.1-2 base predates Red Hat's fixed glibc RPMs (base: 2.34-290.el9_9; CVE-2026-136270, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET, HIGH in the 2026.12.11 image gate); the exact NEVRA selects the UBI build, every glibc package installed after glibc-devel is removed. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC; pinned 2026-12-11 under the dependency-exceptions.toml entry (owner approval).",
+    "remove_when": "Remove when the pinned Percona base rpm query reports glibc-minimal-langpack-2.34-290.el9_9.2 or newer without an upgrade.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-136270"
+    ]
+  },
+  "selfhost/Dockerfile.grafana::github.com/klauspost/compress": {
+    "pin": "v1.20.5",
+    "reason": "Grafana 13.2.5 server binary links klauspost/compress v1.19.1; CVE-2026-116591 (zstd decoder denial of service, HIGH in the 2026.12.11 image gate) is fixed in v1.20.2. v1.20.5 published 2026-11-19 (proxy.golang.org), past the 7-day wait. Same server rebuild stage and replace mechanism as go-jose.",
+    "remove_when": "Remove this replace when the pinned Grafana release image's binary reports klauspost/compress v1.20.2 or newer in go version -m and passes the trivy gate unmodified.",
+    "reviewed_on": "2026-12-11",
+    "review_after": "2027-01-10",
+    "recorded_advisories": [
+      "CVE-2026-116591"
+    ]
   }
 }

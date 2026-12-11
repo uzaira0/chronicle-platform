@@ -61,3 +61,51 @@ version = "v0.60.0"
 reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 Go fixes only)"
 note = "Raised only because x/net v0.64.0 requires it (minimum version selection in selfhost/caddy/module). Published 2026-12-04T22:11Z on proxy.golang.org; go.sum h1 hashes match sum.golang.org. It also carries the GO-2026-5932 fix that the removed x/crypto 0.58.0 OSV waiver covered. The 14-day wait ends 2026-12-18T22:37Z; remove this entry then."
 expires = 2026-12-30
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc-common"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc-gconv-extra"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc-headers"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc-langpack-en"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16
+
+[[exception]]
+ecosystem = "rpm"
+name = "el9/glibc-minimal-langpack"
+version = "2.34-290.el9_9.2"
+reviewer = "uzaira0 (owner; exception granted in chat 2026-12-11 for the 2026.12.11 glibc fix)"
+note = "Red Hat's fix for CVE-2026-136270 (HIGH, privilege escalation in AT_SECURE programs via OUTPUT_CHARSET), which the 2026.12.11 image gate reports against the 2.34-290.el9_9 of the pinned Percona 18.7.1-2 base in the postgres and backup images. Same advisory as the debian/libc6 entry above. UBI 9 served the builds with file times 2026-12-08 22:59-23:12 UTC (baseos/appstream primary.xml), so the 7-day wait ends 2026-12-15T23:12Z; remove this entry then. Both images also strip every setuid/setgid bit and fail the build if one remains."
+expires = 2026-12-16

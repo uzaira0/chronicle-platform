@@ -730,7 +730,7 @@ reason = "selfhost/Dockerfile.backup builds run-parts from the debianutils 5.23.
 ecosystem = "github-release"
 name = "VictoriaMetrics/victorialogs-datasource"
 reviewer = "intake-coverage session 2026-11-07 under the owner's approval in chat (lane D: every pin visible to Renovate and the age gate); not a new dependency: the version was already written into the RUN line named in reason"
-reason = "selfhost/Dockerfile.grafana fetches this release (grafana.com plugin victoriametrics-logs-datasource 0.33.1, sha256 pinned)."
+reason = "selfhost/Dockerfile.grafana fetches this release (victoriametrics-logs-datasource 0.35.0, the GitHub release zip, sha256 pinned; grafana.com skipped 0.35.0)."
 
 [[addition]]
 ecosystem = "github-release"

@@ -63,16 +63,29 @@ RUN rpm -e annobin bind-libs bind-license bind-utils binutils binutils-gold font
         python3.12-pyyaml python3.12-six python3.12-systemd python3.12-urllib3 python3.12-wcwidth \
         qt5-srpm-macros redhat-rpm-config
 
+# One fixed RHEL build the pinned Percona image predates (same pin and drop condition as Dockerfile.postgres):
+# glibc 2.34-290.el9_9.2, Red Hat's fix for CVE-2026-136270 in the base's 2.34-290.el9_9, every glibc package
+# installed once glibc-devel is gone. os-packages/dnf-upgrade-aged.sh: only these builds; the base version stays
+# once they have left the repositories. Drop the call once the pinned Percona base ships that build or a newer one.
+RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
+    sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
+      --upgrade glibc=2.34-290.el9_9.2 glibc-common=2.34-290.el9_9.2 glibc-gconv-extra=2.34-290.el9_9.2 \
+        glibc-headers=2.34-290.el9_9.2 glibc-langpack-en=2.34-290.el9_9.2 glibc-minimal-langpack=2.34-290.el9_9.2
+
 # The Python 3.12 runtime (python3.12-pip-wheel CVE-2026-57585) and the package-manager libraries (json-glib
 # CVE-2026-120194; sqlite-libs CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586); no rpm,
 # microdnf or gpg after this. --nodeps because percona-postgresql18-contrib records libpython3.12 for its three
 # PL/Python transform modules. The base has no PL/Python itself (no plpython3.so), so they could never load; they
 # go with the runtime, and the build fails if any other PostgreSQL program or library has lost a library (or if
 # ldd no longer resolves PostgreSQL's own libpq for any of them, which is what a listing that did not run looks like).
-RUN rpm -e --nodeps python3.12 python3.12-libs python3.12-pip-wheel json-glib librhsm sqlite-libs && \
+# The D-Bus packages (dbus CVE-2026-143951, no fix) go too: the image has no libdbus (dbus-libs is not installed),
+# only dbus-broker and the bus configuration, which systemd requires for the unit files percona-postgresql18 and
+# percona-pgbackrest ship. Nothing here runs systemd or a bus.
+RUN rpm -e --nodeps python3.12 python3.12-libs python3.12-pip-wheel json-glib librhsm sqlite-libs \
+        dbus dbus-broker dbus-common && \
     rm -rf /usr/lib/python3.12 /usr/lib64/python3.12 /usr/pgsql-18/lib/hstore_plpython3.so \
         /usr/pgsql-18/lib/jsonb_plpython3.so /usr/pgsql-18/lib/ltree_plpython3.so && \
-    test ! -e /usr/bin/python3.12 && test ! -e /usr/pgsql-18/lib/plpython3.so && \
+    test ! -e /usr/bin/python3.12 && test ! -e /usr/pgsql-18/lib/plpython3.so && test ! -e /usr/bin/dbus-broker && \
     for f in /usr/pgsql-18/bin/* /usr/pgsql-18/lib/*.so*; do ldd "$f" >>/tmp/ldd.out 2>/dev/null || true; done && \
     grep -q '/usr/pgsql-18/lib/libpq\.so\.5 ' /tmp/ldd.out && \
     if grep 'not found' /tmp/ldd.out; then exit 1; fi && \

@@ -55,7 +55,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: victoria-logs
-          image: victoriametrics/victoria-logs:v1.53.0@sha256:251121fa882af99b95ba0c230a4a2f412ea602d2698c64a96c58dc9842bb755d
+          image: victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1
           imagePullPolicy: IfNotPresent
           args:
             - -storageDataPath=/victoria-logs-data

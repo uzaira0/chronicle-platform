@@ -1,14 +1,15 @@
 # Install the pinned datasource at build time; cold starts need only registry egress.
 FROM alpine:3.24@sha256:3f4d6b32e26703c6082839234f43769d5046b3ac7c910033911d1e71d8cd630a AS plugin
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
-# The plugin's GitHub release tag; grafana.com serves the same version without the v. Renovate proposes a new
-# tag (custom manager in renovate.json); the zip's sha256 is refreshed by hand with it (label manual-digests),
-# and until it is, sha256sum -c fails the build.
+# The plugin's GitHub release tag and that release's signed zip (grafana.com skipped 0.35.0, the first release
+# linking klauspost/compress 1.20.2 or newer: 1.20.5, CVE-2026-116591). Renovate proposes a new tag (custom
+# manager in renovate.json); the zip's sha256 is refreshed by hand with it (label manual-digests), and until it
+# is, sha256sum -c fails the build.
 # renovate: datasource=github-releases depName=VictoriaMetrics/victorialogs-datasource
-ARG VL_PLUGIN_TAG=v0.33.1
-ARG VL_PLUGIN_SHA256=73e7ce379ae9a9ce6fdb978e5d6d43f67029b4c3e4d970f1ca8f7f4617f331c5
+ARG VL_PLUGIN_TAG=v0.35.0
+ARG VL_PLUGIN_SHA256=feac5315721788cb7985018c84e2d5ce777d354eac8697cbc76431e467760688
 # Fetched and verified in one step (a failed checksum fails the build before unzip runs).
-RUN wget -q -O /plugin.zip "https://grafana.com/api/plugins/victoriametrics-logs-datasource/versions/${VL_PLUGIN_TAG#v}/download" && \
+RUN wget -q -O /plugin.zip "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/${VL_PLUGIN_TAG}/victoriametrics-logs-datasource-${VL_PLUGIN_TAG}.zip" && \
     echo "${VL_PLUGIN_SHA256}  /plugin.zip" | sha256sum -c - && \
     unzip -q /plugin.zip -d /plugins && \
     # The release image is linux/amd64 (scripts/publish-images.sh); the plugin zip carries backends for
@@ -21,9 +22,11 @@ RUN wget -q -O /plugin.zip "https://grafana.com/api/plugins/victoriametrics-logs
 # scripts/publish-images.sh) and is built with Go 1.26.10. Rebuild the same tag with Grafana's release flags
 # (Makefile build-go: CGO off, -trimpath, -buildvcs=false, version ldflags; buildstamp from the release binary)
 # with Go 1.27.5, go-jose raised to 4.1.8
-# and golang.org/x/net raised to 0.64.0 (CVE-2026-78661 x/net/html tokenizer denial of service, GO-2026-7051 idna,
-# GO-2026-7052 http2; 13.2.5 links 0.60.0). 13.2.5 already requires kin-openapi 0.151.0 and brotli 1.2.7.
-# Drop this stage once a Grafana release image links go-jose 4.1.6 and x/net 0.64.0 or newer.
+# golang.org/x/net raised to 0.64.0 (CVE-2026-78661 x/net/html tokenizer denial of service, GO-2026-7051 idna,
+# GO-2026-7052 http2; 13.2.5 links 0.60.0) and klauspost/compress raised to 1.20.5 (CVE-2026-116591 zstd
+# decoder denial of service, fixed in 1.20.2; 13.2.5 links 1.19.1). 13.2.5 already requires kin-openapi 0.151.0
+# and brotli 1.2.7. Drop this stage once a Grafana release image links go-jose 4.1.6, x/net 0.64.0 and
+# compress 1.20.2 or newer.
 FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS server
 ARG TARGETOS
 ARG TARGETARCH
@@ -38,17 +41,21 @@ ARG GRAFANA_BUILDSTAMP=1793032020
 ARG GO_JOSE_V4_VERSION=v4.1.8
 # renovate: datasource=go depName=golang.org/x/net
 ARG GOLANG_X_NET_VERSION=v0.64.0
+# renovate: datasource=go depName=github.com/klauspost/compress
+ARG KLAUSPOST_COMPRESS_VERSION=v1.20.5
 RUN git clone --quiet --depth 1 --branch "${GRAFANA_SOURCE_TAG}" https://github.com/grafana/grafana /src && \
     test "$(git -C /src rev-parse HEAD)" = "${GRAFANA_SOURCE_COMMIT}"
 WORKDIR /src
 RUN go work edit -replace="github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@${GO_JOSE_V4_VERSION}" && \
     go work edit -replace="golang.org/x/net=golang.org/x/net@${GOLANG_X_NET_VERSION}" && \
+    go work edit -replace="github.com/klauspost/compress=github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
     CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -buildvcs=false -trimpath \
         -ldflags "-X main.version=${GRAFANA_SOURCE_TAG#v} -X main.commit=${GRAFANA_SOURCE_COMMIT} -X main.buildBranch=HEAD -X main.buildstamp=${GRAFANA_BUILDSTAMP}" \
         -o /out/grafana ./pkg/cmd/grafana && \
     go version -m /out/grafana > /out/buildinfo && \
     grep -q "$(printf 'go-jose/v4\t%s' "${GO_JOSE_V4_VERSION}")" /out/buildinfo && \
     grep -q "$(printf 'golang.org/x/net\t%s' "${GOLANG_X_NET_VERSION}")" /out/buildinfo && \
+    grep -q "$(printf 'klauspost/compress\t%s' "${KLAUSPOST_COMPRESS_VERSION}")" /out/buildinfo && \
     grep -q 'getkin/kin-openapi	v0.151.0' /out/buildinfo && \
     grep -q 'andybalholm/brotli	v1.2.7' /out/buildinfo
 

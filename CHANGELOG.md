@@ -79,7 +79,13 @@ selfhost/docs/POST-QUANTUM-CRYPTO.md.
   GO-2026-7039, GO-2026-7038 and GO-2026-7049 (CPU and memory exhaustion in net/http, ReverseProxy,
   mime/multipart and encoding/json, and an HTTPS-proxy HTTP/2 connection reused for the wrong host).
   Caddy also moves to go-chi/chi 5.5.0 (GO-2026-6824).
-- The Fluent Bit image replaces libc6 with Debian 2.41-12+deb13u6 (CVE-2026-136270).
+- The Fluent Bit image replaces libc6 with Debian 2.41-12+deb13u6 (CVE-2026-136270), and the
+  database and backup images take Red Hat's glibc 2.34-290.el9_9.2 for the same advisory. Those
+  two images also drop the unused D-Bus packages (CVE-2026-143951).
+- The optional monitoring stack moves to VictoriaMetrics 1.157.0 and VictoriaLogs 1.55.0, whose
+  klauspost/compress fixes a zstd decoding crash (CVE-2026-116591). Its Grafana image rebuilds the
+  server with klauspost/compress 1.20.5 and moves the VictoriaLogs datasource plugin to 0.35.0 for
+  the same advisory.
 
 ## [2026.12.7]
 
