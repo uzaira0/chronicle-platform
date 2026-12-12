@@ -86,6 +86,8 @@ selfhost/docs/POST-QUANTUM-CRYPTO.md.
   klauspost/compress fixes a zstd decoding crash (CVE-2026-116591). Its Grafana image rebuilds the
   server with klauspost/compress 1.20.5 and moves the VictoriaLogs datasource plugin to 0.35.0 for
   the same advisory.
+- Web build tools: minimatch 11.0.10 (GHSA-3924-r96c-gp9w). A development dependency, not part of
+  the served dashboard.
 
 ## [2026.12.7]
 

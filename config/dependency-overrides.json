@@ -221,14 +221,16 @@
     "recorded_advisories": []
   },
   "chronicle-web/package.json::minimatch": {
-    "pin": "11.0.9",
-    "reason": "Keep all consumers on a release that fixes GHSA-g3hv-75wg-m249 and GHSA-cf2h-pxjq-68xw. Stryker and Redocly still request older major versions. openapi-typesafe uses Redocly 1.x, which needs the named-export Bun patch.",
-    "remove_when": "Remove when unlocked resolution without the override selects minimatch 11.0.9 or newer throughout the lockfile and the resolver, generator, lint and Stryker checks pass.",
-    "reviewed_on": "2026-12-01",
+    "pin": "11.0.10",
+    "reason": "Keep all consumers on a release that fixes GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw and GHSA-3924-r96c-gp9w. Stryker and Redocly still request older major versions. openapi-typesafe uses Redocly 1.x, which needs the named-export Bun patch.",
+    "remove_when": "Remove when unlocked resolution without the override selects minimatch 11.0.10 or newer throughout the lockfile and the resolver, generator, lint and Stryker checks pass.",
+    "reviewed_on": "2026-12-11",
     "review_after": "2026-12-30",
-    "review_note": "11.0.3 -> 11.0.9 reviewed 2026-12-01 for GHSA-cf2h-pxjq-68xw (high, quadratic compile time for long wildcard patterns, >=11.0.0 <=11.0.6; fixed in 11.0.7): published 2026-11-16T21:52Z (15 days, past the 7-day wait) by GitHub Actions trusted publishing from isaacs/minimatch; GitHub v11.0.3...v11.0.9 is 27 commits, every version tag commit verified: src/index.ts glob split bounds, numeric brace ranges without expansion, pattern cache keyed by set options with item weight, extglob limit errors; src/escape.ts and src/unescape.ts escape braces, leading ! and #; package.json drops Node 18 and needs @isaacs/nonrecursive-glob-match ^1.1.0 (1.1.0, 2026-11-05, 26 days); no install scripts in either; OSV has no advisory and no MAL- entry for minimatch 11.0.9 or nonrecursive-glob-match 1.1.0.",
+    "review_note": "11.0.9 -> 11.0.10 reviewed 2026-12-11 for GHSA-3924-r96c-gp9w (CVE-2026-141514, low, an options object with a __proto__ key flips the cached matcher's case sensitivity, 11.0.6 to 11.0.9; fixed in 11.0.10): published 2026-11-30T19:39Z (11 days, past the 7-day wait) by GitHub Actions trusted publishing from isaacs/minimatch, approved by isaacs; GitHub v11.0.9...v11.0.10 is 7 commits, version tag commit verified: src/index.ts copyOptions builds a null-prototype copy and calls without options read one shared empty object; the rest moves tests from tap to ubqtest and edits README and coverage comments; dependencies unchanged (@isaacs/nonrecursive-glob-match ^1.1.0, brace-expansion ^5.0.12); no install scripts; OSV has no advisory and no MAL- entry for minimatch 11.0.10. bun.lock integrity matches the registry. Earlier: 11.0.3 -> 11.0.9 reviewed 2026-12-01 for GHSA-cf2h-pxjq-68xw.",
     "recorded_advisories": [
       "CVE-2026-118764",
+      "CVE-2026-141514",
+      "GHSA-3924-r96c-gp9w",
       "GHSA-cf2h-pxjq-68xw",
       "GHSA-g3hv-75wg-m249"
     ]

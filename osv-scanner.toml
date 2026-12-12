@@ -157,14 +157,6 @@ effectiveUntil = 2026-12-18
 reason = "GHSA-ghc9-756g-vrcv (CVE-2026-59171): JSONTokener spends seconds of CPU on a JSON document with a very long number; fixed in 20260719. Build-time only, in neither the APK nor the backend image: no gradle.lockfile in the repository lists org.json:json (git grep over *.lockfile; chronicle/app/gradle.lockfile holds the APK's release runtime classpaths). It is resolved only onto the buildscript classpath of the included build chronicle-api: chronicle/settings.gradle has includeBuild('../chronicle-api'); chronicle-api/build.gradle puts io.swagger.codegen.v3:swagger-codegen:3.0.82 on its buildscript classpath; swagger-codegen-3.0.82.pom requires io.swagger:swagger-codegen 2.4.46, and swagger-codegen-2.4.46.pom requires org.json:json at json-version 20231013 (swagger-codegen-project-2.4.46.pom). That classpath serves the swaggerDocs, swaggerJava and validateOpenApiSpec tasks, which read the repository's own chronicle-api/chronicle.yaml; nothing on it parses input from a network peer. Drop when swagger-codegen 3.x requires a 2.x codegen with org.json 20260719 or newer, or raise org.json with a buildscript constraint in chronicle-api (handoff to the backend lane, triage 2026-11-12). Owner: uzaira0 (backend and Android builds). Rechecked 2026-12-04: still only on that buildscript classpath and in no lockfile. swagger-codegen 3.0.86 requires codegen 2.4.53, which requires org.json 20260814, so the drop condition is met: bump chronicle-api to swagger-codegen 3.0.86 once its age wait has passed."
 
 [[PackageOverrides]]
-name = "minimatch"
-version = "11.0.9"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2026-12-12
-reason = "GHSA-3924-r96c-gp9w (CVE-2026-141514, low; published 2026-12-04, first reported to this repository by the 2026.12.6 cut's scan on 2026-12-05): a caller that passes minimatch() an options object with a __proto__ key can flip the case-sensitivity of the cached matcher for later callers of the same pattern; affects 11.0.6 to 11.0.9, fixed in 11.0.10. chronicle-web/bun.lock resolves the 11.0.9 override for development tooling only: @redocly/openapi-core and @stryker-mutator/core. They build minimatch options from repository configuration. Drop when the override can move to 11.0.10 after 2026-12-07 19:39:15.988 UTC. Owner: uzaira0 (web build). Rechecked 2026-12-06."
-
-[[PackageOverrides]]
 name = "stdlib"
 version = "1.26.99"
 ecosystem = "Go"
