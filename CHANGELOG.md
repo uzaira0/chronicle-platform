@@ -10,7 +10,7 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.11]
+## [2026.12.12]
 
 Self-host bundle and server: post-quantum key exchange on every TLS listener Chronicle
 configures, no new RSA-2048 keys, one enrolled device per participant, and Android app usage kept
