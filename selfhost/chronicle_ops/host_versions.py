@@ -51,49 +51,60 @@ RUNTIME = (("Docker Engine", "engine", ENGINE_FIXED, "",
            ("runc", "runc", RUNC_FIXED, "", "CVE-2026-41579 (/dev symlink in a malicious image)"))
 
 
-def runtime_rows(server):
-    """(status, message) rows for the Engine, containerd and runc reported in `docker version`'s Server."""
+def runtime_rows(server, human=False):
+    """(status, message) rows for the Engine, containerd and runc reported in `docker version`'s Server.
+    The message is the doctor row's text (chronicle doctor --json). With human=True each row is
+    (status, message id, fields) for chronicle_ops.ui, the message as its detail."""
     components = {str(item.get("Name", "")).lower(): item.get("Version") for item in server.get("Components") or []}
     rows = []
     for name, component, fixed, note, cves in RUNTIME:
         raw = (server.get("Version") or components.get(component)) if component == "engine" else components.get(component)
         version = parse(raw)
         if version is None:
-            rows.append(("warn", f"could not read the {name} version from docker version; Chronicle expects {name} "
-                                 f"{releases(fixed)} or newer, which fix {cves}"))
+            row = ("warn", f"could not read the {name} version from docker version; Chronicle expects {name} "
+                           f"{releases(fixed)} or newer, which fix {cves}", "host.runtime-unknown")
         elif meets(version, fixed):
-            rows.append(("ok", f"{name} {raw}"))
+            row = ("ok", f"{name} {raw}", "host.runtime-ok")
         else:
-            rows.append(("warn", f"{name} {raw} is older than {releases(fixed)}{note}: it lacks the fixes for "
-                                 f"{cves}. Upgrade Docker from Docker's own repository with your package manager "
-                                 "(docker-ce, containerd.io; see the README Requirements). Chronicle keeps running meanwhile"))
+            row = ("warn", f"{name} {raw} is older than {releases(fixed)}{note}: it lacks the fixes for "
+                           f"{cves}. Upgrade Docker from Docker's own repository with your package manager "
+                           "(docker-ce, containerd.io; see the README Requirements). Chronicle keeps running meanwhile",
+                   "host.runtime-old")
+        status, message, message_id = row
+        fields = dict(name=name, version=raw or "", minimum=releases(fixed),
+                      detail="" if status == "ok" else message)
+        rows.append((status, message_id, fields) if human else (status, message))
     return rows
 
 
-def kernel_row(raw):
+def kernel_row(raw, human=False):
     version = parse(raw)
     if version is not None and meets(version, KERNEL_FIXED):
-        return ("ok", f"kernel {raw}")
-    return ("warn", f"kernel {raw or 'version unknown'} is not an upstream release fixing {KERNEL_CVES} "
-                    f"({releases(KERNEL_FIXED[2:])}; or 5.10.254 / 5.15.204), which CISA lists as exploited and "
-                    "which a container under Docker's default seccomp profile can reach. A distribution kernel "
-                    "may carry both fixes as backports: confirm with your vendor's advisories, or install a fixed kernel")
+        return ("ok", "host.kernel-ok", dict(version=raw)) if human else ("ok", f"kernel {raw}")
+    message = (f"kernel {raw or 'version unknown'} is not an upstream release fixing {KERNEL_CVES} "
+               f"({releases(KERNEL_FIXED[2:])}; or 5.10.254 / 5.15.204), which CISA lists as exploited and "
+               "which a container under Docker's default seccomp profile can reach. A distribution kernel "
+               "may carry both fixes as backports: confirm with your vendor's advisories, or install a fixed kernel")
+    if human:
+        return ("warn", "host.kernel-old", dict(version=raw or "(unknown)", detail=message))
+    return ("warn", message)
 
 
-def collect(runner=run):
-    """(status, message) rows; status is "ok" or "warn". runner runs one docker command."""
+def collect(runner=run, human=False):
+    """(status, message) rows; status is "ok" or "warn". runner runs one docker command. With
+    human=True, (status, message id, fields) rows for chronicle_ops.ui."""
     try:
         result = runner(["docker", "version", "--format", "{{json .Server}}"], capture=True, timeout=30)
         server = json.loads(result.stdout) if result.returncode == 0 and result.stdout else None
     except (OSError, ValueError, subprocess.SubprocessError):
         server = None
-    rows = runtime_rows(server if isinstance(server, dict) else {})
+    rows = runtime_rows(server if isinstance(server, dict) else {}, human)
     try:
         result = runner(["docker", "info", "--format", "{{.KernelVersion}}"], capture=True, timeout=30)
         kernel = (result.stdout or "").strip() if result.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         kernel = ""
-    rows.append(kernel_row(kernel))
+    rows.append(kernel_row(kernel, human))
     return rows
 
 
@@ -188,28 +199,46 @@ def warn_architecture(runner=run):
     from .common import warn
     arch = daemon_architecture(runner)
     if architecture_problem(arch):
-        warn(f"this Docker daemon runs on {arch}; Chronicle's linux/amd64 images run here under emulation, "
-             "so performance is emulated and slower. Use an amd64 host for production (README Requirements)")
+        warn("host.arch-emulated", detail=f"this Docker daemon runs on {arch}; Chronicle's linux/amd64 images "
+             "run here under emulation, so performance is emulated and slower")
 
 
-def architecture_check():
+def architecture_check(show=None):
     """`ops host-architecture`: print the assessment's message. Exit 1 when amd64 images cannot run
-    (setup refuses, check fails, up warns), 2 for a warning, 0 when there is nothing to say."""
+    (setup refuses, check fails, up warns), 2 for a warning, 0 when there is nothing to say.
+    With show, setup refusals and warnings go to stderr. A failed check goes to the check list on stdout."""
     level, message = architecture_assessment()
-    if message:
+    if message and show:
+        from .ui import show as show_message, tell
+        if level == "refuse":
+            if show == "check":
+                show_message("host.arch-unsupported-line", detail=message)
+            else:
+                tell("host.arch-unsupported" if show == "setup" else "host.arch-unsupported-warning", detail=message)
+        else:
+            tell("host.arch-emulated" if "under emulation (the bundled" in message else "host.arch-unchecked",
+                 detail=message)
+    elif message:
         print(message)
     return {"refuse": 1, "warn": 2}.get(level, 0)
 
 
 def warn_outdated(runner=run):
-    """Print each outdated or unreadable version as a warning (update)."""
-    from .common import warn
-    for status, message in collect(runner):
+    """Show each outdated or unreadable version as a warning (update)."""
+    from .ui import tell
+    for status, message_id, fields in collect(runner, human=True):
         if status != "ok":
-            warn(message)
+            tell(message_id, **fields)
 
 
-def check():
+def check(show=False):
+    """`ops host-versions`: tab-separated status and message rows, which chronicle doctor reads; with
+    show, each row shown to the operator on stdout (check, up, setup)."""
+    if show:
+        from .ui import show as show_message
+        for _, message_id, fields in collect(human=True):
+            show_message(message_id, **fields)
+        return 0
     for status, message in collect():
         print(status + "\t" + message)
     return 0

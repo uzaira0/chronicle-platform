@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "selfhost"))
 from selfhost_fixture import copy_selfhost_fixture
 from chronicle_ops.common import WRITABLE_ROOT_REASON_LABEL
-from chronicle_ops.reconcile import ENABLED_ENV, install, STOP_MARKER
+from chronicle_ops.reconcile import ENABLED_ENV, RECOVERY_FILE, STOP_MARKER, UPGRADE_LOCK, install
 from chronicle_ops.release import certificate_digest
 from chronicle_ops.envfile import read_env, set_env_values, value
 import test_secret_generation as setup_fixture
@@ -43,23 +43,32 @@ with patch("chronicle_ops.verify.curl", side_effect=[(0, os.environ["HEALTH_CODE
 DOCTOR_PYTHON_STUB = r'''import os
 import sys
 args = sys.argv[1:]
-if args[:1] == ['-c'] and 'DATABASE_PRIVILEGES_VIOLATION' in args[1] and os.environ['PRODUCER'] == 'contract':
+if os.environ.get('DOCTOR_RENDER_FAILURE') and any(
+        'chronicle_ops.doctor_view import main' in arg or 'rows=[]' in arg for arg in args):
+    print('fixture: cannot render doctor', file=sys.stderr)
+    raise SystemExit(42)
+if any('DATABASE_PRIVILEGES_VIOLATION' in arg for arg in args) and os.environ['PRODUCER'] == 'contract':
     raise SystemExit(int(os.environ['PRODUCER_STATUS']))
 if args[:2] == ['-m', 'chronicle_ops']:
-    command = args[2]
+    from chronicle_ops.__main__ import run_cli
+    options = args[2:]
+    command, *parameters = options[1:] if options[0] == '--diagnostic-errors' else options
     if command == 'backup-storage':
         raise SystemExit(int(os.environ.get('BACKUP_STORAGE_STATUS', '0')))
     if command == 'database-storage':
         raise SystemExit(int(os.environ.get('DATABASE_STORAGE_STATUS', '0')))
+    if command == 'config-drift' and os.environ.get('STATUS_NOTES'):
+        print('config-drift\x1fwarn\x1fRunning with settings older than .env or the Compose files: backend\x1fchronicle up')
+    if command == 'alerts' and os.environ.get('STATUS_NOTES'):
+        print('alerts-firing\x1fwarn\x1f1 alert(s) firing: BackupAge\x1fRead the monitoring runbook')
     if command == 'reconcile':
-        if args[3] == 'check' and os.environ.get('RECONCILE_CHECK_ERROR'):
-            print('error: ' + os.environ['RECONCILE_CHECK_ERROR'], file=sys.stderr)
-            raise SystemExit(1)
-        raise SystemExit(int(args[3] == 'stopped'))
+        if parameters[0] == 'check':
+            raise SystemExit(run_cli(options))
+        raise SystemExit(int(parameters[0] == 'stopped'))
     if command == 'public-check':
-        if os.environ['HEALTH_CODE'] != '204':
-            print('Chronicle is not ready')
-            raise SystemExit(1)
+        from unittest.mock import patch
+        with patch('chronicle_ops.verify.curl', side_effect=[(0, os.environ['HEALTH_CODE']), (0, '200')]):
+            raise SystemExit(run_cli(options))
     elif command == 'database-privileges':
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -76,7 +85,18 @@ if args == ['-']:
     if 'verify_backup' in script:
         raise SystemExit(0)
     for producer in ('disk_rows', 'capacity_checks', 'monitoring_checks'):
-        if producer in script:
+        if 'from chronicle_ops.verify import ' + producer in script.splitlines():
+            if producer == 'capacity_checks' and os.environ['PRODUCER'] in ('offline', 'bad-mount'):
+                from unittest.mock import patch
+                with patch('chronicle_ops.verify.capacity_checks') as capacity, patch('chronicle_ops.storage.doctor_disk_rows') as disks:
+                    capacity.return_value = [('database-disk', 'ok', 'Measured', 'none')]
+                    disks.return_value = [('backup-disk-1', 'warn', 'Shared', 'chronicle storage')]
+                    if os.environ['PRODUCER'] == 'offline':
+                        capacity.side_effect = OSError('offline')
+                    else:
+                        disks.side_effect = KeyError('target')
+                    exec(compile(script, '<stdin>', 'exec'))
+                    raise SystemExit(0)
             if os.environ['PRODUCER'] == producer:
                 raise SystemExit(int(os.environ['PRODUCER_STATUS']))
             print('fixture-' + producer + '\x1fok\x1fProbe passed\x1fnone')
@@ -122,6 +142,12 @@ class OpsBatchTests(unittest.TestCase):
 set -euo pipefail
 case "$*" in
   inspect*) [[ "$CONTAINER_STATE" != inspect-failed ]] || exit 1; printf '%s' "$CONTAINER_STATE" ;;
+  *'ps -a --format json')
+    if [[ "${STATUS_ERROR:-0}" == 1 ]]; then
+      printf '%s\\n' 'fixture: cannot connect to Docker' >&2
+      exit 1
+    fi
+    printf '%s' "${STATUS_PAYLOAD:-}" ;;
   *'ps --status running --services') printf '%s\\n' postgres backend web victoriametrics victorialogs fluent-bit grafana operational-probe ;;
   *'ps -a -q '*) [[ -z "$CONTAINER_STATE" ]] || printf '%s\\n' "${@: -1}" ;;
 esac
@@ -130,9 +156,19 @@ esac
                                    PRODUCER='', PRODUCER_STATUS='0')
         return fixture
 
-    def run_doctor(self, fixture, **overrides):
-        return subprocess.run(['bash', str(fixture.host / 'chronicle'), 'doctor', '--json'],
+    def run_doctor(self, fixture, *, human=False, **overrides):
+        return subprocess.run(['bash', str(fixture.host / 'chronicle'), 'doctor',
+                               *([] if human else ['--json'])],
                               env=dict(fixture.environment, **overrides), capture_output=True, text=True, timeout=20)
+
+    def test_doctor_propagates_rendering_failure(self):
+        fixture = self.doctor_fixture()
+        for human in (True, False):
+            with self.subTest(human=human):
+                result = self.run_doctor(fixture, human=human, DOCTOR_RENDER_FAILURE='1')
+                self.assertEqual(42, result.returncode)
+                self.assertEqual('', result.stdout)
+                self.assertIn('cannot render doctor', result.stderr)
 
     def test_doctor_warns_without_a_monitoring_alert_destination_and_exits_zero(self):
         """AF-P2: a default install has no alert recipient. A failing row there made doctor exit 1
@@ -227,10 +263,24 @@ esac
 
     def test_doctor_names_the_recovery_command_of_an_incomplete_operation(self):
         fixture = self.doctor_fixture()
-        message = 'incomplete operation at /state/.chronicle-upgrade.lock; run ./chronicle update from /old/selfhost'
-        result = self.run_doctor(fixture, RECONCILE_CHECK_ERROR=message)
+        settings = read_env(fixture.host / '.env')
+        state = (fixture.host / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
+        marker = state / UPGRADE_LOCK
+        marker.mkdir()
+        previous = fixture.host.parent / 'previous release'
+        (marker / RECOVERY_FILE).write_text(json.dumps({'previous': str(previous)}))
+        message = f'incomplete operation at {marker}; run ./chronicle update from {previous}'
+        result = self.run_doctor(fixture)
+        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
         checks = {check['check']: check for check in json.loads(result.stdout)['checks']}
-        self.assertEqual(('warn', message), (checks['operation-lock']['status'], checks['operation-lock']['recoveryCommand']))
+        self.assertEqual({
+            'check': 'operation-lock', 'status': 'warn',
+            'likelyCause': 'An incomplete operation is preserved', 'recoveryCommand': message,
+        }, checks['operation-lock'])
+        result = self.run_doctor(fixture, human=True)
+        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+        self.assertIn('▲ A command that changes Chronicle did not finish', result.stdout)
+        self.assertIn(message, result.stdout)
 
     def test_doctor_reports_observed_container_and_database_privilege_states(self):
         fixture = self.doctor_fixture()
@@ -258,7 +308,20 @@ esac
                     else:
                         self.assertIn('not running', shown)
                 if health == '503':
-                    self.assertIn('Chronicle is not ready', checks['public-readiness']['likelyCause'])
+                    self.assertEqual(
+                        'HTTPS responded, but Chronicle is not ready (503). Inspect backend, database and encryption health.',
+                        checks['public-readiness']['likelyCause'],
+                    )
+
+    def test_doctor_keeps_independent_capacity_and_placement_results(self):
+        fixture = self.doctor_fixture()
+        for failure, expected in [('offline', {'backup-capacity': 'fail', 'backup-disk-1': 'warn'}),
+                                  ('bad-mount', {'database-disk': 'ok', 'backup-disk-unknown': 'warn'})]:
+            with self.subTest(failure=failure):
+                result = self.run_doctor(fixture, PRODUCER=failure)
+                self.assertNotIn('Traceback', result.stderr)
+                rows = {row['check']: row['status'] for row in json.loads(result.stdout)['checks']}
+                self.assertEqual(expected, {key: rows[key] for key in expected})
 
     def test_doctor_fails_when_diagnostic_producer_crashes_or_is_empty(self):
         fixture = self.doctor_fixture()
@@ -273,6 +336,36 @@ esac
                     self.assertEqual('fail', checks[row]['status'])
         self.assertEqual(0, self.run_doctor(fixture).returncode)
 
+    def test_status_renders_compose_json_and_surfaces_unreadable_states(self):
+        fixture = self.doctor_fixture()
+        backend = {'Service': 'backend', 'State': 'running', 'Health': 'healthy'}
+        migrate = {'Service': 'migrate', 'State': 'exited', 'ExitCode': 0}
+        cases = (
+            ('\n'.join(map(json.dumps, (backend, migrate))), 'ALL GOOD', 0),
+            (json.dumps([backend, migrate]), 'ALL GOOD', 0),
+            (json.dumps([{**backend, 'State': 'exited', 'ExitCode': 0}, migrate]), 'some services are not working', 0),
+            (json.dumps([migrate]), 'no service is running', 0),
+            ('', 'no service is running', 0),
+            ('{"unexpected":true}', 'could not read the state of the services', 1),
+        )
+        for payload, expected, status in cases:
+            with self.subTest(payload=payload):
+                result = subprocess.run(['bash', str(fixture.host / 'chronicle'), 'status'],
+                                        env=dict(fixture.environment, STATUS_PAYLOAD=payload, STATUS_NOTES='1'),
+                                        capture_output=True, text=True, timeout=20)
+                self.assertEqual(status, result.returncode, result.stderr + result.stdout)
+                self.assertIn(expected, result.stdout + result.stderr)
+                if expected == 'ALL GOOD':
+                    self.assertIn('migrate finished successfully', result.stdout)
+                    self.assertIn('Some services still use settings from before the last change', result.stdout)
+                    self.assertIn('Monitoring has 1 active alert(s): BackupAge', result.stdout)
+        result = subprocess.run(['bash', str(fixture.host / 'chronicle'), 'status'],
+                                env=dict(fixture.environment, STATUS_ERROR='1'),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(1, result.returncode, result.stderr + result.stdout)
+        self.assertIn('fixture: cannot connect to Docker', result.stderr + result.stdout)
+        self.assertNotIn('no service is running', result.stdout)
+
     def test_credential_rotation_retries_survive_a_wall_clock_step(self):
         script = '''source "$1"
 SECRET_ROTATION_WAIT_TIMEOUT_SECONDS=3
@@ -280,6 +373,7 @@ COMPOSE_FILE=overlays/mode-local-https.yml
 STATE_ROOT="$PWD"
 attempt=0
 sleep() { attempt=$((attempt + 1)); SECONDS=3600; }
+rotation_docker() { shift; docker "$@"; }
 dc() {
   case "$1" in
     exec) (( attempt > 0 )) || return 1
@@ -333,7 +427,8 @@ write_receipt tde rotate
 
     def test_grafana_password_change_causes_apply_to_rotation_and_recovery(self):
         script = '''set -Eeuo pipefail
-source "$1"
+source "$1/rotate-secret.sh"
+source "$1/rotation-http.sh"
 ROTATION_ACTION=rotate
 COMPOSE_FILE=overlays/monitoring.yml
 GRAFANA_ADMIN_PASSWORD=synthetic-old
@@ -358,13 +453,16 @@ if [[ "$TEST_ACTION" == rotate ]]; then rotate_grafana; else recover_grafana_rot
 '''
         for action in ('rotate', 'forward', 'rollback'):
             for code, curl_status, message in (
-                ('200', 0, ''), ('401', 0, 'refused password-change authentication'),
-                ('403', 0, 'refused password-change authentication'), ('500', 0, 'server error'),
-                ('400', 0, 'unexpected password-change response'), ('000', 60, 'outcome could not be confirmed'),
-                ('000', 28, 'outcome could not be confirmed'), ('200', 28, 'outcome could not be confirmed'),
+                ('200', 0, ''), ('401', 0, 'Grafana refused the sign-in for the password change'),
+                ('403', 0, 'Grafana refused the sign-in for the password change'),
+                ('500', 0, 'Grafana had an error during the password change'),
+                ('400', 0, 'Grafana gave an answer that Chronicle does not expect'),
+                ('000', 60, 'Chronicle could not confirm the password change with Grafana'),
+                ('000', 28, 'Chronicle could not confirm the password change with Grafana'),
+                ('200', 28, 'Chronicle could not confirm the password change with Grafana'),
             ):
                 with self.subTest(action=action, code=code, curl_status=curl_status):
-                    result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotation-http.sh')], capture_output=True, text=True, timeout=10,
+                    result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost')], capture_output=True, text=True, timeout=10,
                         env=dict(os.environ, TEST_ACTION=action, RECOVERY_DIRECTION=action,
                                  CURL_CODE=code, CURL_STATUS=str(curl_status), STATE_ROOT=str(Path(__file__).parent)))
                     expected = int(code != '200' or curl_status != 0)
@@ -372,7 +470,7 @@ if [[ "$TEST_ACTION" == rotate ]]; then rotate_grafana; else recover_grafana_rot
                     self.assertIn(message, result.stderr)
                     self.assertEqual('committed' in result.stdout, expected == 0)
                     if expected:
-                        self.assertIn('rotation recovery', result.stderr)
+                        self.assertIn('recovery commands', result.stderr)
                         self.assertNotIn('Grafana rejected', result.stderr)
                     if curl_status:
                         self.assertNotIn('refused', result.stderr)
@@ -483,7 +581,7 @@ preflight_environment
                 file.write_text('services: {}\n'); file.chmod(0o600)
             shipped = root / 'entrypoint.sh'; shipped.write_text('# fixture'); shipped.chmod(0o644)
             script = source_launcher_in(root) + '''dc() { :; }; foreign_project() { :; }; ok() { :; }; warn() { :; }
-bad() { case "$1" in *"cannot read"*) printf "%s\\nrepair: %s\\n" "$1" "$permission_repair" ;; esac; }
+bad() { case "$1" in launcher.check.unreadable) printf "%s\\n%s\\n" "${2#files=}" "${4#repair=}" ;; esac; }
 preflight_environment
 '''
             result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, timeout=10)
@@ -492,8 +590,8 @@ preflight_environment
             # A shipped file that is unreadable is still found, and its repair leaves the saved edits alone.
             shipped.chmod(0o600)
             result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=10)
-            message, repair = result.stdout.split('\nrepair: ')
-            self.assertEqual(['./entrypoint.sh'], message.split('does this): ')[1].split('. From this selfhost directory')[0].split())
+            files, repair = result.stdout.splitlines()
+            self.assertEqual(['./entrypoint.sh'], files.split())
             subprocess.run(['bash', '-eu', '-c', repair], cwd=root, check=True, timeout=10)
             self.assertEqual(shipped.stat().st_mode & 0o777, 0o644)
             self.assertEqual([0o700] * 3, [directory.stat().st_mode & 0o777 for directory in private])
@@ -580,7 +678,7 @@ esac
 
     def test_secret_rotation_updates_exported_assignment_and_rejects_duplicates(self):
         # Sourcing defines the functions without rotating; it changes into selfhost/, so return to the fixture.
-        script = 'source "$1"; cd "$2"; env_update JWT_SECRET synthetic-new-secret\n'
+        script = 'source "$1"; cd "$2"; ENV_FILE="$2/.env"; env_update JWT_SECRET synthetic-new-secret\n'
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / '.env'
             command = ['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/rotate-secret.sh'), folder]
@@ -594,16 +692,19 @@ esac
             path.write_text(duplicate)
             result = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Chronicle could not save the updated settings', result.stderr)
+            self.assertIn('expected exactly one JWT_SECRET assignment', result.stderr)
             self.assertEqual(path.read_text(), duplicate)
 
     def test_certificate_renewal_failure_retry_and_monitoring_removal(self):
         script = SOURCE_LAUNCHER + PUBLIC_CHECK_FIXTURE + '''set -eu
 BLD= RST= GRN= COMPOSE_FILE=docker-compose.yml PROJECT=fixture
 STATE_ROOT="$1"
-for name in need_env lock_operation assert_no_incomplete_mutation begin_operation ensure_images preflight operation_succeeded; do
+for name in need_env lock_operation assert_no_incomplete_mutation begin_operation ensure_images preflight preflight_settings operation_succeeded; do
   eval "$name() { :; }"
 done
 die() { echo "$*" >&2; exit 1; }
+say() { printf '%s\\n' "$1"; }
 ops_python() {
   case "$1" in
     certificates) PYTHONPATH="$OPS_PACKAGE" CHRONICLE_OPS_STATE="$STATE_ROOT" python3 -m chronicle_ops "$@" ;;
@@ -637,14 +738,15 @@ cmd_down down
                     self.assertEqual('--force-recreate' in result.stdout, force)
                     self.assertEqual(marker.read_text(), certificate_digest(state))
                     self.assertIn('HTTPS responded, but Chronicle is not ready', result.stderr)
-                    self.assertIn('resolve the failed check above', result.stderr)
+                    self.assertIn('launcher.up.public-failed', result.stderr)
                     self.assertNotIn('DNS', result.stderr)
-                    self.assertNotIn('Started.', result.stdout)
+                    self.assertNotIn('launcher.up.started', result.stdout)
                 else:
                     self.assertEqual('--force-recreate' in result.stdout, force)
                     self.assertEqual('--no-recreate' in result.stdout, not force)
                     self.assertIn('--remove-orphans', result.stdout)
                     self.assertIn('down --remove-orphans', result.stdout)
+                    self.assertIn('launcher.up.started', result.stdout)
                     self.assertEqual(marker.read_text(), certificate_digest(state))
                     self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
 
@@ -657,7 +759,8 @@ cmd_down down
             expired = (datetime.now() - timedelta(days=3)).timestamp()
             os.utime(stale, (expired, expired))
             subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'post-backup'],
-                env=dict(os.environ, BACKUP_DIR=folder, PRE_OP_BACKUP_KEEP_DAYS='1'),
+                env=dict(os.environ, BACKUP_DIR=folder, PRE_OP_BACKUP_KEEP_DAYS='1',
+                         CHRONICLE_BACKUPS_RECOVERABLE='true', CHRONICLE_PRUNE_TIME=str(datetime.now().timestamp())),
                 capture_output=True, check=True, timeout=10)
             self.assertFalse(stale.exists())
             self.assertTrue(fresh.exists())
@@ -679,7 +782,7 @@ cmd_down down
                 self.assertIn("--tree", runtime.call_args_list[1].args[0])
                 self.assertNotIn("FAIL", output.getvalue())
                 if expected:
-                    self.assertIn("warn", output.getvalue())
+                    self.assertIn("Chronicle could not confirm that the backup folder", output.getvalue())
         with patch("chronicle_ops.verify.run", side_effect=OSError()), patch("sys.stdout", io.StringIO()):
             self.assertEqual(verify_backup_storage("/tmp"), 1)
         fixture = self.doctor_fixture()
@@ -706,7 +809,13 @@ cmd_down down
                  patch("sys.stdout", io.StringIO()) as output:
                 self.assertEqual(verify_database_storage("fixture", waiver), expected)
                 self.assertEqual(str(Path(mountpoint).resolve()), runtime.call_args_list[0].args[0][-1])
-                self.assertIn("database volume", output.getvalue())
+                if expected:
+                    message = "Chronicle could not confirm that the study's data"
+                elif waiver:
+                    message = "The study's data is on storage that your institution approved without encryption"
+                else:
+                    message = "The study's data is on encrypted storage"
+                self.assertIn(message, output.getvalue())
         with patch("chronicle_ops.common.run", side_effect=[SimpleNamespace(stdout="")] * 2), \
              patch("chronicle_ops.verify.run", return_value=SimpleNamespace(stdout="")), \
              patch("sys.stdout", io.StringIO()) as output:
@@ -717,7 +826,7 @@ cmd_down down
                  patch("chronicle_ops.verify.run", return_value=SimpleNamespace(stdout=str(docker_root))), \
                  patch("chronicle_ops.verify.verify_backup_storage", return_value=status) as probe:
                 self.assertEqual(status, verify_database_storage("new-install"))
-                probe.assert_called_once_with(docker_root, '', 'database volume')
+                probe.assert_called_once_with(docker_root, '', 'database volume', report=None)
         fixture = self.doctor_fixture()
         for status, row in (('1', 'fail'), ('0', None)):
             result = self.run_doctor(fixture, DATABASE_STORAGE_STATUS=status)
@@ -726,15 +835,16 @@ cmd_down down
             self.assertEqual(row, checks.get('database-encryption', {}).get('status'))
 
     def test_verify_treats_unconfirmed_backup_encryption_as_failure(self):
-        from chronicle_ops.verify import verify_configured_backups
+        from chronicle_ops.verify import failed_checks, reporter, verify_configured_backups
         with tempfile.TemporaryDirectory() as folder, \
              patch.dict(os.environ, CHRONICLE_OPS_BACKUPS=str(Path(folder) / 'not-created')), \
-             patch('chronicle_ops.verify.verify_backup_storage', return_value=1), \
-             patch('chronicle_ops.verify.verify_backup', return_value=0):
-            rows = []
-            verify_configured_backups({'COMPOSE_FILE': 'docker-compose.yml:overlays/backups.yml'},
-                                      lambda ok, message, **kwargs: rows.append((ok, message, kwargs)))
-            self.assertEqual((False, {}), (rows[0][0], rows[0][2]))
+             patch('chronicle_ops.verify.run', return_value=SimpleNamespace(returncode=1, stdout='')), \
+             patch('chronicle_ops.verify.verified_backup'), patch('sys.stdout', io.StringIO()) as output:
+            report, failed, _ = reporter()
+            verify_configured_backups({'COMPOSE_FILE': 'docker-compose.yml:overlays/backups.yml'}, report)
+        self.assertTrue(failed())
+        self.assertIn('✖ Chronicle could not confirm that the backup folder', output.getvalue())
+        self.assertEqual(['Backup storage encryption check'], failed_checks(output.getvalue()))
 
     def test_reconciliation_opt_out_and_scheduled_up_preserve_host_state(self):
         from chronicle_ops.__main__ import main
@@ -901,25 +1011,27 @@ cmd_down down
                                 "ana.p\u00e9rez+piloto@estudio.cl", password)
             stdin = SimpleNamespace(buffer=io.BytesIO(b"\0".join(value.encode() for value in values) + b"\0"))
             with patch("sys.stdin", stdin), patch("sys.stdout", new_callable=io.StringIO) as output, \
+                 patch("sys.stderr", new_callable=io.StringIO) as errors, \
                  patch.dict(os.environ, GRAFANA_CA_FILE="fixture-ca.crt"), \
                  patch("ssl.create_default_context", return_value=ssl.create_default_context()), \
                  patch("urllib.request.build_opener", return_value=SimpleNamespace(open=open_request)):
                 try:
                     runpy.run_path(str(client))
                     return output.getvalue(), sent
-                except SystemExit as exit:
-                    return str(exit), sent
+                except SystemExit as error:
+                    self.assertEqual(1, error.code)
+                    return errors.getvalue(), sent
 
         missing = (404, b'{"message":"user not found"}')
         created = {("GET", lookup): missing, ("POST", "/api/admin/users"): (200, b'{"id":7}'), ("PATCH", "/api/org/users/7"): (200, b"")}
         output, sent = viewer("add", created)
-        self.assertEqual("Grafana Viewer 'ana.p\u00e9rez+piloto@estudio.cl' created.\n", output)
+        self.assertIn("The monitoring viewer ana.p\u00e9rez+piloto@estudio.cl can now sign in", output)
         self.assertEqual([("GET", lookup, None),
                           ("POST", "/api/admin/users", {"name": "ana.p\u00e9rez+piloto@estudio.cl",
                                                         "login": "ana.p\u00e9rez+piloto@estudio.cl", "password": password}),
                           ("PATCH", "/api/org/users/7", {"role": "Viewer"})], sent)
         output, sent = viewer("reset", {("GET", lookup): (200, b'{"id":9}'), ("PUT", "/api/admin/users/9/password"): (200, b"{}")})
-        self.assertEqual("Grafana Viewer 'ana.p\u00e9rez+piloto@estudio.cl' updated.\n", output)
+        self.assertIn("The password of the monitoring viewer ana.p\u00e9rez+piloto@estudio.cl was changed", output)
         self.assertEqual(("PUT", "/api/admin/users/9/password", {"password": password}), sent[-1])
         for operation, answers, message, requests in (
                 ("add", {("GET", lookup): (200, b'{"id":3}')}, "that login already exists", 1),
@@ -933,13 +1045,15 @@ cmd_down down
                 ("reset", {("GET", lookup): (200, b"{}")}, "Grafana lookup did not return an id", 1)):
             with self.subTest(operation=operation, message=message):
                 output, sent = viewer(operation, answers)
-                self.assertEqual("monitoring viewer: " + message, output)
+                self.assertIn("Details: monitoring viewer: " + message, output)
                 self.assertEqual(requests, len(sent))
                 self.assertNotIn("fixture-admin-password", output)
         for fields, message in ((("https://grafana:3000", "admin", "add", "ana"), "invalid credential input"),
                                 (("https://grafana:3000", "admin", "promote", "ana", ""), "unsupported operation")):
             with self.subTest(message=message):
-                self.assertEqual(("monitoring viewer: " + message, []), viewer(None, {}, fields))
+                output, sent = viewer(None, {}, fields)
+                self.assertIn("Details: monitoring viewer: " + message, output)
+                self.assertEqual([], sent)
 
     def test_jmh_malformed_and_incompatible_results_fail(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1031,6 +1145,9 @@ cmd_down down
                     "LocalUploadDiagnosticsStore.kt": "COLLECTION_ACCESS_MISSING", "chronicle-contracts.ts": "  'COLLECTION_ACCESS_MISSING',"}
         mutations = [(target, old, "", "missing ['COLLECTION_ACCESS_MISSING']") for target, old in removals.items()]
         mutations += [
+            ("V9_6__ios_diagnostics.sql", "'V17DiagnosticIssue', 30", "'V17DiagnosticIssue', 31",
+             "missing ['USAGE_HISTORY_EXPIRED']"),
+            ("V9_0__client_record_ids.sql", "'TIMEOUT',", "", "missing ['TIMEOUT']"),
             ("LocalUploadDiagnosticsStore.kt", "HTTP_SERVER_ERROR", "", "missing ['HTTP_SERVER_ERROR']"),
             # A server-assigned code is not in the phone's catalog; once unmarked, the phone must carry it.
             ("chronicle.linkml.yaml", "serverAssigned:\n            value: true", "serverAssigned:\n            value: false",

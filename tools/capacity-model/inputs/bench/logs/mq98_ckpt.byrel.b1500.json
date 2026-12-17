@@ -1,0 +1,5059 @@
+{
+ "bursts": 522000,
+ "readings": 783000000,
+ "container": "schema-bench-pg19-mq98",
+ "ckpt_bytes": 153484139,
+ "default_day_bytes": 14734477411.800001,
+ "default_readings_day": 1729195800,
+ "bytes_per_reading_used": 8.521,
+ "burst": 1500,
+ "byrel": true,
+ "payload_bytes_mean": 9933.67132867133,
+ "runs": [
+  {
+   "run": "default",
+   "settings": {
+    "autovacuum": "on (default)",
+    "autovacuum_naptime": "60s (default)",
+    "checkpoint_timeout": "900s (command line)",
+    "data_checksums": "on (default)",
+    "full_page_writes": "on (default)",
+    "max_wal_size": "4096MB (command line)",
+    "pg_tde.wal_encrypt": "on (configuration file)",
+    "vacuum_freeze_min_age": "50000000 (default)",
+    "wal_compression": "zstd (command line)",
+    "wal_keep_size": "8192MB (configuration file)"
+   },
+   "partitions": 5,
+   "ckpt_bytes": 153484139,
+   "load_s": 60.509515332989395,
+   "load": {
+    "wal_bytes": 6494097248,
+    "records": 6349690,
+    "fpi": 26428,
+    "fpi_bytes": 81270414,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 35,
+    "checkpoints_script": 35,
+    "walinspect": {
+     "records": 6459233,
+     "record_bytes": 5626789226,
+     "fpi_stored_bytes": 502982044,
+     "combined_bytes": 6129771270
+    }
+   },
+   "load_intervals": {
+    "n": 35,
+    "table_growth_median": 162332672,
+    "wal_median": 177776512,
+    "first": [
+     {
+      "table_growth": 156196864,
+      "wal_bytes": 152259912,
+      "fpi_stored_bytes": 9528,
+      "t_s": 1.6871124999597669,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "pg_class",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2,
+        "fpi_stored_bytes": 2316,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_index",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2,
+        "fpi_stored_bytes": 2043,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_constraint_conrelid_contypid_conname_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1553,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_class_oid_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1107,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_constraint",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1029,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_attribute",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 752,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 5,
+        "fpi_stored_bytes": 458,
+        "blocks": 5
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 270,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 151671804
+     },
+     {
+      "table_growth": 162267136,
+      "wal_bytes": 161150872,
+      "fpi_stored_bytes": 839785,
+      "t_s": 3.2784871249459684,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 62,
+        "fpi_stored_bytes": 483001,
+        "blocks": 62
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 143,
+        "fpi_stored_bytes": 347018,
+        "blocks": 143
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 3544,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2102,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1312,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1197,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 1,
+        "fpi_stored_bytes": 719,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 568,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 324,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 159703380
+     }
+    ],
+    "last": [
+     {
+      "table_growth": 160129024,
+      "wal_bytes": 175791072,
+      "fpi_stored_bytes": 20174935,
+      "t_s": 59.20129270805046,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         93450,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2148,
+        "fpi_stored_bytes": 16824315,
+        "blocks": 2148
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 591,
+        "fpi_stored_bytes": 1999185,
+        "blocks": 591
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 448,
+        "fpi_stored_bytes": 885225,
+        "blocks": 448
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 67,
+        "fpi_stored_bytes": 513011,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 23,
+        "fpi_stored_bytes": 55051,
+        "blocks": 23
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 11204,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1879,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1310,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1049,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 346,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 154822633
+     },
+     {
+      "table_growth": 120659968,
+      "wal_bytes": 134335960,
+      "fpi_stored_bytes": 14681921,
+      "t_s": 60.387516000308096,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         96301,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1546,
+        "fpi_stored_bytes": 12231804,
+        "blocks": 1546
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 581,
+        "fpi_stored_bytes": 1499781,
+        "blocks": 581
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 110,
+        "fpi_stored_bytes": 853243,
+        "blocks": 110
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 67,
+        "fpi_stored_bytes": 132826,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 14,
+        "fpi_stored_bytes": 37418,
+        "blocks": 14
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 8806,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1809,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1562,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1114,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 342,
+        "blocks": 3
+       },
+       {
+        "rel": "mq98_bursts_2026_10_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 270,
+        "blocks": 3
+       },
+       {
+        "rel": "pg_toast_778549",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_10_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 90,
+        "blocks": 1
+       }
+      ],
+      "record_bytes": 119053456
+     }
+    ],
+    "all": [
+     {
+      "table_growth": 156196864,
+      "wal_bytes": 152259912,
+      "fpi_stored_bytes": 9528,
+      "t_s": 1.6871124999597669,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "pg_class",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2,
+        "fpi_stored_bytes": 2316,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_index",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2,
+        "fpi_stored_bytes": 2043,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_constraint_conrelid_contypid_conname_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1553,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_class_oid_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1107,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_constraint",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 1029,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_attribute",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 752,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 5,
+        "fpi_stored_bytes": 458,
+        "blocks": 5
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 270,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 151671804
+     },
+     {
+      "table_growth": 162267136,
+      "wal_bytes": 161150872,
+      "fpi_stored_bytes": 839785,
+      "t_s": 3.2784871249459684,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 62,
+        "fpi_stored_bytes": 483001,
+        "blocks": 62
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 143,
+        "fpi_stored_bytes": 347018,
+        "blocks": 143
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 3544,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2102,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1312,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1197,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 1,
+        "fpi_stored_bytes": 719,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 568,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 324,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 159703380
+     },
+     {
+      "table_growth": 162095104,
+      "wal_bytes": 162901968,
+      "fpi_stored_bytes": 1316570,
+      "t_s": 4.929664792027324,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 267,
+        "fpi_stored_bytes": 669150,
+        "blocks": 267
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 81,
+        "fpi_stored_bytes": 630038,
+        "blocks": 81
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 4,
+        "fpi_stored_bytes": 7919,
+        "blocks": 4
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 2223,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_L",
+        "images": 1,
+        "fpi_stored_bytes": 2093,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 5,
+        "fpi_stored_bytes": 1871,
+        "blocks": 5
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1497,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 945,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 509,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 325,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 160974358
+     },
+     {
+      "table_growth": 154845184,
+      "wal_bytes": 155053464,
+      "fpi_stored_bytes": 984627,
+      "t_s": 6.5270144999958575,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 334,
+        "fpi_stored_bytes": 971132,
+        "blocks": 334
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 5665,
+        "blocks": 6
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 2930,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2251,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1503,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 821,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 325,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 153490080
+     },
+     {
+      "table_growth": 161718272,
+      "wal_bytes": 162872352,
+      "fpi_stored_bytes": 1702799,
+      "t_s": 8.148652541916817,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 525,
+        "fpi_stored_bytes": 1257499,
+        "blocks": 525
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 54,
+        "fpi_stored_bytes": 423486,
+        "blocks": 54
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 4,
+        "fpi_stored_bytes": 7869,
+        "blocks": 4
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 3,
+        "fpi_stored_bytes": 4426,
+        "blocks": 3
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 3146,
+        "blocks": 6
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_L",
+        "images": 1,
+        "fpi_stored_bytes": 2148,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1812,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1624,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 461,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 328,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 160563098
+     },
+     {
+      "table_growth": 176062464,
+      "wal_bytes": 177611432,
+      "fpi_stored_bytes": 1905422,
+      "t_s": 9.846382916904986,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1543537,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 45,
+        "fpi_stored_bytes": 356256,
+        "blocks": 45
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 1768,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1494,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1231,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 810,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 326,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 175041837
+     },
+     {
+      "table_growth": 158187520,
+      "wal_bytes": 158472712,
+      "fpi_stored_bytes": 1952041,
+      "t_s": 11.341538582928479,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": []
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1829839,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 14,
+        "fpi_stored_bytes": 109440,
+        "blocks": 14
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 3,
+        "fpi_stored_bytes": 5235,
+        "blocks": 3
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 2697,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2137,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1246,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1118,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 329,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 155923722
+     },
+     {
+      "table_growth": 161456128,
+      "wal_bytes": 160578336,
+      "fpi_stored_bytes": 2112819,
+      "t_s": 12.901267000008374,
+      "vacuum": {
+       "autovacuum_count": 0,
+       "running": [
+        [
+         "mq98_bursts_2026_09_01",
+         "scanning heap",
+         346,
+         1664
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 598,
+        "fpi_stored_bytes": 1957918,
+        "blocks": 598
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 57,
+        "fpi_stored_bytes": 112371,
+        "blocks": 57
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 4,
+        "fpi_stored_bytes": 31216,
+        "blocks": 4
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 4,
+        "fpi_stored_bytes": 6200,
+        "blocks": 4
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2440,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1305,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 5,
+        "fpi_stored_bytes": 628,
+        "blocks": 5
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 405,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 336,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 157858258
+     },
+     {
+      "table_growth": 155557888,
+      "wal_bytes": 165825144,
+      "fpi_stored_bytes": 13177861,
+      "t_s": 14.486755874939263,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         2104,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1165,
+        "fpi_stored_bytes": 8914757,
+        "blocks": 1165
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 891,
+        "fpi_stored_bytes": 1760094,
+        "blocks": 891
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 594,
+        "fpi_stored_bytes": 1583717,
+        "blocks": 594
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 124,
+        "fpi_stored_bytes": 962591,
+        "blocks": 124
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 75,
+        "fpi_stored_bytes": 153199,
+        "blocks": 75
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 6,
+        "fpi_stored_bytes": 10549,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 8,
+        "fpi_stored_bytes": 4502,
+        "blocks": 8
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2107,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1875,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_class",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap/INPLACE",
+        "images": 1,
+        "fpi_stored_bytes": 1248,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 521,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_statistic_relid_att_inh_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 408,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 340,
+        "blocks": 3
+       },
+       {
+        "rel": "pg_statistic",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 2,
+        "record": "Heap/INSERT+INIT",
+        "images": 1,
+        "fpi_stored_bytes": 47,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 2,
+        "record": "Heap2/PRUNE_VACUUM_SCAN",
+        "images": 1,
+        "fpi_stored_bytes": 34,
+        "blocks": 1
+       }
+      ],
+      "record_bytes": 151790605
+     },
+     {
+      "table_growth": 171622400,
+      "wal_bytes": 192173896,
+      "fpi_stored_bytes": 22294649,
+      "t_s": 16.293393041938543,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         6530,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2652,
+        "fpi_stored_bytes": 20219184,
+        "blocks": 2652
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1692465,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 43,
+        "fpi_stored_bytes": 335194,
+        "blocks": 43
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 50,
+        "fpi_stored_bytes": 99137,
+        "blocks": 50
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 6,
+        "fpi_stored_bytes": 12244,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 9,
+        "fpi_stored_bytes": 7620,
+        "blocks": 9
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1755,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 932,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 833,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 333,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 169067697
+     },
+     {
+      "table_growth": 158130176,
+      "wal_bytes": 173857752,
+      "fpi_stored_bytes": 17580462,
+      "t_s": 17.791161083150655,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         9848,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1953,
+        "fpi_stored_bytes": 14943743,
+        "blocks": 1953
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 589,
+        "fpi_stored_bytes": 1923873,
+        "blocks": 589
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 290,
+        "fpi_stored_bytes": 572309,
+        "blocks": 290
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 15,
+        "fpi_stored_bytes": 116248,
+        "blocks": 15
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 7,
+        "fpi_stored_bytes": 12884,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 7312,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1456,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1338,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 967,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 332,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 155617632
+     },
+     {
+      "table_growth": 176144384,
+      "wal_bytes": 194716296,
+      "fpi_stored_bytes": 19126450,
+      "t_s": 19.57460420811549,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         13338,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2094,
+        "fpi_stored_bytes": 15934438,
+        "blocks": 2094
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 510,
+        "fpi_stored_bytes": 1376935,
+        "blocks": 510
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 161,
+        "fpi_stored_bytes": 1245029,
+        "blocks": 161
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 343,
+        "fpi_stored_bytes": 680396,
+        "blocks": 343
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 8,
+        "fpi_stored_bytes": 15878,
+        "blocks": 8
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 9,
+        "fpi_stored_bytes": 10539,
+        "blocks": 9
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2357,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 989,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 883,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 336,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 174711575
+     },
+     {
+      "table_growth": 160956416,
+      "wal_bytes": 177776512,
+      "fpi_stored_bytes": 16520208,
+      "t_s": 21.045374125242233,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         16446,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1920,
+        "fpi_stored_bytes": 14745432,
+        "blocks": 1920
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 590,
+        "fpi_stored_bytes": 1499756,
+        "blocks": 590
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 50,
+        "fpi_stored_bytes": 392457,
+        "blocks": 50
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 28,
+        "fpi_stored_bytes": 55160,
+        "blocks": 28
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 9,
+        "fpi_stored_bytes": 10937,
+        "blocks": 9
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 6,
+        "fpi_stored_bytes": 10497,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2599,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1251,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 998,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 333,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 160384773
+     },
+     {
+      "table_growth": 155385856,
+      "wal_bytes": 173312840,
+      "fpi_stored_bytes": 18196347,
+      "t_s": 22.96052262512967,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         20488,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2012,
+        "fpi_stored_bytes": 15532013,
+        "blocks": 2012
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1753902,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 123,
+        "fpi_stored_bytes": 957324,
+        "blocks": 123
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 30,
+        "fpi_stored_bytes": 59524,
+        "blocks": 30
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 9,
+        "fpi_stored_bytes": 16113,
+        "blocks": 9
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 9358,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2034,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1854,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_L",
+        "images": 1,
+        "fpi_stored_bytes": 1604,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1287,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 333,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 154322045
+     },
+     {
+      "table_growth": 163758080,
+      "wal_bytes": 180192792,
+      "fpi_stored_bytes": 17191577,
+      "t_s": 25.55832516727969,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         24892,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1937,
+        "fpi_stored_bytes": 14953355,
+        "blocks": 1937
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1940590,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 41,
+        "fpi_stored_bytes": 318206,
+        "blocks": 41
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 106,
+        "fpi_stored_bytes": 209619,
+        "blocks": 106
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 9,
+        "fpi_stored_bytes": 15820,
+        "blocks": 9
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 7041,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2178,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1620,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 781,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 338,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 162055703
+     },
+     {
+      "table_growth": 168681472,
+      "wal_bytes": 185644528,
+      "fpi_stored_bytes": 19384205,
+      "t_s": 28.290822791866958,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         29866,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2130,
+        "fpi_stored_bytes": 16587497,
+        "blocks": 2130
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 599,
+        "fpi_stored_bytes": 2019393,
+        "blocks": 599
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 416,
+        "fpi_stored_bytes": 821745,
+        "blocks": 416
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 36,
+        "fpi_stored_bytes": 278664,
+        "blocks": 36
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 11,
+        "fpi_stored_bytes": 20820,
+        "blocks": 11
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 11371,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2108,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1101,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 755,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 332,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 165186817
+     },
+     {
+      "table_growth": 159072256,
+      "wal_bytes": 174360928,
+      "fpi_stored_bytes": 17528357,
+      "t_s": 31.84788279188797,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         33824,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1984,
+        "fpi_stored_bytes": 15390464,
+        "blocks": 1984
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 581,
+        "fpi_stored_bytes": 1493774,
+        "blocks": 581
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 68,
+        "fpi_stored_bytes": 536867,
+        "blocks": 68
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 68,
+        "fpi_stored_bytes": 134748,
+        "blocks": 68
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 8,
+        "fpi_stored_bytes": 17949,
+        "blocks": 8
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 10620,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2550,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1830,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1456,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 326,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 156101204
+     },
+     {
+      "table_growth": 164085760,
+      "wal_bytes": 180719888,
+      "fpi_stored_bytes": 19363836,
+      "t_s": 33.45255033299327,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         37536,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2166,
+        "fpi_stored_bytes": 16778508,
+        "blocks": 2166
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1842776,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 67,
+        "fpi_stored_bytes": 520617,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 93,
+        "fpi_stored_bytes": 184152,
+        "blocks": 93
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 11,
+        "fpi_stored_bytes": 25640,
+        "blocks": 11
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 8777,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2203,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 853,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 310,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 160664041
+     },
+     {
+      "table_growth": 175652864,
+      "wal_bytes": 193572472,
+      "fpi_stored_bytes": 20133846,
+      "t_s": 35.07409100001678,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         41364,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2148,
+        "fpi_stored_bytes": 16693971,
+        "blocks": 2148
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 592,
+        "fpi_stored_bytes": 2002623,
+        "blocks": 592
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 439,
+        "fpi_stored_bytes": 867331,
+        "blocks": 439
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 81,
+        "fpi_stored_bytes": 633737,
+        "blocks": 81
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 12,
+        "fpi_stored_bytes": 26771,
+        "blocks": 12
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 7439,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1916,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1448,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 498,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 4,
+        "fpi_stored_bytes": 408,
+        "blocks": 4
+       }
+      ],
+      "record_bytes": 172599500
+     },
+     {
+      "table_growth": 170942464,
+      "wal_bytes": 188870968,
+      "fpi_stored_bytes": 17716517,
+      "t_s": 36.685053875204176,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         45112,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1992,
+        "fpi_stored_bytes": 15623700,
+        "blocks": 1992
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1551537,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 64,
+        "fpi_stored_bytes": 496897,
+        "blocks": 64
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 76,
+        "fpi_stored_bytes": 149792,
+        "blocks": 76
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 9,
+        "fpi_stored_bytes": 22343,
+        "blocks": 9
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 7631,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1632,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1512,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 407,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 322,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 170299410
+     },
+     {
+      "table_growth": 159842304,
+      "wal_bytes": 176884472,
+      "fpi_stored_bytes": 16686730,
+      "t_s": 38.17470741691068,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         48476,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1866,
+        "fpi_stored_bytes": 14643190,
+        "blocks": 1866
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1696213,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 45,
+        "fpi_stored_bytes": 353345,
+        "blocks": 45
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 20,
+        "fpi_stored_bytes": 39650,
+        "blocks": 20
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 7,
+        "fpi_stored_bytes": 17334,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 7485,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1835,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1524,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1090,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 328,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 159456243
+     },
+     {
+      "table_growth": 158089216,
+      "wal_bytes": 175265464,
+      "fpi_stored_bytes": 17247060,
+      "t_s": 39.64630225021392,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         51904,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1920,
+        "fpi_stored_bytes": 15178729,
+        "blocks": 1920
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 598,
+        "fpi_stored_bytes": 1894359,
+        "blocks": 598
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 28,
+        "fpi_stored_bytes": 219848,
+        "blocks": 28
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 67,
+        "fpi_stored_bytes": 132664,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 11,
+        "fpi_stored_bytes": 27763,
+        "blocks": 11
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 11030,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2516,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1391,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 489,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 335,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 157133412
+     },
+     {
+      "table_growth": 169549824,
+      "wal_bytes": 187258496,
+      "fpi_stored_bytes": 19699476,
+      "t_s": 41.2351871249266,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         55156,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2056,
+        "fpi_stored_bytes": 16079994,
+        "blocks": 2056
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 599,
+        "fpi_stored_bytes": 2019060,
+        "blocks": 599
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 103,
+        "fpi_stored_bytes": 805576,
+        "blocks": 103
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 379,
+        "fpi_stored_bytes": 747336,
+        "blocks": 379
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 14,
+        "fpi_stored_bytes": 33289,
+        "blocks": 14
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 9216,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2134,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1309,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1216,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 346,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 166850450
+     },
+     {
+      "table_growth": 169811968,
+      "wal_bytes": 187044016,
+      "fpi_stored_bytes": 18825609,
+      "t_s": 42.81929216720164,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         58476,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2084,
+        "fpi_stored_bytes": 16277912,
+        "blocks": 2084
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 582,
+        "fpi_stored_bytes": 1534629,
+        "blocks": 582
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 96,
+        "fpi_stored_bytes": 752052,
+        "blocks": 96
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 155,
+        "fpi_stored_bytes": 307786,
+        "blocks": 155
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 18,
+        "fpi_stored_bytes": 36473,
+        "blocks": 18
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 8758,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1819,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1353,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1119,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 336,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 167406950
+     },
+     {
+      "table_growth": 162463744,
+      "wal_bytes": 179247784,
+      "fpi_stored_bytes": 18733836,
+      "t_s": 44.456007208209485,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         62050,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2084,
+        "fpi_stored_bytes": 16367824,
+        "blocks": 2084
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1679329,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 100,
+        "fpi_stored_bytes": 785029,
+        "blocks": 100
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 41,
+        "fpi_stored_bytes": 81210,
+        "blocks": 41
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 15,
+        "fpi_stored_bytes": 30863,
+        "blocks": 15
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 8489,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1549,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1511,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 538,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 338,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 159600410
+     },
+     {
+      "table_growth": 162791424,
+      "wal_bytes": 178215088,
+      "fpi_stored_bytes": 19422615,
+      "t_s": 46.015546082984656,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         65387,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2119,
+        "fpi_stored_bytes": 16582470,
+        "blocks": 2119
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 592,
+        "fpi_stored_bytes": 1947438,
+        "blocks": 592
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 413,
+        "fpi_stored_bytes": 814822,
+        "blocks": 413
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 19,
+        "fpi_stored_bytes": 148822,
+        "blocks": 19
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 22,
+        "fpi_stored_bytes": 41081,
+        "blocks": 22
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 8,
+        "fpi_stored_bytes": 7218,
+        "blocks": 8
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2228,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 961,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 827,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 340,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 157984016
+     },
+     {
+      "table_growth": 169328640,
+      "wal_bytes": 186464184,
+      "fpi_stored_bytes": 18407012,
+      "t_s": 47.65303099993616,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         68802,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2030,
+        "fpi_stored_bytes": 15965989,
+        "blocks": 2030
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1580816,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 84,
+        "fpi_stored_bytes": 657204,
+        "blocks": 84
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 154,
+        "fpi_stored_bytes": 305680,
+        "blocks": 154
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 21,
+        "fpi_stored_bytes": 43088,
+        "blocks": 21
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 10700,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2468,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1070,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 602,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 345,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 167184477
+     },
+     {
+      "table_growth": 167108608,
+      "wal_bytes": 184906160,
+      "fpi_stored_bytes": 17327858,
+      "t_s": 49.171813167165965,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         72030,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1948,
+        "fpi_stored_bytes": 15339866,
+        "blocks": 1948
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1619183,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 65,
+        "fpi_stored_bytes": 503849,
+        "blocks": 65
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 10150,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 2319,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2186,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1275,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 346,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 166724787
+     },
+     {
+      "table_growth": 158277632,
+      "wal_bytes": 175029472,
+      "fpi_stored_bytes": 16489054,
+      "t_s": 50.801967500243336,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         75556,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1828,
+        "fpi_stored_bytes": 14283633,
+        "blocks": 1828
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 594,
+        "fpi_stored_bytes": 1880228,
+        "blocks": 594
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 91,
+        "fpi_stored_bytes": 180355,
+        "blocks": 91
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 19,
+        "fpi_stored_bytes": 150443,
+        "blocks": 19
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 21,
+        "fpi_stored_bytes": 45025,
+        "blocks": 21
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 9511,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1861,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 966,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 336,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 157816503
+     },
+     {
+      "table_growth": 162332672,
+      "wal_bytes": 179492152,
+      "fpi_stored_bytes": 18609685,
+      "t_s": 52.684260041918606,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         79032,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1994,
+        "fpi_stored_bytes": 15632555,
+        "blocks": 1994
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 599,
+        "fpi_stored_bytes": 1986800,
+        "blocks": 599
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 362,
+        "fpi_stored_bytes": 713765,
+        "blocks": 362
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 38,
+        "fpi_stored_bytes": 296279,
+        "blocks": 38
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 22,
+        "fpi_stored_bytes": 48109,
+        "blocks": 22
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 7587,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1799,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1450,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1055,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 342,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 160125469
+     },
+     {
+      "table_growth": 171311104,
+      "wal_bytes": 189706608,
+      "fpi_stored_bytes": 19173122,
+      "t_s": 54.272452833130956,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         82560,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2194,
+        "fpi_stored_bytes": 17199825,
+        "blocks": 2194
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1549559,
+        "blocks": 600
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 154,
+        "fpi_stored_bytes": 305639,
+        "blocks": 154
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 15,
+        "fpi_stored_bytes": 118830,
+        "blocks": 15
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 21,
+        "fpi_stored_bytes": 49198,
+        "blocks": 21
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 11136,
+        "blocks": 7
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1790,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 789,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 568,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 336,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 169748943
+     },
+     {
+      "table_growth": 172515328,
+      "wal_bytes": 190865264,
+      "fpi_stored_bytes": 19248595,
+      "t_s": 55.895791583228856,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         86162,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2240,
+        "fpi_stored_bytes": 17567014,
+        "blocks": 2240
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1546594,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 31,
+        "fpi_stored_bytes": 241398,
+        "blocks": 31
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 8,
+        "fpi_stored_bytes": 11398,
+        "blocks": 8
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2380,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1797,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1440,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 342,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 170762445
+     },
+     {
+      "table_growth": 166928384,
+      "wal_bytes": 184159056,
+      "fpi_stored_bytes": 19216630,
+      "t_s": 57.60272700013593,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         89956,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2149,
+        "fpi_stored_bytes": 16892118,
+        "blocks": 2149
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 600,
+        "fpi_stored_bytes": 1882061,
+        "blocks": 600
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 39,
+        "fpi_stored_bytes": 301464,
+        "blocks": 39
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 112,
+        "fpi_stored_bytes": 221639,
+        "blocks": 112
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 21,
+        "fpi_stored_bytes": 50991,
+        "blocks": 21
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 6,
+        "fpi_stored_bytes": 6221,
+        "blocks": 6
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 2191,
+        "blocks": 2
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1884,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1075,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 346,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 164091493
+     },
+     {
+      "table_growth": 160129024,
+      "wal_bytes": 175791072,
+      "fpi_stored_bytes": 20174935,
+      "t_s": 59.20129270805046,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         93450,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 2148,
+        "fpi_stored_bytes": 16824315,
+        "blocks": 2148
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 591,
+        "fpi_stored_bytes": 1999185,
+        "blocks": 591
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 448,
+        "fpi_stored_bytes": 885225,
+        "blocks": 448
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 67,
+        "fpi_stored_bytes": 513011,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 23,
+        "fpi_stored_bytes": 55051,
+        "blocks": 23
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 11204,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 2,
+        "fpi_stored_bytes": 1879,
+        "blocks": 2
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1310,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1049,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 346,
+        "blocks": 3
+       }
+      ],
+      "record_bytes": 154822633
+     },
+     {
+      "table_growth": 120659968,
+      "wal_bytes": 134335960,
+      "fpi_stored_bytes": 14681921,
+      "t_s": 60.387516000308096,
+      "vacuum": {
+       "autovacuum_count": 1,
+       "running": [
+        [
+         "pg_toast.pg_toast_778526",
+         "scanning heap",
+         96301,
+         162554
+        ]
+       ]
+      },
+      "byrel": [
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1546,
+        "fpi_stored_bytes": 12231804,
+        "blocks": 1546
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 581,
+        "fpi_stored_bytes": 1499781,
+        "blocks": 581
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 0,
+        "record": "Heap/INSERT",
+        "images": 110,
+        "fpi_stored_bytes": 853243,
+        "blocks": 110
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/SPLIT_R",
+        "images": 67,
+        "fpi_stored_bytes": 132826,
+        "blocks": 67
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01_pkey",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 14,
+        "fpi_stored_bytes": 37418,
+        "blocks": 14
+       },
+       {
+        "rel": "pg_toast_778526",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_09_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 7,
+        "fpi_stored_bytes": 8806,
+        "blocks": 7
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_LEAF",
+        "images": 1,
+        "fpi_stored_bytes": 1809,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Heap2/MULTI_INSERT",
+        "images": 1,
+        "fpi_stored_bytes": 1562,
+        "blocks": 1
+       },
+       {
+        "rel": "pg_toast_778526_index",
+        "kind": "i",
+        "toast_of": "",
+        "fork": 0,
+        "record": "Btree/INSERT_UPPER",
+        "images": 1,
+        "fpi_stored_bytes": 1114,
+        "blocks": 1
+       },
+       {
+        "rel": "mq98_bursts_2026_09_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 342,
+        "blocks": 3
+       },
+       {
+        "rel": "mq98_bursts_2026_10_01",
+        "kind": "r",
+        "toast_of": "",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 3,
+        "fpi_stored_bytes": 270,
+        "blocks": 3
+       },
+       {
+        "rel": "pg_toast_778549",
+        "kind": "t",
+        "toast_of": "mq98_bursts_2026_10_01",
+        "fork": 1,
+        "record": "XLOG/FPI_FOR_HINT",
+        "images": 1,
+        "fpi_stored_bytes": 90,
+        "blocks": 1
+       }
+      ],
+      "record_bytes": 119053456
+     }
+    ]
+   },
+   "table_bytes_after_load": 5704040448,
+   "autovacuumed_partitions": "1/1",
+   "autovacuum_wait_s": 0.14801904186606407,
+   "autovacuum": {
+    "wal_bytes": 16748288,
+    "records": 3,
+    "fpi": 0,
+    "fpi_bytes": 0,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 12613,
+     "record_bytes": 713426,
+     "fpi_stored_bytes": 15787373,
+     "combined_bytes": 16500799
+    },
+    "byrel": [
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 5692,
+      "fpi_stored_bytes": 11283032,
+      "blocks": 5692
+     },
+     {
+      "rel": "pg_toast_778526",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_09_01",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 555,
+      "fpi_stored_bytes": 4294299,
+      "blocks": 555
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap2/PRUNE_ON_ACCESS",
+      "images": 88,
+      "fpi_stored_bytes": 175657,
+      "blocks": 88
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 14,
+      "fpi_stored_bytes": 29093,
+      "blocks": 14
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 1,
+      "fpi_stored_bytes": 2879,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_class_relname_nsp_index",
+      "kind": "i",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 1,
+      "fpi_stored_bytes": 2284,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_ON_ACCESS",
+      "images": 1,
+      "fpi_stored_bytes": 49,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_toast_778526",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_09_01",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 46,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_ON_ACCESS",
+      "images": 1,
+      "fpi_stored_bytes": 34,
+      "blocks": 1
+     }
+    ]
+   },
+   "after_autovacuum": {
+    "heap_pages": 7460,
+    "all_visible": 7449,
+    "all_frozen": 1657
+   },
+   "vacuum_first_s": 68.12238941574469,
+   "vacuum_first": {
+    "wal_bytes": 4590133072,
+    "records": 1365923,
+    "fpi": 682998,
+    "fpi_bytes": 5266026308,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 3,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 1156420,
+     "record_bytes": 77182544,
+     "fpi_stored_bytes": 4493850465,
+     "combined_bytes": 4571033009
+    },
+    "byrel": [
+     {
+      "rel": "pg_toast_778526",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_09_01",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 576946,
+      "fpi_stored_bytes": 4484864099,
+      "blocks": 576946
+     },
+     {
+      "rel": "pg_toast_778549",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_10_01",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 1153,
+      "fpi_stored_bytes": 8903555,
+      "blocks": 1153
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/LOCK",
+      "images": 5,
+      "fpi_stored_bytes": 15849,
+      "blocks": 5
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 8,
+      "fpi_stored_bytes": 14730,
+      "blocks": 8
+     },
+     {
+      "rel": "pg_toast_778526",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_09_01",
+      "fork": 1,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 4,
+      "fpi_stored_bytes": 9767,
+      "blocks": 4
+     },
+     {
+      "rel": "pg_class",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/INPLACE",
+      "images": 6,
+      "fpi_stored_bytes": 7379,
+      "blocks": 5
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/INSERT",
+      "images": 3,
+      "fpi_stored_bytes": 6219,
+      "blocks": 3
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/HOT_UPDATE",
+      "images": 3,
+      "fpi_stored_bytes": 5145,
+      "blocks": 3
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/UPDATE",
+      "images": 3,
+      "fpi_stored_bytes": 5009,
+      "blocks": 3
+     },
+     {
+      "rel": "mq98_bursts_streams",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 4,
+      "fpi_stored_bytes": 4418,
+      "blocks": 4
+     },
+     {
+      "rel": "pg_toast_2619",
+      "kind": "t",
+      "toast_of": "pg_statistic",
+      "fork": 0,
+      "record": "Heap/INSERT",
+      "images": 1,
+      "fpi_stored_bytes": 3661,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_depend",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 3,
+      "fpi_stored_bytes": 3432,
+      "blocks": 3
+     },
+     {
+      "rel": "pg_toast_778549",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_10_01",
+      "fork": 1,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 3,
+      "fpi_stored_bytes": 1894,
+      "blocks": 3
+     },
+     {
+      "rel": "pg_statistic_relid_att_inh_index",
+      "kind": "i",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Btree/INSERT_LEAF",
+      "images": 2,
+      "fpi_stored_bytes": 1704,
+      "blocks": 2
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 1498,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_toast_778526",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_09_01",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 20,
+      "fpi_stored_bytes": 701,
+      "blocks": 18
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 1,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 3,
+      "fpi_stored_bytes": 327,
+      "blocks": 3
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 1,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 3,
+      "fpi_stored_bytes": 307,
+      "blocks": 3
+     },
+     {
+      "rel": "pg_toast_2619_index",
+      "kind": "i",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Btree/INSERT_LEAF",
+      "images": 1,
+      "fpi_stored_bytes": 299,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 1,
+      "record": "XLOG/FPI_FOR_HINT",
+      "images": 1,
+      "fpi_stored_bytes": 138,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 1,
+      "record": "XLOG/FPI",
+      "images": 1,
+      "fpi_stored_bytes": 108,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 53,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_statistic",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap/INSERT",
+      "images": 1,
+      "fpi_stored_bytes": 47,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "XLOG/FPI",
+      "images": 1,
+      "fpi_stored_bytes": 46,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 46,
+      "blocks": 1
+     },
+     {
+      "rel": "pg_toast_778549",
+      "kind": "t",
+      "toast_of": "mq98_bursts_2026_10_01",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 34,
+      "blocks": 1
+     }
+    ]
+   },
+   "after_vacuum_first": {
+    "heap_pages": 7458,
+    "all_visible": 7458,
+    "all_frozen": 1659
+   },
+   "vacuum_freeze_s": 0.13573141675442457,
+   "vacuum_freeze": {
+    "wal_bytes": 11924424,
+    "records": 3,
+    "fpi": 0,
+    "fpi_bytes": 0,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 5822,
+     "record_bytes": 394294,
+     "fpi_stored_bytes": 11474719,
+     "combined_bytes": 11869013
+    },
+    "byrel": [
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 5786,
+      "fpi_stored_bytes": 11446049,
+      "blocks": 5786
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 13,
+      "fpi_stored_bytes": 27537,
+      "blocks": 13
+     },
+     {
+      "rel": "pg_class",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 0,
+      "record": "Heap/INPLACE",
+      "images": 1,
+      "fpi_stored_bytes": 1035,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_09_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 52,
+      "blocks": 1
+     },
+     {
+      "rel": "mq98_bursts_2026_10_01",
+      "kind": "r",
+      "toast_of": "",
+      "fork": 2,
+      "record": "Heap2/PRUNE_VACUUM_SCAN",
+      "images": 1,
+      "fpi_stored_bytes": 46,
+      "blocks": 1
+     }
+    ]
+   },
+   "after_vacuum_freeze": {
+    "heap_pages": 7458,
+    "all_visible": 7458,
+    "all_frozen": 7458
+   },
+   "total": {
+    "wal_bytes": 11113802064,
+    "records": 7715664,
+    "fpi": 709434,
+    "fpi_bytes": 5347309459,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 40,
+    "checkpoints_script": 38
+   },
+   "table_bytes": 5704187904,
+   "readings": 783000000
+  }
+ ],
+ "settings_before": {
+  "autovacuum": "on (default)",
+  "autovacuum_naptime": "60s (default)",
+  "checkpoint_timeout": "900s (command line)",
+  "data_checksums": "on (default)",
+  "full_page_writes": "on (default)",
+  "max_wal_size": "4096MB (command line)",
+  "pg_tde.wal_encrypt": "on (configuration file)",
+  "vacuum_freeze_min_age": "50000000 (default)",
+  "wal_compression": "zstd (command line)",
+  "wal_keep_size": "8192MB (configuration file)"
+ }
+}

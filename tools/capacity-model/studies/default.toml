@@ -1,0 +1,17 @@
+# Reference study with 200 Android devices, no iOS devices, and 30 days of collection together. Six motion sensors
+# collect 50 Hz in back-to-back 30-second bursts during an eight-hour screen-on window. Light collects on change.
+# All seven record families are enabled. The study has a 1 TB data disk and two 4 TB backup locations.
+# It uses weekly receive partitions, microsecond offsets, an insert-vacuum scale of 0.02 for heap and TOAST, and
+# per-partition pg_dump into restic (A + B). The planning calendar starts Sunday 2027-01-03 00:00 UTC by default.
+# studies/default-pgbackrest.toml gives the comparison with pgBackRest.
+[study]
+android_devices = 200
+ios_devices = 0
+collection_days = 30.0
+screen_on_only = true
+screen_on_hours = 8.0
+
+[host]
+data_disk_gb = 1000.0
+backup_disk_gb = 4000.0
+

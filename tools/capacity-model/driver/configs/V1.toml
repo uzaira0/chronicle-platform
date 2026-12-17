@@ -1,0 +1,7 @@
+# validation: the default study's settings (all seven sensors at 50 Hz, all event tables, pgBackRest), scaled down
+[study]
+android_devices = 4
+collection_days = 2.0
+screen_on_hours = 1.0
+[run]
+clients = 2

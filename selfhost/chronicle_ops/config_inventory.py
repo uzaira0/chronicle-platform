@@ -16,10 +16,15 @@ COMPOSE_SUPPLIED = frozenset({'CHRONICLE_HOST_UID', 'CHRONICLE_HOST_GID', 'CHRON
 def undocumented_runtime_settings(root, documented):
     root = Path(root)
     # The shell/runtime owns these process conventions, rather than deployment settings.
-    # The backup sidecar passes its recovery status to backup-prune-hook.sh.
+    # The backup sidecar passes recovery status and retention timing to backup-prune-hook.sh.
     # ./chronicle marks its once-per-command settings-file check for the launcher an update re-executes.
-    supplied = {'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'CHRONICLE_BACKUPS_RECOVERABLE',
-                'CHRONICLE_FRONT_DOOR_ENV_CHECKED'}
+    # The restore launcher supplies the journaled cluster ID to the one-shot restore container.
+    # Rotation pins a checked container across the credential handoff.
+    # The PostgreSQL image sets PGDATA for the storage entrypoint.
+    # Confirm a separate project only on the setup command. Never persist approval in .env.
+    supplied = {'CHRONICLE_SEPARATE_PROJECT', 'PGDATA', 'CHRONICLE_OPS_POSTGRES_CONTAINER', 'CHRONICLE_RESTORE_TARGET', 'PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'TERM', 'NO_COLOR',
+                'CHRONICLE_RESTORE_MAJOR_TARGET', 'CHRONICLE_BACKUPS_RECOVERABLE', 'CHRONICLE_PRUNE_TIME', 'CHRONICLE_PRUNE_ELAPSED',
+                'CHRONICLE_FRONT_DOOR_ENV_CHECKED', 'CHRONICLE_UPDATE_STATE'}
     for path in [root / 'docker-compose.yml', *root.glob('overlays/*.yml')]:
         supplied.update(re.findall(r'^\s{6}([A-Z][A-Z0-9_]*):', path.read_text(), re.MULTILINE))
     shell_readers, python_readers, exported_values, python_assigned = set(), set(), set(), set()

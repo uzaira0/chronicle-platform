@@ -1,0 +1,25 @@
+{
+    "usage_v17": {
+        "index_bytes": 18661376,
+        "table_bytes": 16621568,
+        "toast_bytes": 8192,
+        "total_bytes": 35282944,
+        "bytes_per_event": 597.00
+    },
+    "v17_wal_bytes": 55966200,
+    "inline_wal_bytes": 42903328,
+    "client_record_ids": {
+        "index_bytes": 9330688,
+        "table_bytes": 5545984,
+        "toast_bytes": 8192,
+        "total_bytes": 14876672,
+        "bytes_per_event": 251.72
+    },
+    "android_usage_events": {
+        "index_bytes": 4112384,
+        "table_bytes": 12656640,
+        "toast_bytes": 8192,
+        "total_bytes": 16769024,
+        "bytes_per_event": 283.74
+    }
+}

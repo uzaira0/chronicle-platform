@@ -1,0 +1,14 @@
+{
+  "usage_v17": {
+    "table_bytes": 27344896,
+    "index_bytes": 21692416,
+    "total_bytes": 49037312,
+    "bytes_per_event": 490.36
+  },
+  "android_usage_events": {
+    "table_bytes": 20529152,
+    "index_bytes": 4079616,
+    "total_bytes": 24608768,
+    "bytes_per_event": 246.08
+  }
+}

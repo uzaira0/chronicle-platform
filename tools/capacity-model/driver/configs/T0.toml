@@ -1,0 +1,26 @@
+# smoke test of the run driver (not used for fitting or validation)
+[study]
+android_devices = 3
+collection_days = 1.0
+screen_on_hours = 0.2
+
+[[sensors]]
+name = "accelerometer"
+hz = 5.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_acc"
+
+[[sensors]]
+name = "rotation_vector"
+values = 5
+hz = 5.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_gyro"
+
+[backup]
+engine = "pgdump_full"
+
+[run]
+clients = 1

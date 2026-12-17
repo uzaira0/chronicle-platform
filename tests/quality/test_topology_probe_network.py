@@ -64,7 +64,7 @@ class TopologyProbeNetworkTests(unittest.TestCase):
         text = TOPOLOGY.read_text()
         choose = text.index('probe_subnet=$(python3 network-subnet.py select ')
         create = text.index('docker network create --internal --subnet "$probe_subnet"')
-        start = text.index('docker compose up -d --wait')
+        start = text.index('./chronicle up --no-reconcile')
         self.assertLess(choose, create)
         self.assertLess(create, start)
         command = text[create:text.index('>/dev/null', create)]

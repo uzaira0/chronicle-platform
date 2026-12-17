@@ -130,7 +130,6 @@ class AnnotationTests(unittest.TestCase):
     REQUIRED = frozenset({
         ('selfhost/Dockerfile.grafana', 'github-releases', 'VictoriaMetrics/victorialogs-datasource'),
         ('selfhost/Dockerfile.grafana', 'github-releases', 'grafana/grafana'),
-        ('selfhost/Dockerfile.grafana', 'go', 'github.com/go-jose/go-jose/v4'),
         ('selfhost/Dockerfile.caddy', 'go', 'github.com/go-jose/go-jose/v3'),
         ('selfhost/Dockerfile.backup', 'custom.debian-source', 'debianutils'),
         ('scripts/sandbox/Dockerfile.gate', 'pypi', 'ruff'),

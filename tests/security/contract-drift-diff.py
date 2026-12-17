@@ -14,6 +14,7 @@ Exit 1 on any drift. Called from tests/security/domain-contract-guardrails.sh.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -48,6 +49,7 @@ TUPLES = {
     "androidUploadIssueCodes": "ANDROID_UPLOAD_ISSUE_CODES",
     "participantFormKinds": "PARTICIPANT_FORM_KINDS",
     "uploadTypes": "UPLOAD_TYPES",
+    "sourceDeviceTypes": "SOURCE_DEVICE_TYPES",
     "androidSensorTypes": "ANDROID_SENSOR_TYPES",
 }
 
@@ -101,6 +103,12 @@ def check_upload_diagnostics(root, spec):
     for migration in sorted(migrations.glob("V*__*.sql"), key=lambda path: int(path.name.split("__")[0][1:])):
         for column, values in re.findall(r"CHECK\s*\(\s*(?:\(\s*)*(module_family|issue_code)\s+IN\s*\((.*?)\)\s*\)", migration.read_text(), re.DOTALL | re.IGNORECASE):
             sql[column] = set(re.findall(r"'([^']+)'", values))
+    # The fresh schema imports the original lists in order and assigns coverage gaps code 30.
+    # Published migration CHECK lists must not acquire this new code.
+    storage = migrations.parent / "storage"
+    catalog = (storage / "V9_0__client_record_ids.sql").read_text()
+    additions = (storage / "V9_6__ios_diagnostics.sql").read_text()
+    coverage = set(re.findall(r"\('V17DiagnosticIssue',\s*30,\s*'([^']+)'\)", additions))
     for field, constant, column, enum in (
         ("moduleFamily", "MODULE_FAMILIES", "module_family", "LocalUploadModuleFamily"),
         ("issueCode", "ISSUE_CODES", "issue_code", "LocalOperationalIssue"),
@@ -125,8 +133,14 @@ def check_upload_diagnostics(root, spec):
             mobile.update(re.findall(r"\b[A-Z][A-Z_]+\b", local.group(1)))
         model_values = (re.findall(r"\b([A-Z][A-Z_]+)(?:\(\"[a-z_]+\"\))?,", kotlin.group(1)) if field == "issueCode"
                         else re.findall(r'"([^"]+)"', kotlin.group(1)))
-        consumers = {"model": set(model_values), "SQL": sql[column], "Android": mobile}
+        label = "V17DiagnosticIssue" if field == "issueCode" else "V17DiagnosticModule"
+        codes = re.search(rf"\('{label}',\s*ARRAY\[(.*?)\]\)", catalog, re.DOTALL)
+        if not codes:
+            raise ValueError(f"missing storage diagnostic catalog: {field}")
+        fresh = set(re.findall(r"'([^']+)'", codes.group(1)))
+        consumers = {"model": set(model_values), "SQL": sql[column], "Android": mobile, "PG19": fresh}
         if field == "issueCode":
+            fresh.update(coverage)
             if properties[field].get("type") != "string" or "enum" in properties[field] or generated.group(1) != "string":
                 failures.append("upload diagnostics issueCode must accept unknown bounded strings")
             consumers["web"] = set(ts_tuple((root / "chronicle-web/src/modern/generated/chronicle-contracts.ts").read_text(),
@@ -136,6 +150,8 @@ def check_upload_diagnostics(root, spec):
         for consumer, values in consumers.items():
             # The phone's catalog is what it can send, so it compares against the codes the server does not assign.
             expected = canonical - server_assigned if consumer == "Android" and field == "issueCode" else canonical
+            if consumer == "SQL" and field == "issueCode":
+                expected = canonical - {"USAGE_HISTORY_EXPIRED"}
             if values != expected:
                 failures.append(f"upload diagnostics {consumer} {field}: missing {sorted(expected - values)}, extra {sorted(values - expected)}")
 
@@ -177,6 +193,10 @@ def check_openapi(linkml, spec, source_ids):
                 f"OpenAPI {schema} drift: missing {sorted(set(canon) - set(got))}, extra {sorted(set(got) - set(canon))}"
             )
 
+    device_type = spec.get("StudyDeviceInstance", {}).get("properties", {}).get("deviceType", {})
+    if device_type.get("type") != "string" or device_type.get("enum") != linkml["sourceDeviceTypes"]:
+        failures.append("OpenAPI StudyDeviceInstance.deviceType must match SourceDeviceType")
+
     check_upload_diagnostics(ROOT, spec)
 
     # OpenAPI AndroidSensorSetting must carry the Kotlin model's fields (named units, so
@@ -198,15 +218,23 @@ def check_openapi(linkml, spec, source_ids):
 
 
 
+def android_kotlin_files():
+    for directory, children, files in os.walk(ANDROID):
+        root = Path(directory)
+        children[:] = [d for d in children if d != "build" and not (root == ANDROID and d == ".work")]
+        for name in files:
+            if name.endswith(".kt"):
+                yield root / name
+
+
 def check_android(source_ids):
     # 4 -- Android must not redefine a canonical enum.
     canonical = ("AndroidCollectionSource", "IosCollectionSource", "CollectionSource", "CollectionPlatform",
                  "AndroidFlavour", "CollectionSourceOption", "StudyFeature",
                  "CollectionPrivacyClass", "ConsentTrigger", "StudyLifecycleStatus",
                  "ApiKeyScope", "ParticipantFormKind", "UploadType")
-    for kt in ANDROID.rglob("*.kt"):
-        if "/build/" in str(kt):
-            continue
+    sources = list(android_kotlin_files())
+    for kt in sources:
         text = kt.read_text(errors="ignore")
         for sym in canonical:
             if re.search(rf"\benum class {sym}\b", text):
@@ -221,9 +249,9 @@ def check_android(source_ids):
     if uncovered:
         failures.append(f"ast-grep raw-source-id rule does not cover: {', '.join(uncovered)}")
     literal = re.compile('"(' + "|".join(re.escape(i) for i in all_ids) + ')"')
-    for kt in ANDROID.rglob("*.kt"):
+    for kt in sources:
         parts = str(kt)
-        if "/build/" in parts or "/test/" in parts or "/androidTest" in parts:
+        if "/test/" in parts or "/androidTest" in parts:
             continue
         if "/collection/" not in parts:
             continue
@@ -245,9 +273,14 @@ def check_android(source_ids):
 
 
 def edge_routes():
-    """Exact paths the selfhost Caddy edge answers itself (`handle /path {`), outside the backend API."""
-    return {match for caddyfile in (ROOT / "selfhost").glob("Caddyfile*")
-            for match in re.findall(r"^\s*handle (/[^\s*{]+) \{", caddyfile.read_text(), re.MULTILINE)}
+    """Exact edge handlers and file routes activated by the signed bundle builder."""
+    routes = {match for caddyfile in (ROOT / "selfhost").glob("Caddyfile*")
+              for match in re.findall(r"^\s*handle (/[^\s*{]+) \{", caddyfile.read_text(), re.MULTILINE)}
+    snippets = (ROOT / "selfhost/caddy/snippets.caddy").read_text()
+    builder = (ROOT / "scripts/build-selfhost-release.py").read_text()
+    placeholders = set(re.findall(r"^\s*respond (/[^\s*{]+) 404$", snippets, re.MULTILINE))
+    enabled = set(re.findall(r"^\s*file_server (/[^\s*{]+) \{", builder, re.MULTILINE))
+    return routes | (placeholders & enabled)
 
 
 def check_numeric_units(schemas):
@@ -256,6 +289,9 @@ def check_numeric_units(schemas):
         for name, field in schema.get("properties", {}).items():
             values = field.get("additionalProperties")
             numeric = field.get("type") in {"integer", "number"} or isinstance(values, dict) and values.get("type") in {"integer", "number"}
+            # The WAL timeline is an identifier paired with the PostgreSQL system ID.
+            if (model, name) == ("UploadReleaseSpan", "acceptTimeline"):
+                continue
             measurement = re.search(r"time|duration|usage|size|rate|interval|timeout", name, re.IGNORECASE)
             named_unit = re.search(r"Seconds|Millis(?:econds)?|Minutes|Hours|Days|Bytes|Pixels|Dpi|Hz|Count|Revision|Version$", name)
             described_unit = re.search(r"\b(seconds?|milliseconds?|minutes?|hours?|days?|bytes?|hertz|hz|pixels?|count)\b", field.get("description", ""), re.IGNORECASE)

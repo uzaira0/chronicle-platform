@@ -31,7 +31,7 @@ source "$root/scripts/release-image-lib.sh"
 release_verify_key=${CHRONICLE_RELEASE_VERIFY_KEY:-$root/selfhost/release-signing.pub}
 slh_verify_key=${CHRONICLE_RELEASE_SLH_VERIFY_KEY:-$root/selfhost/release-signing-slh-dsa.pub}
 
-# The published releases at or above the upgrade floor that selfhost/published-migrations.json has
+# The published releases at or above the publication floor that selfhost/published-migrations.json has
 # no entry for, one tag per line. $1: `gh api --paginate --slurp repos/<repository>/releases`.
 unrecorded_publications() {
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/selfhost" python3 -c '
@@ -152,7 +152,7 @@ if [[ "$dry_run" == --promote ]]; then
   promoted_manifest="$root/build/releases/chronicle-selfhost-${release#v}.promoted-manifest.json"
   gh release download "$release" --repo "$public_repo" --dir "$candidate_dir" \
     --pattern "$name" --pattern "$name.sha256" --pattern "$name.sha256.sig" --pattern "$name.sha256.slh-dsa"
-  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$slh_verify_key" "$public_remote" "$release" "$promoted_manifest" <<'PY_PROMOTE'
+  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$slh_verify_key" "$public_remote" "$release" "$promoted_manifest" "$is_draft" <<'PY_PROMOTE'
 from pathlib import Path
 import json
 import os
@@ -160,7 +160,7 @@ import runpy
 import sys
 import tarfile
 root, archive, result, verify_key, slh_key = map(Path, sys.argv[1:6])
-public_remote, release, kept = sys.argv[6:]
+public_remote, release, kept, is_draft = sys.argv[6:]
 builder = runpy.run_path(str(root / 'scripts/build-selfhost-release.py'))
 checksum = Path(str(archive) + '.sha256')
 builder['verify_release_signature'](checksum, Path(str(checksum) + '.sig'), verify_key, Path(str(checksum) + '.slh-dsa'), slh_key)
@@ -172,6 +172,8 @@ with tarfile.open(archive, 'r:gz') as source:
     manifest = builder['archive_manifest'](source)
 if manifest['release_version'] != release.removeprefix('v'):
     builder['fail']('candidate release version does not match the promotion tag')
+if is_draft == 'true' and manifest[builder['UPGRADE_FLOOR_KEY']] != manifest['release_version']:
+    builder['fail']('fresh-only release must set upgrade_from_minimum to its own version')
 builder['require_public_release_tag'](public_remote, release, manifest.get('public_revision', ''))
 Path(kept).parent.mkdir(parents=True, exist_ok=True)
 Path(kept).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
@@ -468,6 +470,7 @@ if (any(len(p) > 1 and p.startswith("0") for p in core.split("."))
     sys.exit("error: release must use semantic versioning without numeric leading zeroes")
 builder = runpy.run_path(sys.argv[2])
 builder["require_changelog"](Path(sys.argv[2]).resolve().parents[1] / "CHANGELOG.md", version)
+builder["verify_android_apk"](builder["DEFAULT_ANDROID_APK"])
 PY
 fi
 # What the public repository holds now, before anything is verified, downloaded, built or pushed.
@@ -492,7 +495,7 @@ stamp 'dependency age gate'
 capture dependency_base git -C "$root" describe --tags --abbrev=0 --match 'published-*' "$revision^"
 run python3 "$root/scripts/check-dependency-age.py" --root "$root" --base "${CHRONICLE_DEPENDENCY_BASE:-$dependency_base}" \
   --report "$root/build/releases/dependency-age-${release#v}.txt"
-stamp 'Android upload and export replay'
+stamp 'fresh PG19 receipt and export replay'
 (
   if [[ ${CHRONICLE_RELEASE_SLH_PASSPHRASE_FD:-} =~ ^[0-9]+$ ]]; then
     exec {CHRONICLE_RELEASE_SLH_PASSPHRASE_FD}<&-
@@ -500,7 +503,7 @@ stamp 'Android upload and export replay'
   unset CHRONICLE_RELEASE_SLH_PASSPHRASE_FD CHRONICLE_RELEASE_SIGNING_KEY CHRONICLE_RELEASE_SLH_SIGNING_KEY \
     CHRONICLE_IMAGE_SIGNING_KEY COSIGN_PASSWORD
   run bun install --cwd "$root/chronicle-web" --frozen-lockfile --ignore-scripts
-  run bash "$root/scripts/local-ci.sh" android-replay
+  run bash "$root/scripts/local-ci.sh" fresh-pg19
 )
 # Fetch the vulnerability DBs first so a slow or failed download shows up before any build.
 stamp 'trivy db download'
@@ -705,7 +708,12 @@ from pathlib import Path
 import sys
 release, destination, fingerprint, signer = sys.argv[1:]
 v = release.removeprefix("v")
-Path(destination).write_text(f"""## New installation
+Path(destination).write_text(f"""## Fresh installation only
+
+Use an isolated project with an empty database and a new keyring. Keep the existing
+server, volumes, keys and backups intact. Do not run `./chronicle update` or restore a
+previous installation into this PostgreSQL 19 release. The signed manifest sets
+`upgrade_from_minimum` to this release itself. See `selfhost/docs/UPGRADE-ROLLBACK.md`.
 
 Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256`, `.sha256.sig` and `.sha256.slh-dsa` sidecars.
 The public key ships in the bundle. Extract only the key and show its fingerprint:
@@ -758,23 +766,6 @@ cosign verify-attestation --key selfhost/image-signing.pub --insecure-ignore-tlo
 ```
 
 The signatures are not in a public transparency log; the pinned key is the trust anchor.
-
-To discard an existing installation and its data, first follow `selfhost/docs/UNINSTALL-DATA-DELETION.md`,
-section "Remove the application and all installation storage".
-
-## Updating an existing installation
-
-From the current installation'"'"'s `selfhost/` directory:
-
-```bash
-./chronicle update --check
-./chronicle update
-```
-
-Post-reset installations upgrade in place and keep their data. The signed manifest declares
-`upgrade_from_minimum`. Installs below that floor require a fresh installation with fresh
-volumes. Pre-reset backups cannot migrate into this baseline. See `selfhost/docs/UPGRADE-ROLLBACK.md`.
-A failed update automatically restores its safety dump and previous release.
 
 ## What changed
 

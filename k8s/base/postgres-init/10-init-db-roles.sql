@@ -109,6 +109,9 @@ BEGIN
     IF to_regclass('public.chronicle_participant_token_key') IS NOT NULL THEN
         REVOKE ALL ON public.chronicle_participant_token_key FROM PUBLIC, chronicle_app, chronicle_admin;
     END IF;
+    IF to_regclass('public.participant_token_keys') IS NOT NULL THEN
+        REVOKE ALL ON public.participant_token_keys FROM PUBLIC, chronicle_app, chronicle_admin;
+    END IF;
     FOREACH audit_table IN ARRAY ARRAY[
         'audit_logs',
         'audit',

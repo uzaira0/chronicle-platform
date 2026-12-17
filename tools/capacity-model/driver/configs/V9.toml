@@ -1,0 +1,10 @@
+# validation: full-page images in steady state: the default sensors and event tables, 8 devices x 1 day, 2 h/day, a CHECKPOINT every 50 uploads, wal_compression lz4
+[study]
+android_devices = 8
+collection_days = 1.0
+screen_on_hours = 2.0
+[postgres]
+wal_compression = "lz4"
+[run]
+clients = 1
+forced_checkpoint_every = 50

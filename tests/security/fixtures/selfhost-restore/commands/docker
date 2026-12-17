@@ -11,6 +11,97 @@ done
 
 log="${SELFHOST_RESTORE_ORCHESTRATION_LOG:?}"
 stopped="${SELFHOST_RESTORE_ORCHESTRATION_STOPPED:?}"
+postgres=1111111111111111111111111111111111111111111111111111111111111111
+state=running
+health=healthy
+if [[ -f "$stopped.pg" ]]; then
+  postgres=2222222222222222222222222222222222222222222222222222222222222222
+  state="$(cat "$stopped.pg")"
+fi
+if [[ -f "$stopped.health" ]]; then health="$(cat "$stopped.health")"; fi
+case "$1" in
+  ps) exit 0 ;; # No anonymous volumes or interrupted recreations in this project.
+  image)
+    [[ "$2" == inspect ]] || exit 107
+    echo '{"id":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","entrypoint":["/entrypoint"],"labels":{"org.opencontainers.image.revision":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","io.chronicle.source.inputs-tree":"ffffffffffffffffffffffffffffffffffffffff"}}'
+    exit ;;
+  volume)
+    [[ "$*" == 'volume ls -q' ]] || exit 113
+    if [[ "$state" != absent ]]; then printf '%s\n' fixture_postgres_data fixture_keyring; fi
+    exit 0 ;;
+  run)
+    [[ "$state" != absent ]] || exit 114
+    case "$*" in
+      *src=fixture_keyring,dst=/data/db,readonly,volume-nocopy*'openssl dgst -sha256'*)
+        echo keyring-digest >>"$log"
+        printf '%s /data/db/chronicle-keyring.per\n' "${SELFHOST_RESTORE_KEYRING_DIGEST:?}"
+        ;;
+      *src=fixture_keyring,dst=/data/db,readonly,volume-nocopy*)
+        [[ -e "$stopped.fresh" && ! -e "$stopped.initialized" ]] || exit 115
+        echo keyring-empty >>"$log"
+        echo empty ;;
+      *src=fixture_postgres_data,dst=/data/db,readonly,volume-nocopy*pg_controldata*)
+        if [[ -e "$stopped.fresh" && "$state" == created ]]; then
+          echo empty
+        else
+          if [[ "$*" == *'.chronicle-init'* ]]; then
+            [[ -e "$stopped.fresh" ]] || exit 116
+            printf '%.12s 123\n' "$postgres"
+          fi
+          echo 'Database system identifier: 123'
+        fi ;;
+      *) exit 117 ;;
+    esac
+    exit ;;
+  inspect)
+    if [[ "$*" == *Mounts* ]]; then
+      echo '[{"Destination":"/data/db","Name":"fixture_postgres_data","Type":"volume"},{"Destination":"/var/lib/postgresql/tde-keyring","Name":"fixture_keyring","Type":"volume"}]'
+    elif [[ "$*" == *pgdata* ]]; then
+      [[ "$4" == "$postgres" ]] || exit 109
+      printf '{"pgdata":"PGDATA=/data/db","status":"%s","hostname":"%.12s","image_id":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","entrypoint":["/entrypoint"],"image":"fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":["postgres"],"labels":{"com.docker.compose.project":"chronicle-selfhost-restore-fixture","com.docker.compose.service":"postgres","com.docker.compose.config-hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","com.docker.compose.project.working_dir":"%s"}}\n' "$state" "$postgres" "$PWD"
+      echo "prepared:$postgres" >>"$log"
+    elif [[ "$*" == *State.Status* ]]; then
+      [[ "$4" == "$postgres" ]] || exit 109
+      if [[ "$state" == created ]]; then
+        echo created
+      else
+        echo "running $health"
+        echo "health:$health:$postgres" >>"$log"
+        if [[ "$health" == starting ]]; then
+          echo "${SELFHOST_RESTORE_FINAL_HEALTH:-healthy}" >"$stopped.health"
+        fi
+      fi
+    else
+      echo "$health"
+    fi
+    exit ;;
+  start)
+    [[ "$2" == "$postgres" && "$state" == created ]] || exit 110
+    echo running >"$stopped.pg"
+    echo starting >"$stopped.health"
+    echo "started:$postgres" >>"$log"
+    exit ;;
+  exec)
+    [[ "$state" == running && "$health" == healthy && "$3" == "$postgres" ]] || exit 111
+    query="$(cat)"
+    if [[ "$query" == 'DO $catalog_gate$'* ]]; then
+      echo catalog-gate >>"$log"
+      exit
+    fi
+    if [[ "$query" == *'pg_tde_key_info()'* ]]; then
+      echo keyring-provider >>"$log"
+      echo '123|chronicle_keyring'
+      exit
+    fi
+    [[ "$query" == *'pg_control_system()'* ]] || exit 118
+    echo identity >>"$log"
+    if [[ "$SELFHOST_RESTORE_RECREATED_ID" != 123 ]] && grep -q '^up:.* postgres$' "$log"; then
+      echo "$SELFHOST_RESTORE_RECREATED_ID"
+    else
+      echo 123
+    fi
+    exit ;;
+esac
 [[ "${1:-}" == compose ]] || exit 92
 shift
 if [[ "${1:-}" == -p ]]; then
@@ -30,6 +121,13 @@ case "${1:-}" in
     printf '[]\n'
     ;;
   config)
+    if [[ "$*" == 'config --format json' ]]; then
+      echo '{"name":"chronicle-selfhost-restore-fixture","volumes":{"pg":{"name":"fixture_postgres_data"},"keys":{"name":"fixture_keyring"}},"services":{"config-guard":{"environment":{"RELEASE_VERSION":"development"}},"postgres":{"image":"fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","volumes":[{"target":"/data/db","type":"volume","source":"pg"},{"target":"/var/lib/postgresql/tde-keyring","type":"volume","source":"keys"}]},"db-init":{"environment":{"ENABLE_ENCRYPTION":"true"},"volumes":[{"target":"/var/lib/postgresql/tde-keyring","type":"volume","source":"keys"}]}}}'
+      exit
+    elif [[ "$*" == 'config --hash postgres' ]]; then
+      echo 'postgres bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+      exit
+    fi
     [[ "${2:-}" == --services ]] || exit 94
     printf '%s\n' postgres backend web db-init migrate db-backup
     [[ "${SELFHOST_RESTORE_INCLUDE_CA_EXPORT:-0}" != 1 || "$profile" == restore ]] || printf '%s\n' ca-export
@@ -37,19 +135,40 @@ case "${1:-}" in
     ;;
   stop)
     shift
+    if [[ -e "$stopped.fresh" && ! -f .chronicle-database/restore-required ]]; then exit 122; fi
     printf 'stop:%s\n' "$*" >>"$log"
     : >"$stopped"
     exit "${SELFHOST_RESTORE_ORCHESTRATION_STOP_EXIT:-0}"
     ;;
+  create)
+    [[ "$*" == 'create --no-recreate postgres' && "$state" == absent && -e "$stopped" ]] || exit 119
+    echo created >"$stopped.pg"
+    echo created >>"$log"
+    ;;
   ps)
+    if [[ "$state" == absent && "$*" == *'-q postgres' ]]; then exit 0; fi
+    if [[ "$*" == 'ps --all -q postgres' ]]; then echo "$postgres"; exit; fi
+    if [[ "$*" == 'ps -q postgres' ]]; then
+      if [[ "$SELFHOST_RESTORE_POSTGRES_STOPPED" == 1 && -e "$stopped" ]]; then exit 0; fi
+      if [[ "$state" == created ]]; then exit 0; fi
+      echo "$postgres"
+      exit
+    fi
     [[ "$profile" == restore ]] || exit 102
-    [[ "$*" == 'ps --status running --services' ]] || exit 95
-    printf '%s\n' postgres
+    [[ "$*" == 'ps --status running --services' || "$*" == 'ps --all --status running --services' ]] || exit 95
+    if [[ "$state" == running ]]; then printf '%s\n' postgres; fi
     if [[ ! -e "$stopped" ]]; then
       printf '%s\n' backend web db-backup
     fi
     ;;
   run)
+    if [[ "$*" == 'run --rm --no-deps config-guard' ]]; then exit 0; fi
+    if [[ "$*" == 'run --rm --no-deps -e CHRONICLE_RESTORE_TARGET=123 db-init' ]]; then
+      [[ -e "$stopped" && "$state" == running && "$health" == healthy ]] || exit 120
+      : >"$stopped.initialized"
+      echo db-init >>"$log"
+      exit
+    fi
     if [[ "$profile" == restore ]]; then
       printf 'run:%s\n' "$*" >>"$log"
       [[ -e "$stopped" ]] || {
@@ -57,6 +176,8 @@ case "${1:-}" in
         exit 96
       }
       [[ " $* " == *' -e CHRONICLE_RESTORE_ORCHESTRATED=true '* ]] || exit 97
+      [[ " $* " == *' --no-deps '* ]] || exit 108
+      [[ " $* " == *' -e CHRONICLE_RESTORE_TARGET=123 '* ]] || exit 106
       [[ " $* " == *' -e RESTORE_FILE=/backups/'* ]] || exit 98
       if [[ "${SELFHOST_RESTORE_ORCHESTRATION_MUTATES:-1}" == 1 ]]; then
         : >"${SELFHOST_RESTORE_ORCHESTRATION_MUTATION_MARKER:?}"
@@ -69,9 +190,20 @@ case "${1:-}" in
   up)
     [[ -z "$profile" ]] || exit 104
     printf 'up:%s\n' "$*" >>"$log"
+    # Each dependent group gets the remaining part of the shared 17-second deadline.
+    if [[ "${2:-}" == -d ]]; then
+      [[ "$3" == --wait && "$4" == --wait-timeout && "$5" =~ ^([1-9]|1[0-7])$ ]] || exit 121
+      shift 5
+    fi
     case "$*" in
-      'up -d --wait --wait-timeout 17 --remove-orphans --force-recreate --renew-anon-volumes postgres backend web db-init migrate db-backup') ;;
-      'up -d --wait --wait-timeout 17 --no-deps backend web db-backup')
+      'up --no-start --remove-orphans --force-recreate --renew-anon-volumes postgres')
+        echo created >"$stopped.pg" ;;
+      'up --no-deps --force-recreate --renew-anon-volumes --exit-code-from db-init db-init'|\
+      'up --no-deps --force-recreate --renew-anon-volumes --exit-code-from migrate migrate'|\
+      '--no-deps --force-recreate --renew-anon-volumes backend web'|\
+      '--no-deps --force-recreate --renew-anon-volumes db-backup'|\
+      '--no-deps backend web') [[ "$state" == running && "$health" == healthy ]] || exit 112 ;;
+      '--no-deps db-backup')
         /bin/rm -f -- "$stopped"
         ;;
       *) exit 99 ;;

@@ -1,0 +1,21 @@
+# calibration: session scaling (USL), 25 Hz x 30 s bursts (750 readings), two sensors, 1 session(s)
+[study]
+android_devices = 16
+collection_days = 1.0
+screen_on_hours = 1.0
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 25.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_gyro"
+[backup]
+engine = "pgbackrest"
+[run]
+clients = 1

@@ -1,14 +1,410 @@
 # Backup & Restore
 
-The database files are encrypted at rest, but the backups are **not** — `pg_dump` reads
-through the running server, so its output is ordinary compressed SQL with no encryption in
-it. Any dump restores through `./chronicle restore` onto fresh volumes with a new keyring
-([recover onto a fresh host](#recover-onto-a-fresh-host)).
+PostgreSQL 19 uses encrypted restic sets. On a new installation run
+`./chronicle passwords setup` before the first start. Save both passwords
+separately and protect the repository. Each password can open the backup.
 
-That is deliberate. It means **the encryption key can never lock you out of your data** —
-the dumps are a complete copy that needs no key. It also means the dumps are as sensitive
-as the database itself: `${CHRONICLE_STATE_DIR:-.}/backups` is `0700` and owned by the deploying account, and you
-should treat anywhere you copy it the same way.
+The SQL dump instructions below apply to older V17 installations.
+**The dumps contain unencrypted study data.** PostgreSQL decrypts data for
+`pg_dump` before compression. Protect `${CHRONICLE_STATE_DIR:-.}/backups`
+(mode `0700`, owned by the deploying account) and every copy. A restore can
+use fresh volumes and a new keyring. See [recover onto a fresh host](#recover-onto-a-fresh-host).
+
+Run `./chronicle doctor` to check for loose database dumps beside each
+configured repository. With the backup service running, it also looks
+inside the repository, verifies that an incorrect password is rejected
+and runs `restic check`. It compares the encrypted keyring at each
+reachable location with the active keyring. If the check finds no matching
+keyring at either location, preserve the active keyring and verify the
+destination before restarting. Both doctor and verify report failure.
+If a check cannot run, for example during a backup, the primary check
+fails and the optional one warns. Retry after the backup finishes.
+
+On fresh PG19, a scheduled backup closes earlier sensor receipt weeks
+at Sunday 00:00 UTC before taking its snapshot. Closure alone does not
+confirm backup coverage. If doctor reports that the clock is behind the
+last closed week, check UTC time and synchronization. Keep readings queued.
+Uploads return 503 with a 60-second retry delay until the database clock
+reaches an open week. Run `./chronicle partitions status` and
+`./chronicle doctor` again. Never lower the cutoff or drop future weeks.
+
+If the database and a backup share a physical disk, doctor warns that
+one disk failure could destroy both. If separation cannot be verified,
+inspect the mount paths with `./chronicle storage` before relying on the
+copy for recovery.
+
+Same-major PG19 updates require the repository
+checks before stopping the running service. If a backup holds the lock,
+let it finish and repeat the check. Reconnect an unavailable second disk
+to verify that copy.
+
+If a possible dump is reported, restrict access and secure the file before
+sharing the folder. The scan reads common names and headers without
+modifying files. Renamed compressed dumps can go undetected. A clean
+result cannot establish that every file is encrypted or replace a test
+restore with each password.
+
+Setup creates two private directories under the state directory.
+Keep an independent protected copy of the signing bundle in
+`.chronicle-receipts/signing.json` and preserve the current
+`.chronicle-consent` history separately from the repository. Neither
+backup password replaces these files. Keep both directories private to
+the deploying account. Do not regenerate a lost key or replace a missing
+history with an empty folder. The launcher checks the history after
+migration and before starting writers. If that check fails, preserve
+the state directory and repository before retrying `./chronicle up`.
+
+On PG19 the backend requests the active signing bundle over a private
+socket for each collection acknowledgment. Only the backup service reads
+the repository passwords. Password verification and an unrelated queued
+withdrawal can coexist with signing. A withdrawal remains pending until
+the recovery copy is durable. Key rotation waits for that copy.
+Up to eight queued requests can share one generation check. The service
+checks each database identity separately and verifies the generation
+again for the next batch.
+
+If the service cannot verify the active generation, or the consent writer
+holds the lock, the request returns HTTP 503. Keep the decision queued
+and retry after synchronization. The consent worker checks for interrupted
+publication every 15 seconds, even when no events are queued. Check the db-backup logs and the
+required repository if this persists. Do not copy a key into the backend.
+
+For a fresh PG19 installation, the private signing bundle also holds an
+independent 256-bit recovery key. Rotation carries that key forward to
+open earlier phone receipts. Keep it with the encrypted signing history.
+A retired public signing key alone cannot open a receipt. Earlier private
+test bundles without this key are outside the fresh-install scope.
+Do not add a key to an existing bundle by hand.
+
+Phones requesting `X-Chronicle-Decision-Receipt: v1` receive an opaque
+receipt for the original acknowledgment. Keep receipts private. A saved
+receipt does not prove backup coverage or override a withdrawal. The
+original signed decision queues a SHA-256 digest of its signature in
+the same transaction. Recovery needs the matching digest in the pinned
+history of the required encrypted repository and the exact published
+revision. An undrained decision provides no independent approval.
+The server uses the verified envelope’s event, study and participant IDs
+to request the digest over the private receipt socket. A missing or
+ambiguous match keeps the decision on hold. The private rehearsal
+restores one missing decline after key rotation.
+Restoring it cannot create another approval.
+An enrolled Android or iOS client can present a saved receipt to its
+platform’s collection-ack endpoint with `X-Chronicle-Decision-Receipt: restore-v1`.
+The client sends exactly the original `settingsVersion`, `decisionSeq` and
+opaque `receipt`. There is no operator endpoint for this step. Never use
+the phone envelope as its own independent approval. A successful response
+does not establish backup coverage or authorize activation of the replacement.
+Keep the replacement isolated until reconciliation is complete.
+
+An active enrollment can receive `retryReceiptSha256` when its complete
+signed history agrees with the independent record. A matching digest of
+the original token permits an ordinary retry for that destination only.
+If the digest is missing, the phone keeps the data and may present the
+proof on a later upload pass. A new refusal cancels that permission.
+An earlier acceptance cannot clear the hold. Normal cleanup requires a
+fresh acceptance position and verified backup coverage for that position.
+Do not log the proof or its digest.
+
+### Recover a missing server copy of Backup password 1
+
+On the original PostgreSQL 19 installation, mount the original disks and connect
+every registered backup location, including the optional copy. In a private
+terminal run `./chronicle passwords restore 1` and enter the original Backup
+password 1 from your saved file at the hidden prompt. Leave the password out
+of command arguments, environment variables and shell history.
+
+Chronicle checks each repository identity, both key IDs and the entry selected
+by the saved password. It checks the independent consent record even when
+the server is stopped. During first startup, PostgreSQL may already have a
+reservation or a numeric database ID before Chronicle creates that record.
+Repair can proceed without the record only if the original signing bundle
+matches enrollment, the private consent directory is empty and every
+registered repository has zero snapshots. An interrupted consent publication
+or a lost record on an established installation requires administrator review.
+Preserve the consent directory and all snapshots.
+
+The command fills only missing files in the existing private
+`.chronicle-passwords` directories in the state folder and, when configured,
+on the database disk. It preserves existing files and refuses a conflicting,
+linked or incorrectly protected copy. Preserve those files for administrator
+review. Before recording a new repair, Chronicle checks the existing files
+without changing them. If a file conflicts, keep it in place and have an
+administrator check the original disks, ownership and permissions. Do not
+restart services to clear the alarm. The backup service may still detect
+an unencrypted dump using its cached password, even after local file loss.
+
+After checking each repository with the service copy, Chronicle checks
+all configured server copies again. If interrupted, keep
+`.chronicle-passwords/restore-1.json` and run `./chronicle passwords restore 1`
+again with the original settings and disks. Startup and storage moves remain
+blocked until the repair finishes.
+
+This command keeps both repository keys and the existing password unchanged.
+It cannot recover from Backup password 2 alone, rotate credentials or rebuild a
+lost registration or consent record. If only password 2 survives, preserve that
+file, all backup repositories and the independent consent history. Do not
+initialize a repository or change its keys by hand.
+
+Run `./chronicle doctor` and follow the saved-password tests below. Recovering
+a password file does not restore the study or confirm a recent backup.
+
+The service restores into a scratch database before it records success.
+Run `./chronicle passwords check 1` and `./chronicle passwords check 2`
+separately. Each location reports the test restore and consent check separately.
+Only the required repository can confirm a match with both the independent
+consent history and the running study. This check compares the consent
+tables in one snapshot of the running database. A pending withdrawal,
+a new decision or changed study settings can prevent confirmation even
+when both withdrawal logs agree. The check also compares the entire API
+key record, including usage counters and expiry. Routine phone activity
+can therefore produce an unconfirmed result. Keep any replacement
+isolated until you reconcile the differences. A successful check applies at test time.
+A phone must still wait for coverage of its own upload before discarding data.
+
+Keep every `required-head` snapshot. The service follows the links between
+snapshots to find the current consent history even if the system clock moved
+backwards. A fork, missing link or stale local reference blocks verification.
+Do not choose a snapshot by date or edit `.chronicle-consent/head.json`.
+
+If `.chronicle-consent/publishing.json` remains after an interruption,
+preserve it together with the rest of that directory. For an interrupted
+withdrawal, let the original server finish synchronization. If that server
+is lost with a pending consent write, recovery stops before
+creating a replacement. This build cannot reconcile that missing write.
+Preserve the original storage, repository and independent history.
+A pending signing-key rotation alone changes no consent records.
+On an empty replacement, recovery checks the required repository.
+It keeps the last verified key if publication never occurred, or verifies
+the decided successor before resuming. A backup that predates verified
+events is eligible only for offline quarantine.
+For an interrupted replacement, repeat the original recovery
+request against the unchanged target. A different database or changed
+contents block completion. Never delete the pending file to force a start.
+
+The private recovery rehearsal checks whether a stale copy can reproduce
+later withdrawals and key revocations in an isolated database. It verifies the
+subject, original request time and collection state before the first withdrawal.
+If the participant was still enrolled, the cutoff must match that request time.
+A pause after the backup can mean collection stopped earlier. A mismatch or
+missing evidence blocks replay, including for older withdrawal records. A second
+phone’s request cannot move it. The rehearsal counts any additional devices
+that need to be blocked, rolls back and discards the database.
+A matching rehearsal cannot make an older copy current. Missing original times,
+new enrollments, signed decisions, cancellations and erasures require further recovery work.
+
+### Replace a lost Backup password 1 using Backup password 2
+
+Use this maintenance procedure on a fresh PG19 installation that still has
+its original PostgreSQL container, registration, signing material and
+independent consent record. Connect **every registered backup location**.
+If you still have the original password 1 and need to repair a missing copy,
+use `./chronicle passwords restore 1` instead.
+
+1. Schedule downtime. Let the current backup finish. In the active installation,
+   run `./chronicle compose stop`. Keep the containers and volumes.
+2. Run `./chronicle passwords replace 1` from a private terminal. The command
+   can start the existing PostgreSQL container after checking its identity.
+   Enter the saved second password at the hidden prompt.
+3. Save the replacement file off the server, check its code and press **S**
+   only after saving. Keep the original files until the command succeeds.
+   Password 2 stays unchanged.
+4. Wait while Chronicle verifies the new password against each repository,
+   makes and restores a trial backup at each location and checks the installed
+   copies. It then removes the original first key. Trial backups do not
+   release data held on phones.
+5. After success, run `./chronicle up`, then `./chronicle passwords check 1`
+   and `./chronicle passwords check 2` separately. Confirm a scheduled backup
+   before relying on phone coverage.
+
+If interrupted, keep both password files, the original disks, all snapshots,
+`.chronicle-passwords/replace-1.json`, `.chronicle-password-replacement/`
+and the consent directory private and intact. Run the same replacement
+command again. If other services restarted, stop them first. A retry checks
+the original transaction and uses the same staged password after display.
+Do not run `down`, initialize another repository or delete keys manually.
+
+### Installed replacement commands for a disposable rehearsal
+
+**Never run these commands against a study server.** Sealing permanently
+closes the source database. Use two separate projects of the same signed
+release with one enrolled repository at its registered absolute path and
+both saved passwords. Preserve the original registration, signing material
+and independent consent history. Keep both projects isolated from traffic.
+Stop writers first, then stop the backup service normally without an explicit
+timeout. The scheduler waits for any active backup. The service then waits for
+consent and receipt operations to release their Restic locks. Compose allows
+up to four backup verification intervals for the two hooks and two copies,
+plus five minutes for probes and shutdown. An idle service exits immediately.
+If a forced stop leaves a repository lock, keep the
+replacement offline and investigate the holder before proceeding. Never
+remove a lock to make verification pass. Leave only the original
+PostgreSQL container running. On the replacement use an unused setup with
+fresh data and keyring storage.
+
+Use the project name of the installation where you run each command.
+Record SOURCE_ID from the original state's `.chronicle-database/system-id`.
+Keep the latest verified receipt, `.chronicle-restic-verified.json` in the
+required backup directory, with the recovery records. Its `system_identifier`
+must match SOURCE_ID. Never use the replacement's ID as SOURCE_ID.
+
+Before preparation, attach the existing enrollment to the unused target.
+Do not run `passwords setup` or copy the source `.env`.
+
+1. Keep the target’s project name, state directory, database and keyring
+   settings. The paired rehearsal used default storage on both projects.
+   Make the enrolled repository available at its original absolute
+   path. Check the location for `/backups/restic` in the original registration.
+   For the default folder, leave `CHRONICLE_BACKUP_DIR` and
+   `CHRONICLE_BACKUP_FS_ID` empty. The target’s default backup folder must
+   have the same absolute path on its isolated host. For external storage,
+   preserve both settings from the verified source configuration. Confirm
+   that the registered disk is mounted and the folder ends in
+   `/chronicle/backups`. Leave the optional backup location empty.
+2. Under the target state directory, restore the original private files
+   `.chronicle-passwords/setup.json`, `.chronicle-passwords/backup-password-1`
+   and `.chronicle-receipts/signing.json` with their ownership and permissions.
+   If the target uses a separate database disk, verify its mount first.
+   Restore the matching private copy of `backup-password-1` in the
+   `.chronicle-passwords` folder beside the `postgres` directory on that disk.
+   Keep it outside the empty database and keyring directories.
+   Create an empty private `.chronicle-consent` directory (mode 0700).
+   Do not copy the active consent history into it during preparation.
+3. In the target `.env`, keep encryption enabled and set
+   `CHRONICLE_BACKUP_ENGINE=restic`. Preserve the target’s mode overlays.
+   Include `overlays/backups.yml`, then `overlays/restic.yml`, then
+   `overlays/restic-consent.yml` once each in the colon-separated
+   `COMPOSE_FILE`. Copy the enrolled `BACKUP_SCHEDULE` value.
+4. Set `CHRONICLE_CONSENT_AUTHORITY_DIR` and
+   `CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE` to the target paths. For
+   `CHRONICLE_STATE_DIR=.`, use the following values. For an absolute state
+   directory, prefix each value with that directory and a slash.
+
+   ```dotenv
+   CHRONICLE_CONSENT_AUTHORITY_DIR=.chronicle-consent
+   CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE=.chronicle-receipts/signing.json
+   ```
+
+On the first restore or offline request, enter both saved passwords at the
+target’s hidden prompts. Verification runs before database replacement.
+
+On the empty target run `./chronicle replacement prepare PROJECT SOURCE_ID`.
+Record the printed PostgreSQL system ID as TARGET_ID. Choose one path below.
+
+**Planned transfer**
+
+1. On the original project run `./chronicle replacement seal PROJECT SOURCE_ID TARGET_ID`.
+   Verify both saved passwords at the hidden prompts. Record the printed
+   manifest ID as MANIFEST_SHA256.
+2. Keep the source closed. Transfer sole custody of its independent history
+   to the prepared target. Never operate two copies of that authority.
+3. On the target run `./chronicle replacement restore PROJECT SOURCE_ID TARGET_ID MANIFEST_SHA256`.
+   Only a verified replacement backup and consent activation can authorize
+   a grant. The command leaves services stopped.
+
+**Source lost**
+
+Skip sealing. Use the full `manifest_id` from the source's last verified
+scheduled receipt as MANIFEST_SHA256. The receipt must include
+`phone_coverage_published`. A false value allows only offline quarantine
+when the backup is a verified prefix of newer consent history. An exact
+match still requires published coverage. Never select an older receipt or edit
+the history to force recovery. Before running offline, transfer sole custody of
+the complete independent consent directory to the configured target
+location (normally `.chronicle-consent/`). Preserve the original `head.json`
+and any `publishing.json`, `initializing.json` or `handoff.json` alongside
+it. Omitting a pending file can hide an unfinished consent change.
+If `initializing.json` remains, recovery stops before preview, including
+on retry. Preserve the directory and keep the target isolated. Do not
+delete the file or create a new consent history to bypass the refusal.
+Keep the original server isolated if it reappears. On the target
+run `./chronicle replacement offline PROJECT SOURCE_ID TARGET_ID MANIFEST_SHA256`.
+
+Both outcomes require verification with each saved password before
+preserving the empty database. Preview and password checks leave an
+interrupted signing rotation intact. Recovery retries after approval use
+the recorded selection without prompting again. The replacement stays
+offline. Unsynchronized restrictions may be missing. There is no automatic
+path to reopen it.
+
+- If the consent cursor matches the independent history exactly, the
+  replacement can make and verify its first backup.
+- If both saved passwords verify a backup whose consent history is an
+  authenticated prefix of the newer independent history, the command reports
+  **Quarantined offline**. The restored database lacks later events. Keep it
+  isolated and preserve the independent history and both journals,
+  `.chronicle-replacement/journal.json` and
+  `.chronicle-consent/replacement-TARGET_ID.json` under the state directory.
+  A retry checks the consent pin, authority, database contents and access
+  restrictions again. It cannot apply the missing events,
+  transfer authority, grant access, create a backup or release data on phones.
+  A divergent or unverifiable history stops recovery.
+
+Repeat an interrupted command with the identical inputs. Preserve the
+containers, disks, passwords and journals. A missing container after
+initialization requires investigation. Never delete a journal to force startup.
+
+### Private rehearsal on an empty PostgreSQL 19 target
+
+The backup image provides `python3 /restic_set.py recover-empty MANIFEST_ID TARGET_SYSTEM_ID`
+inside the isolated rehearsal. Use the full scheduled manifest ID and the
+replacement server’s own PostgreSQL system identifier. The application
+database must be absent. Preserve any existing database and its keys.
+A pre-existing database is never a destination for this command.
+
+The rehearsal requires the latest same-release set from a fresh PG19 schema,
+a single required repository, the independent consent record and the original
+signing material. It verifies the restored contents, invalidates sessions and
+records the isolated database before renaming it. If interrupted, repeat
+the same request with the same IDs. Keep the journal until the first
+replacement backup has a verified receipt. If that backup was interrupted,
+retry the backup with application connections still disabled.
+
+This operation changes the independent consent record. Use only the
+disposable rehearsal environment. Application logins stay disabled even
+after the replacement has a verified backup. The independent record cannot
+prove that a lost server had no unsynchronized requests. In particular,
+a later collection decision or settings revision can leave the withdrawal
+cursor unchanged. The replacement can take a backup, but the transferred
+history blocks application startup, receipt signing and key rotation.
+Keep a replacement recovered after source loss isolated. A backup alone
+cannot authorize signing. Preserve all independent records for reconciliation.
+
+### Planned handoff between disposable PG19 databases
+
+Only use the private `tests/security/storage-postgres19.sh --planned-handoff`
+fixture with a test distribution and its matching images. It uses two separate
+clusters without external connectivity. **Sealing disables connections to
+the source database.** Never use this drill on a running study.
+
+1. Stop writes, revoke ordinary database access and drain existing sessions.
+   The fixture calls `seal-source` with the latest scheduled manifest and the
+   empty target's system ID. The source, restored backup and independent
+   consent record must agree. Any pending local withdrawal stops the drill.
+2. Preserve the source closure and its journal. An interrupted seal must resume
+   for the same manifest and target. Do not reopen the source or clear a journal.
+3. Run `recover-empty` on the selected empty target and verify its own first
+   backup. Keep application logins closed. The source backup cannot prove
+   coverage for the replacement.
+4. The fixture calls `activate-replacement` with the **replacement** manifest
+   and target system ID. Only a matching sealed handoff can authorize
+   consent checks and receipt signing. Retry interrupted publication with
+   the same inputs. This step grants no database access and opens no ingress.
+5. Keep traffic, writers and the scheduler stopped. In the isolated drill only,
+   run `grant-replacement` with the same replacement manifest and system ID
+   after confirming activation. Use the registered server copy of password 1.
+   The command rechecks the sealed handoff, consent, inventory, encryption,
+   roles and coverage before granting only `chronicle_app` permission to connect.
+   A lost reply permits a retry of that exact grant before any writes.
+   Never run this step after unplanned source loss. A grant does not start
+   services or verify participant access.
+
+Keep existing SQL backups through the upgrade. Safety dumps can contain
+unencrypted data even when scheduled backups use restic. Never pass a
+restic repository to the SQL restore command. A scratch verification does
+not activate a replacement database or establish current consent. Recovery
+of a running deployment from encrypted sets is still under development.
+Use the original PostgreSQL 18 release for a V17 dump. A standalone SQL
+restore on PostgreSQL 19 refuses an unconverted V17 schema.
 
 Dumps leave out the withdrawal checkpoint and the TDE key-generation record. Restore keeps
 the live copies: the key record describes this host's keyring, not the backup's study data.
@@ -19,8 +415,13 @@ transaction. `chronicle_ops/dump.py` owns the restore policy: application object
 dumps. Restore creates each of `pgcrypto` and `pg_stat_statements` before replay when the database
 lacks it (a fresh volume), and keeps `pg_stat_statements_reset` from the runtime roles as V17 does; the backup
 self-check restores into scratch the same way, so a dump that needs a missing extension fails
-there. Role definitions stay live; dump object ownership
-is normalized to the restore user by `--no-owner`, while ACLs are restored.
+there. V17 SQL restores use `--no-owner` and restore ACLs. PG19 encrypted
+sets preserve object ownership. Empty recovery creates or checks the
+restricted `chronicle_maintenance` partition owner before replay. The PG19
+SQL smoke restore uses a separate `--no-owner` dump. Before committing,
+it assigns the sensor partition tree (including existing weeks) and both
+partition maintenance functions to that restricted role. A role with login,
+elevated privileges or memberships stops replay.
 
 Backup, rollback, pre-rotation backup and restore check the database catalogs against this
 policy. An unknown schema, extension, owner or unsupported object class stops the operation.
@@ -63,10 +464,149 @@ backup storage. Startup/dependency/verification deadlines default to 3600 second
 Backup readiness (`BACKUP_STARTUP_TIMEOUT_SECONDS`), restore startup
 (`RESTORE_START_WAIT_TIMEOUT_SECONDS`, falling back to `START_WAIT_TIMEOUT_SECONDS`) and
 update startup (`UPGRADE_WAIT_TIMEOUT_SECONDS`, falling back to `START_WAIT_TIMEOUT_SECONDS`)
-accept positive integer seconds above that default without a maximum. Set a finite wait
-appropriate for the recovery or migration before starting the operation.
+accept positive integer seconds above that default without a maximum. Startup uses one
+cumulative budget for PostgreSQL, initialization, migration, writers and backup launch.
+Allow time for all stages together. Backup readiness has its own limit.
 A successful `restore --no-start` writes a durable stop marker, so cron and reboot
 reconciliation leave writers stopped until an explicit `up`.
+
+## Recover a missing PG19 keyring
+
+Keep PostgreSQL running. Its cached keys may be the only reason the data is
+still readable. If the file exists, preserve it. Do not rename or delete it
+to make this command run.
+
+If a backup cannot confirm that the database and WAL keys use the configured
+keyring, keep the server running and preserve the key files. Run
+`./chronicle doctor` and check that both providers point to the same
+`chronicle-keyring.per` file. A provider mismatch does not establish that
+a file is missing. Do not start a missing-file recovery on that basis.
+
+When `./chronicle doctor` reports an expected database or WAL generation,
+the name comes from the running server. Two different keys can share
+the same name. Even a working key can use a different provider from the
+one the backup contains. Preserve both files and check the backup on an
+isolated copy before attempting a restart.
+
+For a missing file on a running installation with one enrolled restic
+repository, run `./chronicle keys restore-from-backup` from the installed
+directory. Expect a service interruption after the candidate passes its
+checks. The command requires a verified scheduled backup that proves the
+same cluster, database, timeline, key generations and file contents. A
+backup made before a key rotation cannot supply the new key.
+
+Both release bundles and pinned source builds can run this command.
+Count every enrolled repository, including disconnected disks. A verified
+backup can restore the key even if consent changed before phone coverage
+was published. Restoring the key grants no additional phone coverage.
+
+If the command refuses the backup, keep the original server running and
+preserve its disks and backups. If interrupted during recovery, retry the
+same command in the same directory. Keep the journal intact. Check
+`./chronicle doctor` and make a new verified backup after recovery.
+For a lost server, follow the separate fresh-host recovery procedure.
+
+## Move an existing installation to another disk
+
+These commands are for the development bundle on Linux. They require a running
+database and backup service, local Docker, rsync with ACL support, and administrator
+access. Keep an independent backup. Moving backups to the database disk means that
+one disk failure could destroy both copies.
+
+PostgreSQL needs per-file ownership. Chronicle refuses exFAT and VFAT
+for the database even when the mount presents every file as owned by
+PostgreSQL. These filesystems can hold encrypted restic backups if their
+write, sync and locking checks pass. Hard-link rotation requires a
+filesystem that supports hard links.
+
+1. Mount the new disk. Run `./chronicle storage` to see the current locations.
+   Ask your administrator to confirm disk encryption and arrange for the disk to
+   mount before Docker starts. Run `sudo -v` to authorize filesystem checks.
+2. Replace `/mnt/study` with an existing absolute folder on the new **local**
+   disk. Run `./chronicle storage probe database /mnt/study` and then
+   `./chronicle storage move database /mnt/study`. Review the paths before
+   typing `yes`. Enter cancels. Chronicle creates subfolders under
+   `/mnt/study/chronicle` for the database, its disk marker and key store.
+   Uploads pause while Chronicle copies and verifies the stopped database.
+3. To move the main backups instead, use `./chronicle storage probe backups /mnt/archive`
+   and `./chronicle storage move backups /mnt/archive`. The database stays up.
+   The new copy must pass a restore test. Encrypted repositories also need
+   independent proof that the restored consent history is current. If that proof
+   is unavailable, the existing repository remains authoritative.
+4. After an interruption, keep both copies. From the same release directory, run
+   `sudo -v` and `./chronicle storage recover`. Before commit this restores
+   the original settings and verifies the original database. After commit it
+   keeps the new copy because it may already contain newer records. Leave the
+   journal in place if recovery fails. Run `./chronicle storage` to see retained copies.
+5. Run `./chronicle verify`. After the move, the inactive copy is stale. To
+   remove it permanently, run `./chronicle storage cleanup` for database storage
+   or `./chronicle storage cleanup --backups` for backups. Check every path and
+   type `delete` only if all listed copies can be removed. Enter cancels.
+   Cleanup requires a completed move and another restore test. It does not
+   remove failed copies or authorize deletion after an unrelated restore.
+6. To return to an earlier disk, move the **current** data to a new folder on it,
+   or use its previous folder after verified cleanup. Restoring an old settings
+   file would lose access to writes accepted after the move.
+
+## If PostgreSQL identity verification fails
+
+Keep the state directory, including `.chronicle-database/system-id`, with its deployment.
+A missing, empty or different database volume can mean that Docker is looking at the wrong
+host or Compose project. Check `docker context show`, the project in `.env` and
+`docker volume inspect VOLUME_NAME` for the original PostgreSQL volume. Preserve the
+backups and keyring. Never create or edit the identity file to make startup proceed.
+
+If the original storage is available, reconnect it and retry startup. After an interrupted
+first setup, run `./chronicle up` from the same directory with the same configuration.
+If the container disappeared, Chronicle checks for empty storage or the original
+initialization proof before accepting another container. Preserve any volume it cannot verify.
+
+### Replacing lost storage
+
+If the original volume or identity is lost, first confirm the Docker context, project,
+destination, study and backup provenance independently. Preserve all surviving files and
+volumes. Prefer [fresh-host recovery](#recover-onto-a-fresh-host) if any of those checks
+is uncertain. A dump can predate a participant withdrawal. When the current database is
+unavailable, reconcile withdrawals and other protected changes from independent records
+before exposing the replacement to participants or researchers.
+
+On the installed deployment, `--replace-database` authorizes restoring the reviewed dump
+over a replacement cluster or initializing missing storage. The target must be either a
+verified existing database with its own keyring or empty data and keyring storage. Keep
+an orphaned keyring aside with its original data. Never combine it with a blank data volume.
+Follow the [digest review](#restore) below. Confirm the destination Compose project
+against the installation record. Use the full option names. For empty or missing data
+and keyring volumes, replace `PROJECT` with the confirmed name.
+
+```bash
+./chronicle restore --replace-database --target-project PROJECT --target-system-id empty --no-start "--trusted-sha256=${TRUSTED_SHA256}" /backups/reviewed-recovery.sql.gz
+```
+
+For a populated destination, replace `empty` with its independently recorded PostgreSQL
+system identifier. Encrypted storage also requires `--target-keyring-sha256 SHA256`.
+Obtain that digest from a trusted copy of **the destination's** `backups/keyring/chronicle-keyring.per`
+preserved after its last key rotation. The digest of the SQL dump belongs in
+`--trusted-sha256`. A file from the suspect volume cannot independently establish the
+pairing. If the destination records are unavailable, preserve both volumes and recover
+onto independently verified empty storage.
+
+The command can replace existing data. It verifies the target before stopping writers,
+records the intended replacement, then binds the new system ID only after successful
+replay. Keep the deployment isolated through verification. Follow [interrupted restore
+recovery](#interrupted-restore-recovery) if interrupted. After verifying protected changes,
+run `./chronicle up`, `./chronicle verify` and `./chronicle doctor --json`. Take and verify a
+new backup before retiring the old recovery set.
+
+### What the identity checks assume
+
+Restrict Docker and host administration to trusted operators. A host administrator can
+fabricate the pre-upgrade source record, retag a local image, change a marker while a dump
+is being checked or invoke internal hooks directly. The checks assume these inputs remain
+under trusted control. Keep storage and mounts stable throughout an operation and while
+containers can restart automatically. Docker restart policies do not run the launcher.
+A volume swap between verification and a new connection can escape the checks.
+Keep each installation's state and identity directories separate and free of symlinks.
+Keep the previous release pointed at the original state directory until an interrupted handoff finishes.
 
 ## Automated backups (recommended)
 
@@ -90,10 +630,14 @@ answer from the institution's approved retention schedule.
 A setup that reads its answers from a pipe gets no suggestion and must answer. Compose refuses
 to start the backup sidecar until the values are set; nothing is pruned on a Chronicle-chosen clock.
 `0` is not "no limit": it keeps only the newest dump of that tier.
-Before pruning a database's scheduled copies, the sidecar checks the digest and contents of
-its last restore-verified dump. If that recovery point is missing or damaged, it retains the
-existing history until a replacement passes. It also keeps pre-operation copies if any database
-lacks a verified recovery point. If the host clock repeats a second, both scheduled snapshots
+The sidecar stages a run under `backups/.backup-stage/` and checks each dump by restoring
+it into a temporary database. A failed run blocks retention and discards unpublished dumps.
+The next run clears interrupted staging files. A lock conflict or timeout is a failed backup.
+Inspect the backup logs before retrying. Keep capacity for the full run and its restore checks.
+Before replacing tier links or deleting expired copies, it checks that every database has
+a verified dump from this run with the expected PostgreSQL cluster identifier, filename
+and digest. A failed identity check or low disk space leaves existing copies in place.
+If the host clock repeats a second, both scheduled snapshots
 get distinct files under `last/`. Tier links and the verification marker advance to the new copy.
 
 The sidecar records UTC and kernel uptime in `.backup-retention-clock.json`. When these readings
@@ -103,9 +647,7 @@ of a repeated day, week, or month. Across restarts the sidecar keeps the uptime 
 and adds the uptime of the new boot. It leaves the unmeasured interval between boots out of pruning
 calculations. Check host UTC if the log reports a discontinuity. On the first run after an upgrade,
 existing history starts a full retention period if its clock record is missing. A fresh installation
-starts with its ordinary calendar filenames. If the volume is full and the clock remains consistent
-with its previous sample from this boot, the sidecar can reclaim expired history while keeping the
-restore-verified copy, then record the clock once storage is available.
+starts with its ordinary calendar filenames.
 
 The running sidecar also compares the wall clock with kernel uptime every minute. A difference of
 more than five minutes tells go-cron to finish any active dump and exit. Docker restarts the
@@ -136,7 +678,10 @@ Run `./chronicle backup` for an immediate recovery point.
 Setup, `./chronicle check` and `./chronicle doctor` warn when the backup filesystem cannot hold
 the chosen retention (the newest dump size times the number of dumps kept) and still keep
 `MIN_FREE_DISK_GIB` free. A backup run that starts with less free space than `MIN_FREE_DISK_GIB`
-fails; the failed run raises the `backup-stale` alert.
+fails without pruning history. Increase the backup volume's capacity or free unrelated
+space, then run `./chronicle backup` and `./chronicle verify`. Keep your recovery
+copies intact. Shortening retention cannot free space before the next verified run.
+The `backup-stale` alert warns when a verified backup becomes overdue.
 For a fresh installation, choose its backup directory explicitly. Copy reviewed compatible
 backups there before running the guarded restore.
 Copy encrypted backups to a separate host or storage account so a failed database disk
@@ -265,15 +810,18 @@ The command also writes a mode-`0600` companion next to the safety dump, named
 together in the same protected backup set until reconciliation succeeds.
 
 These safety dumps in the `backups/` root are outside the daily/weekly/monthly rotation.
-When every database has an intact restore-verified backup and the retention clock is consistent, the backup
-sidecar reclaims expired copies in its pre-backup hook, before free-space admission or
-dumping, and again after backup. A copy can therefore disappear even if that backup later
-fails. Copies expire only under the operator-selected
+The post-backup hook reclaims expired safety copies only after the sidecar verifies
+every database in the current run and checks the retention clock. A previous backup
+from another PostgreSQL cluster cannot authorize deletion. Copies expire only under the operator-selected
 `PRE_OP_BACKUP_KEEP_DAYS`, which `./chronicle setup` asks for (days, or `all` to keep every
 safety dump). Answer from the approved retention schedule and record
-any incident hold and its review. Preserve a required copy before scheduled pruning;
-restore stops the sidecar while it runs,
-so a dump in use is never pruned. The companion is
+any incident hold and its review. The hook keeps the safety dump named by each active
+upgrade, rollback or restore journal and its continuity companion, even when a backup
+runs during verification. Symlinks protect the resolved backup and its companion.
+Once the journal retires, normal retention resumes. A crash during cleanup can leave
+a hold behind. The low-disk diagnostic lists outstanding holds. Run `./chronicle verify`
+to take the operation lock and clear orphan holds. Active journals retain their holds. Preserve
+any copy needed longer before scheduled pruning. The companion is
 the recovery copy of the owner-only checkpoint if the database volume is lost before the
 current backend records its reconciliation receipt; it is not an ordinary application dump
 and must never be restored into a running or previous-release backend.
@@ -315,7 +863,7 @@ For recovery, use `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}"` wit
 backup from the same release or an older post-reset release. The release version is included
 inside the hashed compressed dump. A backup from a newer release is refused before services
 stop or database mutation. Startup applies the target release's pending Flyway migrations.
-Unheadered dumps and pre-reset dumps (2026.10.9 and earlier) are refused even with a
+Unheadered dumps and dumps from PostgreSQL 18 and earlier are refused even with a
 reviewed digest. Schema and continuity checks are additional requirements after admission. Tooling
 stamps every dump, including pre-restore and pre-rotation safety dumps and continuity
 companions, with its producing release version. Keep the encryption state and credentials
@@ -358,7 +906,7 @@ the protected checkpoint.
 
 Keep external access closed. Correct the reported disk, certificate, port or runtime
 failure first. Preserve the failed command's output, operation receipt, Compose logs,
-`${CHRONICLE_STATE_DIR}/.chronicle-restore.lock/` (owner PID, phase and selected file), the
+`${CHRONICLE_STATE_DIR}/.chronicle-restore.lock/` (owner PID, phase, file and target ID), the
 safety dump and its continuity companion. Never remove the lock, mutation marker or
 `chronicle_restore_continuity` schema to make ordinary startup proceed.
 
@@ -368,7 +916,9 @@ An earlier phase (`prepared`, `stopping-services`, `restoring`) without
 `backups/.chronicle-restore-mutation-started` means the restore stopped before changing the
 database: restore writes that marker before its replacement transaction begins. An earlier
 phase with the marker is uncertain. Rollback skips its replay for a replaced database and
-replays its reviewed dump otherwise.
+replays its reviewed dump otherwise. An interrupted rollback also checks its release,
+dump, SHA-256 and target against the original operation. If those records are missing or
+disagree, preserve both journals and have the recovery owner review them before proceeding.
 
 For a replaced database, or one the restore never changed, run from the active release:
 
@@ -391,6 +941,47 @@ them stopped behind a stop marker).
 Use `./chronicle restore --recover --no-start` to stop and verify every application writer,
 retire a proven completed restore and leave a durable stop marker; only an explicit
 `./chronicle up` resumes writers. Failure to stop a writer preserves the restore lock.
+
+For an interrupted fresh or replacement restore, initialization alone does not establish
+that the dump was applied. When Chronicle reports that replay never occurred, run
+`./chronicle restore --recover --no-start` and retry the original reviewed restore with
+the same digest, project and destination options. Keep `--target-system-id empty` on a
+retry of an originally empty destination even if PostgreSQL now has a system identifier.
+The `.chronicle-database/restore-required` record blocks startup and backups until replay
+succeeds. Keep it and the reservation intact.
+
+If Chronicle reported **dump rejection confirmed**, the restore script either rejected
+the dump before mutation or confirmed that PostgreSQL rolled back the transaction.
+For example, the dump may have failed the participant-token key check. Keep services
+stopped and run `./chronicle restore --recover --no-start`. Investigate the mismatch
+and independently verify the corrected backup, including its study, key history and
+SHA-256. Never disable the continuity checks.
+
+To approve the corrected backup, repeat the [replacement command](#replacing-lost-storage)
+with the original project, destination and any required destination keyring digest.
+Use `--replace-database` even if the first attempt was a fresh installation. Add
+`--supersede-sha256 OLD` with the **rejected** dump's digest. Supply the **corrected**
+dump's digest in `--trusted-sha256 NEW` and its path under `/backups`. Chronicle checks
+the recorded rejection and the actual PostgreSQL system identifier, including for a
+destination originally approved as `empty`. A missing mutation marker alone cannot
+authorize this change.
+
+If interrupted during this change, use the recovery procedure above. After an unchanged
+recovery, check the `digest` field in `.chronicle-database/restore-required`. If it still
+holds the rejected digest, retry with `--supersede-sha256 OLD`. If it holds the corrected
+digest, retry the corrected dump without that option. Startup remains blocked throughout.
+
+If initialization stopped before PostgreSQL recorded its proof or before the keyring
+could be verified, preserve the incomplete data and keyring together. With the same
+project and reviewed dump, make separate empty storage available for **both** volumes.
+After retiring an unchanged restore lock as above, repeat the empty replacement command
+with `--abandon-reservation`. This permits a new initialization only after Chronicle
+verifies that both volumes are missing or empty. It never erases an incomplete cluster.
+The approved digest must stay the same through abandonment. `--abandon-reservation`
+cannot be combined with `--supersede-sha256`.
+
+After a committed replay, `--recover` can
+start PostgreSQL alone to verify the recorded target before restarting dependents.
 
 For an uncertain phase or missing/corrupt metadata, the outcome is not proven and recovery
 refuses to retire either marker. Confirm the recorded PID and all restore containers have stopped;
@@ -501,7 +1092,11 @@ Use the automatic database check and the periodic recovery exercise together.
   participant counts with the dump's source snapshot before publishing it. `./chronicle verify`
   prints `active database has a fresh restore-verified dump` and `./chronicle doctor` shows
   its `backup` row as `ok` only while the newest checked dump is fresh. A failed check
-  publishes no new verified dump. Once the newest checked dump is overdue (the window in
+  publishes no new verified dump. A hard stop or a cluster change may leave a scratch
+  database named with the prefix `chronicle_restore_selfcheck_`. It may contain study data.
+  Preserve it for the database administrator to check on the original cluster. A later run
+  uses a new name and cannot clean up a previous run's database.
+  Once the newest checked dump is overdue (the window in
   [Automated backups](#automated-backups-recommended)), `verify` and `doctor` fail, and with
   monitoring enabled `backup-stale` fires after its
   overdue condition holds for 900 seconds. `./chronicle logs db-backup` follows the last 100

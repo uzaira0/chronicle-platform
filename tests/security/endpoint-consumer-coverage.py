@@ -1,11 +1,10 @@
-#!/usr/bin/env python3
 """Require a caller or a documented external contract for every production route."""
 import argparse
 import json
-import subprocess
-from pathlib import Path
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 # API-only controls require an explicit reason; an unknown operation fails closed.
 API_ONLY = {
@@ -36,6 +35,8 @@ API_ONLY.update(dict.fromkeys([
     "StudyV4Controller.enrollV4", "StudyV4Controller.getEnrollmentPreviewV4",
     "StudyV4Controller.reportAndroidSensorAvailabilityV4", "StudyV4Controller.reportCollectionAcknowledgmentV4",
     "StudyV4Controller.reportCollectionAcknowledgmentIosV4",
+    "StudyV4Controller.restoreAndroidDecisionV4", "StudyV4Controller.restoreIosDecisionV4",
+    "StudyV4Controller.uploadAndroidReleaseDiagnosticsV4", "StudyV4Controller.uploadIosDiagnosticsV4",
     "StudyV4Controller.uploadActivityRecognitionEventsV4", "StudyV4Controller.uploadAndroidSensorDataReceiptV4",
     "StudyV4Controller.uploadAndroidUsageEventDataV4",
     "StudyV4Controller.uploadAppNetworkUsageV4", "StudyV4Controller.uploadAudioActivityV4",
@@ -44,7 +45,7 @@ API_ONLY.update(dict.fromkeys([
     "StudyV4Controller.uploadDiagnosticsV4", "StudyV4Controller.uploadHealthMetricsV4",
     "StudyV4Controller.uploadInteractionEventsV4", "StudyV4Controller.uploadIosScreenStateV4",
     "StudyV4Controller.uploadIosMotionActivityV4", "StudyV4Controller.uploadIosPedometerV4",
-    "StudyV4Controller.uploadIosBatteryV4", "StudyV4Controller.uploadIosNetworkPathV4",
+    "StudyV4Controller.uploadIosBatteryV4", "StudyV4Controller.uploadIosBatteryProtobufV4", "StudyV4Controller.uploadIosNetworkPathV4",
     "StudyV4Controller.uploadIosSoundClassificationV4", "StudyV4Controller.uploadIosUserIdentificationV4",
     "StudyController.getAndroidCollectionSettings", "StudyController.getIosCollectionSettings",
     "StudyV4Controller.uploadNotificationActivityV4", "StudyV4Controller.uploadScreenTimeDataV4",
@@ -66,6 +67,7 @@ API_ONLY.update({
     "ParticipantFormAccessController.createAccessCode": "Native reminder clients issue participant form capabilities through the v4 alias.",
     "StudyComplianceController.triggerComplianceNotificationsForAllStudies": "Published operator API for a manual compliance notification run.",
     "StudyComplianceController.triggerStudyComplianceNotifications": "Published operator API for a selected-study compliance notification run.",
+    "StudyV4Controller.uploadAndroidSensorBurstsV4": "Protobuf variant of the public Android sensor receipt endpoint.",
     "StudyController.destroyStudy": "Published StudyApi erasure operation; lifecycle/deletion callers also exercise it.",
     "StudyController.getAndroidDiagnostics": "The dashboard diagnostics URL builder and native diagnostics contract consume the filtered query.",
     "StudyController.getOrgStudies": "Published StudyApi organization study listing; external clients retain paged access.",
@@ -99,11 +101,14 @@ def canonical(path):
     return re.sub(r"^/v3(?=/)", "", path)
 
 
-def uncovered(root):
+def uncovered(root, *, timeout=30):
     sources = sorted(path for path in (root / "chronicle-web/src/modern").rglob("*")
                      if path.suffix in {".ts", ".tsx"} and ".test." not in path.name and ".generated." not in path.name)
-    result = subprocess.run(['bun', str(Path(__file__).with_name('endpoint-consumers.ts')), *map(str, sources)],
-                            capture_output=True, text=True, check=True, timeout=30)
+    try:
+        result = subprocess.run(['bun', str(Path(__file__).with_name('endpoint-consumers.ts')), *map(str, sources)],
+                                capture_output=True, text=True, check=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"endpoint consumer scan of {len(sources)} files timed out after {timeout}s") from None
     consumers = {(request['method'], canonical(request['path'])) for request in json.loads(result.stdout)}
     inventory = root / "chronicle-server/src/test/resources/route-inventory.json"
     missing = []
@@ -130,7 +135,8 @@ def main():
             "Nested wrappers must retain both real consumers and reject an unrelated non-network fetcher", missing)
         print("PASS endpoint consumer mutation fixtures")
         return 0
-    missing = uncovered(args.root)
+    # Opening the full TypeScript project and resolving forwarded requests can exceed the fixture budget.
+    missing = uncovered(args.root, timeout=180)
     for message in missing:
         print(message, file=sys.stderr)
     if not missing:

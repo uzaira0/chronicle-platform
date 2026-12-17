@@ -248,6 +248,13 @@
 # dashboard password gate. The reviewer path is exact; lookalikes continue through the
 # ordinary mobile/security chain and receive no reusable-secret authentication.
 (chronicle_public_entrypoints) {
+	redir /download-app /chronicle/download-app permanent
+	redir /download-app/ /chronicle/download-app permanent
+	redir /chronicle/download-app/ /chronicle/download-app permanent
+	respond /chronicle/download-app/* 404
+	# The release builder enables this exact path only after verifying the staged APK.
+	respond /download-app/chronicle.apk 404
+	respond /download-app/* 404
 	redir /reviewer /chronicle/reviewer permanent
 	reverse_proxy /chronicle/v4/mobile/reviewer-enrollment https://backend:8443 {
 		import chronicle_backend
@@ -266,15 +273,34 @@
 	request_header @publicResearcherSurface -Authorization
 }
 
+# Queue upload bursts without tying up enrollment and decision requests.
+(chronicle_mobile_v4) {
+	route /chronicle/v4/* {
+		@mobile_batches {
+			method POST
+			path_regexp mobileUpload ^/chronicle/v4/study/[^/]+/participant/[^/]+/(android|ios)(/|$)
+			not path */collection-ack
+		}
+		reverse_proxy @mobile_batches https://backend:8443 {
+			import chronicle_backend {
+				# One request per connection makes this a bound on upstream work.
+				versions 1.1
+				max_conns_per_host 16
+			}
+		}
+		reverse_proxy https://backend:8443 {
+			import chronicle_backend
+		}
+	}
+}
+
 (chronicle_mobile) {
 	@chronicle_retired_api path_regexp ^/chronicle/(v[12]|study)(/|$)
 	respond @chronicle_retired_api 404
 	reverse_proxy /chronicle/v3/* https://backend:8443 {
 		import chronicle_backend
 	}
-	reverse_proxy /chronicle/v4/* https://backend:8443 {
-		import chronicle_backend
-	}
+	import chronicle_mobile_v4
 }
 
 # Internal researchers enter the dashboard password through the app. Keep the socket-peer

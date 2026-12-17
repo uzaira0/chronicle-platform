@@ -14,51 +14,64 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROTATION_ARGS=("$@")
+OLD_TDE_KEY=""
 cd "$SCRIPT_DIR"
 source "$SCRIPT_DIR/network-policy.sh"
 # shellcheck source=selfhost/chronicle_ops/clock.sh
 source "$SCRIPT_DIR/chronicle_ops/clock.sh"
 
+# Every operator message is defined in chronicle_ops/text/rotate.py and shown by the one renderer,
+# chronicle_ops/ui.py: Rich on a colour terminal, plain text otherwise. If python3 cannot show a
+# message, its id and values are written instead, so a failure is never silent. No value passed here
+# is ever a secret.
+ui_message() { # [--err] MESSAGE_ID [name=value ...]
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops.ui "$@" ||
+    printf '%s\n' "$*" >&2
+}
+
 fail() {
-  printf 'ERROR: %s\n' "$*" >&2
-  exit 1
+  local status=1
+  if [[ "$1" == --status ]]; then
+    status="$2"
+    shift 2
+  fi
+  ui_message --err "$@"
+  exit "$status"
 }
 
 warn() {
-  printf 'WARNING: %s\n' "$*" >&2
+  ui_message --err "$@"
 }
 
 log() {
-  printf '%s\n' "$*"
+  ui_message "$@"
 }
 
 usage() {
-  cat <<'EOF'
-Usage:
-  ./chronicle rotate-secret [--yes] dashboard
-  ./chronicle rotate-secret [--yes] jwt [--revoke-sessions]
-  ./chronicle rotate-secret [--yes] internal-web
-  ./chronicle rotate-secret [--yes] reviewer
-  ./chronicle rotate-secret [--yes] metrics
-  ./chronicle rotate-secret [--yes] postgres
-  ./chronicle rotate-secret [--yes] postgres-app
-  ./chronicle rotate-secret [--yes] grafana
-  ./chronicle rotate-secret [--yes] tde
-  ./chronicle rotate-secret recover --forward|--rollback [--yes]
+  ui_message rotate.usage
+}
 
---validate checks command arguments without accessing deployment settings or rotating a secret.
+THIS_COMMAND="chronicle rotate-secret $*"
+ENV_FILE="${SCRIPT_DIR}/.env"
+RUNBOOK="${SCRIPT_DIR}/docs/SECRET-ROTATION.md"
 
-Passwords and generated secrets are never accepted as command arguments or printed. The
-dashboard command reads a chosen password silently; every other command generates a new
-256-bit value directly into the mode-0600 .env file.
-
-If a host crash leaves .chronicle-secret-rotation behind, do not delete it. Review the
-runbook, confirm no rotation process remains, and use recover to finish the published
-credential or restore the saved pre-rotation configuration.
-EOF
+# Bound the Docker client as well as libpq. Passwords and SQL stay on stdin.
+rotation_docker() {
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c '
+import subprocess, sys
+from chronicle_ops.common import run
+try:
+    sys.exit(run(["docker", *sys.argv[2:]], timeout=int(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit("Docker did not respond before the rotation timeout")
+' "$@"
 }
 
 dc() {
+  if [[ "${1:-}" == ps ]]; then
+    rotation_docker 15 compose -p "$PROJECT" "$@"
+    return $?
+  fi
   local anonymous
   anonymous="$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
     'import sys; from chronicle_ops.common import before_compose; print(*before_compose(sys.argv[1], sys.argv[2:]))' "$PROJECT" "$@")"
@@ -84,7 +97,7 @@ dc() {
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
       'import sys; from chronicle_ops.common import after_compose_status; sys.exit(after_compose_status(sys.argv[1], sys.argv[2:]))' "$PROJECT" $anonymous || after=$?
     if (( after > 128 )); then exit "$after"; fi
-    if (( after )); then warn "could not check for anonymous volumes left by removed containers"; fi
+    if (( after )); then warn rotate.anonymous-volumes-unchecked; fi
     exit "$status"
   )
 }
@@ -94,20 +107,27 @@ service_roles() {
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" CHRONICLE_OPS_PROJECT="$PROJECT" python3 -m chronicle_ops "$@"
 }
 
+database_identity() {
+  CHRONICLE_OPS_STATE="$STATE_ROOT" CHRONICLE_OPS_POSTGRES_CONTAINER="$ROTATION_POSTGRES_CONTAINER" \
+    service_roles database-identity "$1"
+}
+
 confirm() {
-  local prompt="$1" answer
+  local answer
   [[ "$ASSUME_YES" == true ]] && return 0
-  [[ -t 0 ]] || fail "confirmation requires a terminal; review the runbook, then repeat with --yes"
-  read -rp "${prompt} [y/N] " answer
-  [[ "$answer" =~ ^[Yy]$ ]] || fail "rotation cancelled"
+  [[ -t 0 ]] || fail rotate.confirm-needs-terminal "runbook=$RUNBOOK" "command=$THIS_COMMAND --yes"
+  # The question is a message id from chronicle_ops/text/rotate.py; Enter alone answers no.
+  ui_message "$@"
+  read -r answer || fail --status "$?" rotate.cancelled
+  [[ "$answer" =~ ^[Yy]$ ]] || fail rotate.cancelled
 }
 
 service_running() {
   local service="$1" container_id
   container_id="$(dc ps -q "$service" 2>/dev/null)"
-  [[ -n "$container_id" ]] || fail "Compose service '$service' is not running"
-  [[ "$(docker inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null)" == true ]] ||
-    fail "Compose service '$service' is not running"
+  [[ -n "$container_id" ]] || fail rotate.service-not-running "service=$service" "command=$THIS_COMMAND"
+  [[ "$(rotation_docker 15 inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null)" == true ]] ||
+    fail rotate.service-not-running "service=$service" "command=$THIS_COMMAND"
 }
 
 write_phase() {
@@ -214,25 +234,25 @@ recovery_command() {
 begin_transaction() {
   local kind="$1" action="$2"
   [[ ! -e "$UPGRADE_LOCK_DIR" && ! -L "$UPGRADE_LOCK_DIR" ]] ||
-    fail "an upgrade is active or incomplete ($UPGRADE_LOCK_DIR); do not rotate secrets concurrently. Run $(recovery_command "$UPGRADE_LOCK_DIR")"
+    fail rotate.update-active "lock=$UPGRADE_LOCK_DIR" "recovery=$(recovery_command "$UPGRADE_LOCK_DIR")" "command=$THIS_COMMAND"
   [[ ! -e "$RESTORE_LOCK_DIR" && ! -L "$RESTORE_LOCK_DIR" ]] ||
-    fail "a restore is active or incomplete ($RESTORE_LOCK_DIR); do not rotate secrets concurrently. Run $(recovery_command "$RESTORE_LOCK_DIR")"
+    fail rotate.restore-active "lock=$RESTORE_LOCK_DIR" "recovery=$(recovery_command "$RESTORE_LOCK_DIR")" "command=$THIS_COMMAND"
   if ! /bin/mkdir "$ROTATION_DIR" 2>/dev/null; then
-    fail "a prior secret rotation is active or incomplete ($ROTATION_DIR). Do not delete it; follow the interrupted-rotation procedure in docs/SECRET-ROTATION.md."
+    fail rotate.rotation-active "folder=$ROTATION_DIR" "runbook=$RUNBOOK"
   fi
   if ! /bin/chmod 0700 "$ROTATION_DIR"; then
     /bin/rmdir "$ROTATION_DIR" 2>/dev/null || true
-    fail "could not protect the secret-rotation transaction directory"
+    fail rotate.protect-failed "folder=$ROTATION_DIR" "command=$THIS_COMMAND"
   fi
   # Close the check-then-mkdir race with the other state-changing operator commands. If a
   # competing lock appeared, this directory is still empty and can be released safely.
   if [[ -e "$UPGRADE_LOCK_DIR" || -L "$UPGRADE_LOCK_DIR" ]]; then
     /bin/rmdir "$ROTATION_DIR" 2>/dev/null || true
-    fail "an upgrade started while the secret-rotation lock was being acquired; rotation did not start"
+    fail rotate.raced-update "command=$THIS_COMMAND"
   fi
   if [[ -e "$RESTORE_LOCK_DIR" || -L "$RESTORE_LOCK_DIR" ]]; then
     /bin/rmdir "$ROTATION_DIR" 2>/dev/null || true
-    fail "a restore started while the secret-rotation lock was being acquired; rotation did not start"
+    fail rotate.raced-restore "command=$THIS_COMMAND"
   fi
   /bin/cp .env "${ROTATION_DIR}/old.env"
   /bin/chmod 0600 "${ROTATION_DIR}/old.env"
@@ -274,13 +294,14 @@ remove_transaction() {
 }
 
 env_update() {
-  (($# >= 2 && $# % 2 == 0)) || fail "internal error: env_update needs key/value pairs"
-  {
+  (($# >= 2 && $# % 2 == 0)) || fail general.stopped "detail=internal error: env_update needs key/value pairs"
+  local detail
+  detail="$({
     while (($#)); do
       printf '%s\0%s\0' "$1" "$2"
       shift 2
     done
-  } | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 /dev/fd/3 .env 3<<'PY'
+  } | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 /dev/fd/3 .env 2>&1 3<<'PY'
 from pathlib import Path
 import os
 import sys
@@ -308,8 +329,11 @@ allowed = {
 }
 updates = {}
 for index in range(0, len(raw), 2):
-    key = raw[index].decode("ascii")
-    value = raw[index + 1].decode("utf-8")
+    try:
+        key = raw[index].decode("ascii")
+        value = raw[index + 1].decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("a setting name or value could not be decoded") from None
     if key not in allowed:
         raise SystemExit(f"unsupported secret key: {key}")
     if key in updates:
@@ -318,7 +342,10 @@ for index in range(0, len(raw), 2):
         raise SystemExit(f"{key} contains a character that cannot be represented safely in .env")
     updates[key] = value
 
-lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+try:
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+except UnicodeDecodeError:
+    raise SystemExit("the settings file is not UTF-8") from None
 for key, value in updates.items():
     encoded = quote_env(value)
     if not encoded.startswith(("'", '"')):
@@ -354,6 +381,7 @@ finally:
     except FileNotFoundError:
         pass
 PY
+  )" || fail --status "$?" rotate.env-write-failed "file=$ENV_FILE" "detail=$detail"
   /bin/chmod 0600 .env
 }
 
@@ -390,24 +418,37 @@ PY
 
 apply_configuration() {
   if [[ "$APPLY_MODE" == full ]]; then
-    local service service_list
+    local service service_list published
     local -a startup_services=()
-    local export_ca=false
+    local export_ca=false start_backup=false
     # Only core services gate the rotation; optional monitoring restarts after them and only warns.
     service_list="$(service_roles compose-services core)" || return 1
     while IFS= read -r service; do
-      if [[ "$service" == ca-export ]]; then export_ca=true
+      if [[ "$service" == postgres || "$service" == db-init || "$service" == migrate ]]; then continue
+      elif [[ "$service" == ca-export ]]; then export_ca=true
+      elif [[ "$service" == db-backup ]]; then start_backup=true
       elif [[ -n "$service" ]]; then startup_services+=("$service"); fi
     done <<< "$service_list"
     ((${#startup_services[@]} > 0)) || return 1
-    dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" --remove-orphans "${startup_services[@]}" || return 1
-    service_roles start-monitoring
+    # ALTER ROLE needs no PostgreSQL restart. Keep that verified server while
+    # refreshing the mounted password, then check it before starting dependents.
+    published="$(env_value_from_file .env POSTGRES_PASSWORD)" || return 1
+    verify_rotation_database "$published" || return 1
+    dc run --rm --no-deps secrets-init || return 1
+    database_identity backup || return 1
+    dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" --remove-orphans --no-deps "${startup_services[@]}" || return 1
+    if [[ "$start_backup" == true ]]; then
+      database_identity backup || return 1
+      dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" --no-deps db-backup || return 1
+    fi
+    service_roles start-monitoring --no-deps
     if [[ "$export_ca" == true ]]; then dc run --rm --no-deps ca-export || return 1; fi
   else
-    ((${#APPLY_SERVICES[@]} > 0)) || fail "internal error: no services selected for rotation"
+    ((${#APPLY_SERVICES[@]} > 0)) || fail general.stopped "detail=internal error: no services selected for rotation"
     local -a running_services=()
     local service refresh_monitoring=false
     # The services below are recreated with --no-deps, so rewrite their credential files first.
+    database_identity backup || return 1
     dc run --rm --no-deps secrets-init || return 1
     for service in "${APPLY_SERVICES[@]}"; do
       if [[ "$service" == monitoring-config ]]; then
@@ -417,11 +458,14 @@ apply_configuration() {
         running_services+=("$service")
       fi
     done
-    ((${#running_services[@]} > 0)) || fail "internal error: no running services selected for rotation"
+    ((${#running_services[@]} > 0)) || fail general.stopped "detail=internal error: no running services selected for rotation"
     dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" \
-      --no-deps --force-recreate --renew-anon-volumes "${running_services[@]}" || return 1
+      --no-deps --force-recreate --renew-anon-volumes "${running_services[@]}" || {
+      warn rotate.services-failed
+      return 1
+    }
     if [[ "$refresh_monitoring" == true ]] && ! wait_for_metrics_target; then
-      printf 'ERROR: VictoriaMetrics did not report the chronicle-backend target up after credential refresh\n' >&2
+      warn rotate.metrics-target-down "detail=VictoriaMetrics did not report the chronicle-backend target up after credential refresh"
       return 1
     fi
   fi
@@ -467,11 +511,24 @@ postgres_query() {
   local auth_password="$1" sql="$2" username="${3:-${POSTGRES_USER:-chronicle}}"
   {
     printf '%s\0' "$auth_password"
-    printf '%s\n' "$sql"
-  } | dc exec -T postgres /bin/bash -euc '
+    # The app login only tests its password. Return the owner probe's actual ID
+    # so an identity mismatch can stop recovery without trying another password.
+    if [[ "$sql" == 'SELECT system_identifier FROM pg_catalog.pg_control_system();' ||
+          "$username" == chronicle_app && "$sql" == 'SELECT 1;' ]]; then
+      printf '%s\n' "$sql"
+    else
+      printf '%s\n' "BEGIN;
+DO \$\$ BEGIN
+  IF (SELECT system_identifier::text FROM pg_catalog.pg_control_system()) IS DISTINCT FROM '$ROTATION_SYSTEM_ID'
+  THEN RAISE EXCEPTION 'rotation database changed'; END IF;
+END \$\$;
+$sql
+COMMIT;"
+    fi
+  } | rotation_docker 30 exec -i "$ROTATION_POSTGRES_CONTAINER" /bin/bash -euc '
     IFS= read -r -d "" PGPASSWORD
-    export PGPASSWORD
-    exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 \
+    export PGPASSWORD PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=15000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=15000"
+    exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 \
       -U "$1" -d "${POSTGRES_DB:-chronicle}" -f -
   ' bash "$username"
 }
@@ -480,15 +537,37 @@ postgres_can_auth() {
   postgres_query "$1" 'SELECT 1;' "${POSTGRES_ROTATION_ROLE:-${POSTGRES_USER:-chronicle}}" 2>/dev/null | grep -x 1 >/dev/null
 }
 
+# A committed ALTER may precede both its acknowledgement and secrets-init. Only
+# the owner rotation needs to try the two saved passwords instead of the mount.
+verify_rotation_database() {
+  local expected actual password
+  if [[ "${POSTGRES_ROTATION_KEY:-}" != POSTGRES_PASSWORD ]]; then
+    database_identity backup
+    return $?
+  fi
+  expected="$(database_identity disk)" || return 1
+  [[ "$expected" == "$ROTATION_SYSTEM_ID" ]] || return 1
+  [[ "$(rotation_docker 15 inspect -f '{{.State.Health.Status}}' "$ROTATION_POSTGRES_CONTAINER")" == healthy ]] || return 1
+  for password in "$@"; do
+    if actual="$(postgres_query "$password" 'SELECT system_identifier FROM pg_catalog.pg_control_system();' 2>/dev/null)"; then
+      [[ "$actual" == "$expected" ]] && return 0
+      warn "the live PostgreSQL cluster differs from the recorded database"
+      return 1
+    fi
+  done
+  warn "could not verify PostgreSQL with the saved credentials"
+  return 1
+}
+
 postgres_alter_password() {
   local auth_password="$1" target_password="$2" escaped
   escaped="${target_password//\'/\'\'}"
   if [[ "${POSTGRES_ROTATION_KEY:-POSTGRES_PASSWORD}" == POSTGRES_APP_PASSWORD ]]; then
     postgres_query "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}" \
-      "ALTER ROLE chronicle_app WITH PASSWORD '${escaped}';" >/dev/null
+      "ALTER ROLE chronicle_app WITH PASSWORD '${escaped}';"
   else
-    postgres_query "$auth_password" "ALTER ROLE CURRENT_USER WITH PASSWORD '${escaped}';" >/dev/null
-  fi
+    postgres_query "$auth_password" "ALTER ROLE CURRENT_USER WITH PASSWORD '${escaped}';"
+  fi >/dev/null 2>&1 || { warn "PostgreSQL did not acknowledge the password change"; return 1; }
 }
 
 tde_state() {
@@ -500,7 +579,8 @@ tde_set_active_key() {
   local key_name="$1" escaped_key
   escaped_key="${key_name//\'/\'\'}"
   postgres_query "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}" \
-    "SELECT pg_tde_set_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');" \
+    "SELECT pg_advisory_xact_lock(83411, 0);
+SELECT pg_tde_set_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');" \
     >/dev/null
 }
 
@@ -518,18 +598,31 @@ WHERE n.nspname = 'public' AND c.relkind = 'r';
   plain="${counts%%|*}"
   encrypted="${counts#*|}"
   [[ "$counts" == *'|'* && "$plain" =~ ^[0-9]+$ && "$encrypted" =~ ^[0-9]+$ ]] ||
-    fail "could not verify the encrypted-table state after TDE rotation"
+    fail rotate.tde-check-failed "detail=could not verify the encrypted-table state after TDE rotation"
   [[ "$plain" -eq 0 && "$encrypted" -gt 0 ]] ||
-    fail "TDE rotation verification found ${plain} plain and ${encrypted} encrypted public tables"
+    fail rotate.tde-check-failed "detail=TDE rotation verification found ${plain} plain and ${encrypted} encrypted public tables"
 }
 
 copy_and_verify_live_keyring() {
-  local backup_keyring="${STATE_ROOT}/backups/keyring/chronicle-keyring.per" mode
-  # db-init mounts both the live keyring volume and the host backup tree. Its copy is atomic,
-  # byte-compared, and preserves an already rotated active key.
-  dc run --rm --no-deps db-init
+  local backup_keyring="${CHRONICLE_BACKUP_DIR:-${STATE_ROOT}/backups}/keyring/chronicle-keyring.per" mode digest
+  database_identity keyring || fail "could not verify the mounted PostgreSQL keyring"
+  digest="$(rotation_docker 30 exec "$ROTATION_POSTGRES_CONTAINER" /bin/bash -euc '
+    keyring=/var/lib/postgresql/tde-keyring/chronicle-keyring.per
+    [[ -f "$keyring" && ! -L "$keyring" && -s "$keyring" ]]
+    exec openssl dgst -sha256 -r "$keyring"
+  ')" || fail "could not read the live PostgreSQL keyring digest"
+  digest="${digest%% *}"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "invalid live PostgreSQL keyring digest"
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic ]]; then
+    printf '%s\n' "$digest" | dc run --rm --no-deps -T --entrypoint python3 db-backup /restic_set.py keyring-copy ||
+      fail "could not verify the encrypted keyring copy"
+    return $?
+  fi
+  printf '%s\n' "$digest" | dc run -T --rm --no-deps db-init --copy-keyring ||
+    fail "could not verify the keyring copy before publication"
   [[ -s "$backup_keyring" ]] || fail "the rotated live keyring was not copied into the backup set"
-  mode="$(python3 - "$backup_keyring" <<'PY'
+  mode="$(printf '%s\n' "$digest" | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 /dev/fd/3 "$backup_keyring" 3<<'PY'
+from chronicle_ops.dump import file_sha256
 from pathlib import Path
 import stat
 import sys
@@ -538,49 +631,53 @@ path = Path(sys.argv[1])
 metadata = path.lstat()
 if not stat.S_ISREG(metadata.st_mode) or path.is_symlink():
     raise SystemExit("keyring backup is not a regular file")
+if file_sha256(path) != sys.stdin.readline().strip():
+    raise SystemExit("keyring backup differs from the live PostgreSQL keyring")
 print(oct(stat.S_IMODE(metadata.st_mode))[2:])
 PY
 )"
-  [[ "$mode" == 600 ]] || fail "the keyring backup is mode ${mode}, expected 600"
+  [[ "$mode" == 600 ]] || fail rotate.tde-check-failed "detail=the keyring backup $backup_keyring is mode ${mode}, expected 600"
 }
 
 take_pre_rotation_backup() {
-  command -v gzip >/dev/null 2>&1 || fail "gzip is required for the pre-rotation backup"
-  local directory="${STATE_ROOT}/backups/secret-rotation"
-  local timestamp partial final checksum schema_excludes catalog_gate option
-  local -a schema_options
-  schema_excludes=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops.dump --dump-excludes) ||
-    fail "could not load the SQL backup schema policy"
-  schema_options=()
-  while IFS= read -r option; do schema_options+=("$option"); done <<<"$schema_excludes"
-  catalog_gate=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops.dump --catalog-gate) ||
-    fail "could not load the SQL backup catalog policy"
-  postgres_query "${POSTGRES_PASSWORD}" "$catalog_gate" >/dev/null || fail "database objects do not match the restore policy"
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic ]]; then
+    local snapshot
+    snapshot="$(dc run --rm --no-deps -T --entrypoint python3 db-backup /restic_set.py pre-rotation)" ||
+      fail rotate.backup-failed "command=$THIS_COMMAND" "detail=the encrypted pre-rotation backup failed"
+    [[ "$snapshot" =~ ^[0-9a-f]{64}$ ]] ||
+      fail rotate.backup-failed "command=$THIS_COMMAND" "detail=missing encrypted backup manifest ID"
+    RECEIPT_DETAIL="restic_snapshot=$snapshot"
+    return $?
+  fi
+  command -v gzip >/dev/null 2>&1 || fail rotate.backup-failed "command=$THIS_COMMAND" "detail=gzip is required for the pre-rotation backup"
+  local directory="${CHRONICLE_BACKUP_DIR:-${STATE_ROOT}/backups}/secret-rotation"
+  local timestamp partial final checksum dump
+  # Use the upgrade dump's checked catalog and snapshot for pg_dump's separate connection.
+  dump="$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
+    'from chronicle_ops.release import ROLLBACK_DUMP; print(ROLLBACK_DUMP)')" ||
+    fail "could not load the SQL backup policy"
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
   /bin/mkdir -p "$directory"
-  /bin/chmod 0700 "${STATE_ROOT}/backups" "$directory" ||
-    fail "cannot make the backup directory ${directory} private (mode 0700); fix its ownership before rotating"
+  /bin/chmod 0700 "${CHRONICLE_BACKUP_DIR:-${STATE_ROOT}/backups}" "$directory" ||
+    fail rotate.backup-folder-private "folder=$directory" "command=$THIS_COMMAND" "detail=chmod 0700 failed on the backup directory ${directory}"
   final="${directory}/chronicle-pre-tde-${timestamp}-$(python3 -c 'import uuid; print(uuid.uuid4().hex)').sql.gz"
   partial="${final}.partial"
   BACKUP_PARTIAL="$partial"
   exec 8>"$partial"
-  python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)' || fail "could not lock the pre-rotation dump"
-  if ! dc exec -T postgres /bin/bash -euc '
-      PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" exec pg_dump -h 127.0.0.1 \
-        -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" \
-        --no-owner "$@"
-    ' chronicle-dump "${schema_options[@]}" | gzip -9 >&8; then
+  python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)' || fail rotate.backup-failed "command=$THIS_COMMAND" "detail=could not lock the pre-rotation dump"
+  if ! rotation_docker "${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}" exec "$ROTATION_POSTGRES_CONTAINER" \
+      /bin/bash -euc "$dump" chronicle-dump "$ROTATION_SYSTEM_ID" | gzip -9 >&8; then
     /bin/rm -f -- "$partial"
     BACKUP_PARTIAL=""
-    fail "the pre-rotation SQL dump failed"
+    fail rotate.backup-failed "command=$THIS_COMMAND" "detail=the pre-rotation SQL dump failed"
   fi
   if [[ ! -s "$partial" ]] || ! gzip -t "$partial"; then
     /bin/rm -f -- "$partial"
     BACKUP_PARTIAL=""
-    fail "the pre-rotation SQL dump failed gzip verification"
+    fail rotate.backup-failed "command=$THIS_COMMAND" "detail=the pre-rotation SQL dump failed gzip verification"
   fi
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops.dump \
-    --stamp-installed "$partial" "$SCRIPT_DIR" || fail "could not stamp the pre-rotation backup"
+    --stamp-installed "$partial" "$SCRIPT_DIR" || fail rotate.backup-failed "command=$THIS_COMMAND" "detail=could not stamp the pre-rotation backup"
   /bin/mv "$partial" "$final"
   exec 8>&-
   BACKUP_PARTIAL=""
@@ -647,7 +744,7 @@ print(path)
 PY
   )"
   /bin/chmod 0600 "$path"
-  log "Rotation receipt: $path"
+  log rotate.receipt "path=$path"
 }
 
 complete_transaction() {
@@ -656,6 +753,13 @@ complete_transaction() {
   write_receipt "$kind" "$action"
   ROLLBACK_REQUIRED=false
   remove_transaction
+}
+
+verify_tde_rollback() {
+  [[ "$(tde_state)" == "${OLD_TDE_KEY}|chronicle_keyring" ]] ||
+    fail rotate.tde-not-switched "command=$THIS_COMMAND" "detail=rollback recovery did not reactivate the saved old TDE key"
+  copy_and_verify_live_keyring
+  verify_tde_encrypted_tables
 }
 
 rollback_on_error() {
@@ -670,9 +774,10 @@ rollback_on_error() {
   fi
 
   set +e
-  warn "rotation failed; attempting to restore the previous credential and service configuration"
+  warn rotate.rollback-start
   local rollback_status=0
-  if [[ "$EXTERNAL_CHANGED" == true ]]; then
+  verify_rotation_database "$NEW_SECRET" "$OLD_SECRET" || rollback_status=1
+  if [[ "$rollback_status" -eq 0 && "$EXTERNAL_CHANGED" == true ]]; then
     case "$ROTATION_KIND" in
       postgres|postgres-app)
         # The ALTER may or may not have committed: reverse it, or confirm it never applied.
@@ -685,7 +790,8 @@ rollback_on_error() {
           grafana_can_auth "$OLD_SECRET" || rollback_status=1
         ;;
       tde)
-        tde_set_active_key "$OLD_TDE_KEY" || rollback_status=1
+        # Verification can exit via fail. Keep the trap running to report the retained journal.
+        (tde_set_active_key "$OLD_TDE_KEY" && verify_tde_rollback) || rollback_status=1
         ;;
     esac
   fi
@@ -699,10 +805,10 @@ rollback_on_error() {
 
   if [[ "$rollback_status" -eq 0 ]]; then
     remove_transaction || rollback_status=1
-    warn "the previous credential and service configuration were restored"
+    warn rotate.rollback-done "command=$THIS_COMMAND"
   fi
   if [[ "$rollback_status" -ne 0 ]]; then
-    warn "automatic rollback was incomplete; preserve $ROTATION_DIR and follow docs/SECRET-ROTATION.md before restarting services"
+    warn rotate.rollback-incomplete "folder=$ROTATION_DIR" "runbook=$RUNBOOK"
   fi
   exit "$original_status"
 }
@@ -730,9 +836,9 @@ env_differs_from_saved() {
   local key current_value old_value
   for key in "$@"; do
     current_value="$(env_value_from_file .env "$key")" ||
-      fail "could not read $key from the current .env"
+      fail rotate.env-read-failed "setting=$key" "file=$ENV_FILE" "folder=$ROTATION_DIR"
     old_value="$(env_value_from_file "${ROTATION_DIR}/old.env" "$key")" ||
-      fail "could not read $key from the saved pre-rotation .env"
+      fail rotate.env-read-failed "setting=$key" "file=${ROTATION_DIR}/old.env" "folder=$ROTATION_DIR"
     if [[ "$current_value" != "$old_value" ]]; then
       current_value=""; old_value=""
       return 0
@@ -742,13 +848,38 @@ env_differs_from_saved() {
   return 1
 }
 
+check_transaction_files() {
+  local detail
+  detail="$(python3 - "$ROTATION_DIR" "$@" 2>&1 <<'PY'
+from pathlib import Path
+import os
+import stat
+import sys
+
+root = Path(sys.argv[1])
+for name in sys.argv[2:]:
+    path = root / name
+    try:
+        metadata = path.lstat()
+    except OSError as error:
+        raise SystemExit(str(error)) from None
+    if path.is_symlink() or not stat.S_ISREG(metadata.st_mode):
+        raise SystemExit(f"unsafe rotation transaction file: {path}")
+    if stat.S_IMODE(metadata.st_mode) & 0o077:
+        raise SystemExit(f"rotation transaction file is not private: {path}")
+    if metadata.st_uid != os.geteuid():
+        raise SystemExit(f"rotation transaction file has the wrong owner: {path}")
+PY
+  )" || fail --status "$?" rotate.record-unreadable "folder=$ROTATION_DIR" "detail=$detail"
+}
+
 load_transaction() {
   [[ -d "$ROTATION_DIR" && ! -L "$ROTATION_DIR" ]] ||
-    fail "no recoverable secret-rotation directory exists at $ROTATION_DIR"
+    fail rotate.no-record "folder=$ROTATION_DIR"
   [[ ! -e "$UPGRADE_LOCK_DIR" && ! -L "$UPGRADE_LOCK_DIR" ]] ||
-    fail "an upgrade is active or incomplete ($UPGRADE_LOCK_DIR); do not recover secrets concurrently. Run $(recovery_command "$UPGRADE_LOCK_DIR")"
+    fail rotate.update-active "lock=$UPGRADE_LOCK_DIR" "recovery=$(recovery_command "$UPGRADE_LOCK_DIR")" "command=$THIS_COMMAND"
   [[ ! -e "$RESTORE_LOCK_DIR" && ! -L "$RESTORE_LOCK_DIR" ]] ||
-    fail "a restore is active or incomplete ($RESTORE_LOCK_DIR); do not recover secrets concurrently. Run $(recovery_command "$RESTORE_LOCK_DIR")"
+    fail rotate.restore-active "lock=$RESTORE_LOCK_DIR" "recovery=$(recovery_command "$RESTORE_LOCK_DIR")" "command=$THIS_COMMAND"
 
   TRANSACTION_ACTIVE=true
   ROLLBACK_REQUIRED=false
@@ -757,51 +888,21 @@ load_transaction() {
     return 0
   fi
 
-  python3 - "$ROTATION_DIR" <<'PY'
-from pathlib import Path
-import os
-import stat
-import sys
-
-root = Path(sys.argv[1])
-for name in ("old.env", "kind", "action", "phase"):
-    path = root / name
-    metadata = path.lstat()
-    if path.is_symlink() or not stat.S_ISREG(metadata.st_mode):
-        raise SystemExit(f"unsafe rotation transaction file: {path}")
-    if stat.S_IMODE(metadata.st_mode) & 0o077:
-        raise SystemExit(f"rotation transaction file is not private: {path}")
-    if metadata.st_uid != os.geteuid():
-        raise SystemExit(f"rotation transaction file has the wrong owner: {path}")
-PY
+  check_transaction_files old.env kind action phase
 
   SAVED_ROTATION_KIND="$(<"${ROTATION_DIR}/kind")"
   SAVED_ROTATION_ACTION="$(<"${ROTATION_DIR}/action")"
   SAVED_ROTATION_PHASE="$(<"${ROTATION_DIR}/phase")"
   case "${SAVED_ROTATION_KIND}:${SAVED_ROTATION_ACTION}" in
     dashboard:rotate|jwt:rotate|internal-web:rotate|reviewer:rotate|metrics:rotate|postgres:rotate|postgres-app:rotate|grafana:rotate|tde:rotate) ;;
-    *) fail "rotation transaction kind/action metadata is unsupported" ;;
+    *) fail rotate.record-unreadable "folder=$ROTATION_DIR" "detail=rotation transaction kind/action metadata is unsupported" ;;
   esac
   case "$SAVED_ROTATION_PHASE" in
     prepared|env-published|database-updated|grafana-updated|tde-metadata-ready|tde-updated|verified) ;;
-    *) fail "rotation transaction phase metadata is unsupported" ;;
+    *) fail rotate.record-unreadable "folder=$ROTATION_DIR" "detail=rotation transaction phase metadata is unsupported" ;;
   esac
   if [[ "$SAVED_ROTATION_KIND" == tde && "$SAVED_ROTATION_PHASE" != prepared ]]; then
-    python3 - "$ROTATION_DIR" <<'PY'
-from pathlib import Path
-import os
-import stat
-import sys
-
-root = Path(sys.argv[1])
-for name in ("old-tde-key", "new-tde-key"):
-    path = root / name
-    metadata = path.lstat()
-    if path.is_symlink() or not stat.S_ISREG(metadata.st_mode):
-        raise SystemExit(f"unsafe TDE transaction file: {path}")
-    if stat.S_IMODE(metadata.st_mode) & 0o077 or metadata.st_uid != os.geteuid():
-        raise SystemExit(f"TDE transaction file is not private and operator-owned: {path}")
-PY
+    check_transaction_files old-tde-key new-tde-key
   fi
   TRANSACTION_PREPARED=true
 }
@@ -832,36 +933,46 @@ configure_apply() {
       ;;
     grafana) APPLY_SERVICES=(grafana) ;;
     tde) ;;
-    *) fail "internal error: unsupported rotation kind" ;;
+    *) fail general.stopped "detail=internal error: unsupported rotation kind" ;;
   esac
 }
 
 ensure_recovery_service_running() {
   local service="$1" container_id deadline now
-  container_id="$(dc ps -q "$service" 2>/dev/null || true)"
+  container_id="$(dc ps -q "$service")" || fail "could not inspect the $service service"
   if [[ -z "$container_id" ]]; then
-    log "Starting the existing $service service for recovery (without dependent services)."
-    dc up -d --no-deps "$service"
+    log rotate.recovery-starting-service "service=$service"
+    if [[ "$service" == postgres ]]; then
+      [[ "$(database_identity disk)" == "$ROTATION_SYSTEM_ID" ]] ||
+        fail "database verification failed before recovery startup"
+      PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
+        'import sys; from chronicle_ops.database_identity import start_pinned; start_pinned(*sys.argv[1:])' \
+        "$ROTATION_POSTGRES_CONTAINER" "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" ||
+        fail "the verified PostgreSQL container did not start"
+      return 0
+    else
+      dc up -d --no-deps "$service"
+    fi
   fi
   now=$(monotonic_seconds)
   deadline=$((now + SECRET_ROTATION_WAIT_TIMEOUT_SECONDS))
   while (( now < deadline )); do
     container_id="$(dc ps -q "$service" 2>/dev/null || true)"
     if [[ -n "$container_id" ]] &&
-        [[ "$(docker inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null || true)" == true ]]; then
+        [[ "$(rotation_docker 15 inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null || true)" == true ]]; then
       return 0
     fi
     sleep 1
     now=$(monotonic_seconds)
   done
-  fail "Compose service '$service' did not enter the running state within ${SECRET_ROTATION_WAIT_TIMEOUT_SECONDS}s"
+  fail rotate.service-not-started "service=$service" "seconds=$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" "command=$THIS_COMMAND"
 }
 
 complete_recovery() {
   local detail="$1"
   RECEIPT_DETAIL="original_action=${SAVED_ROTATION_ACTION};original_phase=${SAVED_ROTATION_PHASE};${detail}"
   complete_transaction "$SAVED_ROTATION_KIND" "recover-${RECOVERY_DIRECTION}"
-  log "Interrupted ${SAVED_ROTATION_KIND} rotation recovered ${RECOVERY_DIRECTION}."
+  log "rotate.recovered-${RECOVERY_DIRECTION}" "kind=$SAVED_ROTATION_KIND" "detail=$RECEIPT_DETAIL"
 }
 
 recover_environment_rotation() {
@@ -873,17 +984,17 @@ recover_environment_rotation() {
     internal-web) keys=(CHRONICLE_INTERNAL_WEB_SECRET) ;;
     reviewer) keys=(CHRONICLE_REVIEWER_ACCESS_ENABLED CHRONICLE_REVIEWER_ACCESS_SECRET) ;;
     metrics) keys=(METRICS_PASSWORD) ;;
-    *) fail "internal error: not an environment-only rotation" ;;
+    *) fail general.stopped "detail=internal error: not an environment-only rotation" ;;
   esac
 
   if [[ "$RECOVERY_DIRECTION" == forward ]]; then
     env_differs_from_saved "${keys[@]}" ||
-      fail "the current .env still has the saved pre-rotation value; recover --rollback, then start a new rotation"
+      fail rotate.forward-impossible "kind=$SAVED_ROTATION_KIND"
     apply_configuration
     if [[ "$SAVED_ROTATION_KIND" == dashboard ]]; then
       end_dashboard_sessions
       complete_recovery "web_health=verified;dashboard_auth=operator_check_required"
-      warn "the cleartext dashboard password is not stored; rerun ./chronicle verify --dashboard-password"
+      warn rotate.dashboard-check-needed
     else
       complete_recovery "service_health=verified;published_configuration=retained"
     fi
@@ -898,24 +1009,25 @@ recover_postgres_rotation() {
   local current_secret old_secret
   configure_apply "$SAVED_ROTATION_KIND"
   current_secret="$(env_value_from_file .env "$POSTGRES_ROTATION_KEY")" ||
-    fail "could not read the current database credential"
+    fail rotate.env-read-failed "setting=$POSTGRES_ROTATION_KEY" "file=$ENV_FILE" "folder=$ROTATION_DIR"
   old_secret="$(env_value_from_file "${ROTATION_DIR}/old.env" "$POSTGRES_ROTATION_KEY")" ||
-    fail "could not read the saved pre-rotation database credential"
-  [[ -n "$current_secret" && -n "$old_secret" ]] || fail "PostgreSQL recovery found an empty password"
+    fail rotate.env-read-failed "setting=$POSTGRES_ROTATION_KEY" "file=${ROTATION_DIR}/old.env" "folder=$ROTATION_DIR"
+  [[ -n "$current_secret" && -n "$old_secret" ]] || fail rotate.env-read-failed "setting=$POSTGRES_ROTATION_KEY" "file=$ENV_FILE" "folder=$ROTATION_DIR" "detail=PostgreSQL recovery found an empty password"
   ensure_recovery_service_running postgres
+  verify_rotation_database "$current_secret" "$old_secret" || fail "database verification failed before PostgreSQL recovery"
 
   if [[ "$RECOVERY_DIRECTION" == forward ]]; then
     [[ "$current_secret" != "$old_secret" ]] ||
-      fail "the new PostgreSQL password was never published; recover --rollback, then start a new rotation"
+      fail rotate.forward-impossible "kind=$SAVED_ROTATION_KIND"
     if postgres_can_auth "$current_secret"; then
       :
     elif postgres_can_auth "$old_secret"; then
       postgres_alter_password "$old_secret" "$current_secret"
     else
-      fail "neither the current nor saved PostgreSQL password authenticates; preserve the transaction directory"
+      fail rotate.no-password-works "service=postgres" "folder=$ROTATION_DIR"
     fi
     apply_configuration
-    postgres_can_auth "$current_secret" || fail "PostgreSQL rejected the forward-recovered password"
+    postgres_can_auth "$current_secret" || fail rotate.recovery-rejected "service=postgres" "command=$THIS_COMMAND" "detail=PostgreSQL rejected the forward-recovered password"
     complete_recovery "database_auth=verified;compose_stack=healthy;published_configuration=retained"
   else
     if postgres_can_auth "$old_secret"; then
@@ -923,25 +1035,44 @@ recover_postgres_rotation() {
     elif [[ "$current_secret" != "$old_secret" ]] && postgres_can_auth "$current_secret"; then
       postgres_alter_password "$current_secret" "$old_secret"
     else
-      fail "neither the saved nor current PostgreSQL password authenticates; preserve the transaction directory"
+      fail rotate.no-password-works "service=postgres" "folder=$ROTATION_DIR"
     fi
     restore_old_env
     apply_configuration
-    postgres_can_auth "$old_secret" || fail "PostgreSQL rejected the restored password"
+    postgres_can_auth "$old_secret" || fail rotate.recovery-rejected "service=postgres" "command=$THIS_COMMAND" "detail=PostgreSQL rejected the restored password"
     complete_recovery "database_auth=verified;compose_stack=healthy;previous_configuration=restored"
   fi
   current_secret=""; old_secret=""
 }
 
 create_and_activate_tde_key() {
-  local key_name="$1" escaped_key
+  local key_name="$1" escaped_key outcome state
   escaped_key="${key_name//\'/\'\'}"
-  postgres_query "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}" "
-BEGIN;
-SELECT pg_tde_create_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');
-SELECT pg_tde_set_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');
-COMMIT;
-" >/dev/null
+  # Catch only the lock refusal. A later failure, including loss of the COMMIT
+  # acknowledgement, must still trigger rollback or leave the recovery journal.
+  outcome="$(postgres_query "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}" "
+DO \$\$
+BEGIN
+  BEGIN
+    PERFORM pg_advisory_xact_lock(83411, 0);
+  EXCEPTION WHEN lock_not_available THEN
+    SET LOCAL chronicle.tde_rotation = 'busy';
+    RETURN;
+  END;
+  PERFORM pg_tde_create_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');
+  PERFORM pg_tde_set_key_using_database_key_provider('${escaped_key}', 'chronicle_keyring');
+  SET LOCAL chronicle.tde_rotation = 'activated';
+END \$\$;
+SELECT current_setting('chronicle.tde_rotation');
+")" || return 1
+  if [[ "$outcome" == busy ]]; then
+    if [[ -n "${OLD_TDE_KEY:-}" ]] && state="$(tde_state)" && [[ "$state" == "${OLD_TDE_KEY}|chronicle_keyring" ]]; then
+      EXTERNAL_CHANGED=false
+    fi
+    warn rotate.tde-check-failed "detail=PostgreSQL maintenance lock timeout before key creation"
+    return 1
+  fi
+  [[ "$outcome" == activated ]]
 }
 
 recover_tde_rotation() {
@@ -949,14 +1080,15 @@ recover_tde_rotation() {
   configure_apply "$SAVED_ROTATION_KIND"
   OLD_TDE_KEY="$(<"${ROTATION_DIR}/old-tde-key")"
   NEW_TDE_KEY="$(<"${ROTATION_DIR}/new-tde-key")"
-  [[ "$OLD_TDE_KEY" =~ ^[A-Za-z0-9_.-]{1,128}$ ]] || fail "saved old TDE key name is malformed"
-  [[ "$NEW_TDE_KEY" =~ ^[A-Za-z0-9_.-]{1,128}$ ]] || fail "saved new TDE key name is malformed"
-  [[ "$OLD_TDE_KEY" != "$NEW_TDE_KEY" ]] || fail "saved TDE key names are identical"
+  [[ "$OLD_TDE_KEY" =~ ^[A-Za-z0-9_.-]{1,128}$ ]] || fail rotate.record-unreadable "folder=$ROTATION_DIR" "detail=saved old TDE key name is malformed"
+  [[ "$NEW_TDE_KEY" =~ ^[A-Za-z0-9_.-]{1,128}$ ]] || fail rotate.record-unreadable "folder=$ROTATION_DIR" "detail=saved new TDE key name is malformed"
+  [[ "$OLD_TDE_KEY" != "$NEW_TDE_KEY" ]] || fail rotate.record-unreadable "folder=$ROTATION_DIR" "detail=saved TDE key names are identical"
   ensure_recovery_service_running postgres
+  database_identity keyring || fail "database or keyring verification failed before TDE recovery"
   state="$(tde_state)"
   provider="${state#*|}"
   [[ "$state" == *'|'* && "$provider" == chronicle_keyring ]] ||
-    fail "could not verify the active chronicle_keyring TDE provider"
+    fail rotate.tde-check-failed "detail=could not verify the active chronicle_keyring TDE provider"
 
   if [[ "$RECOVERY_DIRECTION" == forward ]]; then
     case "${state%%|*}" in
@@ -966,10 +1098,10 @@ recover_tde_rotation() {
         # present; otherwise create and activate it as one database transaction.
         tde_set_active_key "$NEW_TDE_KEY" 2>/dev/null || create_and_activate_tde_key "$NEW_TDE_KEY"
         ;;
-      *) fail "the active TDE key matches neither saved recovery key; preserve the transaction directory" ;;
+      *) fail rotate.tde-key-unknown "folder=$ROTATION_DIR" ;;
     esac
     [[ "$(tde_state)" == "${NEW_TDE_KEY}|chronicle_keyring" ]] ||
-      fail "forward recovery did not activate the saved new TDE key"
+      fail rotate.tde-not-switched "command=$THIS_COMMAND" "detail=forward recovery did not activate the saved new TDE key"
     copy_and_verify_live_keyring
     verify_tde_encrypted_tables
     complete_recovery "tde_provider=chronicle_keyring;encrypted_tables=verified;keyring_backup=verified"
@@ -977,12 +1109,9 @@ recover_tde_rotation() {
     case "${state%%|*}" in
       "$OLD_TDE_KEY") ;;
       "$NEW_TDE_KEY") tde_set_active_key "$OLD_TDE_KEY" ;;
-      *) fail "the active TDE key matches neither saved recovery key; preserve the transaction directory" ;;
+      *) fail rotate.tde-key-unknown "folder=$ROTATION_DIR" ;;
     esac
-    [[ "$(tde_state)" == "${OLD_TDE_KEY}|chronicle_keyring" ]] ||
-      fail "rollback recovery did not reactivate the saved old TDE key"
-    copy_and_verify_live_keyring
-    verify_tde_encrypted_tables
+    verify_tde_rollback
     complete_recovery "tde_provider=chronicle_keyring;encrypted_tables=verified;keyring_backup=verified;previous_key=reactivated"
   fi
   OLD_TDE_KEY=""; NEW_TDE_KEY=""
@@ -992,29 +1121,33 @@ recover_transaction() {
   load_transaction
   if [[ "$TRANSACTION_PREPARED" != true ]]; then
     [[ "$RECOVERY_DIRECTION" == rollback ]] ||
-      fail "the crash occurred before transaction preparation completed; only recover --rollback is safe"
-    confirm "Confirm no secret-rotation process remains, then remove this pre-publication lock?"
+      fail rotate.rollback-only "detail=the crash occurred before transaction preparation completed"
+    confirm rotate.confirm-remove-early-record
     remove_transaction
-    log "Removed an incomplete pre-publication rotation lock; .env was never changed by that transaction."
+    log rotate.removed-early-record
     return 0
   fi
 
   if [[ "$SAVED_ROTATION_KIND" == tde && "$SAVED_ROTATION_PHASE" == prepared ]]; then
     [[ "$RECOVERY_DIRECTION" == rollback ]] ||
-      fail "TDE key activation had not reached its durable metadata checkpoint; only recover --rollback is safe"
-    confirm "Confirm no secret-rotation process remains, then remove this pre-activation TDE lock?"
+      fail rotate.rollback-only "detail=TDE key activation had not reached its durable metadata checkpoint"
+    confirm rotate.confirm-remove-early-tde-record
     remove_transaction
-    log "Removed an interrupted TDE rotation before its durable key-activation checkpoint. The active database key was not changed by that transaction."
+    log rotate.removed-early-tde-record "detail=removed before its durable key-activation checkpoint"
     return 0
   fi
 
-  confirm "Confirm no secret-rotation process remains and recover ${SAVED_ROTATION_KIND} ${RECOVERY_DIRECTION}?"
+  confirm rotate.confirm-recover "kind=$SAVED_ROTATION_KIND" "direction=--${RECOVERY_DIRECTION}"
+  case "$SAVED_ROTATION_KIND" in
+    postgres|postgres-app|tde) ;; # Verified after starting the existing database if needed.
+    *) database_identity backup || fail "database verification failed before secret recovery" ;;
+  esac
   case "$SAVED_ROTATION_KIND" in
     dashboard|jwt|internal-web|reviewer|metrics) recover_environment_rotation ;;
     postgres|postgres-app) recover_postgres_rotation ;;
     grafana) recover_grafana_rotation ;;
     tde) recover_tde_rotation ;;
-    *) fail "internal error: unsupported recovery kind" ;;
+    *) fail general.stopped "detail=internal error: unsupported recovery kind" ;;
   esac
 }
 
@@ -1023,28 +1156,29 @@ recover_transaction() {
 end_dashboard_sessions() {
   postgres_query "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}" "$(PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH="$SCRIPT_DIR" python3 -c 'from chronicle_ops.dump import SESSION_CUTOFF_SQL; print(SESSION_CUTOFF_SQL)')" \
-    >/dev/null || fail "could not end dashboard sessions issued under the old password"
+    >/dev/null || fail rotate.dashboard-sessions-failed "detail=could not end dashboard sessions issued under the old password"
 }
 
 rotate_dashboard() {
   case "${COMPOSE_FILE:-}" in
     *mode-*-internal.yml*|*mode-local-https.yml*) ;;
-    *) fail "the dashboard password exists only in an internal-dashboard mode" ;;
+    *) fail rotate.dashboard-not-internal ;;
   esac
   service_running backend
   service_running web
   DASHBOARD_URL="$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
     'from chronicle_ops.common import dashboard_origin; from chronicle_ops.envfile import read_env; print(dashboard_origin(read_env(".env")))')"
-  [[ "$DASHBOARD_URL" == https://* ]] || fail "dashboard rotation requires an HTTPS management origin"
+  [[ "$DASHBOARD_URL" == https://* ]] || fail rotate.dashboard-origin "command=$THIS_COMMAND" "detail=management origin: $DASHBOARD_URL"
   DASHBOARD_CA="$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
     'import sys; from chronicle_ops.common import dashboard_ca; print(dashboard_ca(sys.argv[1]))' "$STATE_ROOT/tls")"
-  local password confirmation hash image
-  printf 'Choose a new dashboard password (at least 16 characters). It is read silently,\n'
-  printf 'sent to the digest-pinned Caddy image over stdin, and never printed.\n'
-  read -rsp 'New dashboard password: ' password; printf '\n'
-  read -rsp 'Confirm dashboard password: ' confirmation; printf '\n'
-  [[ "$password" == "$confirmation" ]] || fail "dashboard passwords do not match"
-  [[ ${#password} -ge 16 ]] || fail "dashboard password must be at least 16 characters"
+  local password confirmation hash image dashboard_unchecked=false
+  log rotate.dashboard-prompt
+  if [[ -t 0 ]]; then ui_message --err rotate.dashboard-password-first; fi
+  read -rs password || fail --status "$?" rotate.dashboard-input-ended "command=$THIS_COMMAND"
+  if [[ -t 0 ]]; then ui_message --err rotate.dashboard-password-again; fi
+  read -rs confirmation || fail --status "$?" rotate.dashboard-input-ended "command=$THIS_COMMAND"
+  [[ "$password" == "$confirmation" ]] || fail rotate.dashboard-mismatch "command=$THIS_COMMAND"
+  [[ ${#password} -ge 16 ]] || fail rotate.dashboard-short "command=$THIS_COMMAND"
   image="${CADDY_IMAGE:-}"
   case "$image" in
     ""|__CHRONICLE_*)
@@ -1052,8 +1186,9 @@ rotate_dashboard() {
       ;;
   esac
   hash="$(printf '%s\n' "$password" | docker run --rm -i --network none --read-only \
-    --entrypoint caddy "$image" hash-password | tr -d '\r\n')"
-  [[ "$hash" == \$2* ]] || fail "Caddy did not return a bcrypt password hash"
+    --entrypoint caddy "$image" hash-password | tr -d '\r\n')" ||
+    fail --status "$?" rotate.dashboard-hash-failed "command=$THIS_COMMAND" "detail=Caddy hash-password failed"
+  [[ "$hash" == \$2* ]] || fail rotate.dashboard-hash-failed "command=$THIS_COMMAND" "detail=Caddy did not return a bcrypt password hash"
 
   configure_apply dashboard
   OLD_SECRET="${DASHBOARD_PASSWORD_HASH:-}"
@@ -1067,43 +1202,53 @@ rotate_dashboard() {
   # Check the source ACL before submitting the new password to the app login.
   local code deadline now
   code="$(curl -s --cacert "$DASHBOARD_CA" --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 15 \
-    "${DASHBOARD_URL}/chronicle/api/web/study")"
+    "${DASHBOARD_URL}/chronicle/api/web/study")" ||
+    fail --status "$?" rotate.dashboard-unreachable "detail=curl could not reach the dashboard API over HTTPS"
   if [[ "$code" == 403 && "${INTERNAL_BIND:-127.0.0.1}" != 127.* && "${INTERNAL_BIND:-}" != ::1 && "${INTERNAL_BIND:-}" != '[::1]' ]]; then
     RECEIPT_DETAIL="dashboard_source=denied;dashboard_auth=operator_check_required"
-    warn "host is outside the researcher ACL; verify the new password from an allowed researcher browser at $DASHBOARD_URL/chronicle/"
+    dashboard_unchecked=true
   else
-    [[ "$code" == 401 ]] || fail "dashboard API must require an app session (HTTP $code)"
+    case "$code" in
+      401) ;;
+      2??) fail rotate.dashboard-api-open "detail=dashboard API accepted an unauthenticated request (HTTP $code)" ;;
+      *) fail rotate.dashboard-unreachable "detail=unexpected response from the dashboard API (HTTP $code)" ;;
+    esac
     now=$(monotonic_seconds)
     deadline=$((now + 75))
     while :; do
-      code="$(dashboard_login_code "$password" "${DASHBOARD_URL}/chronicle/v3/auth/dashboard-login")"
+      code="$(dashboard_login_code "$password" "${DASHBOARD_URL}/chronicle/v3/auth/dashboard-login")" ||
+        fail --status "$?" rotate.dashboard-unreachable "detail=curl could not reach the dashboard login over HTTPS"
       [[ "$code" == 429 ]] || break
       now=$(monotonic_seconds)
       (( now < deadline )) || break
       sleep 15
     done
-    [[ "$code" == 200 ]] || fail "new dashboard credential did not establish a backend session (HTTP $code)"
+    [[ "$code" == 200 ]] || fail rotate.dashboard-login-failed "command=$THIS_COMMAND" "detail=new dashboard credential did not establish a backend session (HTTP $code)"
     RECEIPT_DETAIL="dashboard_application_session=verified"
   fi
   complete_transaction dashboard rotate
   password=""; confirmation=""; hash=""; NEW_SECRET=""; OLD_SECRET=""
-  log "Dashboard password rotated; earlier dashboard sessions must sign in again. Acceptance: $RECEIPT_DETAIL"
+  if [[ "$dashboard_unchecked" == true ]]; then
+    log rotate.dashboard-done-unchecked "detail=$RECEIPT_DETAIL; dashboard: $DASHBOARD_URL/chronicle/"
+  else
+    log rotate.dashboard-done "detail=$RECEIPT_DETAIL"
+  fi
 }
 
 rotate_jwt() {
   local now expires_at
   service_running backend
   now="$(date +%s)"
-  [[ "${DASHBOARD_SESSION_MINUTES:-480}" =~ ^[1-9][0-9]{0,4}$ ]] || fail "DASHBOARD_SESSION_MINUTES must be whole minutes"
+  [[ "${DASHBOARD_SESSION_MINUTES:-480}" =~ ^[1-9][0-9]{0,4}$ ]] || fail rotate.jwt-session-minutes "file=$ENV_FILE" "command=$THIS_COMMAND"
   if [[ "$REVOKE_JWT_SESSIONS" == true ]]; then
-    confirm "Rotate JWT signing and invalidate every active dashboard session?"
+    confirm rotate.confirm-jwt-revoke
     expires_at=0
   else
     if [[ -n "${JWT_SECRET_PREVIOUS:-}" && "${JWT_SECRET_PREVIOUS_EXPIRES_AT:-0}" =~ ^[0-9]{1,11}$ ]] &&
         (( JWT_SECRET_PREVIOUS_EXPIRES_AT > now )); then
-      fail "the previous JWT overlap is still active; wait for it to expire or use --revoke-sessions"
+      fail rotate.jwt-overlap "detail=the previous JWT overlap is still active until Unix time $JWT_SECRET_PREVIOUS_EXPIRES_AT"
     fi
-    confirm "Rotate JWT signing while keeping active dashboard sessions until their configured expiry?"
+    confirm rotate.confirm-jwt-keep
     expires_at=$((now + ${DASHBOARD_SESSION_MINUTES:-480} * 60))
   fi
   configure_apply jwt
@@ -1122,16 +1267,16 @@ rotate_jwt() {
   complete_transaction jwt rotate
   NEW_SECRET=""; OLD_SECRET=""
   if [[ "$REVOKE_JWT_SESSIONS" == true ]]; then
-    log "JWT signing secret rotated. Existing dashboard sessions must sign in again."
+    log rotate.jwt-done-revoked
   else
-    log "JWT signing secret rotated. Existing dashboard sessions retain their configured expiry."
+    log rotate.jwt-done-kept
   fi
 }
 
 rotate_internal_web() {
   service_running backend
   service_running web
-  confirm "Rotate the proxy-to-backend internal web secret and recreate both services?"
+  confirm rotate.confirm-internal-web
   configure_apply internal-web
   OLD_SECRET="${CHRONICLE_INTERNAL_WEB_SECRET:?CHRONICLE_INTERNAL_WEB_SECRET is not set}"
   NEW_SECRET="$(openssl rand -hex 32)"
@@ -1142,22 +1287,22 @@ rotate_internal_web() {
   RECEIPT_DETAIL="backend_health=verified;web_health=verified"
   complete_transaction internal-web rotate
   NEW_SECRET=""; OLD_SECRET=""
-  log "Internal web secret rotated; Caddy and the backend are synchronized."
+  log rotate.internal-web-done
 }
 
 rotate_reviewer() {
   service_running backend
   service_running postgres
   [[ "${CHRONICLE_REVIEWER_STUDY_ID:-}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
-    fail "set CHRONICLE_REVIEWER_STUDY_ID to the synthetic reviewer study UUID first"
+    fail rotate.reviewer-study-unset "file=$ENV_FILE" "command=$THIS_COMMAND"
   [[ "${CHRONICLE_REVIEWER_PARTICIPANT_ID:-}" =~ ^[a-zA-Z0-9_.-]{1,255}$ ]] ||
-    fail "set CHRONICLE_REVIEWER_PARTICIPANT_ID to a non-PII Chronicle participant ID first"
+    fail rotate.reviewer-participant-unset "file=$ENV_FILE" "command=$THIS_COMMAND"
   local scope_state
   source "$SCRIPT_DIR/doctor.sh"
-  scope_state="$(reviewer_scope_state "$CHRONICLE_REVIEWER_STUDY_ID" "$CHRONICLE_REVIEWER_PARTICIPANT_ID")" || fail "could not verify the configured Play reviewer scope"
+  scope_state="$(reviewer_scope_state "$CHRONICLE_REVIEWER_STUDY_ID" "$CHRONICLE_REVIEWER_PARTICIPANT_ID")" || fail rotate.reviewer-scope-unchecked "command=$THIS_COMMAND"
   [[ "$scope_state" == ok ]] ||
-    fail "configured Play reviewer scope is unavailable (${scope_state:-query-failed}); create or reactivate it in the dashboard first"
-  confirm "Generate a new Play reviewer credential, invalidate the current one, and recreate the backend?"
+    fail rotate.reviewer-scope-unavailable "scope=${scope_state:-query-failed}" "command=$THIS_COMMAND"
+  confirm rotate.confirm-reviewer
   configure_apply reviewer
   OLD_SECRET="${CHRONICLE_REVIEWER_ACCESS_SECRET:-}"
   NEW_SECRET="$(openssl rand -hex 32)"
@@ -1168,7 +1313,7 @@ rotate_reviewer() {
   RECEIPT_DETAIL="backend_health=verified;reviewer_scope=${CHRONICLE_REVIEWER_STUDY_ID}"
   complete_transaction reviewer rotate
   NEW_SECRET=""; OLD_SECRET=""
-  log "Play reviewer credential rotated. Copy it from .env in a trusted editor directly into Play Console."
+  log rotate.reviewer-done "file=$ENV_FILE"
 }
 
 rotate_metrics() {
@@ -1181,9 +1326,9 @@ rotate_metrics() {
     service_running grafana
   fi
   if [[ "$monitoring_enabled" == true ]]; then
-    confirm "Rotate the backend metrics credential and refresh the monitoring scraper?"
+    confirm rotate.confirm-metrics-monitoring
   else
-    confirm "Rotate the backend metrics credential and recreate the backend?"
+    confirm rotate.confirm-metrics
   fi
   OLD_SECRET="${METRICS_PASSWORD:?METRICS_PASSWORD is not set}"
   NEW_SECRET="$(openssl rand -hex 32)"
@@ -1196,19 +1341,20 @@ rotate_metrics() {
   complete_transaction metrics rotate
   NEW_SECRET=""; OLD_SECRET=""
   if [[ "$monitoring_enabled" == true ]]; then
-    log "Metrics credential rotated and the monitoring backend target is healthy."
+    log rotate.metrics-done-monitoring
   else
-    log "Metrics credential rotated. Update any separately configured scraper from the mode-0600 .env file."
+    log rotate.metrics-done "file=$ENV_FILE"
   fi
 }
 
 rotate_postgres() {
   service_running postgres
   service_running backend
-  confirm "Rotate the $ROTATION_KIND database credential and recreate its dependent services?"
+  confirm rotate.confirm-postgres "kind=$ROTATION_KIND"
+  database_identity backup || fail "database verification failed after confirmation"
   configure_apply "$ROTATION_KIND"
   OLD_SECRET="${!POSTGRES_ROTATION_KEY}"
-  postgres_can_auth "$OLD_SECRET" || fail "the current .env password cannot authenticate to PostgreSQL"
+  postgres_can_auth "$OLD_SECRET" || fail rotate.postgres-auth "kind=$ROTATION_KIND" "command=$THIS_COMMAND"
   NEW_SECRET="$(openssl rand -hex 32)"
   begin_transaction "$ROTATION_KIND" rotate
   env_update "$POSTGRES_ROTATION_KEY" "$NEW_SECRET"
@@ -1219,21 +1365,22 @@ rotate_postgres() {
   postgres_alter_password "$OLD_SECRET" "$NEW_SECRET"
   write_phase database-updated
   apply_configuration
-  postgres_can_auth "$NEW_SECRET" || fail "PostgreSQL rejected the rotated password after restart"
+  postgres_can_auth "$NEW_SECRET" || fail rotate.postgres-rejected "detail=PostgreSQL rejected the rotated password after restart"
   RECEIPT_DETAIL="database_auth=verified;compose_stack=healthy"
   complete_transaction "$ROTATION_KIND" rotate
   printf -v "$POSTGRES_ROTATION_KEY" '%s' "$NEW_SECRET"
   NEW_SECRET=""; OLD_SECRET=""
-  log "PostgreSQL credential rotated and dependent services returned healthy."
+  log rotate.postgres-done "kind=$ROTATION_KIND"
 }
 
 
 rotate_tde() {
-  [[ "${ENABLE_ENCRYPTION:-true}" == true ]] || fail "TDE encryption is disabled"
+  [[ "${ENABLE_ENCRYPTION:-true}" == true ]] || fail rotate.tde-off
   [[ "${COMPOSE_FILE:-}" == *overlays/backups.yml* ]] ||
-    fail "TDE rotation requires the supported backups overlay"
+    fail rotate.tde-needs-backups
   service_running postgres
-  confirm "Take a fresh SQL backup and rotate the pg_tde principal key online?"
+  confirm rotate.confirm-tde
+  database_identity keyring || fail "database or keyring verification failed after confirmation"
   begin_transaction tde rotate
   take_pre_rotation_backup
   local state provider
@@ -1241,9 +1388,9 @@ rotate_tde() {
   state="$(tde_state)"
   OLD_TDE_KEY="${state%%|*}"
   provider="${state#*|}"
-  [[ -n "$OLD_TDE_KEY" && "$state" == *'|'* ]] || fail "could not determine the active TDE key"
+  [[ -n "$OLD_TDE_KEY" && "$state" == *'|'* ]] || fail rotate.tde-check-failed "detail=could not determine the active TDE key"
   [[ "$provider" == chronicle_keyring ]] ||
-    fail "unexpected TDE provider '$provider' (expected chronicle_keyring)"
+    fail rotate.tde-check-failed "detail=unexpected TDE provider '$provider' (expected chronicle_keyring)"
   NEW_TDE_KEY="chronicle_key_$(date -u +%Y%m%dT%H%M%SZ)_${RANDOM}"
   # Publish and fsync both candidate names and then a durable phase marker before changing
   # PostgreSQL. Thus `prepared` always means activation was never attempted, while
@@ -1258,12 +1405,12 @@ rotate_tde() {
   write_phase tde-updated
   state="$(tde_state)"
   [[ "$state" == "${NEW_TDE_KEY}|chronicle_keyring" ]] ||
-    fail "TDE key verification did not report the newly activated key"
+    fail rotate.tde-check-failed "detail=TDE key verification did not report the newly activated key"
   copy_and_verify_live_keyring
   verify_tde_encrypted_tables
   RECEIPT_DETAIL="${RECEIPT_DETAIL};tde_provider=chronicle_keyring;encrypted_tables=verified;keyring_backup=verified"
   complete_transaction tde rotate
-  log "TDE principal key rotated after a verified fresh SQL backup."
+  log rotate.tde-done "detail=$RECEIPT_DETAIL"
 }
 
 # Tests source this file for its functions; only a direct run rotates anything.
@@ -1280,32 +1427,28 @@ while (($#)); do
     --validate) VALIDATE_ONLY=true ;;
     --revoke-sessions) REVOKE_JWT_SESSIONS=true ;;
     --forward|--rollback)
-      [[ -z "$RECOVERY_DIRECTION" ]] || { usage >&2; fail "choose only one recovery direction"; }
+      [[ -z "$RECOVERY_DIRECTION" ]] || fail rotate.usage-two-directions
       RECOVERY_DIRECTION="${1#--}"
       ;;
     -h|--help) usage; exit 0 ;;
-    --*) usage >&2; fail "unknown option: $1" ;;
+    --*) fail rotate.usage-unknown-option ;;
     *) POSITIONAL+=("$1") ;;
   esac
   shift
 done
 
 [[ ${#POSITIONAL[@]} -eq 1 ]] || {
-  usage >&2
+  ui_message --err rotate.usage-one-secret
   exit 2
 }
 ROTATION_KIND="${POSITIONAL[0]}"
-[[ "$REVOKE_JWT_SESSIONS" != true || "$ROTATION_KIND" == jwt ]] || fail "--revoke-sessions is valid only with jwt"
+[[ "$REVOKE_JWT_SESSIONS" != true || "$ROTATION_KIND" == jwt ]] || fail rotate.usage-revoke-needs-jwt
 ROTATION_ACTION=rotate
 if [[ "$ROTATION_KIND" == recover ]]; then
-  [[ -n "$RECOVERY_DIRECTION" ]] || {
-    usage >&2
-    fail "recover requires exactly one of --forward or --rollback"
-  }
+  [[ -n "$RECOVERY_DIRECTION" ]] || fail rotate.usage-recover-needs-direction
   ROTATION_ACTION="$RECOVERY_DIRECTION"
 elif [[ -n "$RECOVERY_DIRECTION" ]]; then
-  usage >&2
-  fail "--forward and --rollback are valid only with recover"
+  fail rotate.usage-direction-needs-recover
 fi
 
 case "$ROTATION_KIND" in
@@ -1318,29 +1461,30 @@ case "$ROTATION_KIND" in
   postgres|postgres-app) ROTATION_HANDLER=rotate_postgres ;;
   grafana) ROTATION_HANDLER=rotate_grafana ;;
   tde) ROTATION_HANDLER=rotate_tde ;;
-  *) usage >&2; fail "unknown secret: $ROTATION_KIND" ;;
+  *) fail rotate.usage-unknown-secret ;;
 esac
 
 if [[ "$VALIDATE_ONLY" == true ]]; then
-  log "Accepted rotation command: $ROTATION_KIND $ROTATION_ACTION"
+  log rotate.validated "kind=$ROTATION_KIND" "action=$ROTATION_ACTION"
   exit 0
 fi
 
 for command in docker python3 openssl curl date; do
-  command -v "$command" >/dev/null 2>&1 || fail "required command is unavailable: $command"
+  command -v "$command" >/dev/null 2>&1 || fail rotate.tool-missing "tool=$command" "command=$THIS_COMMAND"
 done
 if ! PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
     'import os, sys; from chronicle_ops.common import holds_operation_lock; sys.exit(0 if holds_operation_lock(os.environ.get("CHRONICLE_OPS_STATE", ".")) else 1)'; then
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" exec python3 -m chronicle_ops operation-lock -- "$SCRIPT_DIR/rotate-secret.sh" "${ROTATION_ARGS[@]}"
 fi
-docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is unavailable"
-[[ -f .env && ! -L .env ]] || fail ".env must be a regular file; run ./chronicle setup first"
+docker compose version >/dev/null 2>&1 || fail rotate.compose-missing "command=$THIS_COMMAND" "detail=docker compose version failed"
+[[ -f .env && ! -L .env ]] || fail rotate.env-missing "file=$ENV_FILE" "command=$THIS_COMMAND"
 env_mode="$(stat -c '%a' .env 2>/dev/null || stat -f '%Lp' .env 2>/dev/null || true)"
 [[ "$env_mode" == 600 ]] ||
-  fail ".env is mode ${env_mode:-unknown}; run chmod 600 .env before rotating credentials"
+  fail rotate.env-mode "file=$ENV_FILE" "mode=${env_mode:-unknown}" "command=$THIS_COMMAND" "detail=chmod 600 $ENV_FILE"
 
 # .env is the deployment authority. Load values for shell decisions without exporting the
 # entire secret set into docker, curl, Python, or any other child process.
+unset CHRONICLE_BACKUP_DIR CHRONICLE_BACKUP_ENGINE
 # shellcheck disable=SC1091
 . ./.env
 for secret_key in "${SECRET_ENV_KEYS[@]}"; do
@@ -1355,15 +1499,23 @@ else
   STATE_ROOT="${SCRIPT_DIR}/${STATE_TEXT#./}"
 fi
 STATE_ROOT="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$STATE_ROOT")"
-[[ -d "$STATE_ROOT" ]] || fail "CHRONICLE_STATE_DIR does not exist: $STATE_ROOT"
+[[ -d "$STATE_ROOT" ]] || fail rotate.state-missing "folder=$STATE_ROOT"
 CHRONICLE_OPS_STATE="$STATE_ROOT" CHRONICLE_OPS_PROJECT="$PROJECT" \
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops owner-check ||
   fail "secret rotation must run from the active selfhost directory"
+ROTATION_POSTGRES_CONTAINER="$(dc ps --all -q postgres)" || fail "could not locate PostgreSQL"
+[[ "$ROTATION_POSTGRES_CONTAINER" =~ ^[0-9a-f]{64}$ ]] || fail "expected one existing PostgreSQL container"
+ROTATION_SYSTEM_ID="$(database_identity disk)" || fail "database verification failed before secret rotation"
+[[ "$ROTATION_SYSTEM_ID" =~ ^[1-9][0-9]{0,19}$ ]] || fail "invalid PostgreSQL system identifier"
+readonly ROTATION_POSTGRES_CONTAINER ROTATION_SYSTEM_ID
+if [[ "$ROTATION_KIND" != recover ]]; then
+  database_identity backup || fail "database verification failed before secret rotation"
+fi
 : "${SECRET_ROTATION_WAIT_TIMEOUT_SECONDS:=300}"
 [[ "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] ||
-  fail "SECRET_ROTATION_WAIT_TIMEOUT_SECONDS must be a positive integer"
+  fail rotate.wait-invalid "file=$ENV_FILE" "command=$THIS_COMMAND" "detail=SECRET_ROTATION_WAIT_TIMEOUT_SECONDS=$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS"
 (( SECRET_ROTATION_WAIT_TIMEOUT_SECONDS <= 3600 )) ||
-  fail "SECRET_ROTATION_WAIT_TIMEOUT_SECONDS must not exceed 3600"
+  fail rotate.wait-too-long "file=$ENV_FILE" "command=$THIS_COMMAND" "detail=SECRET_ROTATION_WAIT_TIMEOUT_SECONDS=$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS"
 
 ROTATION_DIR="${STATE_ROOT}/.chronicle-secret-rotation"
 UPGRADE_LOCK_DIR="${STATE_ROOT}/.chronicle-upgrade.lock"
@@ -1376,7 +1528,6 @@ APPLY_MODE=services
 APPLY_SERVICES=()
 OLD_SECRET=""
 NEW_SECRET=""
-OLD_TDE_KEY=""
 NEW_TDE_KEY=""
 RECEIPT_DETAIL=""
 BACKUP_PARTIAL=""
@@ -1389,5 +1540,6 @@ DASHBOARD_URL=""
 DASHBOARD_CA=""
 
 trap rollback_on_error EXIT
-source "$SCRIPT_DIR/rotation-http.sh"
+source "$SCRIPT_DIR/rotation-http.sh" 2>/dev/null ||
+  fail --status "$?" rotate.module-unreadable "file=$SCRIPT_DIR/rotation-http.sh"
 "$ROTATION_HANDLER"

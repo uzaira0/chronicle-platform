@@ -1,0 +1,13 @@
+# calibration: record tables only (no sensors), pg_dump, one session
+[study]
+android_devices = 10
+collection_days = 2.0
+[[sensors]]
+name = "accelerometer"
+on = false
+[postgres]
+max_connections = 200
+[backup]
+engine = "pgdump_full"
+[run]
+clients = 1

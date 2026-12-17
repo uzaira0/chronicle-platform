@@ -1,0 +1,59 @@
+# The PG19 launcher checks the independent history between migration and writer startup.
+# The signing bundle is separate from the head and both backup password files.
+# Use the existing state folder as an inert mount when there is no separate database disk.
+x-password-mirror: &password-mirror
+  type: bind
+  source: "${CHRONICLE_DATA_DIR:-${CHRONICLE_STATE_DIR:-.}/.chronicle-passwords}/../.chronicle-passwords"
+  target: /run/chronicle-password-mirror
+  read_only: true
+  bind:
+    create_host_path: false
+    selinux: z
+services:
+  secrets-init:
+    environment:
+      CHRONICLE_PASSWORD_SOURCES: "state${CHRONICLE_DATA_DIR:+-mirror}"
+    group_add: ["101"] # Preserve setgid on the socket directory without adding CAP_FSETID.
+    volumes:
+      - receipt_socket:/out/receipt
+      - *password-mirror
+  backend:
+    environment:
+      CHRONICLE_RECEIPT_SOCKET: /run/chronicle-receipt/authority.sock
+    volumes:
+      - receipt_socket:/run/chronicle-receipt:ro
+  db-backup:
+    # A running job may still need the pre-hook, primary, post-hook and optional copy.
+    # Compose adds duration segments. The final allowance includes probes and worker drain.
+    stop_grace_period: "${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}s${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}s${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}s${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}s5m"
+    environment:
+      CHRONICLE_RECEIPT_SOCKET: /run/chronicle-receipt/authority.sock
+      CHRONICLE_CONSENT_AUTHORITY_DIR: /run/chronicle-consent
+      CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE: /run/chronicle-signing
+      CHRONICLE_CONSENT_SETUP_FILE: /run/chronicle-enrollment/setup.json
+      CHRONICLE_PASSWORD_SOURCES: "state${CHRONICLE_DATA_DIR:+-mirror}"
+    volumes:
+      - receipt_socket:/run/chronicle-receipt
+      - *password-mirror
+      - type: bind
+        source: "${CHRONICLE_CONSENT_AUTHORITY_DIR:?choose an independent private directory}"
+        target: /run/chronicle-consent
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: "${CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE:?choose the current private signing bundle}"
+        target: /run/chronicle-signing
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: "${CHRONICLE_STATE_DIR:-.}/.chronicle-passwords"
+        target: /run/chronicle-enrollment
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+volumes:
+  receipt_socket:

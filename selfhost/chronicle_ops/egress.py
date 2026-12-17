@@ -72,11 +72,13 @@ def sync_env_file(path=".env"):
         write_text(path, set_env_values(path.read_text(encoding="utf-8"), {ALERT_EGRESS_ENV: derived},
                                         require_existing=False))
     except (OSError, ValueError) as error:
-        warn(f"{path} disagrees with CHRONICLE_ALERT_WEBHOOK_URL about {ALERT_EGRESS_ENV} and could not be "
-             f"rewritten ({error}); this run uses {derived}, a plain `docker compose` the value in {path}")
+        warn("host.alert-setting-uncorrected", file=path.resolve(),
+             detail=f"{path} disagrees with CHRONICLE_ALERT_WEBHOOK_URL about {ALERT_EGRESS_ENV} and could not be "
+                    f"rewritten ({error}); this run uses {derived}, a plain `docker compose` the value in {path}")
         return derived
-    warn(f"{path} had {ALERT_EGRESS_ENV}={recorded or '(unset)'}, which CHRONICLE_ALERT_WEBHOOK_URL does not give; "
-         f"it now has {derived} (the value is derived from the webhook URL, not a setting)")
+    warn("host.alert-setting-corrected", file=path.resolve(),
+         detail=f"{path} had {ALERT_EGRESS_ENV}={recorded or '(unset)'}, which CHRONICLE_ALERT_WEBHOOK_URL does not "
+                f"give; it now has {derived} (the value is derived from the webhook URL, not a setting)")
     return derived
 
 
@@ -92,8 +94,9 @@ def environment_alert_egress(path=".env"):
     try:
         return alert_egress(read_env(path) if path.is_file() else {})
     except (OSError, ValueError) as error:
-        warn(f"could not read CHRONICLE_ALERT_WEBHOOK_URL from {path} ({error}); "
-             "Grafana gets no route out, so alerts stay in the dashboard")
+        warn("host.alert-address-unreadable", file=path.resolve(),
+             detail=f"could not read CHRONICLE_ALERT_WEBHOOK_URL from {path} ({error}); "
+                    "Grafana gets no route out, so alerts stay in the dashboard")
         return CLOSED
 
 
@@ -140,8 +143,10 @@ def report_first_unreachable():
     unreachable = first_unreachable()
     if unreachable:
         host, purpose, code = unreachable
-        warn(f"cannot reach https://{host}/ (curl exit {code}), needed for {purpose}; an update needs "
-             "every host in docs/NETWORK-EGRESS.md, \"Host destinations\". Check DNS, the firewall and "
-             "https_proxy before running ./chronicle update")
+        from pathlib import Path
+        warn("host.release-site-unreachable", host=host,
+             doc=Path(__file__).resolve().parents[1] / "docs" / "NETWORK-EGRESS.md",
+             detail=f"cannot reach https://{host}/ (curl exit {code}), needed for {purpose}; check DNS, the "
+                    "firewall and https_proxy")
     return unreachable is None
 

@@ -43,7 +43,9 @@ elif "ps" in args:
 elif "exec" in args:
     # postgres_sql sends its query on stdin.
     command = " ".join(args) + (sys.stdin.read() if "-i" in args else "")
-    if "pg_database_size" in command:
+    if "SHOW server_version_num" in command:
+        print("180001")
+    elif "pg_database_size" in command:
         print("Filesystem 1024-blocks Used Available Capacity Mounted on")
         print("fixture 100000000 1000000 99000000 1% /data")
         print(json.dumps({"database_bytes": 1024, "wal_bytes": 0, "max_wal_bytes": 1024}))

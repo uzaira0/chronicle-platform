@@ -46,7 +46,8 @@ the deploying institution's decisions.
 
 Consent evidence in `participant_collection_acknowledgment` retains participant and random device IDs,
 app, settings and disclosure versions, module decisions and timestamps after participant
-or study erasure. This immutable evidence has no automatic purge; see
+or study erasure. Signed decisions also retain the signing key ID, generation and signature.
+They do not copy the disclosure text into this ledger. This immutable evidence has no automatic purge; see
 [authorized consent and withdrawal evidence purge](#authorized-consent-and-withdrawal-evidence-purge).
 
 Participant erasure also retains withdrawal receipts containing participant and random device IDs
@@ -229,7 +230,7 @@ from study erasure removing that study's withdrawal receipts. Their retention en
 as audit logs above: record the approval, cutoff, study scope, executing operator and planned
 date in the controlled deletion register; confirm no legal, sponsor or investigation hold
 applies; connect as the protected database superuser; count the rows at or before the cutoff
-(`recorded_at` for consent evidence, `created_at` for withdrawal receipts); delete
+(`received_at` for fresh PG19 consent evidence, `created_at` for withdrawal receipts); delete
 them in one transaction and commit only when the count matches the approved scope. Record the
 count, completion time and verification query in the register. Backups keep these rows until
 they age out (below). Do not weaken the row-level policies to do this.
@@ -351,38 +352,67 @@ value is relative to this `selfhost/` directory. If it is `.`, the release direc
 contains `backups/`, `tls/`, receipts, and `.env` and will be deleted in the filesystem step
 below.
 
-Inventory every Docker volume bearing the exact project label before removal:
+Inventory both Compose volumes and the external Chronicle key store before removal:
 
 ```bash
+docker volume ls --filter 'label=io.chronicle.project=EXACT_PROJECT_NAME' --format '{{.Name}}'
 docker volume ls \
   --filter 'label=com.docker.compose.project=EXACT_PROJECT_NAME' \
   --format '{{.Name}}'
 ```
 
-The base release normally owns PostgreSQL data, the TDE keyring, audit logs, frontend files,
+The base release normally owns PostgreSQL data, audit logs, frontend files,
 and Caddy data/config volumes. Monitoring adds VictoriaMetrics, VictoriaLogs, and Grafana
 volumes. A volume from a formerly enabled overlay can remain even when that overlay is no
 longer in `COMPOSE_FILE`, which is why the label inventory is required.
 
+Setup reserves the default PostgreSQL 19 keyring in the external volume
+`${COMPOSE_PROJECT_NAME}_postgres_tde_keyring_19`. The confirmed uninstall below
+preserves this volume. Keep it free of Compose ownership labels.
+
+**Never run direct Compose volume removal on an earlier private build.** Compose 5
+can delete both the database and an external key store labelled as Compose-owned.
+The launcher refuses `down -v` and `down --volumes`.
+After `./chronicle storage move database DIR`, the key files stay on the guarded disk
+at `DIR/chronicle/keyring` even if Compose removes the volume that binds the directory.
+After a verified move, `./chronicle storage cleanup` can remove the inactive
+original volume. Inventory both locations and preserve the keys for any retained data.
+
 ### 2. Remove the current Compose resources
 
-With the exact active `.env` and `COMPOSE_FILE` still present:
+Keep the active `.env` and `COMPOSE_FILE` in place. Confirm irreversible deletion by
+replacing `EXACT_PROJECT_NAME` with the recorded project name. Chronicle requires a stopped
+project, checks the PostgreSQL system identifier and verifies both Compose ownership labels
+for every current, non-external volume before removing any of them.
 
 ```bash
-./chronicle compose down --volumes --remove-orphans
+./chronicle down --delete-volumes EXACT_PROJECT_NAME
 ```
 
-Then repeat the label inventory. For each remaining name, inspect it before removal:
+Chronicle records the Docker daemon ID and verified volumes in
+`.chronicle-database/uninstall.json`. It removes the PostgreSQL data volume last.
+After an interruption, keep the same project, Docker context, settings and state directory.
+Repeat the same confirmed command to finish. Chronicle checks that the Docker daemon ID
+still matches. Only the first volume on the pending list may already be gone, if removal
+finished just before the interruption. If the daemon ID cannot be verified or another
+pending volume is missing, preserve the journal and check the original Docker host and
+volume inventory before retrying. The journal blocks startup until you delete the state directory.
+
+If any check fails, stop and investigate. Do not use the manual step to bypass a refusal.
+After success, repeat the label inventory. For a remaining volume from a retired overlay,
+confirm its exact name and project before removal. Preserve external storage and retained
+upgrade volumes until separately reviewed under [Upgrade and rollback](UPGRADE-ROLLBACK.md).
 
 ```bash
 (
   set -euo pipefail
   docker volume inspect EXACT_VOLUME_NAME
+  [[ "$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' EXACT_VOLUME_NAME)" == 'EXACT_PROJECT_NAME' ]] || exit 1
   docker volume rm EXACT_VOLUME_NAME
 )
 ```
 
-Run `docker volume rm` only for names whose
+For retired Compose overlays, run `docker volume rm` only for names whose
 `com.docker.compose.project` label exactly matches the recorded project. Do not use a broad
 `docker volume prune`, wildcard, or `xargs` command; other applications may share the host.
 
@@ -396,12 +426,60 @@ and every volume made with `docker volume create` and no name that no container 
 Chronicle's are empty directories. Remove one by name, after `docker volume inspect`, only when
 you know no other application on the host made it and it is not a volume of yours.
 
+#### Optional permanent erasure of the external key store
+
+Skip this step unless erasure of this exact key store has separate approval.
+Retain it if any database or backup still needs it. Removing the keys can make
+retained data permanently unreadable. Do this after confirmed uninstall and
+before deleting state, from the original release's `selfhost` directory.
+Keep other maintenance stopped. Record the original Docker daemon ID, project,
+volume name and `.chronicle-database/keyring-reservation` in the controlled
+deletion register. Never copy key material into the register.
+
+For an existing default key store, substitute the recorded project and state
+directory below. Type the full volume name to confirm. A missing or mismatched
+reservation stops erasure. This command does not erase files on a moved disk.
+
+```bash
+(
+  set -euo pipefail
+  read -r -p 'Permanently erase which external key store? ' confirmed
+  python3 -IB - EXACT_PROJECT_NAME /ABSOLUTE/CHRONICLE_STATE_DIR "$confirmed" <<'PYKEY'
+import json, re, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+from chronicle_ops import database_identity as db
+
+project, state, confirmed = sys.argv[1:]
+state = Path(state)
+name = db.default_keyring(project)
+journal = json.loads(db.read_identity(state / db.UNINSTALL, limit=65536))
+daemon = subprocess.check_output(['docker', 'info', '--format', '{{.ID}}'], text=True).strip()
+reservation = db.read_identity(state / db.KEYRING_RESERVATION)
+if (not daemon or journal['daemon_id'] != daemon or journal['project'] != project
+        or journal['pending'] != [] or journal['identifier'] != db.recorded(state)
+        or confirmed != name or not re.fullmatch('[0-9a-f]{32}', reservation or '')):
+    raise SystemExit('Preserve the key store and check the uninstall record.')
+volumes = set(db.docker_volumes())
+if journal['data'] in volumes or project + '_postgres_data_19' in volumes:
+    raise SystemExit('Preserve the key store while database storage remains.')
+db.inspect_default_keyring(project, reservation)
+subprocess.run(['docker', 'volume', 'rm', name], check=True)
+PYKEY
+)
+```
+
 ### 3. Remove bind-mounted state and release files
 
-`./chronicle compose down --volumes` does **not** remove bind-mounted files. The resolved state
+`./chronicle down` retains volumes and bind-mounted files. The resolved state
 directory can contain:
 
 - plain SQL backups and the copied TDE keyring under `backups/`;
+- the root-only server copy `.chronicle-passwords/backup-password-1`, backup
+  registration and any interrupted password recovery journal. Check the separate
+  database disk for a second server copy. Preserve the saved password files,
+  encrypted repositories and independent consent history until their retention
+  and recovery requirements have been reviewed.
 - TLS private keys and certificates under `tls/`;
 - upgrade and secret-rotation receipts; and
 - an interrupted-operation directory such as `.chronicle-secret-rotation`.
@@ -453,12 +531,16 @@ another installation. Remove only exact unused image digests after checking thei
 
 ### 4. Verify the result
 
-The following inventories should be empty for the recorded project:
+The container and Compose volume inventories should be empty for the recorded project.
+The Chronicle inventory should show the external key store unless a verified
+move and cleanup removed the original or separate erasure was completed.
+For moved storage, check the recorded disk and `DIR/chronicle/keyring` separately.
 
 ```bash
 docker ps -a \
   --filter 'label=com.docker.compose.project=EXACT_PROJECT_NAME' \
   --format '{{.Names}}'
+docker volume ls --filter 'label=io.chronicle.project=EXACT_PROJECT_NAME' --format '{{.Name}}'
 docker volume ls \
   --filter 'label=com.docker.compose.project=EXACT_PROJECT_NAME' \
   --format '{{.Name}}'

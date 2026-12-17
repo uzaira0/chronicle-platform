@@ -11,7 +11,7 @@ from chronicle_ops.common import run
 from chronicle_ops.release import RELEASE_SIGNER
 from slh_fixture import slh_keygen, slh_sign
 from selfhost_fixture import copy_selfhost_fixture
-from test_release import complete_update_fixture
+from test_release import complete_update_fixture, update_overlays
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,6 +35,7 @@ def prepare_update(root, latest, scenario="valid"):
     selfhost = release / "selfhost"
     selfhost.mkdir(parents=True)
     copy_selfhost_fixture(selfhost)
+    update_overlays(selfhost)
     (release / "release-manifest.json").write_text(json.dumps({"release_version": "1.2.3"}))
     state = root / 'deployment-state'; state.mkdir()
     (selfhost / '.env').write_text(f"COMPOSE_PROJECT_NAME=study-production\nCHRONICLE_STATE_DIR='{state}'\nMIN_FREE_DISK_GIB=0\n")

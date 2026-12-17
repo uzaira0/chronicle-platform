@@ -1,0 +1,35 @@
+# validation: 3,000-reading bursts (50 Hz x 60 s), WAL encryption off, small max_wal_size, 30 s checkpoints, weekly partitions
+[study]
+android_devices = 4
+collection_days = 1.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 50.0
+burst_s = 60.0
+every_s = 60.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 50.0
+burst_s = 60.0
+every_s = 60.0
+data_profile = "hapt_gyro"
+[[sensors]]
+name = "rotation_vector"
+values = 5
+hz = 50.0
+burst_s = 60.0
+every_s = 60.0
+data_profile = "hapt_gyro"
+[schema]
+partition = "week"
+[postgres]
+wal_encrypt = false
+shared_buffers_mb = 256.0
+work_mem_mb = 64.0
+max_wal_size_mb = 512.0
+min_wal_size_mb = 128.0
+checkpoint_timeout_s = 30.0
+[run]
+clients = 1

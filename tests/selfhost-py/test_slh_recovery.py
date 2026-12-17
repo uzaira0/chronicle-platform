@@ -122,4 +122,4 @@ class SlhRecoveryTests(unittest.TestCase):
         state = self.root / 'deployment-state'
         (state / update.HANDOFF_FILE).write_text(json.dumps({
             'owner': str(self.fixture.host), 'previous': str(self.fixture.host)}))
-        self.assertIn('already in progress', self.refused(self.version, *self.recover))
+        self.assertIn('An earlier update has not finished', self.refused(self.version, *self.recover))

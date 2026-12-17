@@ -44,7 +44,9 @@ def compose_name(token, source):
     return pure.as_posix()
 
 
-SUPPORTED_COMPOSE_FILES = frozenset({"docker-compose.yml", *MODE_OVERLAYS, "overlays/backups.yml", "overlays/monitoring.yml"})
+SUPPORTED_COMPOSE_FILES = frozenset({"docker-compose.yml", *MODE_OVERLAYS, "overlays/backups.yml", "overlays/monitoring.yml",
+                                     "overlays/storage.yml", "overlays/storage-move.yml",
+                                     "overlays/restic.yml", "overlays/restic-copy.yml", "overlays/restic-consent.yml"})
 
 
 def compose_selection(values, source):
@@ -132,7 +134,7 @@ POOL_MIN_TLS_KEY = "POOL_LISTENER_MIN_TLS"
 LAST_TLS12_POOL_RELEASE = "2026.12.7"
 
 
-def migrate_settings(old, hash_password, select_core=None, previous_version=None):
+def migrate_settings(old, hash_password, select_core=None, previous_version=None, settings_file=None):
     """Every settings migration an update can derive by itself, as (settings, notes).
 
     Renamed keys move to their new name; a secret that only these services share is generated as
@@ -158,9 +160,10 @@ def migrate_settings(old, hash_password, select_core=None, previous_version=None
             settings[key] = current
             notes.append(f"{key} was the old default {shipped}; it is now {current}: {reason}")
     for secret in (POSTGRES, POSTGRES_APP):
-        require(value(settings, secret.env_key),
-                f"{secret.env_key} is empty; it must match the existing database's password, so the update cannot "
-                "generate it. Restore it in .env from your copy of the settings, then rerun ./chronicle update")
+        require(value(settings, secret.env_key), "settings.secret-missing", name=secret.env_key,
+                file=settings_file or ".env (in the folder of the release that runs now)",
+                detail=f"{secret.env_key} is empty; it must match the existing database's password, so the update "
+                       "cannot generate it")
     regenerable = (JWT, METRICS, INTERNAL_WEB, GRAFANA)
     missing = [secret for secret in regenerable if not value(settings, secret.env_key)]
     if missing:
@@ -207,8 +210,8 @@ def pool_listener_was_tls12(settings, previous_version):
 
 def dashboard_login_settings(settings, names):
     if value(settings, "DASHBOARD_EXPOSURE") == "internal" or any(name in MODE_OVERLAYS for name in names):
-        require(value(settings, "DASHBOARD_PASSWORD_HASH").startswith("$2"),
-                "internal dashboard requires a bcrypt DASHBOARD_PASSWORD_HASH; run ./chronicle setup to choose a dashboard password before retrying")
+        require(value(settings, "DASHBOARD_PASSWORD_HASH").startswith("$2"), "settings.dashboard-password-missing",
+                detail="internal dashboard requires a bcrypt DASHBOARD_PASSWORD_HASH")
         return {"TESTING_LOGIN_ENABLED": "false", "REQUIRE_MFA": "false"}
     return {}
 

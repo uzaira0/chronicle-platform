@@ -1,0 +1,94 @@
+{
+  "one_day": {
+    "sha256": "265741c0f46d2240edbe6a9d250f6888832d27e4c5809de6d6fb82d2b9e331f3",
+    "metrics": {
+      "payload": 33960060,
+      "database": 38684656,
+      "insert_wal": 42395624,
+      "repository_peak": 38178816,
+      "restore_peak": 59243039,
+      "backup_wal": 99392640
+    },
+    "details": {
+      "backup_image": "sha256:9a4e366a839567fab96ae853097abb09b7c51db52023a6cbb7d4c4ed73138172",
+      "samples": 223,
+      "seconds": 145.954,
+      "backup_fs_initial_bytes": 0,
+      "backup_fs_peak_bytes": 38178816,
+      "backup_fs_end_bytes": 38174720,
+      "restored_database_peak_bytes": 59243039,
+      "pg_wal_initial_bytes": 67108864,
+      "pg_wal_peak_bytes": 67108864,
+      "backup_and_verification_generated_wal_bytes": 99392640,
+      "both_passwords_verified": true
+    }
+  },
+  "predictions": {
+    "payload": 67920120,
+    "database": 77369312,
+    "insert_wal": 84791248,
+    "repository_peak": 76357632,
+    "restore_peak": 98302495,
+    "backup_wal": 198785280
+  },
+  "two_days": {
+    "sha256": "54369c2bcb7c6b15aafc0cd57a5e96c8880def635b7a7c3a3e8d15cf46b06d1f",
+    "metrics": {
+      "payload": 67937245,
+      "database": 76998640,
+      "insert_wal": 84572648,
+      "repository_peak": 76132352,
+      "restore_peak": 97819167,
+      "backup_wal": 175336696
+    },
+    "details": {
+      "backup_image": "sha256:9a4e366a839567fab96ae853097abb09b7c51db52023a6cbb7d4c4ed73138172",
+      "samples": 278,
+      "seconds": 182.928,
+      "backup_fs_initial_bytes": 0,
+      "backup_fs_peak_bytes": 76132352,
+      "backup_fs_end_bytes": 76128256,
+      "restored_database_peak_bytes": 97819167,
+      "pg_wal_initial_bytes": 100663296,
+      "pg_wal_peak_bytes": 117440512,
+      "backup_and_verification_generated_wal_bytes": 175336696,
+      "both_passwords_verified": true
+    }
+  },
+  "error_pct": {
+    "payload": -0.03,
+    "database": 0.48,
+    "insert_wal": 0.26,
+    "repository_peak": 0.3,
+    "restore_peak": 0.49,
+    "backup_wal": 13.37
+  },
+  "provenance": {
+    "platform": "798256c240d091d4f797e0762bb55642e1dfdeb5",
+    "server": "bade4a2c66a16e14e542a09643999a7fee96faf8",
+    "postgres_image": "sha256:3a462fa4437da8bd8165a6a0c9c2e294d5c9c599160f8748c900069866b66ed6",
+    "architecture": "emulated linux/amd64",
+    "units": "bytes",
+    "empty_database_bytes": 20183583,
+    "forecast_hashes": {
+      "forecast.json": "1af3755ca81b61991251f7ec535bbccfe529cfa0b99e2165956be3110d182f19",
+      "calc.py": "4faf51c736dcc3159716783346e3a2d2c3eb50db43552a832930625c8c4ec8dd"
+    },
+    "one_day_inputs": {
+      "run.sh": "e7af096931279d065e8ffaa00215c3428c1514f4e424a30164cfb173214bae84"
+    },
+    "two_day_inputs": {
+      "SHA256SUMS": "eb806498f5d85465a2acfa6a051f17e1e8d4ee37950042103d10fb5ffbfbce0a",
+      "Sensor245Test.kt": "18e6bc499333de3385fcc723dc1e7b4b9429755e16bb49c14ebfe5029e302db9",
+      "measure.sh": "66407900aee778c8a5ce18e3a378ba58279121febfab8a5be8dfb46c252bacf6",
+      "run.sh": "3a8cfd2236da70c43ff404542f52a302c529e22da948355fd21e3238a85518e7",
+      "seed.sql": "3b0eb0b04e0030d83a1414d48658237452b846b18221d1199e80a1a33b6feee0",
+      "sensor245.gradle": "bf431bc7d6f72aef36649ad380079c3b37d849d50d611e1d1dc772ca58bd2388",
+      "verify.sql": "bda15bcf22901aefb2b497e7e383b870ffa7e73faf9968f85a93d59fb2a25a9e"
+    },
+    "two_day_readonly_overrides": {
+      "selfhost/backup-image/restic_set.py": "346f5ec7a72ad323ad92b6e204a2a003bce00e00b209d75ad65e33ad8d0adbdb",
+      "selfhost/chronicle_ops/key_recovery.py": "e7c66df71e37760e545d79d824e1a017cf2e4aa23e7512ebede7907fff693c8c"
+    }
+  }
+}

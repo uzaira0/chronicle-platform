@@ -1,0 +1,18 @@
+# validation: S6b day rows (the nightly re-pack's output)
+[study]
+android_devices = 4
+collection_days = 3.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 25.0
+data_profile = "hapt_gyro"
+[schema]
+sensor_layout = "S6b"
+partition = "none"
+[run]
+clients = 1

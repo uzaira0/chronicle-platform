@@ -1,0 +1,16 @@
+# validation: S1 (row per reading), shared_buffers 1 GB
+[study]
+android_devices = 3
+collection_days = 1.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 10.0
+data_profile = "hapt_acc"
+[schema]
+sensor_layout = "S1"
+partition = "none"
+[postgres]
+shared_buffers_mb = 1024.0
+[run]
+clients = 1

@@ -1,0 +1,67 @@
+{
+  "blockdevices": [
+    {
+      "name": "loop0",
+      "type": "loop",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "loop1",
+      "type": "loop",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "loop2",
+      "type": "loop",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "sda",
+      "type": "disk",
+      "tran": "sata",
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "sdb",
+      "type": "disk",
+      "tran": "usb",
+      "rm": false,
+      "hotplug": true
+    },
+    {
+      "name": "sdc",
+      "type": "disk",
+      "tran": "usb",
+      "rm": true,
+      "hotplug": true
+    },
+    {
+      "name": "vda",
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "vdb",
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    },
+    {
+      "name": "vdc",
+      "type": "disk",
+      "tran": null,
+      "rm": false,
+      "hotplug": false
+    }
+  ]
+}

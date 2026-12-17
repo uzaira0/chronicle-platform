@@ -45,7 +45,8 @@ RELEASE_KEEP_COUNT = 3
 UPDATE_DIRECTORY_PREFIX = "chronicle-update-"
 RELEASE_SIGNER = "chronicle-release"
 UPDATE_AVAILABLE_EXIT = 3
-UPGRADE_FROM_MINIMUM = "2026.10.18"
+PUBLICATION_FLOOR = "2026.10.18"
+UPGRADE_FROM_MINIMUM = "2026.12.15-pg19.private"
 UPGRADE_FLOOR_KEY = "upgrade_from_minimum"
 # The platform every first-party release image is built for (scripts/publish-images.sh release_platform,
 # toolchain-manifest.yaml release_platform). Manifests since 2026.11.12 record it; earlier releases were
@@ -69,27 +70,55 @@ FRONT_DOOR_FILE = ".chronicle-front-door"
 FRONT_DOOR_MARKER = "# chronicle-front-door"
 # The front door's own launcher, kept so that release can run again after a rollback to it.
 RELEASED_LAUNCHER = "chronicle.release"
-FRONT_DOOR = """#!/usr/bin/env bash
-# chronicle-front-door: written by ./chronicle update. Run ./chronicle from this directory as
-# always: it runs the release that owns this deployment, recorded in {owner_file}.
+FRONT_DOOR = """#!/bin/bash
+{header}
 set -eu
-here=$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd -P)
-owner=$(cat {owner_file} 2>/dev/null || true)
-if [ "$owner" = "$here" ]; then
-  exec "$here/{released}" ${{1+"$@"}}
+owner_file={owner_file}
+releases={releases}
+{gate}
+owner=
+if [[ -f "$owner_file" && ! -L "$owner_file" ]]; then
+  owner=$(<"$owner_file") || owner=
 fi
-if [ -z "$owner" ] || [ ! -x "$owner/chronicle" ]; then
+{owner_dispatch}
+if [[ "$owner" != /* || "$owner" == *$'\\n'* || ! -f "$owner/chronicle" || -L "$owner/chronicle" ||
+      ! -x "$owner/chronicle" || "$owner/chronicle" -ef "$0" ]]; then
   # Never guess: an older release run against a newer stack starts the wrong configuration.
-  echo "chronicle: no release owns this deployment: {owner_file} is ${{owner:+stale (}}${{owner:-missing}}${{owner:+)}}." >&2
-  echo "Releases installed for it (run ./chronicle update from the one that last ran it):" >&2
-  for release in {releases}/*/chronicle-selfhost-*/selfhost; do
-    if [ -x "$release/chronicle" ]; then echo "  $release" >&2; fi
-  done
+  # Plain operator text (chronicle_ops/ui.py layout); Python may not run here.
+  {{
+    echo "▲  ACTION NEEDED"
+    echo "Chronicle cannot tell which installed version runs this installation"
+    echo
+    if [ -z "$owner" ]; then
+      echo "To run Chronicle commands, you need the record of the version in use, $owner_file. The record is missing or unreadable."
+    else
+      echo "To run Chronicle commands, you need the version in use. The record $owner_file names $owner, where Chronicle cannot find the running version."
+    fi
+    echo
+    echo "What to do now:"
+    echo "  1. Run the update from the version that last ran this installation. The installed versions are:"
+    for release in "$releases"/chronicle-selfhost-*/selfhost "$releases"/{release_store}/*/chronicle-selfhost-*/selfhost; do
+      if [[ -f "$release/chronicle" && -x "$release/chronicle" ]]; then
+        printf '       %q update\\n' "$release/chronicle"
+      fi
+    done
+    echo
+    echo "Why this matters:"
+    echo "  - Why Chronicle stopped: An earlier version run against a newer installation could start the wrong settings."
+    echo
+    echo "Details: no release owns this deployment: $owner_file is ${{owner:+stale (}}${{owner:-missing}}${{owner:+)}}."
+  }} >&2
   exit 1
 fi
 cd "$owner"
 exec "$owner/chronicle" ${{1+"$@"}}
 """
+
+
+def owner_forwarder(state, root, header, *, gate="", owner_dispatch=""):
+    return FRONT_DOOR.format(header=header, owner_file=shlex.quote(str(Path(state) / OWNER_FILE)),
+                             releases=shlex.quote(str(root)), release_store=RELEASES_DIRECTORY,
+                             gate=gate, owner_dispatch=owner_dispatch)
 
 
 def releases_root(selfhost):
@@ -129,21 +158,22 @@ def front_door_target(previous, state):
         front = Path(record.read_text().strip())
         if front.is_absolute() and (front / "chronicle").is_file():
             return front.resolve()
-        warn(f"the recorded ./chronicle front door {front} no longer exists; "
-             f"{Path(previous).resolve()} becomes the front door")
+        warn("release.front-door-moved", front=front, previous=Path(previous).resolve())
     return Path(previous).resolve()
 
 
 def install_front_door(front, state):
     """Make front/chronicle forward to the owning release and record front as the front door.
     Idempotent, so a resumed committed update installs it again."""
-    import shlex
     state, front = Path(state).resolve(), Path(front).resolve()
     record = state / FRONT_DOOR_FILE
     require(not record.is_symlink(), "unsafe front door record")
     launcher, released = front / "chronicle", front / RELEASED_LAUNCHER
-    forwarder = FRONT_DOOR.format(owner_file=shlex.quote(str(state / OWNER_FILE)), released=RELEASED_LAUNCHER,
-                                  releases=shlex.quote(str(releases_root(front) / RELEASES_DIRECTORY)))
+    forwarder = owner_forwarder(state, releases_root(front), FRONT_DOOR_MARKER, owner_dispatch=f'''\
+here=$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd -P)
+if [[ "$owner" == "$here" ]]; then
+  exec "$here/{RELEASED_LAUNCHER}" ${{1+"$@"}}
+fi''')
     if not is_front_door(launcher):
         require(launcher.is_file() and not launcher.is_symlink(), f"no launcher to forward from in {front}")
         if not os.path.lexists(released):
@@ -230,7 +260,7 @@ def set_current_owner(directory, state):
     marker.chmod(0o644)
 
 
-def require_current_owner(directory, state, project):
+def require_current_owner(directory, state, project, *, claim=True):
     directory, state = Path(directory).resolve(), Path(state).resolve()
     recovery = state / UPGRADE_LOCK / RECOVERY_FILE
     if recovery.is_file() and same_path(json.loads(recovery.read_text()).get("owner"), directory):
@@ -240,17 +270,21 @@ def require_current_owner(directory, state, project):
     if marker.exists():
         owner = marker.read_text().strip()
         require(owner and Path(owner).is_absolute() and Path(owner).resolve() == directory,
-                f"this release was superseded; use the active selfhost directory: {owner or marker}")
-    require(not foreign_project(directory, project),
-            "this release does not own the live Compose project; use the active selfhost directory")
+                "release.superseded", owner=owner or marker,
+                detail=f"this release was superseded; the active selfhost directory is {owner or marker}")
+    foreign = foreign_project(directory, project)
+    require(not foreign, "release.not-owner",
+            detail=f"this release does not own the live Compose project {project} ({foreign})")
     if not marker.exists():
         script = state / "reconcile.sh"
         if script.exists():
             owner = next((shlex.split(line)[1] for line in script.read_text().splitlines()
                           if line.startswith("cd ")), None)
             require(owner is not None and Path(owner).resolve() == directory,
-                    f"this release was superseded; use the active selfhost directory: {owner or script}")
-        set_current_owner(directory, state)
+                    "release.superseded", owner=owner or script,
+                    detail=f"this release was superseded; the active selfhost directory is {owner or script}")
+        if claim:
+            set_current_owner(directory, state)
 
 
 def release_bundles(parent):
@@ -294,7 +328,8 @@ def protected_releases(bundles, state, active, rollback_target):
                 for name in ("backups", "tls", "operator-receipts", "upgrade-receipts"))
                 or any(directory == path or path in directory.parents for directory in live_directories)):
             protected.add(path)
-            print(f"Keeping {path}: deployment configuration, private state or Compose ownership")
+            from . import ui
+            ui.show("cleanup.keeping", path=path)
     # Interrupted stagings leave <version>.<n> copies of one release: the newest distinct versions
     # are kept, each counted once, by a copy already kept for another reason or its first staging.
     copies: dict = {}
@@ -325,12 +360,15 @@ def cleanup_releases(parent, state, apply=False, rollback_target=None):
         active = Path(owner.read_text().strip()).resolve().parent
     bundles = release_bundles(parent)
     protected = protected_releases(bundles, state, active, rollback_target)
+    from . import ui
     bundles.sort(key=lambda row: row[0], reverse=True)
     retained_images = retained_image_pins(bundles, protected)
+    listed = 0
     for _, path, data in bundles:
         if path in protected:
             continue
-        print(f"{'Removing' if apply else 'Would remove'} {path} and its archive/checksum/signature")
+        listed += 1
+        ui.show("cleanup.removing" if apply else "cleanup.would-remove", path=path)
         if apply:
             shutil.rmtree(path)
             for suffix in (".tar.gz", ".tar.gz.sha256", ".tar.gz.sha256.sig", ".tar.gz.sha256.slh-dsa"):
@@ -340,10 +378,16 @@ def cleanup_releases(parent, state, apply=False, rollback_target=None):
                 wrapper.rmdir()
     obsolete_images = {pin for _, _, data in bundles for pin in data.get("images", {}).values()} - retained_images
     for pin in sorted(obsolete_images):
-        print(f"{'Removing unused' if apply else 'Would remove unused'} image {pin}")
+        listed += 1
+        ui.show("cleanup.removing-image" if apply else "cleanup.would-remove-image", pin=pin)
         if apply:
             # Docker refuses removal while any container still references the image.
             run(["docker", "image", "rm", "--", pin], quiet=True, timeout=60)
+    if not apply:
+        if listed:
+            ui.show("cleanup.review", count=RELEASE_KEEP_COUNT, releases=shlex.quote(str(parent)))
+        else:
+            ui.show("cleanup.nothing", releases=parent)
 
 
 
@@ -374,9 +418,10 @@ def require_upgrade(current, candidate):
     current_key = parse_version(current, "current release")
     floor = parse_version(candidate.get(UPGRADE_FLOOR_KEY, ""), "upgrade floor")
     require(current_key >= max(floor, parse_version(UPGRADE_FROM_MINIMUM, "reset floor")),
-            FRESH_INSTALL_REQUIRED)
+            "update.fresh-install-required", selfhost=Path.cwd(), detail=FRESH_INSTALL_REQUIRED)
     require(current_key <= parse_version(candidate["release_version"], "candidate release"),
-            "downgrade refused; use guarded rollback with its pre-update dump")
+            "update.downgrade-refused", selfhost=Path.cwd(),
+            detail="downgrade refused; use guarded rollback with its pre-update dump")
 
 
 def require_release_files(bundle, manifest_path, files, *, installed=False):
@@ -433,7 +478,7 @@ def preserve_local_edits(previous_bundle, manifest, candidate_bundle, state):
         edits.append((relative, path))
     for relative, path in edits:
         if path is None:
-            warn(f"{relative} is missing or replaced by a link in {previous_bundle}; the update installs the new release's copy")
+            warn("release.local-file-missing", relative=relative, previous=previous_bundle)
             continue
         replacement = Path(candidate_bundle).joinpath(*PurePosixPath(relative).parts)
         edited = path.read_bytes().decode("utf-8", errors="replace")
@@ -444,9 +489,7 @@ def preserve_local_edits(previous_bundle, manifest, candidate_bundle, state):
         write_text(kept.with_name(kept.name + ".diff"), "".join(difflib.unified_diff(
             released.splitlines(keepends=True), edited.splitlines(keepends=True),
             fromfile=f"{Path(candidate_bundle).name}/{relative}", tofile=f"edited {version}/{relative}")))
-        warn(f"{relative} was edited in {previous_bundle}; the update installs the new release's copy. "
-             f"Your copy and its diff against the new release are in {kept.parent}; reapply what you "
-             "still need (deployment settings belong in .env).")
+        warn("release.local-edit-kept", relative=relative, previous=previous_bundle, kept=kept.parent)
     return edits
 
 
@@ -641,14 +684,48 @@ def postgres_sql(container, query):
     result = run(["docker", "exec", "-i", container, "/bin/bash", "-ceu",
                   'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 '
                   '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -tAq -f -'],
-                 capture=True, check=True, input=query)
+                 capture=True, check=True, input=query, timeout=30)
     return result.stdout.strip()
 
 
-ROLLBACK_CONNECTION = '-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" '
-ROLLBACK_DUMP = ('export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}"; psql -Xq -v ON_ERROR_STOP=1 ' + ROLLBACK_CONNECTION +
-                 '-c ' + shlex.quote(CATALOG_GATE_SQL) + ' >/dev/null; exec pg_dump ' + ROLLBACK_CONNECTION +
-                 '--no-owner ' + shlex.join(DUMP_EXCLUDE_OPTIONS))
+def require_rollback_layout(container, expected_id):
+    """V17 archive erasures are not covered by the same-major rollback checkpoint."""
+    result = postgres_sql(container, """
+        SELECT system_identifier::text,
+               pg_catalog.to_regnamespace('chronicle_v17') IS NOT NULL
+               OR pg_catalog.to_regclass('public.v17_record_identity') IS NOT NULL
+        FROM pg_catalog.pg_control_system()
+    """)
+    require(result in (f'{expected_id}|t', f'{expected_id}|f'),
+            'Cannot verify the PostgreSQL cluster for the rollback backup')
+    require(result == f'{expected_id}|f',
+            'Update or repair stopped before shutdown. Rollback cannot yet verify that erased records '
+            'in the converted V17 archive stay erased. Keep the current release and its backups.')
+
+
+# Run inside the enrolled container. Keep the checked session open until pg_dump
+# has imported its snapshot and finished, as restore.sh does for its safety dump.
+ROLLBACK_DUMP = r'''
+[[ "$1" =~ ^[1-9][0-9]{0,19}$ ]] || exit 1
+export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" PGHOSTADDR=127.0.0.1
+connection=(-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}")
+coproc {
+  psql -XqAt -v ON_ERROR_STOP=1 "${connection[@]}" \
+    -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL idle_in_transaction_session_timeout = 0;
+        DO \$\$ BEGIN
+          IF (SELECT system_identifier::text FROM pg_catalog.pg_control_system()) IS DISTINCT FROM '$1'
+          THEN RAISE EXCEPTION 'upgrade backup target changed'; END IF;
+        END \$\$;" \
+    -c ''' + shlex.quote(CATALOG_GATE_SQL) + r''' \
+    -c 'SELECT pg_catalog.pg_export_snapshot()' -f -
+}
+exporter=$COPROC_PID
+IFS= read -r snapshot <&"${COPROC[0]}"
+[[ "$snapshot" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]] || exit 1
+pg_dump "${connection[@]}" --snapshot="$snapshot" --no-owner ''' + shlex.join(DUMP_EXCLUDE_OPTIONS) + r'''
+printf 'ROLLBACK;\n\\q\n' >&"${COPROC[1]}"
+wait "$exporter"
+'''
 
 
 def rollback_dump(command, path, **kwargs):

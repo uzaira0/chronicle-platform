@@ -34,6 +34,18 @@ defaults are unchanged. The Android usage projection also reports `timezone_prov
 time-zone fill values have unknown provenance. The per-dataset fields and range keys are declared
 in the [Chronicle research export contract](../ontology/chronicle.linkml.yaml).
 
+For **questionnaire responses**, add `schemaVersion=2` to the query or form at
+`/chronicle/v3/survey/{studyId}/questionnaire/{questionnaireId}/data`.
+Select `type=csv`, `type=json` or `type=yaml`. Group rows by `submission_id`
+even when two submissions have the same completion time. JSON and YAML return
+`response` as a list or null. In CSV, read the cell with a CSV parser first,
+then decode its contents as JSON. The value `null` means no stored list,
+`[]` means an empty list and `[null]` means one missing entry. Exports preserve
+the order and duplicates stored in the database. The submission API accepts
+a set, so repeated choices may already have been combined before storage.
+Omitting the version keeps the original
+four columns and PostgreSQL array text.
+
 `AppUsageSurvey` has one row per answered survey day, app and block. A survey day is a
 calendar day in the study time zone; the daily survey has one block, the whole day (the
 hourly survey has one per hour). A day the participant confirmed with nothing to review is
@@ -170,6 +182,10 @@ same `IosScreenTime` data type.
 The screenshot-processing app reads screenshots and exports its own OCR results.
 Its screenshot dates and numbered hour columns belong to that workflow. Native
 Screen Time exports carry the observation interval and capture instant separately.
+Typed JSON (schema version 2) adds `timezone_provenance`. A value of
+`reported_at_read` means the phone supplied its zone when it read Screen Time.
+The phone may have changed zones during or after the measured hour. Earlier
+records without that evidence report `unknown`.
 
 The export is a dictionary of app, web-domain, category and whole-phone usage, with these columns:
 
@@ -181,7 +197,7 @@ The export is a dictionary of app, web-domain, category and whole-phone usage, w
 | `row_kind` | `application` (app name or bundle ID, no web domain), `webDomain` (domain present, including an empty label from Apple; no app labels), `categoryHour` (one Apple category's hour: only `category_name`) or `deviceHour` (the whole phone's hour: no labels). The last two come from app versions that send record schema 2 to a server that stores it. |
 | `captured_at` | Actual capture instant, retained without rounding. |
 | `observation_start`, `observation_end` | Absolute bounds of the measured window, normally an hour. |
-| `timezone` | Device IANA zone; repeated DST hours remain distinct absolute windows. |
+| `timezone` | Device IANA zone at readout. Repeated DST hours remain distinct absolute windows. |
 | `app_name`, `bundle_identifier`, `web_domain`, `category_name` | Optional app label, bundle ID, web domain and category label. Newer app versions send `app_name` only when Apple gives a display name different from the bundle ID. |
 | `duration_seconds` | Cumulative usage in seconds for this app/domain/category, or the whole phone, in this window. An app row with 0 seconds is kept when the app sent notifications or was picked up. |
 | `notification_count`, `pickup_count` | Optional cumulative counts; missing counts remain absent. |

@@ -37,6 +37,11 @@ class SelfhostSetupFixture(unittest.TestCase):
             (config / 'cli-plugins/docker-compose').symlink_to(compose_plugin)
             self.environment['DOCKER_CONFIG'] = str(config)
 
+    def reset_setup_fixture(self):
+        from chronicle_ops.database_identity import KEYRING_RESERVATION, MARKER
+        for path in ('.env', MARKER, KEYRING_RESERVATION):
+            (self.host / path).unlink(missing_ok=True)
+
     def run_setup(self, rerun=False):
         result = run(['bash', str(ROOT / 'tests/security/lib/selfhost-fixtures.sh'), 'run-setup',
                       str(self.host), str(rerun).lower()],
@@ -44,6 +49,18 @@ class SelfhostSetupFixture(unittest.TestCase):
                      capture=True, stderr=subprocess.PIPE, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         return result
+
+    def setup_registered_fixture(self):
+        self.run_setup()
+        self.register_backup_overlay()
+
+    def register_backup_overlay(self):
+        from chronicle_ops.backup_setup import encrypted_files
+        # Model the Compose selection after password registration. The fixture never starts a service.
+        path = self.host / '.env'
+        settings = read_env(path)
+        files = encrypted_files(settings, value(settings, 'COMPOSE_FILE').split(':'))
+        path.write_text(set_env_values(path.read_text(), {'COMPOSE_FILE': ':'.join(files)}, require_existing=True))
 
     def write_dates(self, dates):
         content = (self.host / '.env').read_text()
@@ -199,7 +216,7 @@ class HandEditedSettingsTests(unittest.TestCase):
         from chronicle_ops.credentials import validate_mobile_signing_configuration
         for key, legacy in (('MOBILE_SIGNING_ENABLED', 'true'), ('MOBILE_SIGNING_REQUIRED', 'true'),
                             ('MOBILE_SIGNING_SECRET', 'old-shared-secret'), ('MOBILE_SIGNING_SECRET_PREVIOUS', 'older')):
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f'^{key} is unsupported; use per-device enrollment'):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f'^The setting {key} belongs to an older version of Chronicle .*{key} is unsupported; use per-device enrollment'):
                 validate_mobile_signing_configuration({key: legacy})
         validate_mobile_signing_configuration({'MOBILE_SIGNING_ENABLED': 'false', 'MOBILE_SIGNING_SECRET': ''})
 

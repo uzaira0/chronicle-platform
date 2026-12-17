@@ -107,7 +107,7 @@ class ReceiptTests(unittest.TestCase):
              patch('chronicle_ops.receipts.record_operation') as record, patch('sys.stderr', io.StringIO()) as output:
             finish_operation('restore', 0, 'restore_failed', 0)
             record.assert_called_once_with('restore', 'success', 'none')
-            self.assertIn('receipt', output.getvalue())
+            self.assertIn('The command finished, but Chronicle could not write the record of the command.', output.getvalue())
 
 
 class FailedUpgradeLogTests(unittest.TestCase):
@@ -121,6 +121,10 @@ class FailedUpgradeLogTests(unittest.TestCase):
                "Migration checksum mismatch for migration version 1\n"
                "\tat org.flywaydb.core.Flyway.migrate(Flyway.java:187)\n")
         def compose(directory, project, names, *args, **kwargs):
+            if args[0] == 'config':
+                return SimpleNamespace(stdout='postgres\nmigrate\nbackend\n', returncode=0)
+            if args[0] == 'up' and '--exit-code-from' in args and args[-1] == 'migrate':
+                raise subprocess.CalledProcessError(1, args)
             if args[0] == 'ps':
                 return SimpleNamespace(stdout='config-guard 0\nmigrate 1\n')
             if args[0] == 'logs':
@@ -134,7 +138,7 @@ class FailedUpgradeLogTests(unittest.TestCase):
             (previous / '.env').chmod(0o600)
             (state / '.chronicle-upgrade.lock').mkdir()
             with patch('chronicle_ops.upgrade.recover_update') as recover, patch('chronicle_ops.upgrade.compose_release', side_effect=compose), \
-                 patch('chronicle_ops.upgrade.start_release', side_effect=subprocess.CalledProcessError(1, ['up'])), \
+                 patch('chronicle_ops.database_identity.before_start'), patch('chronicle_ops.database_identity.start_pinned'), \
                  patch.object(upgrade.Upgrade, 'prepare'), patch.object(upgrade.Upgrade, 'snapshot'), \
                  patch('chronicle_ops.upgrade.os.chdir'), patch('chronicle_ops.upgrade.acquire_operation_lock'), \
                  patch('chronicle_ops.upgrade.release_operation_lock'), patch('chronicle_ops.upgrade.require_current_owner'), \
@@ -142,6 +146,9 @@ class FailedUpgradeLogTests(unittest.TestCase):
                  patch('sys.stdout', io.StringIO()) as output:
                 self.assertEqual(upgrade.upgrade(previous, candidate), 1)
             recover.assert_called_once_with(state)
+            journal = json.loads((state / upgrade.UPGRADE_LOCK / upgrade.RECOVERY_FILE).read_text())
+            self.assertEqual(upgrade.RECOVERY_PHASE, journal['phase'])
+            self.assertTrue(journal['failed'])
             saved, = (state / 'operator-receipts/failed-services').glob('*-migrate.log')
             self.assertEqual(saved.read_text(), log)
             self.assertEqual(saved.stat().st_mode & 0o777, 0o600)

@@ -1,0 +1,15 @@
+# studies/default.toml with backups by pgBackRest (PROPOSAL 12.1 C) instead of the decided A + B: the comparison
+# PROPOSAL 12.2 keeps. Every other setting as default.toml.
+[study]
+android_devices = 200
+ios_devices = 0
+collection_days = 30.0
+screen_on_only = true
+screen_on_hours = 8.0
+
+[host]
+data_disk_gb = 1000.0
+backup_disk_gb = 4000.0
+
+[backup]
+engine = "pgbackrest"

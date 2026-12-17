@@ -20,6 +20,7 @@ FIXTURE_POSTGRES_PASSWORD = "synthetic-test-password"
 FIXTURE_POSTGRES_APP_PASSWORD = "synthetic-app-test-password"
 FIXTURE_RUN_ENV = "CHRONICLE_SELFHOST_FIXTURE_RUN"
 FIXTURE_IMAGE_LABEL = "chronicle.test.run"
+POSTGRES_TEST_IMAGE = "chronicle-selfhost-postgres:test"
 _fixture_images = set()
 
 
@@ -95,7 +96,7 @@ def postgres_image():
     """The release Postgres image built from selfhost/Dockerfile.postgres, with only the context files it reads."""
     import io
     import tarfile
-    tag, labels = fixture_image("chronicle-selfhost-postgres:test")
+    tag, labels = fixture_image(POSTGRES_TEST_IMAGE)
     context = io.BytesIO()
     with tarfile.open(fileobj=context, mode="w", format=tarfile.GNU_FORMAT) as archive:
         archive.add(ROOT / "selfhost/Dockerfile.postgres", arcname="Dockerfile")
@@ -104,6 +105,50 @@ def postgres_image():
     subprocess.run(["docker", "build", "-q", *labels, "-t", tag, "-"], input=context.getvalue(),
                    check=True, capture_output=True, timeout=600)
     return tag
+
+
+def fixture_probe_image(expected_tag, config, directory=None):
+    """Only the disposable local image built for this run may replace a signed release pin."""
+    from chronicle_ops.database_identity import image_info
+    if config['services']['postgres']['image'] != expected_tag:
+        raise ValueError('PostgreSQL fixture image changed')
+    image = image_info(expected_tag)['id']
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
+        raise ValueError('Invalid PostgreSQL fixture image ID')
+    return image
+
+
+def initialize_postgres(bundle, project, wait_seconds, *, files=(), environment=None, log=None, local_image=None):
+    """Perform the launcher's first start before Compose can start the backup sidecar."""
+    env = dict(os.environ if environment is None else environment,
+               CHRONICLE_OPS_STATE=str(Path(bundle).resolve()), CHRONICLE_OPS_PROJECT=project,
+               START_WAIT_TIMEOUT_SECONDS=wait_seconds)
+    identity = [sys.executable, "-m", "chronicle_ops", "database-identity"]
+    if local_image:
+        identity = [sys.executable, str(Path(__file__).resolve()), "--fixture-identity", local_image]
+    compose = ["docker", "compose", "-p", project, *files]
+    # The network fixture passes extra -f files. Use the same configuration for the reservation hash.
+    identity_env = dict(env, COMPOSE_FILE=os.pathsep.join(files[1::2])) if files else env
+    for command in (
+        [*identity, "setup"],
+        [*identity, "setup-keyring"],
+        [*identity, "check"],
+        *([*compose, "run", "--rm", "--no-deps", service] for service in ("secrets-init", "config-guard", "cert-init")),
+        [*compose, "create", "--no-recreate", "postgres"],
+        [*identity, "reserve"],
+        [*identity, "prepared"],
+        [*identity, "start-pinned"],
+        [*identity, "initialize"],
+        [*identity, "backup"],
+    ):
+        prepared = command[-1] == "prepared"
+        result = subprocess.run(command, cwd=bundle, env=identity_env if command[0] == sys.executable else env, check=False,
+                                stdout=subprocess.PIPE if prepared else log, stderr=log, timeout=int(wait_seconds) + 120)
+        if result.returncode:
+            return result
+        if prepared:
+            identity_env["CHRONICLE_OPS_POSTGRES_CONTAINER"] = result.stdout.decode().strip()
+    return result
 
 
 def disposable_project_volumes(project):
@@ -314,8 +359,11 @@ class RotationFixture:
 
 
 def rotation_fixture(root):
+    from chronicle_ops.database_identity import store_identity
+    from compose_shim import install_source_git
     host = root / 'selfhost'
     copy_selfhost_fixture(host)
+    store_identity(host, '123')
     (host / '.env').write_text('COMPOSE_PROJECT_NAME=fixture\nCOMPOSE_FILE=overlays/backups.yml\n'
                              'ENABLE_ENCRYPTION=true\nPOSTGRES_PASSWORD=' + FIXTURE_POSTGRES_PASSWORD + '\n'
                              'POSTGRES_APP_PASSWORD=' + FIXTURE_POSTGRES_APP_PASSWORD + '\n'
@@ -325,6 +373,7 @@ def rotation_fixture(root):
     shutil.copytree(ROOT / 'tests/security/fixtures/selfhost-secret-rotation/commands', commands)
     for command in commands.iterdir():
         command.chmod(0o755)
+    install_source_git(commands)
     environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'], STATE_ROOT=str(host),
                        SELFHOST_ROTATION_TEST_REAL_PYTHON=sys.executable,
                        SELFHOST_ROTATION_TEST_ARGS_LOG=str(root / 'args'))
@@ -342,4 +391,9 @@ def rotation_fixture(root):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--fixture-identity':
+        sys.path.insert(0, str(Path.cwd()))
+        from chronicle_ops.__main__ import run_cli
+        with patch('chronicle_ops.database_identity.probe_image', functools.partial(fixture_probe_image, sys.argv[2])):
+            sys.exit(run_cli(['database-identity', sys.argv[3]]))
     copy_selfhost_fixture(sys.argv[1])

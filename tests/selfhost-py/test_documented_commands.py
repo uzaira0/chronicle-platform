@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def concrete(argument):
     return (argument.replace('${TRUSTED_SHA256}', 'a' * 64).replace('STUDY_UUID', '00000000-0000-0000-0000-000000000001')
-            .replace('OPERATION_UUID', '00000000-0000-0000-0000-000000000002'))
+            .replace('OPERATION_UUID', '00000000-0000-0000-0000-000000000002').replace('SYSTEM_ID', '123'))
 
 
 def documented_commands(document, program='./chronicle'):
@@ -139,14 +139,15 @@ class DocumentedCommandTests(unittest.TestCase):
                                      capture_output=True, text=True, timeout=10)
         self.assertEqual(0, help_result.returncode, help_result.stderr)
         advertised = {line.split()[1] for line in help_result.stdout.splitlines()
-                      if line.strip().startswith('./chronicle ')}
-        self.assertTrue(advertised)
+                      if line.strip().startswith('chronicle ')}
+        self.assertIn('install-command', advertised)
+        launcher = re.escape(shlex.quote(str(ROOT / 'selfhost/chronicle')))
         for command in advertised:
             with self.subTest(command=command):
                 result = subprocess.run(['bash', str(ROOT / 'selfhost/chronicle'), command, '--help'],
                                          capture_output=True, text=True, timeout=10)
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertIn('usage:', result.stdout)
+                self.assertRegex(result.stdout, rf'(?m)^\s*(?:chronicle|{launcher}) {re.escape(command)}(?:\s|$)')
         result = subprocess.run(['bash', str(ROOT / 'selfhost/chronicle'), 'stauts'],
                                  capture_output=True, text=True, timeout=10)
         self.assertEqual(2, result.returncode)
@@ -154,7 +155,8 @@ class DocumentedCommandTests(unittest.TestCase):
 
     def test_invalid_examples_fail_the_production_parser(self):
         for arguments in (['up', '--wrong'], ['restore', '--wrong'], ['upgrade', '--from', '/fixture'],
-                          ['adopt', '--from', '/fixture'], ['update', '--wrong'], ['cleanup-releases']):
+                          ['adopt', '--from', '/fixture'], ['update', '--wrong'], ['cleanup-releases'],
+                          ['install-command', 'unexpected']):
             with self.subTest(arguments=arguments):
                 self.assertNotEqual(0, self.validate(arguments).returncode)
 
@@ -168,36 +170,54 @@ class DocumentedCommandTests(unittest.TestCase):
 RENDERING_DOCKER = '''#!/usr/bin/env python3
 """Docker for documented Compose commands: `docker compose [-p NAME] COMMAND ...` renders the project
 with the real Compose instead (`config --quiet`), so a variable the Compose files require and the
-environment lacks fails as COMMAND would; nothing starts. Other Docker calls answer nothing."""
+environment lacks fails as COMMAND would; nothing starts. The installed fixture answers guard probes."""
 import os, sys
 args = sys.argv[1:]
-if args[:1] != ['compose']:
-    sys.exit(0)
 options = args[1:3] if args[1:2] == ['-p'] else []
+command = args[1 + len(options):]
+if args[:1] != ['compose'] or command in (['ls', '--all', '--format', 'json'],
+                                          ['config', '--format', 'json'], ['config', '--hash', 'postgres'],
+                                          ['ps', '-q', 'postgres'], ['ps', '--all', '-q', 'postgres']):
+    os.execv(os.environ['GUARD_DOCKER'], ['docker', *args])
+if command == ['config', '--services']:
+    os.execv(os.environ['REAL_DOCKER'], ['docker', 'compose', *options, *command])
 os.execv(os.environ['REAL_DOCKER'], ['docker', 'compose', *options, 'config', '--quiet'])
 '''
 
 
 class DocumentedComposeTests(SelfhostSetupFixture):
     def test_every_documented_compose_command_renders_from_a_clean_shell(self):
+        import compose_shim
+        from chronicle_ops.database_identity import store_identity
         # The backup, restore and monitoring services require CHRONICLE_HOST_UID/GID, which .env
         # cannot carry and only the launcher exports: an operator's shell has neither.
         docker = shutil.which('docker')
         if docker is None:
             self.skipTest('Docker Compose CLI unavailable (no daemon needed)')
+        self.environment['SELFHOST_SETUP_MONITORING'] = 'y'
         self.run_setup()
-        shutil.copytree(ROOT / 'selfhost/overlays', self.host / 'overlays', dirs_exist_ok=True)  # COMPOSE_FILE names them
+        store_identity(self.host, '123')
+        for directory in ('overlays', 'config', 'monitoring'):  # Includes the monitoring overlay's extends files.
+            shutil.copytree(ROOT / 'selfhost' / directory, self.host / directory, dirs_exist_ok=True)
         (self.host.parent / 'bin/docker').write_text(RENDERING_DOCKER)
+        compose_shim.install_source_git(self.host.parent / 'bin')
         shell = {name: self.environment[name] for name in ('PATH', 'HOME', 'DOCKER_CONFIG') if name in self.environment}
+        guard = self.host.parent / 'guard'
+        shell.update({key: value for key, value in compose_shim.install(guard).items() if key != 'PATH'})
+        shell.update(GUARD_DOCKER=str(guard / 'docker'), REAL_DOCKER=docker)
+        # The startup shorthand delegates to cmd_up. Render its Compose call without running host preflight.
+        render = 'source ./chronicle; validate_command_arguments "$@"; cmd_up() { need_env; dc "$@"; }; cmd_compose "$@"'
         count = 0
         for document in (ROOT / 'selfhost/README.md', *sorted((ROOT / 'selfhost/docs').glob('*.md'))):
             for program in ('./chronicle', 'docker'):
                 for arguments in documented_commands(document, program):
                     if arguments[:1] != ['compose']:
                         continue
+                    if arguments == ['compose']:  # A reference to the command group, like "help COMMAND".
+                        arguments = ['compose', 'config']
                     with self.subTest(document=document.name, command=[program, *arguments]):
-                        result = subprocess.run(['bash', program, *arguments] if program == './chronicle' else
-                                                [program, *arguments], cwd=self.host, env=dict(shell, REAL_DOCKER=docker),
+                        result = subprocess.run(['bash', '-c', render, 'fixture', *arguments] if program == './chronicle' else
+                                                [program, *arguments], cwd=self.host, env=shell,
                                                 capture_output=True, text=True, timeout=30)
                         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                     count += 1
@@ -250,7 +270,7 @@ class OperatorDocTruthTests(unittest.TestCase):
                     patch('sys.stdout', new_callable=io.StringIO):
                 verify.verify_mobile_bootstrap({'CHRONICLE_REVIEWER_ACCESS_ENABLED': 'true',
                                                 'CHRONICLE_REVIEWER_ACCESS_SECRET': 'reviewer-sentinel'},
-                                               'https://public.example', lambda passed, text: reports.append((passed, text)))
+                                               'https://public.example', lambda passed, text, **fields: reports.append((passed, text)))
             if any(passed for passed, text in reports if text.startswith('exact reviewer route')):
                 accepted.add(code)
         self.assertTrue(sent and not any('reviewer-sentinel' in arguments for arguments in sent), sent)
@@ -268,7 +288,9 @@ class OperatorDocTruthTests(unittest.TestCase):
     def test_clock_and_time_wait_findings_only_warn(self):
         script = '''
 dc() { :; }
-python3() { :; }
+python3() {
+  if [[ "$1 ${2:-}" == '-m chronicle_ops.ui' ]]; then command python3 "$@"; fi
+}
 foreign_project() { :; }
 timedatectl() { printf 'no\n'; }
 systemctl() {
@@ -287,9 +309,9 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('preflight-failed=0', result.stdout)
                 message = result.stdout + result.stderr
-                self.assertIn('recorded server times, TLS validity checks and backup schedules', message)
+                self.assertIn('the certificate checks and the backup times would be wrong', message)
                 self.assertIn('sudo timedatectl set-ntp true', message)
-                self.assertEqual('no time-wait service is enabled' in message, not unit)
+                self.assertEqual('This computer can start services before the clock is set.' in message, not unit)
 
     def test_requirements_name_every_tool_and_minimum_the_launcher_enforces(self):
         requirements = section((ROOT / 'selfhost/README.md').read_text(), '## Requirements')
@@ -305,8 +327,10 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
         older = self.launcher(stubs + 'preflight_resources', FIXTURE_COMPOSE=f'{major}.{minor - 1}.99', FIXTURE_MISSING='')
         self.assertIn('older than', older.stdout)
         major, minor = map(int, python.groups())
-        fake = ('python3() { builtin command python3 -c "import sys; sys.version_info = tuple(map(int, sys.argv[1].split(\'.\'))); '
-                'exec(sys.argv[2])" "$FIXTURE_PYTHON" "$2"; }; ops_require_python && printf accepted')
+        fake = ('python3() { if [[ "$1" == -c ]]; then '
+                'builtin command python3 -c "import sys; sys.version_info = tuple(map(int, sys.argv[1].split(\'.\'))); '
+                'exec(sys.argv[2])" "$FIXTURE_PYTHON" "$2"; else builtin command python3 "$@"; fi; }; '
+                'ops_require_python && printf accepted')
         self.assertEqual('accepted', self.launcher(fake, FIXTURE_PYTHON=f'{major}.{minor}.0').stdout)
         self.assertNotEqual('accepted', self.launcher(fake, FIXTURE_PYTHON=f'{major}.{minor - 1}.0').stdout)
         names = {'python3': 'Python', 'openssl': 'OpenSSL', 'ssh-keygen': '`ssh-keygen -Y`'}
@@ -314,7 +338,8 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
         for tool in ('curl', 'openssl', 'python3', 'ssh-keygen', 'gzip', 'tar', 'ip', 'ss'):
             preflight = self.launcher(stubs + 'preflight_resources', FIXTURE_COMPOSE='9.0.0', FIXTURE_MISSING=tool)
             update = self.launcher(stubs + 'cmd_update update', FIXTURE_COMPOSE='9.0.0', FIXTURE_MISSING=tool)
-            if 'missing host tools' in preflight.stdout or 'update requires missing tool' in update.stderr:
+            if 'Some programs that Chronicle needs are not installed' in preflight.stdout or \
+                    f'Updates need the program {tool}' in update.stderr:
                 required.append(tool)
         self.assertTrue(required)
         for tool in required:
@@ -338,7 +363,7 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
     def test_operations_index_names_only_rotations_the_cli_offers(self):
         usage = subprocess.run(['bash', str(ROOT / 'selfhost/chronicle'), 'rotate-secret', '--help'],
                                capture_output=True, text=True, timeout=10).stdout
-        kinds = set(re.search(r'rotate-secret \[--yes\] (\S+)', usage).group(1).split('|'))
+        kinds = set(re.findall(r'(?m)^\s+chronicle rotate-secret \[--yes\] ([\w-]+)', usage))
         listed = re.search(r'Secret rotation and crash recovery: \S+; guarded (.+?) procedures with automatic rollback',
                            joined('selfhost/README.md')).group(1)
         names = [name for name in re.split(r',\s*(?:and\s+)?|\s+and\s+', listed) if name]
@@ -705,4 +730,4 @@ class OperatorShellBlockTests(unittest.TestCase):
 class SetupSignInMessageTests(SelfhostSetupFixture):
     def test_setup_tells_the_operator_to_sign_in_with_the_password_they_chose(self):
         result = self.run_setup()
-        self.assertIn('use the shared dashboard password you just chose.', result.stdout)
+        self.assertIn('Researchers sign in with the dashboard password that you just chose.', result.stdout)

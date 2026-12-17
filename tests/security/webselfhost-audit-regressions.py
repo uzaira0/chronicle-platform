@@ -23,19 +23,21 @@ class AuditRegressions(unittest.TestCase):
         branch = source.split('else\n  checkpoint_rows=', 1)[1].split('\nfi\n\n# Treat a resumed', 1)[0]
         initialization = source[source.index('RESTORE_CONTINUITY_CONTRACT_VERSION=$(cat '):
                                 source.index('\nreadonly RESTORE_CONTINUITY_CONTRACT_VERSION')]
+        operator_lines = source[source.index('style_on() {'):
+                                source.index('\n# The database password arrives')]
         current_contract = (ROOT / 'selfhost/restore-continuity.version').read_text().strip()
         shell = '''set -euo pipefail
 psql_q() { if [[ "$*" == *contract_version* ]]; then printf '%s' "$CONTRACT"; else printf 1; fi; }
-''' + initialization + '\ncheckpoint_rows=' + branch + '\nprintf accepted > "$MARKER"\n'
+''' + operator_lines + initialization + '\ncheckpoint_rows=' + branch + '\nprintf accepted > "$MARKER"\n'
         with tempfile.TemporaryDirectory() as d:
-            for contract in ('2', '3', '4', current_contract, 'unknown'):
+            for contract in ('2', '3', '4', '7', '8', current_contract, 'unknown'):
                 marker = Path(d) / contract
                 result = subprocess.run(['bash', '-c', shell], env={**os.environ,
                     'CONTRACT': contract, 'MARKER': str(marker),
                     'RESTORE_SQL_DIR': str(ROOT / 'selfhost')}, capture_output=True)
-                self.assertEqual(result.returncode == 0, contract == current_contract, result.stderr.decode())
-                self.assertEqual(marker.exists(), contract == current_contract)
-                if contract != current_contract:
+                self.assertEqual(result.returncode == 0, contract in ('8', current_contract), result.stderr.decode())
+                self.assertEqual(marker.exists(), contract in ('8', current_contract))
+                if contract not in ('8', current_contract):
                     self.assertIn(f'unsupported contract {contract}', result.stderr.decode())
 
     def test_W14_only_reviewed_restricted_dumps_restore(self):
@@ -147,10 +149,14 @@ psql_q() { if [[ "$*" == *contract_version* ]]; then printf '%s' "$CONTRACT"; el
         function = source[source.index('apply_configuration() {'):source.index('wait_for_metrics_target() {')]
         stub = """set -euo pipefail
 fail() { exit 1; }
+env_value_from_file() { :; }
+verify_rotation_database() { :; }
+database_identity() { :; }
 dc() {
   if [[ "$*" == 'config --services' ]]; then printf '%s\n' postgres backend ca-export; return; fi
+  if [[ "$*" == 'run --rm --no-deps secrets-init' ]]; then return 0; fi
   if [[ "$1" == up ]]; then
-    [[ "$*" == *'--wait'* && "$*" != *'ca-export'* && "$*" == *'postgres backend'* ]] || return 91
+    [[ "$*" == *'--wait'* && "$*" != *'ca-export'* && "$*" == *'--no-deps backend' ]] || return 91
     printf 'wait\n'
   else
     [[ "$*" == 'run --rm --no-deps ca-export' ]] || return 92
@@ -159,7 +165,7 @@ dc() {
 }
 service_roles() {
   if [[ "$*" == 'compose-services core' ]]; then printf '%s\n' postgres backend ca-export; return; fi
-  [[ "$*" == 'start-monitoring' ]] || return 93
+  [[ "$*" == 'start-monitoring --no-deps' ]] || return 93
 }
 APPLY_MODE=full
 SECRET_ROTATION_WAIT_TIMEOUT_SECONDS=30

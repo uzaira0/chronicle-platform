@@ -169,7 +169,7 @@ class GitHubApi:
 class Promotion:
     """The publisher checkout, the signed candidate the draft holds, and the fixture tools."""
 
-    def __init__(self, root, migrations=None, release=VERSION, bundled_slh_key=None):
+    def __init__(self, root, migrations=None, release=VERSION, bundled_slh_key=None, floor=VERSION):
         self.root, self.release = Path(root), release
         self.builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         self.checkout, self.public = self.root / 'checkout', self.root / 'public.git'
@@ -184,7 +184,7 @@ class Promotion:
         assert draft['draft'] is True and draft['tag_name'] == VERSION
         draft.update(tag_name=self.release, name=self.release)  # the tag as the draft was cut; its assets drop a leading v
         self.api = GitHubApi([row for row in self.catalog[0] if row['draft'] is False])
-        self.environment = self.make_candidate(bundled_slh_key)
+        self.environment = self.make_candidate(bundled_slh_key, floor)
 
     def make_checkout(self):
         """A repository with the tag of every release the ledger records, each holding what this
@@ -215,6 +215,11 @@ class Promotion:
         ignore = shutil.ignore_patterns('__pycache__')
         shutil.copytree(ROOT / 'selfhost/chronicle_ops', self.checkout / 'selfhost/chronicle_ops', ignore=ignore)
         shutil.copytree(ROOT / 'scripts', self.checkout / 'scripts', ignore=ignore)
+        # Only the disposable checkout uses fixture bytes. Exercise the real verifier with fake SDK output.
+        self.apk = self.root / 'fixture.apk'
+        self.apk.write_bytes(b'publisher test APK')
+        with (self.checkout / 'scripts/build-selfhost-release.py').open('a') as builder:
+            builder.write(f'\nANDROID_APK_SHA256 = "{self.builder["sha256"](self.apk)}"\n')
         for name in (*LAYOUT, 'selfhost/published-migrations.json', 'selfhost/image-signing.pub'):
             shutil.copy2(ROOT / name, self.checkout / name)
         slh_keygen(self.root / 'release-slh-key', self.checkout / 'selfhost/release-signing-slh-dsa.pub')
@@ -235,7 +240,7 @@ class Promotion:
         git(self.checkout, 'remote', 'add', 'public', str(self.public))
         return revision
 
-    def make_candidate(self, bundled_slh_key):
+    def make_candidate(self, bundled_slh_key, floor):
         builder, root = self.builder, self.root
         key = root / 'release-key'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True, capture_output=True, timeout=10)
@@ -243,7 +248,7 @@ class Promotion:
         cli = root / 'chronicle'
         cli.write_text('#!/bin/sh\nexit 0\n')
         cli.chmod(0o755)
-        self.manifest = {builder['UPGRADE_FLOOR_KEY']: builder['UPGRADE_FROM_MINIMUM'], builder['MIGRATIONS_KEY']: self.migrations,
+        self.manifest = {builder['UPGRADE_FLOOR_KEY']: floor, builder['MIGRATIONS_KEY']: self.migrations,
                          'release_version': VERSION, 'source_revision': 'b' * 40, 'public_revision': self.revision, 'images': images}
         manifest = root / 'manifest.json'
         manifest.write_text(json.dumps(self.manifest))
@@ -262,12 +267,17 @@ class Promotion:
                        check=True, capture_output=True, timeout=10)
         slh_sign(root / 'release-slh-key', Path(str(archive) + '.sha256'))
         evidence = dict(status='passed', **{builder['SMOKE_ARCHIVE_HASH_FIELD']: builder['sha256'](archive)},
-                        **builder['SMOKE_REQUIRED_EVIDENCE'])
+                        **builder['PROMOTION_REQUIRED_EVIDENCE'])
         (root / 'result.txt').write_text(''.join(f'{name}={value}\n' for name, value in evidence.items()))
         tools = root / 'bin'
         tools.mkdir()
         shutil.copy2(ROOT / 'tests/security/fixtures/selfhost-promotion/gh', tools / 'gh')
         (tools / 'docker').write_text(DOCKER)
+        signer = 'Signer #1 certificate SHA-256 digest: ' + self.builder['PLAY_SIGNING_SHA256']
+        package = (f"package: name='com.bcm.chronicle' versionCode='{self.builder['ANDROID_APK_CODE']}' "
+                   f"versionName='{self.builder['ANDROID_APK_VERSION']}'")
+        for name, output in (('apksigner', signer), ('aapt2', package)):
+            (tools / name).write_text(f'#!/bin/sh\necho "{output}"\n')
         for scanner in ('trivy', 'syft', 'cosign'):  # a cut requires them on PATH; none runs before its gate
             (tools / scanner).write_text('#!/bin/sh\nexit 1\n')
         shutil.copy2(ROOT / 'tests/selfhost-py/github_releases_feed.atom', root / 'releases.atom')
@@ -290,7 +300,8 @@ class Promotion:
         """`publish-images.sh <release>` in the checkout, with `rows` as GitHub's release list and
         every local prerequisite of a cut in place (registry token, keys, tools, a clean tree, a
         changelog entry). A cut that its gate lets through stops at the publish.sh stub."""
-        environment = dict(self.environment, RELEASE_CATALOG_FILE=self.catalog_file([rows]),
+        environment = dict(self.environment, CHRONICLE_PUBLIC_ANDROID_APK=str(self.apk),
+                           RELEASE_CATALOG_FILE=self.catalog_file([rows]),
                            CHRONICLE_RELEASE_SLH_SIGNING_KEY=str(self.root / 'release-slh-key'),
                            CHRONICLE_RELEASE_SIGNING_KEY=str(self.root / 'release-key'),
                            CHRONICLE_IMAGE_SIGNING_KEY=str(self.root / 'release-key'))
@@ -792,8 +803,17 @@ class PromotionRecoveryTests(PromotionFixture):
         self.assertIn('does not ship the trusted SLH-DSA public key', result.stderr)
         self.assertFalse(promotion.promoted)
 
+    def test_a_draft_that_allows_pg18_upgrades_stays_a_draft(self):
+        promotion = self.promotion(floor=INSTALLED)
+        before = promotion.ledger.read_bytes()
+        result = promotion.promote()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('fresh-only release must set upgrade_from_minimum', result.stderr)
+        self.assertFalse(promotion.promoted)
+        self.assertEqual(before, promotion.ledger.read_bytes())
+
     def test_a_public_release_missing_from_the_ledger_is_verified_and_recorded(self):
-        promotion = self.public_and_unrecorded()
+        promotion = self.public_and_unrecorded(floor=INSTALLED)
         before = self.recorded(promotion)
         result = promotion.promote()
         output = result.stdout + result.stderr
@@ -880,7 +900,7 @@ class UnrecordedPublicationTests(PromotionFixture):
     migration that a published release shipped, and it only knows the releases recorded in it.
     A release that is public and has no entry (its promotion failed after publication and nobody
     finished the record) is invisible to that check. So a cut starts, and a draft is published,
-    only when every published release at or above the upgrade floor has its entry."""
+    only when every published release at or above the publication floor has its entry."""
 
     UNRECORDED = '9999.0.9'
 
@@ -895,7 +915,7 @@ class UnrecordedPublicationTests(PromotionFixture):
         self.assertIn(f'error: example/chronicle has published {self.UNRECORDED}, and selfhost/published-migrations.json does not record it',
                       result.stderr)
         self.assertIn(self.record_command(self.UNRECORDED), result.stderr.splitlines())
-        # Releases below the upgrade floor (2026.10.9 and older) need no entry and are not named.
+        # Releases below the publication floor (2026.10.9 and older) need no entry and are not named.
         self.assertNotIn('2026.10.9', result.stderr)
         self.assertNotIn(self.record_command(INSTALLED), result.stderr)
         # Nothing was built, pushed or created: the cut stopped at the gate, before its next step.
@@ -947,11 +967,11 @@ class UnrecordedPublicationTests(PromotionFixture):
 
     def test_what_counts_as_a_publication_that_needs_an_entry(self):
         from chronicle_ops.migrations import unrecorded_publications
-        from chronicle_ops.release import UPGRADE_FROM_MINIMUM
+        from chronicle_ops.release import PUBLICATION_FLOOR
         promotion = self.promotion()
         rows = [
-            dict(tag_name=UPGRADE_FROM_MINIMUM, draft=False),            # the floor itself
-            dict(tag_name=UPGRADE_FROM_MINIMUM + '-rc.1', draft=False),  # sorts below the floor
+            dict(tag_name=PUBLICATION_FLOOR, draft=False),            # the floor itself
+            dict(tag_name=PUBLICATION_FLOOR + '-rc.1', draft=False),  # sorts below the floor
             dict(tag_name='v' + INSTALLED, draft=False),                 # recorded as 2026.11.2
             dict(tag_name='published-2026-11-08', draft=False),          # no release version
             dict(tag_name='9999.0.1', draft=True),                       # a draft
@@ -959,9 +979,9 @@ class UnrecordedPublicationTests(PromotionFixture):
             'not a row',
             dict(tag_name='v9999.0.3', draft=False, prerelease=True),
         ]
-        self.assertEqual([UPGRADE_FROM_MINIMUM, 'v9999.0.3'], unrecorded_publications(promotion.checkout, rows))
+        self.assertEqual([PUBLICATION_FLOOR, 'v9999.0.3'], unrecorded_publications(promotion.checkout, rows))
         promotion.ledger.unlink()  # no ledger: nothing is recorded
-        self.assertEqual([UPGRADE_FROM_MINIMUM, 'v' + INSTALLED, 'v9999.0.3'], unrecorded_publications(promotion.checkout, rows))
+        self.assertEqual([PUBLICATION_FLOOR, 'v' + INSTALLED, 'v9999.0.3'], unrecorded_publications(promotion.checkout, rows))
 
     def test_a_draft_is_not_published_while_another_published_release_is_unrecorded(self):
         promotion = self.promotion()

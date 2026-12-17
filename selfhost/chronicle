@@ -5,6 +5,9 @@
 #
 # What is left is what a container genuinely cannot do:
 #
+# Operators type `chronicle COMMAND` from any folder once setup installed /usr/local/bin/chronicle
+# (chronicle_ops/path_command.py); before that, ./chronicle from this folder.
+#
 #   ./chronicle setup     answer a few questions, generate secrets, write .env
 #   ./chronicle check     the config checks (run in the same config-guard container that
 #                         `up` gates on) PLUS the host checks no container can make:
@@ -21,7 +24,7 @@
 #   ./chronicle cleanup --releases-dir DIR [--apply]
 #                         review or remove old releases, retaining active and recovery owners
 #   ./chronicle backup    take and verify a backup through the configured sidecar
-#   ./chronicle restore [--yes] [--no-start] --trusted-sha256=SHA256 [DUMP]
+#   ./chronicle restore [--yes] [--no-start] [--replace-database --target-project NAME --target-system-id ID|empty [--target-keyring-sha256 SHA256] [--abandon-reservation | --supersede-sha256 SHA256]] --trusted-sha256=SHA256 [DUMP]
 #                         stop every database writer, restore a separately trusted dump
 #   ./chronicle restore --recover [--yes] [--no-start]
 #                         resume a committed restore after a failed startup
@@ -33,11 +36,17 @@
 #                         inspect the live deletion ledger and proof state without subject IDs
 #   ./chronicle status    what is running and healthy
 #   ./chronicle doctor [--json] actionable single-host diagnosis
+#   ./chronicle partitions status|repair   inspect or prepare weekly sensor storage
+#   ./chronicle storage [setup|check|probe|move|cleanup|recover]   manage storage locations
 #   ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer
 #   ./chronicle logs      follow logs
-#   ./chronicle compose ARGS...  any other Docker Compose command for this deployment
+#   ./chronicle enroll-database SYSTEM_ID  one-time migration of a legacy source checkout
+#   ./chronicle compose ARGS...  inspect this deployment or run documented maintenance
 #   ./chronicle down      stop
 #   ./chronicle reconcile stop|uninstall  pause or remove this deployment's schedule
+#   ./chronicle install-command  install /usr/local/bin/chronicle for this deployment
+#
+# Every message this launcher prints is defined in chronicle_ops/text and shown by chronicle_ops/ui.py.
 #
 # .env is the single source of truth, and COMPOSE_FILE in it decides the shape of the
 # deployment -- which Caddy config is mounted and which ports are published. See
@@ -45,7 +54,12 @@
 set -uo pipefail
 umask 077
 
-SCRIPT_PATH="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")"
+if ! command -v python3 >/dev/null 2>&1; then
+  printf '%s\n' '▲  ACTION NEEDED' 'Chronicle needs python3 on this computer.' \
+    'Install Python 3.9 or newer with this computer’s package manager, then run the command again.' >&2
+  exit 1
+fi
+SCRIPT_PATH="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")" || exit $?
 cd "$(dirname "$SCRIPT_PATH")" || exit 1
 
 # Host memory thresholds and sizing live in chronicle_ops.host_memory.
@@ -53,11 +67,20 @@ cd "$(dirname "$SCRIPT_PATH")" || exit 1
 LB_MIN_BODY_BYTES=67108864
 LB_MIN_HEADER_BYTES=16384
 LB_MIN_IDLE_SECONDS=300
-RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; BLD=$'\033[1m'; RST=$'\033[0m'
-die()  { printf '%s\n' "${RED}error:${RST} $1" >&2; exit 1; }
-warn() { printf '%s\n' "${YEL}warning:${RST} $1" >&2; }
-ok()   { printf '  %sok%s   %s\n' "$GRN" "$RST" "$1"; }
-bad()  { printf '  %sFAIL%s %s\n' "$RED" "$RST" "$1"; PREFLIGHT_FAILED=1; }
+# Operator messages: ui MESSAGE_ID name=value ... shows one message from chronicle_ops/text, in Rich on a
+# colour terminal and as plain text otherwise (not a terminal, NO_COLOR, TERM=dumb).
+ui() {
+  CHRONICLE_OPS_STATE="$STATE_ROOT" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(dirname "$SCRIPT_PATH")" \
+    python3 -m chronicle_ops.ui "$@" ||
+    printf '%s\n' 'Chronicle could not show this message. Check the installed files and Python 3.9 or newer.' >&2
+}
+# The text of one message, for a read -p prompt or a value inside another message.
+ui_text() { ui "$@"; }
+say()  { ui "$@"; }
+die()  { ui --err "$@"; exit 1; }
+warn() { ui --err "$@"; }
+ok()   { ui "$@"; }
+bad()  { ui "$@"; PREFLIGHT_FAILED=1; }
 
 # --------------------------------------------------------------------- host probes
 # The checks below inspect the host itself: which addresses it has, which ports are
@@ -121,18 +144,25 @@ ACTIVE_OPERATION_CATEGORY=command_failed
 
 need_env() {
   local reconcile_override_present="${CHRONICLE_RECONCILE_ENABLED+x}" reconcile_override="${CHRONICLE_RECONCILE_ENABLED:-}"
-  [[ -f .env && ! -L .env ]] ||
-    die ".env must be a regular file. Run ./chronicle setup, or copy .env.example and chmod 600 .env"
+  if [[ ! -f .env || -L .env ]]; then
+    local setup_command
+    printf -v setup_command '%q' "$SCRIPT_PATH"
+    die launcher.env-missing folder="$(pwd -P)" launcher="$setup_command"
+  fi
   local env_mode
   env_mode="$(stat_mode .env)"
-  [[ "$env_mode" == 600 ]] ||
-    die ".env is mode ${env_mode:-unknown}; run chmod 600 .env before using Chronicle"
+  if [[ "$env_mode" != 600 ]]; then
+    local settings_file="$(pwd -P)/.env" settings_command
+    printf -v settings_command '%q' "$settings_file"
+    die launcher.env-mode file="$settings_file" file_command="$settings_command" \
+      detail="the settings file has mode ${env_mode:-unknown}; Chronicle needs 600"
+  fi
   # The CLI needs these values as shell variables, but its child processes do not need the
   # entire deployment secret set in their environment. In particular, `verify` launches
   # curl repeatedly; exporting .env here made database, JWT, mobile, and metrics secrets
   # visible in every curl process even though curl never consumes them.
   # shellcheck disable=SC1091
-  ops_python -c 'from chronicle_ops.envfile import read_env; from chronicle_ops.credentials import validate_rotation_configuration; validate_rotation_configuration(read_env(".env"))' || die "invalid installation configuration"
+  ops_python -c 'from chronicle_ops.envfile import read_env; from chronicle_ops.credentials import validate_rotation_configuration; validate_rotation_configuration(read_env(".env"))' || die launcher.stopped-above
   . ./.env
   [[ "$reconcile_override_present" != x ]] || CHRONICLE_RECONCILE_ENABLED="$reconcile_override"
   # A user may have written `export KEY=...` despite the example using plain assignments, or
@@ -144,12 +174,30 @@ need_env() {
       DASHBOARD_PASSWORD_HASH CHRONICLE_ALERT_WEBHOOK_URL; do
     export -n "${secret_name?}" 2>/dev/null || true
   done
+  : "${CHRONICLE_STATE_DIR:=.}"
+  if [[ "$CHRONICLE_STATE_DIR" == /* ]]; then
+    STATE_ROOT="$CHRONICLE_STATE_DIR"
+  else
+    STATE_ROOT="$(pwd -P)/${CHRONICLE_STATE_DIR#./}"
+  fi
+  STATE_ROOT="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$STATE_ROOT")"
+  BACKUPS_HOST_DIR="${CHRONICLE_BACKUP_DIR:-${STATE_ROOT}/backups}"
+  move_pending=false
+  if [[ -e "$STATE_ROOT/.chronicle-database/storage-move.json" || -L "$STATE_ROOT/.chronicle-database/storage-move.json" ]]; then
+    move_pending=true
+    [[ "${command:-}" == doctor || "${2:-}" == storage-recovery ]] || die launcher.move-pending
+  fi
   # Derived on every run, never configured: Grafana joins the egress network only while the alert
   # webhook is off this host (chronicle_ops/egress.py). .env keeps a copy so a plain `docker
   # compose` renders the same networks; sync_env_file rewrites a stale copy and warns. Python
   # reads the URL (which may carry a token) from .env itself, after the secrets left the environment.
-  CHRONICLE_ALERT_EGRESS="$(ops_python -c 'from chronicle_ops.egress import sync_env_file; print(sync_env_file(".env"))')" ||
-    die "could not decide whether the alert webhook is off this host"
+  if [[ "${1:-}" == --read-only ]]; then
+    CHRONICLE_ALERT_EGRESS="$(ops_python -c 'from chronicle_ops.egress import environment_alert_egress; print(environment_alert_egress(".env"))')" ||
+      die "could not derive alert egress"
+  else
+    CHRONICLE_ALERT_EGRESS="$(ops_python -c 'from chronicle_ops.egress import sync_env_file; print(sync_env_file(".env"))')" ||
+      die "could not decide whether the alert webhook is off this host"
+  fi
   export CHRONICLE_ALERT_EGRESS
   # Recomputed here, not at script start: .env is only sourced now, and the collision
   # guard tells operators to set COMPOSE_PROJECT_NAME there.
@@ -161,14 +209,27 @@ need_env() {
   : "${LOCAL_HTTP_PORT:=80}"
   : "${INTERNAL_BIND:=127.0.0.1}"
   : "${INTERNAL_PORT:=8081}"
-  : "${CHRONICLE_STATE_DIR:=.}"
-  if [[ "$CHRONICLE_STATE_DIR" == /* ]]; then
-    STATE_ROOT="$CHRONICLE_STATE_DIR"
-  else
-    STATE_ROOT="$(pwd -P)/${CHRONICLE_STATE_DIR#./}"
+  # A half-moved installation may no longer pass checks against the old locations.
+  if [[ "$move_pending" == true || "${2:-}" == storage-recovery ]]; then
+    derive_mode
+    return $?
   fi
-  STATE_ROOT="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$STATE_ROOT")"
-  BACKUPS_HOST_DIR="${STATE_ROOT}/backups"
+  if [[ -n "${CHRONICLE_DATA_DIR:-}${CHRONICLE_DATA_FS_UUID:-}${CHRONICLE_DATA_GUARD:-}${CHRONICLE_BACKUP_DIR:-}${CHRONICLE_BACKUP_FS_ID:-}" || "${COMPOSE_FILE:-}" == *overlays/storage.yml* ]]; then
+    if [[ "${2:-}" == doctor ]]; then
+      ops_python storage check --doctor || die launcher.stopped-above
+    else
+      ops_python storage check || die launcher.stopped-above
+    fi
+  fi
+  if [[ ":${COMPOSE_FILE:-}:" == *:overlays/restic-copy.yml:* ]]; then
+    COMPOSE_FILE="$(ops_python -c 'import sys; from chronicle_ops.storage import startup_files; print(":".join(startup_files(sys.argv[1].split(":"), ".")))' "$COMPOSE_FILE")" ||
+      die launcher.stopped-above
+    export COMPOSE_FILE
+  fi
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic && ":${COMPOSE_FILE:-}:" != *:overlays/restic.yml:* &&
+        "${command:-}" != passwords && "${command:-}" != doctor && "${command:-}" != storage && "${command:-}" != setup ]]; then
+    die "Complete chronicle passwords setup before starting encrypted backups."
+  fi
   derive_mode
 }
 
@@ -224,7 +285,7 @@ dc() {
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(dirname "$SCRIPT_PATH")" python3 -c \
       'import sys; from chronicle_ops.common import after_compose_status; sys.exit(after_compose_status(sys.argv[1], sys.argv[2:]))' "$PROJECT" $anonymous || after=$?
     if (( after > 128 )); then exit "$after"; fi
-    if (( after )); then warn "could not check for anonymous volumes left by removed containers"; fi
+    if (( after )); then warn launcher.leftover-check; fi
     exit "$status"
   )
 }
@@ -244,11 +305,11 @@ operation_exit() {
   if [[ -n "$ACTIVE_OPERATION" ]]; then
     if [[ $status -eq 0 && "$ACTIVE_OPERATION_OUTCOME" == success ]]; then
       write_operation_receipt "$ACTIVE_OPERATION" success none ||
-        warn "the command completed, but its local operation receipt could not be written"
+        warn launcher.receipt-unwritten-ok state="$STATE_ROOT"
       record_operation "$ACTIVE_OPERATION" success none
     else
       write_operation_receipt "$ACTIVE_OPERATION" failure "$ACTIVE_OPERATION_CATEGORY" ||
-        warn "the command failed, and its local operation receipt could not be written"
+        warn launcher.receipt-unwritten-failed state="$STATE_ROOT"
       record_operation "$ACTIVE_OPERATION" failure "$ACTIVE_OPERATION_CATEGORY"
     fi
   fi
@@ -294,9 +355,10 @@ preflight_addresses() {
       # green line about a variable that guard-config has already warned is loopback-only
       # reads as a contradiction. Only report the case that carried information.
       [[ "$addr" == 127.0.0.1 || "$addr" == "0.0.0.0" ]] ||
-        ok "${name}=${addr} is an address on this host"
+        ok launcher.check.bind-ok name="$name" address="$addr"
     else
-      bad "${name}=${addr} is not an address on this host. Available: $(host_addrs | tr '\n' ' ')"
+      bad launcher.check.bind-missing name="$name" address="$addr" addresses="$(host_addrs | tr '\n' ' ')" \
+        file="$(pwd -P)/.env"
     fi
   done
 }
@@ -338,11 +400,11 @@ preflight_listeners() {
     local pattern="(^|:)(${paddr//./\.}|0\.0\.0\.0|::|\*):${pport}$"
     [[ "$paddr" == "0.0.0.0" ]] && pattern=":${pport}$"
     local holder; holder=$(host_listening | grep -E "$pattern" | sed -n 1p)
-    if [[ -n "$holder" ]]; then
-      bad "${pname}=${pport} is already in use (${holder}) by another process"
-      [[ "$paddr" == "0.0.0.0" ]] && \
-        printf '       This mode binds every interface, so a listener on ANY address holds\n' && \
-        printf '       the port. Stop that process or move it off %s.\n' "$pport"
+    if [[ -n "$holder" && "$paddr" == "0.0.0.0" ]]; then
+      bad launcher.check.port-busy-any name="$pname" port="$pport" detail="${pname}=${pport} is held by ${holder}"
+    elif [[ -n "$holder" ]]; then
+      bad launcher.check.port-busy name="$pname" port="$pport" file="$(pwd -P)/.env" \
+        detail="${pname}=${pport} is held by ${holder}"
     fi
   done
 }
@@ -351,7 +413,7 @@ preflight_environment() {
   local subnet_check
   # Overlaps and an unreadable network table only warn (network-subnet.py check exits 0).
   if ! subnet_check="$(dc config --format json | python3 ./network-subnet.py check 2>&1)"; then
-    warn "${subnet_check:-could not check CHRONICLE_SUBNET against Docker networks}"
+    warn launcher.check.subnet-unknown detail="${subnet_check:-could not check CHRONICLE_SUBNET against Docker networks}"
   elif [[ -n "$subnet_check" ]]; then
     printf '%s\n' "$subnet_check" >&2
   fi
@@ -360,11 +422,11 @@ preflight_environment() {
   # exists and was not created from this directory, `up` would recreate ITS containers and
   # mount ITS volumes -- data loss in another deployment, from a command that looks routine.
   local foreign
-  foreign=$(foreign_project "$PROJECT") || die "could not establish Compose project ownership"
+  foreign=$(foreign_project "$PROJECT") || die launcher.stopped-above
   if [[ -n "$foreign" ]]; then
-    bad "a different Compose project named '${PROJECT}' already exists on this host (${foreign}). Starting would recreate its containers and mount its volumes. Set COMPOSE_PROJECT_NAME in .env to something unique."
+    bad launcher.check.project-taken project="$PROJECT" file="$(pwd -P)/.env" detail="Compose project ${PROJECT}: ${foreign}"
   else
-    ok "compose project '${PROJECT}' does not collide with another stack"
+    ok launcher.check.project-ok project="$PROJECT"
   fi
 
   # Compose bind-mounts this directory AND files below it (./config, ./caddy, ./monitoring,
@@ -382,9 +444,9 @@ preflight_environment() {
     '(' '(' -type d ! -perm -0005 ')' -o '(' -type f ! -perm -0004 ')' ')' -print 2>/dev/null | sort | sed -n 1,5p | tr '\n' ' ')
   if [[ -n "$unreadable" ]]; then
     printf -v permission_repair '%q ' find . "${keep_private[@]}" -o -exec chmod a+rX '{}' +
-    bad "bundle paths the container users cannot read (a private umask on extraction does this): ${unreadable}. From this selfhost directory run: ${permission_repair}"
+    bad launcher.check.unreadable files="${unreadable}" folder="$(pwd -P)" repair="${permission_repair% }"
   else
-    ok "bundle files and directories are readable by the container users"
+    ok launcher.check.readable-ok
   fi
 
   # Recorded server times, TLS validity checks and backup schedules use the host clock.
@@ -395,14 +457,14 @@ preflight_environment() {
     chronyc tracking 2>/dev/null | grep 'Leap status *: Normal' >/dev/null && ntp_synced=yes || ntp_synced=no
   fi
   case "$ntp_synced" in
-    yes) ok "host clock is NTP-synchronized" ;;
-    no)  warn "host clock is not NTP-synchronized. An unsynchronized clock can make recorded server times, TLS validity checks and backup schedules wrong. Run sudo timedatectl set-ntp true" ;;
-    *)   warn "could not confirm host clock synchronization. On the Docker host, run timedatectl status or chronyc tracking" ;;
+    yes) ok launcher.check.clock-ok ;;
+    no)  warn launcher.check.clock-unsynced ;;
+    *)   warn launcher.check.clock-unknown ;;
   esac
   if command -v systemctl >/dev/null 2>&1 &&
       [[ "$(systemctl is-enabled chrony-wait.service 2>/dev/null || true)" != enabled &&
          "$(systemctl is-enabled systemd-time-wait-sync.service 2>/dev/null || true)" != enabled ]]; then
-    warn "no time-wait service is enabled. Run sudo systemctl enable chrony-wait.service (or systemd-time-wait-sync.service with systemd-timesyncd)"
+    warn launcher.check.clock-wait
   fi
 }
 
@@ -411,9 +473,9 @@ preflight_resources() {
   # start below a floor so operators without the monitoring overlay are still stopped
   # before that happens.
   if ops_python storage-check; then
-    ok "state, Docker data and database filesystems have byte and inode reserve"
+    ok launcher.check.storage-ok
   else
-    bad "storage reserve failed; inspect df -h and df -i on the reported backing filesystems"
+    bad launcher.check.storage-low
   fi
 
   local tool missing_tools=""
@@ -421,63 +483,49 @@ preflight_resources() {
     command -v "$tool" >/dev/null 2>&1 || missing_tools+=" $tool"
   done
   if [[ -n "$missing_tools" ]]; then
-    bad "missing host tools:${missing_tools}. Install them with the system package manager (apt/dnf/brew)"
+    bad launcher.check.tools-missing tools="${missing_tools# }"
   else
-    ok "host tools present (curl, openssl, python3)"
+    ok launcher.check.tools-ok
   fi
 
   if [[ "${COMPOSE_FILE:-}" == *overlays/backups.yml* ]] && ! ops_python backup-storage; then
-    bad "backup storage does not meet encryption readiness; rerun setup to confirm storage or record a reviewed waiver"
+    bad launcher.check.backup-encryption
   fi
 
   if ! ops_python database-storage; then
-    bad "database storage does not meet encryption readiness; rerun setup to confirm storage or record a reviewed waiver"
+    bad launcher.check.data-encryption
   fi
 
   # up/restore use --wait-timeout, which Compose added in 2.17.
   local compose_version
   compose_version=$(docker compose version --short 2>/dev/null | sed 's/^v//')
   if printf '2.17.0\n%s\n' "${compose_version%%-*}" | sort -V -C 2>/dev/null; then
-    ok "docker compose ${compose_version}"
+    ok launcher.check.compose-ok detail="docker compose ${compose_version}"
   else
-    bad "docker compose ${compose_version:-not found} is older than 2.17.0; install the current Docker Compose plugin"
+    bad launcher.check.compose-old detail="docker compose ${compose_version:-not found} is older than 2.17.0; install the current Docker Compose plugin"
   fi
 
   preflight_runtime_versions
 
-  local memory_warning
-  memory_warning=$(ops_python host-memory check) || die "could not check host memory"
-  [[ -z "$memory_warning" ]] || warn "$memory_warning"
+  ops_python host-memory check || die launcher.stopped-above
   # Every service's mem_limit from the rendered configuration, monitoring included (warn only).
-  memory_warning=$(ops_python host-memory ceilings 2>/dev/null) ||
-    memory_warning="could not render the Compose configuration to compare memory ceilings with host memory"
-  [[ -z "$memory_warning" ]] || warn "$memory_warning"
+  ops_python host-memory ceilings || warn launcher.check.memory-unknown
   # Warn only: the shipped fluentd-buffer-limit is provisional.
   if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
-    memory_warning=$(ops_python host-memory logging) || die "could not render the Compose logging configuration"
-    [[ -z "$memory_warning" ]] || warn "$memory_warning"
-    [[ -n "${CHRONICLE_ALERT_WEBHOOK_URL:-}" ]] ||
-      printf '  note: no CHRONICLE_ALERT_WEBHOOK_URL; scheduled reconciliation writes firing alerts to the host system log (journalctl -t chronicle; docs/MONITORING-RUNBOOK.md)\n'
+    ops_python host-memory logging || die launcher.stopped-above
+    [[ -n "${CHRONICLE_ALERT_WEBHOOK_URL:-}" ]] || say launcher.check.no-alert-webhook
   fi
 
   if [[ -x ./verify-config.sh ]]; then
-    if ./verify-config.sh >/dev/null 2>&1; then ok "internal config contract intact"
-    else bad "verify-config.sh reports drift — run ./verify-config.sh for detail"; fi
+    if ./verify-config.sh >/dev/null 2>&1; then ok launcher.check.contract-ok
+    else bad launcher.check.contract-drift folder="$(pwd -P)"; fi
   fi
 }
 
 # Docker Engine, containerd, runc and kernel versions below the 2026 CVE minimums are warnings on
 # every path (chronicle_ops/host_versions.py); they never stop setup, check, up or update.
 preflight_runtime_versions() {
-  local rows row_status message
-  if ! rows="$(ops_python host-versions)"; then
-    warn "could not read the Docker Engine, containerd, runc and kernel versions; check them against the README Requirements"
-    return 0
-  fi
-  while IFS=$'\t' read -r row_status message; do
-    [[ -n "$row_status" ]] || continue
-    if [[ "$row_status" == ok ]]; then ok "$message"; else warn "$message"; fi
-  done <<<"$rows"
+  ops_python host-versions --show || warn launcher.check.versions-unknown
 }
 
 # The release images are linux/amd64 only (chronicle_ops/host_versions.py architecture_assessment).
@@ -486,18 +534,14 @@ preflight_runtime_versions() {
 # performance is emulated. Only a daemon that cannot run amd64 code at all makes a fresh setup refuse
 # and check fail; up, re-setup and update only warn, so an existing deployment is never stopped.
 preflight_architecture() {
-  local problem status=0
-  problem="$(ops_python host-architecture 2>/dev/null)" || status=$?
-  [[ -n "$problem" ]] || return 0
-  if ((status != 1)); then
-    warn "$problem"
-    return 0
-  fi
+  local status=0
+  ops_python host-architecture --show "$1" || status=$?
+  [[ "$status" == 1 ]] || return 0
   case "$1" in
-    setup) die "$problem" ;;
-    check) bad "$problem" ;;
-    *) warn "$problem" ;;
+    setup) exit 1 ;;
+    check) PREFLIGHT_FAILED=1 ;;
   esac
+  return 0
 }
 
 preflight() {
@@ -509,7 +553,7 @@ preflight() {
   # config-guard costs a container start. They are also what a first-time operator actually
   # trips over (a port already held, a project name that collides), and failing on those
   # after a wall of green configuration checks buries the one line that matters.
-  printf '%sChecking this host%s\n' "$BLD" "$RST"
+  say launcher.check.heading
 
   # What follows cannot move into that container. A container has its own network namespace
   # and its own /proc, so it can see neither this host's addresses nor its listening
@@ -525,8 +569,10 @@ preflight() {
   # Stop here rather than spending a container start on the configuration checks when the
   # host already cannot host this deployment. The operator gets the failure in under a
   # second, with nothing else on screen competing for attention.
-  [[ $PREFLIGHT_FAILED -eq 0 ]] || die "this host cannot run this deployment (see FAIL above)"
+  [[ $PREFLIGHT_FAILED -eq 0 ]] || die launcher.check.host-failed
+}
 
+preflight_settings() {
   # Every configuration check lives in guard-config.sh and runs in the config-guard service,
   # because that is what `docker compose up -d` enforces. Running the same container here
   # rather than re-implementing the checks is what keeps `./chronicle check` and a plain
@@ -534,12 +580,12 @@ preflight() {
   #
   # --no-deps so neither drags the stack up. secrets-init first: the guard checks the credential
   # files it writes from .env, exactly what the services will read.
-  printf '\n'
+  say launcher.check.settings-heading
   if ! dc run --rm --no-deps secrets-init >/dev/null || ! dc run --rm --no-deps config-guard; then
     PREFLIGHT_FAILED=1
   fi
 
-  [[ $PREFLIGHT_FAILED -eq 0 ]] || die "configuration is not safe to deploy (see FAIL above)"
+  [[ $PREFLIGHT_FAILED -eq 0 ]] || die launcher.check.settings-failed file="$(pwd -P)/.env"
 }
 
 # Config files of a Compose project of this name that was created somewhere other than
@@ -547,7 +593,7 @@ preflight() {
 # answer to pick a name that will not need refusing.
 foreign_project() {
   ops_python -c 'import sys; from chronicle_ops.release import foreign_project; print(foreign_project(".", sys.argv[1]))' \
-    "$1" || die "could not establish Compose project ownership"
+    "$1" || die launcher.stopped-above
 }
 
 # The first port at or above $1 that nothing on this host is already listening on for
@@ -610,24 +656,26 @@ setup_port() { # <project> <service> <saved> <default> <addr> [excluded]
 # Prompts until the answer is an address this host has, so setup never writes a bind that
 # `check` refuses later. [wildcard] allows 0.0.0.0 (the load-balancer listener only).
 ask_bind_addr() { # <default> [wildcard]
-  local answer
+  local answer eof
   while true; do
-    read -rp "Address [$1]: " answer
+    eof=0
+    read -rp "$(ui_text launcher.ask.address default="$1")" answer || eof=1
     answer="${answer:-$1}"
     if ! bash ./guard-config.sh --validate-listener-address "$answer"; then
-      printf 'This listener requires an IPv4 address.\n' >&2
+      ui --err launcher.ask.ipv4
+      ((eof == 0)) || return 1
       continue
     fi
     case "$answer" in
       0.0.0.0|::|\[::\])
         [[ "${2:-}" == wildcard && "$answer" == 0.0.0.0 ]] && { printf '%s\n' "$answer"; return $?; }
-        printf 'This listener may not bind every interface; give one address.\n' >&2 ;;
+        ui --err launcher.ask.one-address ;;
       127.0.0.1) printf '%s\n' "$answer"; return $? ;;
       *)
         host_addrs | grep -x "$answer" >/dev/null && { printf '%s\n' "$answer"; return $?; }
-        printf '%s is not an address on this host. This host has: %s\n' \
-          "$answer" "$(host_addrs | tr '\n' ' ')" >&2 ;;
+        ui --err launcher.ask.not-here address="$answer" addresses="$(host_addrs | tr '\n' ' ')" ;;
     esac
+    ((eof == 0)) || return 1
   done
 }
 
@@ -651,9 +699,8 @@ setup_validate_preserved_credentials() {
 }
 
 setup_existing_settings() {
-  signing_fingerprint="$(ssh-keygen -lf release-signing.pub)" || die "cannot read the installed release-signing public key"
-  printf 'Public key shipped in the bundle. Installed fingerprint: %s\n' "$signing_fingerprint"
-  printf "Compare it with the fingerprint the maintainer sent separately by email or message from your study's Chronicle contact. If it differs, stop. Do not install.\n"
+  signing_fingerprint="$(ssh-keygen -lf release-signing.pub)" || die launcher.setup.no-signing-key folder="$(pwd -P)"
+  say launcher.setup.fingerprint fingerprint="$signing_fingerprint"
   begin_operation setup setup_failed
   setup_outcome="write"
   # Preserve credentials during re-setup; rotation is an explicit operation.
@@ -671,11 +718,12 @@ setup_existing_settings() {
   setup_state_root="$STATE_ROOT" env_snapshot=""
   if [[ -f .env ]]; then
     need_env
-    ops_python owner-check || die "setup must run from the active selfhost directory"
-    read -rp "$(printf '%s.env already exists. Overwrite? [y/N] %s' "$YEL" "$RST")" a
+    ops_python owner-check || die launcher.stopped-above
+    say launcher.setup.overwrite file="$(pwd -P)/.env"
+    read -rp "$(ui_text launcher.setup.overwrite-prompt)" a
     # Only a clear yes overwrites; anything else, including an unrecognised answer, keeps .env.
     { yes_no_answer "$a" && [[ "$YES_NO_ANSWER" == yes ]]; } || {
-      echo "Keeping existing .env."
+      say launcher.setup.kept
       need_env
       operation_succeeded
       setup_outcome=kept
@@ -708,9 +756,7 @@ setup_existing_settings() {
     keep_project="${COMPOSE_PROJECT_NAME:-}"
     setup_validate_preserved_credentials
     if [[ -n "$keep_pg" ]]; then
-      printf '%sKeeping existing deployment secrets and dashboard password hash.%s\n' "$GRN" "$RST"
-      printf '  Silent rotation could lock out the database, enrolled phones, monitoring, or\n'
-      printf '  researchers. Follow the documented rotation procedure to change one deliberately.\n\n'
+      say launcher.setup.keeping-secrets
     fi
   fi
   STATE_ROOT="$setup_state_root" assert_no_incomplete_mutation "run setup"
@@ -719,18 +765,15 @@ setup_existing_settings() {
 }
 
 setup_mode_and_domain() {
-  printf '%sChronicle self-host setup%s\n\n' "$BLD" "$RST"
+  say launcher.setup.heading
 
   # Asked before the hostname, because the answer changes what a hostname even means: in
   # the trial mode it is this machine's wifi address, not a name anyone resolves.
-  printf 'What is this deployment?\n'
-  printf '  1) A server behind my institution'\''s load balancer, which terminates TLS  (recommended)\n'
-  printf '  2) A server that terminates TLS itself, with a certificate I already have\n'
-  printf '  3) A trial on this machine, with test phones on the same wifi  (no domain needed)\n'
+  say launcher.setup.mode
   mode_default=1 previous_mode="${TLS_MODE:-}"
   [[ "$previous_mode" != own-tls ]] || mode_default=2
   [[ "$previous_mode" != local-https ]] || mode_default=3
-  read -rp "Choice [$mode_default]: " tls_choice
+  read -rp "$(ui_text launcher.setup.choice-prompt default="$mode_default")" tls_choice
   tls_mode=behind-proxy
   case "${tls_choice:-$mode_default}" in
     2) tls_mode=own-tls ;;
@@ -749,50 +792,45 @@ setup_mode_and_domain() {
     # working trial and twenty minutes of "connection refused" -- `localhost` is the
     # intuitive answer here and the one that cannot work.
     suggested=$(lan_addr)
-    printf '\nThis machine'\''s addresses: %s\n' "$(host_addrs | tr '\n' ' ')"
-    printf 'Which one are the phones on the same network as?\n'
-    read -rp "Address [${suggested:-none detected}]: " domain
+    say launcher.setup.trial-address addresses="$(host_addrs | tr '\n' ' ')"
+    read -rp "$(ui_text launcher.ask.address default="${suggested:-none detected}")" domain
     domain="${domain:-$suggested}"
-    [[ -n "$domain" ]] || die "an address is required — none could be detected automatically"
+    [[ -n "$domain" ]] || die launcher.setup.trial-no-address
     bash ./guard-config.sh --validate-listener-address "$domain" ||
-      die "$(ops_python -c 'from gettext import gettext as _; print(_("Trial mode requires an IPv4 address."))')"
+      die launcher.setup.trial-ipv4
     case "$domain" in
-      localhost|127.*) die "$domain is only reachable from this machine; a phone cannot use it" ;;
+      localhost|127.*) die launcher.setup.trial-loopback address="$domain" ;;
     esac
     host_addrs | grep -x "$domain" >/dev/null ||
-      die "$domain is not an address on this machine; choose one of: $(host_addrs | tr '\n' ' ')"
+      die launcher.setup.trial-not-here address="$domain" addresses="$(host_addrs | tr '\n' ' ')"
     # config-guard refuses the trial on a public address; say so here, not at `up`.
     if bash ./guard-config.sh --validate-public-host "$domain"; then
-      die "$domain is a public address; the trial mode is only for a private LAN address (use choice 1 or 2 for a public host)"
+      die launcher.setup.trial-public address="$domain"
     fi
     # Everything else is forced: a trial mode whose CA nobody trusts has no public variant,
     # and the dashboard has no reason to leave this machine (setup_guidance prints its URL
     # once setup_ports has chosen the port).
   else
-    read -rp "Public hostname for participants [${DOMAIN:-chronicle.example.org}]: " domain
+    say launcher.setup.hostname
+    read -rp "$(ui_text launcher.setup.hostname-prompt default="${DOMAIN:-chronicle.example.org}")" domain
     domain="${domain:-${DOMAIN:-chronicle.example.org}}"
-    [[ -n "$domain" ]] || die "a hostname is required"
+    [[ -n "$domain" ]] || die launcher.setup.hostname-missing
     # The same classifier `up` runs in config-guard. Asked here, a mistyped or private name
     # costs one question, not the whole wizard.
     bash ./guard-config.sh --validate-public-host "$domain" ||
-      die "$domain is not a public DNS name or globally routable address; production modes need one (use choice 3 for a trial on this network)"
+      die launcher.setup.hostname-not-public domain="$domain"
 
     # Ask where the proxy will connect. Defaulting this to 127.0.0.1 is a trap when the load
     # balancer lives on another host: the stack starts, `check` passes, and `verify` passes
     # too -- it probes from inside the box, so it sees a perfectly healthy server -- while
     # the proxy gets connection refused. Every local signal reads green and nothing works.
     if [[ "$tls_mode" == behind-proxy ]]; then
-      printf '\nWhich address will your load balancer connect to?\n'
-      printf '  This host has: %s\n' "$(host_addrs | tr '\n' ' ')"
-      printf '  Use 127.0.0.1 ONLY if the proxy runs on this same machine.\n'
-      http_bind=$(ask_bind_addr "${HTTP_BIND:-127.0.0.1}" wildcard)
+      say launcher.setup.lb-address addresses="$(host_addrs | tr '\n' ' ')"
+      http_bind=$(ask_bind_addr "${HTTP_BIND:-127.0.0.1}" wildcard) || exit $?
     fi
 
-    printf '\nThe supported release always keeps the researcher dashboard on a private listener.\n'
-    printf 'Which address should the dashboard listen on?\n'
-    printf '  Your VPN or management interface, e.g. 10.0.0.5.\n'
-    printf '  Leave blank for 127.0.0.1 (reach it over an SSH tunnel).\n'
-    internal_bind=$(ask_bind_addr "${INTERNAL_BIND:-127.0.0.1}")
+    say launcher.setup.dashboard-address
+    internal_bind=$(ask_bind_addr "${INTERNAL_BIND:-127.0.0.1}") || exit $?
   fi
 
   source ./network-policy.sh
@@ -801,7 +839,7 @@ setup_mode_and_domain() {
 
 setup_network_policy() {
   initial_subnet="${keep_subnet:-$(sed -n 's/^CHRONICLE_SUBNET=//p' .env.example | sed -n 1p | tr -d "'\"")}"
-  gateway=$(ops_python -c 'import sys; from chronicle_ops.common import compose_gateway; print(compose_gateway(sys.argv[1]))' "$initial_subnet") || die "invalid Compose subnet"
+  gateway=$(ops_python -c 'import sys; from chronicle_ops.common import compose_gateway; print(compose_gateway(sys.argv[1]))' "$initial_subnet") || die launcher.stopped-above
   researcher_sources_default="$gateway/32 127.0.0.1/32 ::1/128"
   trusted_proxies_default=$(trusted_proxy_sources "$tls_mode" "$http_bind" "$gateway" "${CADDY_TRUSTED_PROXIES:-}") || trusted_proxies_default=""
   public_origin="${keep_public_base_url:-https://$domain}" trusted_proxies="$trusted_proxies_default"
@@ -821,59 +859,59 @@ setup_network_policy() {
   [[ -n "$management_url" ]] || management_url_default=true
   if [[ "$tls_mode" != local-https ]]; then
     while :; do
-      read -rp "Exact public HTTPS origin [$public_origin]: " a || die "public HTTPS origin is required"
+      read -rp "$(ui_text launcher.setup.origin-prompt default="$public_origin")" a || die launcher.setup.origin-required
       keep_public_base_url="${a:-$public_origin}"
       bash ./guard-config.sh --validate-public-origin "$keep_public_base_url" && break
-      printf 'Use an HTTPS root origin with a public hostname or globally routable IP.\n' >&2
+      warn launcher.setup.origin-invalid
     done
-    read -rp "Public HTTP redirect exposed? [${public_http}]: " a
+    read -rp "$(ui_text launcher.setup.http-prompt default="$public_http")" a
     public_http="${a:-$public_http}"
-    [[ "$public_http" == true || "$public_http" == false ]] || die "HTTP policy must be true or false"
+    [[ "$public_http" == true || "$public_http" == false ]] || die launcher.setup.http-invalid
     if [[ "$tls_mode" == behind-proxy ]]; then
-      read -rp "Load balancer source CIDRs [$trusted_proxies]: " a
+      read -rp "$(ui_text launcher.setup.lb-sources-prompt default="$trusted_proxies")" a
       trusted_proxies="${a:-$trusted_proxies}"
       trusted_proxies=$(trusted_proxy_sources "$tls_mode" "$http_bind" "$gateway" "$trusted_proxies") ||
-        die "remote load balancer source CIDRs are required; loopback and Docker gateway trust cannot identify a remote LB"
+        die launcher.setup.lb-sources-required
       if [[ -z "$pool_sources" ]] && ! loopback_networks "$trusted_proxies"; then
         pool_sources="$trusted_proxies"
       fi
-      read -rp "Pool ingress source CIDRs, '-' for any source [${pool_sources:--}]: " a
+      read -rp "$(ui_text launcher.setup.pool-prompt default="${pool_sources:--}")" a
       a="${a:-$pool_sources}"; [[ "$a" == - ]] && a=""
       pool_sources="$a"
-      [[ -z "$pool_sources" ]] || bash ./guard-config.sh --validate-forwarder-cidrs "$pool_sources" || die "invalid pool ingress CIDRs"
-      printf 'The LB must replace X-Forwarded-Proto with https. Client X-Forwarded-For is optional.\n'
-      printf 'SNAT without client XFF groups phones under the LB address; trust settings cannot recover the client.\n'
-      read -rp "LB destination port [$pool_port]: " a
+      [[ -z "$pool_sources" ]] || bash ./guard-config.sh --validate-forwarder-cidrs "$pool_sources" || die launcher.setup.ranges-invalid-pool
+      say launcher.setup.lb-headers
+      read -rp "$(ui_text launcher.setup.lb-port-prompt default="$pool_port")" a
       pool_port="${a:-$pool_port}"
-      [[ "$pool_port" =~ ^[0-9]+$ ]] && ((pool_port > 0 && pool_port <= 65535)) || die "invalid LB destination port"
+      [[ "$pool_port" =~ ^[0-9]+$ ]] && ((pool_port > 0 && pool_port <= 65535)) || die launcher.setup.lb-port-invalid
       keep_http_port="$pool_port"
       [[ "$pool_tls" != true ]] ||
-        printf 'The pool listener serves TLS (POOL_LISTENER_TLS=true): the LB must trust %s/tls/internal-ca.crt.\n' "$setup_state_root"
+        say launcher.setup.pool-tls file="$setup_state_root/tls/internal-ca.crt"
     fi
     lb_body="${LB_MAX_BODY_BYTES:-$LB_MIN_BODY_BYTES}" lb_idle="${LB_IDLE_TIMEOUT_SECONDS:-$LB_MIN_IDLE_SECONDS}" lb_headers="${LB_MAX_HEADER_BYTES:-$LB_MIN_HEADER_BYTES}"
-    read -rp "LB maximum request bytes [$lb_body]: " a; lb_body="${a:-$lb_body}"
-    read -rp "LB idle timeout seconds [$lb_idle]: " a; lb_idle="${a:-$lb_idle}"
-    read -rp "LB maximum header bytes [$lb_headers]: " a; lb_headers="${a:-$lb_headers}"
-    [[ "$lb_body" =~ ^[0-9]+$ && "$lb_idle" =~ ^[0-9]+$ && "$lb_headers" =~ ^[0-9]+$ ]] || die "LB limits must be positive integers"
-    (( lb_body >= LB_MIN_BODY_BYTES && lb_idle >= LB_MIN_IDLE_SECONDS && lb_headers >= LB_MIN_HEADER_BYTES )) || die "LB must support ${LB_MIN_BODY_BYTES}-byte bodies, ${LB_MIN_HEADER_BYTES}-byte headers and ${LB_MIN_IDLE_SECONDS}-second idle streaming"
-    printf 'Host access and SSH tunnels reach Caddy through the Compose gateway; the default includes it.\n'
-    read -rp "Researcher source CIDRs [$researcher_sources]: " a
+    read -rp "$(ui_text launcher.setup.lb-body-prompt default="$lb_body")" a; lb_body="${a:-$lb_body}"
+    read -rp "$(ui_text launcher.setup.lb-idle-prompt default="$lb_idle")" a; lb_idle="${a:-$lb_idle}"
+    read -rp "$(ui_text launcher.setup.lb-header-prompt default="$lb_headers")" a; lb_headers="${a:-$lb_headers}"
+    [[ "$lb_body" =~ ^[0-9]+$ && "$lb_idle" =~ ^[0-9]+$ && "$lb_headers" =~ ^[0-9]+$ ]] || die launcher.setup.lb-limits-number
+    (( lb_body >= LB_MIN_BODY_BYTES && lb_idle >= LB_MIN_IDLE_SECONDS && lb_headers >= LB_MIN_HEADER_BYTES )) ||
+      die launcher.setup.lb-limits-low body="$LB_MIN_BODY_BYTES" headers="$LB_MIN_HEADER_BYTES" idle="$LB_MIN_IDLE_SECONDS"
+    say launcher.setup.researcher-note
+    read -rp "$(ui_text launcher.setup.researcher-prompt default="$researcher_sources")" a
     researcher_sources="${a:-$researcher_sources}"
-    bash ./guard-config.sh --validate-forwarder-cidrs "$researcher_sources" || die "invalid researcher source CIDRs"
+    bash ./guard-config.sh --validate-forwarder-cidrs "$researcher_sources" || die launcher.setup.ranges-invalid-dashboard
     management_host="$internal_bind"
     [[ "$management_host" != *:* ]] || management_host="[$management_host]"
     management_url="${management_url:-https://$management_host:${INTERNAL_PORT:-8081}}"
-    read -rp "Researcher HTTPS origin [$management_url]: " a
+    read -rp "$(ui_text launcher.setup.researcher-origin-prompt default="$management_url")" a
     [[ -z "$a" ]] || management_url_default=false
     management_url="${a:-$management_url}"
     ops_python -c 'import sys; from chronicle_ops.setup_env import add_management_origin; add_management_origin("", {}, sys.argv[1])' \
-      "$management_url" || die "researcher URL must be an HTTPS origin"
-    ops_python reconcile preflight || die "reconciliation prerequisites failed before publishing settings"
+      "$management_url" || die launcher.setup.researcher-origin-invalid
+    ops_python reconcile preflight || die launcher.setup.schedule-failed
   fi
   source ./network-policy.sh
-  validate_dashboard_networks "$researcher_sources" || die "invalid researcher source CIDRs"
-  validate_dashboard_networks "$trusted_proxies" || die "invalid trusted proxy CIDRs"
-  [[ -z "$pool_sources" ]] || validate_dashboard_networks "$pool_sources" || die "invalid pool ingress CIDRs"
+  validate_dashboard_networks "$researcher_sources" || die launcher.setup.ranges-invalid-dashboard
+  validate_dashboard_networks "$trusted_proxies" || die launcher.setup.ranges-invalid-lb
+  [[ -z "$pool_sources" ]] || validate_dashboard_networks "$pool_sources" || die launcher.setup.ranges-invalid-pool
 
   return 0
 }
@@ -902,18 +940,17 @@ setup_dashboard_access() {
   dashboard_password_hash_generated=false
   if [[ "$exposure" == internal ]]; then
     if [[ -z "$dash_hash" ]]; then
-      printf '\nChoose the dashboard password (at least 16 characters). It is read silently,\n'
-      printf 'sent to Caddy over stdin, and never stored or printed by this script.\n'
-      read -rsp "Dashboard password: " dash_pw; printf '\n'
-      read -rsp "Confirm dashboard password: " dash_pw_confirm; printf '\n'
-      [[ "$dash_pw" == "$dash_pw_confirm" ]] || die "dashboard passwords do not match"
-      [[ ${#dash_pw} -ge 16 ]] || die "dashboard password must be at least 16 characters"
-      printf 'Hashing the dashboard password...\n'
+      say launcher.setup.dashboard-password
+      read -rsp "$(ui_text launcher.setup.password-prompt)" dash_pw; printf '\n'
+      read -rsp "$(ui_text launcher.setup.password-confirm)" dash_pw_confirm; printf '\n'
+      [[ "$dash_pw" == "$dash_pw_confirm" ]] || die launcher.setup.password-mismatch
+      [[ ${#dash_pw} -ge 16 ]] || die launcher.setup.password-short
+      say launcher.setup.hashing
       dash_hash=$(printf '%s\n' "$dash_pw" | hash_pw)
       dashboard_password_hash_generated=true
       dash_pw=""; dash_pw_confirm=""
     fi
-    [[ "$dash_hash" == \$2* ]] || die "could not bcrypt-hash the dashboard password (is docker working?)"
+    [[ "$dash_hash" == \$2* ]] || die launcher.setup.hash-failed
   fi
 
   return 0
@@ -942,38 +979,36 @@ setup_monitoring() {
   [[ "$tls_mode" == local-https ]] && mode_file="overlays/mode-local-https.yml"
   compose_file="docker-compose.yml:${mode_file}:overlays/backups.yml"
   monitoring_enabled=false grafana_bind="${GRAFANA_BIND:-127.0.0.1}" metrics_retention="${METRICS_RETENTION:-30d}" logs_retention="${LOGS_RETENTION:-14d}"
-  monitoring_default=$(ops_python host-memory monitoring-default) || die "could not check host memory"
+  monitoring_default=$(ops_python host-memory monitoring-default) || die launcher.stopped-above
   if [[ -n "$env_snapshot" ]]; then
     monitoring_default=N
     [[ "${COMPOSE_FILE:-}" != *overlays/monitoring.yml* ]] || monitoring_default=Y
   fi
-  printf '\nEnable private Grafana monitoring with metrics and sanitized logs? [%s] ' "$monitoring_default"
-  read -r monitoring_answer
+  say launcher.setup.monitoring
+  read -rp "$(ui_text launcher.setup.yes-no-prompt default="$monitoring_default")" monitoring_answer
   monitoring_answer="${monitoring_answer:-$monitoring_default}"
   yes_no_answer "$monitoring_answer" ||
-    die "unrecognised answer '$monitoring_answer' to the monitoring question; answer yes or no"
+    die launcher.setup.monitoring-answer
   if [[ "$YES_NO_ANSWER" == no ]]; then
     monitoring_enabled=false
   else
     monitoring_enabled=true
     compose_file+=":overlays/monitoring.yml"
-    printf 'Which private address should Grafana listen on?\n'
-    printf '  Use 127.0.0.1 for an SSH tunnel, or a VPN/management address for viewers.\n'
-    grafana_bind=$(ask_bind_addr "${GRAFANA_BIND:-$internal_bind}")
-    read -rp "Metrics retention [$metrics_retention]: " metrics_answer
+    say launcher.setup.grafana-address
+    grafana_bind=$(ask_bind_addr "${GRAFANA_BIND:-$internal_bind}") || exit $?
+    read -rp "$(ui_text launcher.setup.metrics-prompt default="$metrics_retention")" metrics_answer
     metrics_retention="${metrics_answer:-$metrics_retention}"
-    [[ "$metrics_retention" =~ ^[1-9][0-9]*d$ ]] || die "metrics retention must be whole days, for example 30d"
-    read -rp "Sanitized log retention [$logs_retention]: " logs_answer
+    [[ "$metrics_retention" =~ ^[1-9][0-9]*d$ ]] || die launcher.setup.metrics-days-invalid
+    read -rp "$(ui_text launcher.setup.logs-prompt default="$logs_retention")" logs_answer
     logs_retention="${logs_answer:-$logs_retention}"
-    [[ "$logs_retention" =~ ^[1-9][0-9]*d$ ]] || die "log retention must be whole days, for example 14d"
-    printf 'Optional HTTPS alert webhook (blank preserves an existing destination).\n'
+    [[ "$logs_retention" =~ ^[1-9][0-9]*d$ ]] || die launcher.setup.logs-days-invalid
+    say launcher.setup.webhook
     # Refused here, before anything is written: off this host it must be HTTPS (guard-config.sh).
     while :; do
       alert_webhook=""
-      read -rsp 'Webhook URL: ' alert_webhook || true; printf '\n'
+      read -rsp "$(ui_text launcher.setup.webhook-prompt)" alert_webhook || true; printf '\n'
       if [[ -z "$alert_webhook" ]] || bash ./guard-config.sh --validate-alert-webhook "$alert_webhook"; then break; fi
-      printf 'The alert webhook must be HTTPS (plain HTTP only to this host'"'"'s loopback), with no credentials,\n' >&2
-      printf 'quotes or spaces. It was not saved; enter it again, or leave it blank.\n' >&2
+      warn launcher.setup.webhook-invalid
     done
     keep_alert_webhook="${alert_webhook:-$keep_alert_webhook}"
   fi
@@ -986,31 +1021,35 @@ setup_backup_retention() {
   # own defaults (selfhost/Dockerfile.backup, from prodrigestivill/postgres-backup-local); the
   # safety dumps have no upstream default, so they get none. A piped setup gets no suggestion:
   # it must answer, or keep a value an earlier setup saved. "all" never prunes that tier.
-  local key label suggestion answer
-  printf '\n%s\n' $"How long should database backups be kept? Answer a number, or \"all\" to never delete them."
+  local key label_id label prompt suggestion answer
+  say launcher.setup.retention
   # The image prunes with find -mtime +0 (daily) and +1 (weekly, monthly), so 0 is not "no limit".
-  printf '%s\n' $"0 keeps only the newest backup of that kind."
   for key in BACKUP_KEEP_DAYS BACKUP_KEEP_WEEKS BACKUP_KEEP_MONTHS PRE_OP_BACKUP_KEEP_DAYS; do
     case "$key" in
-      BACKUP_KEEP_DAYS) label="Daily backups, in days" suggestion=7 ;;
-      BACKUP_KEEP_WEEKS) label="Weekly backups, in weeks" suggestion=4 ;;
-      BACKUP_KEEP_MONTHS) label="Monthly backups, in months" suggestion=6 ;;
-      PRE_OP_BACKUP_KEEP_DAYS) label="Safety dumps taken before an update or restore, in days" suggestion="" ;;
+      BACKUP_KEEP_DAYS) label_id=launcher.setup.retention-daily suggestion=7 ;;
+      BACKUP_KEEP_WEEKS) label_id=launcher.setup.retention-weekly suggestion=4 ;;
+      BACKUP_KEEP_MONTHS) label_id=launcher.setup.retention-monthly suggestion=6 ;;
+      PRE_OP_BACKUP_KEEP_DAYS) label_id=launcher.setup.retention-safety suggestion="" ;;
     esac
+    label="$(ui_text "$label_id")"
     [[ -t 0 ]] || suggestion=""
     if [[ -n "${!key:-}" ]]; then
       suggestion="${!key}"
-      label+=" [$suggestion, kept from the current settings]"
+      prompt=launcher.setup.retention-kept
     elif [[ -n "$suggestion" ]]; then
-      label+=" [$suggestion, the backup image default]"
-    fi
-    read -rp "${label}: " answer || true
-    answer="${answer:-$suggestion}"
-    [[ -n "$answer" ]] || die "${key} needs an answer: a number, or all to never delete"
-    if [[ "$key" == PRE_OP_BACKUP_KEEP_DAYS ]]; then
-      [[ "$answer" == all || "$answer" =~ ^[1-9][0-9]{0,3}$ ]] || die "${key} must be all or 1 to 9999 days"
+      prompt=launcher.setup.retention-default
     else
-      [[ "$answer" == all || "$answer" =~ ^(0|[1-9][0-9]{0,8})$ ]] || die "${key} must be all or a whole number"
+      prompt=launcher.setup.retention-plain
+    fi
+    read -rp "$(ui_text "$prompt" label="$label" value="$suggestion")" answer || true
+    answer="${answer:-$suggestion}"
+    [[ -n "$answer" ]] || die launcher.setup.retention-missing label="$label" detail="$key"
+    if [[ "$key" == PRE_OP_BACKUP_KEEP_DAYS ]]; then
+      [[ "$answer" == all || "$answer" =~ ^[1-9][0-9]{0,3}$ ]] ||
+        die launcher.setup.retention-invalid-days label="$label" detail="$key"
+    else
+      [[ "$answer" == all || "$answer" =~ ^(0|[1-9][0-9]{0,8})$ ]] ||
+        die launcher.setup.retention-invalid label="$label" detail="$key"
     fi
     printf -v "retention_${key}" '%s' "$answer"
   done
@@ -1022,9 +1061,11 @@ setup_project() {
   # default would recreate the first one's containers and mount its database. `up` already
   # refuses that, but refusing at `up` is too late to be useful: every question has been
   # answered by then. Settle it here, while the operator is still being asked things.
+  explicit_project=no
+  [[ -z "${COMPOSE_PROJECT_NAME:-}" ]] || explicit_project=yes
   project="${keep_project:-${COMPOSE_PROJECT_NAME:-chronicle-selfhost}}"
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-    die "a deployment name must be lowercase letters, digits, dashes or underscores"
+    die launcher.setup.project-invalid
   foreign=$(foreign_project "$project") || return 1
   if [[ -n "$foreign" ]]; then
     # Numbered rather than named after the directory: a clone usually sits in one called
@@ -1037,17 +1078,16 @@ setup_project() {
       n=$((n + 1)); suggested="${project}-${n}"
       foreign=$(foreign_project "$suggested") || return 1
     done
-    printf '\n%sAnother Chronicle deployment named %s already exists on this host.%s\n' \
-      "$YEL" "$project" "$RST"
-    printf 'Docker keeps each deployment'\''s database under its project name, so this one\n'
-    printf 'needs a name of its own or it would take over the other.\n'
-    read -rp "Name for this deployment [${suggested}]: " project
+    say launcher.setup.project-taken project="$project"
+    read -rp "$(ui_text launcher.setup.project-prompt default="$suggested")" project
+    explicit_project=no
+    [[ -z "$project" ]] || explicit_project=yes
     project="${project:-$suggested}"
     [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-      die "a deployment name must be lowercase letters, digits, dashes or underscores"
+      die launcher.setup.project-invalid
     foreign=$(foreign_project "$project") || return 1
     [[ -z "$foreign" ]] ||
-      die "'$project' is also taken by another deployment — choose a name nothing else uses"
+      die launcher.setup.project-also-taken project="$project"
   fi
 
   return 0
@@ -1059,17 +1099,17 @@ setup_network_and_credentials() {
   subnet="${keep_subnet:-$default_subnet}"
   if [[ -z "$env_snapshot" ]]; then
     subnet=$(python3 ./network-subnet.py select "$default_subnet" "$project") ||
-      die "could not select a free CHRONICLE_SUBNET"
+      die launcher.setup.no-subnet detail=CHRONICLE_SUBNET
     [[ "$subnet" == "$default_subnet" ]] ||
-      printf 'Docker network range %s is free; using that for CHRONICLE_SUBNET.\n' "$subnet"
+      ok launcher.setup.subnet-chosen subnet="$subnet"
   fi
 
   # The internal core network (web, backend, PostgreSQL, backups) gets its own free /24, kept once chosen.
   core_prefix="${keep_core_prefix:-}"
   [[ -n "$core_prefix" ]] || core_prefix=$(python3 ./network-subnet.py select-core "$subnet" "$project") ||
-    die "could not select a free subnet for the internal core network"
+    die launcher.setup.no-subnet detail="internal core network"
 
-  gateway=$(ops_python -c 'import sys; from chronicle_ops.common import compose_gateway; print(compose_gateway(sys.argv[1]))' "$subnet") || die "invalid Compose subnet"
+  gateway=$(ops_python -c 'import sys; from chronicle_ops.common import compose_gateway; print(compose_gateway(sys.argv[1]))' "$subnet") || die launcher.stopped-above
   [[ "$researcher_sources" != "$researcher_sources_default" ]] || researcher_sources="$gateway/32 127.0.0.1/32 ::1/128"
   if [[ "$tls_mode" == behind-proxy && "$http_bind" == 127.* &&
         "$trusted_proxies" == "$trusted_proxies_default" && -z "${CADDY_TRUSTED_PROXIES:-}" ]]; then
@@ -1087,31 +1127,32 @@ setup_ports() {
     http_port="$pool_port"
     if ! owns_listener "$project" "$WEB_PORT_OWNERS" "$http_bind" "$http_port" &&
         [[ "$(free_port "$http_port" "$http_bind")" != "$http_port" ]]; then
-      die "LB pool endpoint $http_bind:$http_port is occupied; change the LB and setup together"
+      die launcher.setup.lb-port-taken port="$http_port" address="$http_bind"
     fi
   else
-    http_port=$(setup_port "$project" "$WEB_PORT_OWNERS" "$keep_http_port" "${HTTP_PORT:-8080}" "$http_bind") || die "no free public port"
+    http_port=$(setup_port "$project" "$WEB_PORT_OWNERS" "$keep_http_port" "${HTTP_PORT:-8080}" "$http_bind") ||
+      die launcher.setup.no-port port="$want_http"
   fi
   internal_port=$(setup_port "$project" "$WEB_PORT_OWNERS" "$keep_internal_port" "${INTERNAL_PORT:-8081}" \
     "$internal_bind" "$http_port") ||
-    die "no free internal listener port was found near ${want_internal}"
+    die launcher.setup.no-port port="$want_internal"
   if [[ "$management_url_default" == true ]]; then
     resolved_management_host="$internal_bind"
     [[ "$resolved_management_host" != *:* ]] || resolved_management_host="[$resolved_management_host]"
     management_url="https://$resolved_management_host:$internal_port"
   fi
   [[ "$http_port" == "$want_http" && "$internal_port" == "$want_internal" ]] ||
-    printf '\nPorts %s and %s are free on this host; using those.\n' "$http_port" "$internal_port"
+    ok launcher.setup.ports-chosen http="$http_port" internal="$internal_port"
   grafana_port="${GRAFANA_PORT:-3000}"
   if [[ "$monitoring_enabled" == true ]]; then
     grafana_port=$(setup_port "$project" "$GRAFANA_PORT_OWNERS" "$keep_grafana_port" "${GRAFANA_PORT:-3000}" \
       "$grafana_bind" "$http_port") ||
-      die "no free Grafana port was found near ${GRAFANA_PORT:-3000}"
+      die launcher.setup.no-port port="${GRAFANA_PORT:-3000}"
     [[ "$grafana_port" != "$internal_port" ]] ||
       grafana_port=$(free_port "$((internal_port + 1))" "$grafana_bind" "$http_port") ||
-      die "no free Grafana port was found near ${GRAFANA_PORT:-3000}"
+      die launcher.setup.no-port port="$((internal_port + 1))"
     [[ "$grafana_port" == "${GRAFANA_PORT:-3000}" ]] ||
-      printf 'Grafana port %s is free on this host; using that.\n' "$grafana_port"
+      ok launcher.setup.grafana-port-chosen port="$grafana_port"
   fi
 
   if [[ "$tls_mode" == local-https ]]; then
@@ -1119,17 +1160,16 @@ setup_ports() {
     # interfaces. Docker Desktop cannot safely publish another wildcard :443 in that case,
     # so select the first free host ports and make the canonical app URL explicit.
     local_https_port=$(setup_port "$project" "$WEB_PORT_OWNERS" "$keep_local_https_port" 443 0.0.0.0) ||
-      die "no free trial HTTPS port was found between 443 and 542"
+      die launcher.setup.no-port port=443
     local_http_port=$(setup_port "$project" "$WEB_PORT_OWNERS" "$keep_local_http_port" 80 0.0.0.0 "$local_https_port") ||
-      die "no free trial CA/redirect port was found between 80 and 179"
+      die launcher.setup.no-port port=80
     if [[ "$local_https_port" == 443 ]]; then
       keep_public_base_url="https://${domain}"
     else
       keep_public_base_url="https://${domain}:${local_https_port}"
     fi
     [[ "$local_https_port" == 443 && "$local_http_port" == 80 ]] ||
-      printf 'Trial HTTPS/CA ports %s and %s are free; using those.\n' \
-        "$local_https_port" "$local_http_port"
+      ok launcher.setup.trial-ports-chosen https="$local_https_port" http="$local_http_port"
   fi
 
   return 0
@@ -1142,19 +1182,24 @@ setup_lock_settings() {
   # ends, however it ends, so an interrupted setup leaves nothing behind to clear.
   STATE_ROOT="$setup_state_root"
   lock_operation
-  [[ -z "$env_snapshot" ]] || ops_python owner-check || die "setup must run from the active selfhost directory"
-  assert_no_incomplete_mutation "run setup"
+  [[ -z "$env_snapshot" ]] || ops_python owner-check || die launcher.stopped-above
+  assert_no_incomplete_mutation setup
   if [[ -n "$env_snapshot" ]] && ! cmp -s .env "$env_snapshot" ||
       [[ -z "$env_snapshot" && -e .env ]]; then
-    die ".env changed while setup was running (for example a secret rotation); setup did not overwrite it. Rerun ./chronicle setup."
+    die launcher.setup.env-changed
   fi
+  ops_python -c '
+import sys
+from chronicle_ops.setup_env import check_setup_project
+check_setup_project(sys.argv[1], sys.argv[2], rerun=bool(sys.argv[3]), explicit=sys.argv[4] == "yes")
+' "$STATE_ROOT" "$project" "${env_snapshot:+rerun}" "$explicit_project" || die launcher.stopped-above
   return 0
 }
 
 setup_guidance() {
   if [[ "$tls_mode" != local-https && "$(uname -s)" == Linux ]]; then
     need_env
-    ops_python reconcile || die "could not install the operator boot/periodic reconciliation schedule"
+    ops_python reconcile || die launcher.setup.schedule-failed
   fi
 
   credentials_preserved=false credentials_generated=false
@@ -1176,52 +1221,65 @@ setup_guidance() {
   fi
 
   if [[ "$credentials_preserved" == true && "$credentials_generated" == true ]]; then
-    credential_message='existing secrets preserved where valid; missing credentials generated'
+    credential_message="$(ui_text launcher.setup.credentials-both)"
   elif [[ "$credentials_preserved" == true ]]; then
-    credential_message='existing secrets preserved, no credentials generated'
+    credential_message="$(ui_text launcher.setup.credentials-kept)"
   else
-    credential_message='secrets generated'
+    credential_message="$(ui_text launcher.setup.credentials-new)"
   fi
-  printf '\n%sWrote .env%s (%s, mode 600)\n\n' "$GRN" "$RST" "$credential_message"
+  local launcher
+  printf -v launcher '%q' "$SCRIPT_PATH"
+  if [[ -t 0 && -t 1 ]]; then
+    local install_answer
+    say launcher.setup.install-command
+    if read -rp "$(ui_text launcher.setup.install-prompt)" install_answer &&
+        yes_no_answer "${install_answer:-yes}" && [[ "$YES_NO_ANSWER" == yes ]]; then
+      if ops_python install-command; then
+        launcher=/usr/local/bin/chronicle
+        [[ "$(command -v chronicle)" != "$launcher" ]] || launcher=chronicle
+      fi
+    else
+      say launcher.setup.command-missing launcher="$launcher"
+    fi
+  fi
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic && ":${COMPOSE_FILE:-}:" != *:overlays/restic.yml:* ]]; then
+    say launcher.setup.passwords-needed file="$(pwd -P)/.env" credentials="$credential_message" launcher="$launcher"
+  else
+    say launcher.setup.done file="$(pwd -P)/.env" credentials="$credential_message" launcher="$launcher"
+  fi
   if [[ "$exposure" == internal ]]; then
-    printf '%sDashboard login:%s %s\n' "$BLD" "$RST" $"use the shared dashboard password you just chose."
-    printf '  Only its bcrypt hash is stored, so the cleartext cannot be recovered here.\n'
-    printf '  Researcher browsers trust %s/tls/dashboard-ca.crt, which ./chronicle up creates.\n' "$STATE_ROOT"
-    printf '  It can sign only for the dashboard'"'"'s own names.\n\n'
+    say launcher.setup.dashboard-login file="$STATE_ROOT/tls/dashboard-ca.crt"
+    if [[ "$internal_bind" == 127.* ]]; then
+      local ssh_user ssh_host ssh_destination
+      ssh_user="$(id -un)" || die launcher.stopped-above
+      ssh_host="$(hostname -f 2>/dev/null || hostname)" || die launcher.stopped-above
+      printf -v ssh_destination '%q' "$ssh_user@$ssh_host"
+      say launcher.setup.dashboard-tunnel host="$ssh_destination" bind="$internal_bind" port="$internal_port" \
+        dashboard="https://127.0.0.1:$internal_port/chronicle"
+    else
+      say launcher.setup.dashboard-direct dashboard="${management_url%/}/chronicle"
+    fi
   fi
   if [[ "$monitoring_enabled" == true ]]; then
-    printf '%sMonitoring:%s Grafana will listen on https://%s:%s with %s metrics and %s sanitized logs.\n' \
-      "$BLD" "$RST" "$grafana_bind" "$grafana_port" "$metrics_retention" "$logs_retention"
-    printf '  After startup: ./chronicle monitoring add-viewer NAME\n\n'
+    say launcher.setup.monitoring-summary address="$grafana_bind" port="$grafana_port" \
+      metrics="$metrics_retention" logs="$logs_retention"
     if [[ -n "$keep_alert_webhook" ]]; then
-      printf '  Alert destination saved. Send a Grafana contact-point test and confirm receipt before relying on delivery.\n'
+      say launcher.setup.alerts-webhook
     elif ops_python -c 'import sys; from chronicle_ops.reconcile import saved_enabled; sys.exit(not saved_enabled("."))'; then
-      printf '  No alert webhook: scheduled reconciliation writes firing alerts to the host system log (journalctl -t chronicle).\n'
-      printf '  Set CHRONICLE_ALERT_WEBHOOK_URL to also send them to a person.\n'
+      say launcher.setup.alerts-syslog file="$(pwd -P)/.env"
     else
       # Setup saved reconciliation off (no cron on this host): nothing writes alerts to the system log.
-      printf '  No alert webhook and scheduled reconciliation is off, so firing alerts reach no one. Set\n'
-      printf '  CHRONICLE_ALERT_WEBHOOK_URL, or set CHRONICLE_RECONCILE_ENABLED=true in .env, install and enable cron, then run ./chronicle up.\n'
+      warn launcher.setup.alerts-nowhere file="$(pwd -P)/.env"
     fi
-    printf '  See docs/MONITORING-RUNBOOK.md, “Where alerts go.”\n\n'
   fi
 
   effective_public_base_url="${keep_public_base_url:-https://${domain}}"
-  printf 'Public mobile enrollment:\n'
-  printf '  server URL: %s\n' "$effective_public_base_url"
-  printf '  Issue a one-time enrollment link from the dashboard. The public app exchanges it\n'
-  printf '  for a per-device API key; no deployment-wide secret is copied into the app.\n'
+  say launcher.setup.enrollment url="$effective_public_base_url"
 
-  [[ "$tls_mode" == own-tls ]] && printf '%sPut cert.pem and key.pem in %s/tls before starting.%s\n\n' "$YEL" "$STATE_ROOT" "$RST"
+  [[ "$tls_mode" != own-tls ]] || warn launcher.setup.own-tls folder="$STATE_ROOT/tls"
   if [[ "$tls_mode" == local-https ]]; then
-    printf 'The dashboard will be at %s on this machine only.\n\n' "$management_url"
-    printf '%sThis is a trial setup.%s The certificate will be signed by a CA that exists\n' "$YEL" "$RST"
-    printf 'only inside this stack, so each test phone has to install it first. After\n'
-    printf 'starting, scan the QR code printed by ./chronicle up.\n\n'
-    printf 'Do not ask study participants to install it — for a real study, re-run setup\n'
-    printf 'and choose option 1 or 2.\n\n'
+    warn launcher.setup.trial dashboard="${management_url%/}/chronicle"
   fi
-  printf 'Next:  ./chronicle up\n'
   # Re-read the generated state directory and release version before the receipt is written.
   need_env
   operation_succeeded
@@ -1276,7 +1334,7 @@ setup_write_environment() {
       "LB_MAX_HEADER_BYTES=${lb_headers:-$LB_MIN_HEADER_BYTES}" \
     | ops_python setup-env
   then
-    die "could not render .env"
+    die launcher.setup.write-failed folder="$(pwd -P)"
   fi
 }
 
@@ -1293,11 +1351,11 @@ cmd_setup() {
   local lb_idle lb_headers management_host testing_login require_mfa
   local dash_pw dash_pw_confirm dash_hash dashboard_password_hash_generated
   local mode_file compose_file monitoring_enabled grafana_bind metrics_retention
-  local logs_retention monitoring_default alert_webhook project foreign
+  local logs_retention monitoring_default alert_webhook project foreign explicit_project
   local n default_subnet subnet retention_BACKUP_KEEP_DAYS retention_BACKUP_KEEP_WEEKS
   local retention_BACKUP_KEEP_MONTHS retention_PRE_OP_BACKUP_KEEP_DAYS
   local http_port internal_port local_https_port local_http_port want_http want_internal
-  local resolved_management_host grafana_port credentials_preserved credentials_generated credential_value
+  local resolved_management_host grafana_port credentials_preserved credentials_generated credential_value credential_message
   local effective_public_base_url setup_outcome
   # A fresh install refuses a daemon the release images cannot run on; re-setup of a running
   # deployment only warns.
@@ -1311,11 +1369,20 @@ cmd_setup() {
     "$phase" || return $?
   done
   setup_lock_settings || return $?
+  # An interrupted storage check leaves .env in place, so record first setup before publishing it.
+  if [[ -z "$env_snapshot" ]]; then
+    ops_python database-identity setup || die "could not prepare first database startup"
+  fi
   setup_write_environment
   need_env
-  ops_python setup-storage || die "storage encryption needs confirmation or a reviewed waiver; rerun setup"
+  if [[ -z "$env_snapshot" && -t 0 && -t 1 && -t 2 && "$(uname -s)" == Linux ]]; then
+    ops_python storage setup || die launcher.stopped-above
+    need_env
+  fi
+  ops_python setup-storage || die launcher.setup.storage-unconfirmed
+  ops_python database-identity setup-keyring || die "could not reserve the PostgreSQL key store"
   chmod 600 .env
-  ops_python backup-footprint || die "could not estimate backup disk use"
+  ops_python backup-footprint || die launcher.setup.footprint-failed folder="$BACKUPS_HOST_DIR"
 
   setup_guidance
 
@@ -1348,15 +1415,13 @@ ensure_sources() {
   done
   ((${#missing[@]})) || return 0
   git -C .. rev-parse --git-dir >/dev/null 2>&1 ||
-    die "the source directories ${missing[*]} are empty and this is not a git checkout.
-       Use a published release bundle, or clone the repository with its submodules."
-  printf '  checking out source for %s — first run only\n' "${missing[*]}"
+    die launcher.source.not-git missing="${missing[*]}"
+  say launcher.source.fetching missing="${missing[*]}"
   git -C .. submodule update --init --recursive -- "${missing[@]}" >/dev/null ||
-    die "could not check out the source submodules (${missing[*]}).
-       Run this from the repository root and try again:  git submodule update --init"
+    die launcher.source.fetch-failed missing="${missing[*]}"
   for m in "${missing[@]}"; do
     [[ -e "../$m/build.gradle" || -e "../$m/package.json" ]] ||
-      die "submodule $m is still empty after checkout — the build cannot proceed"
+      die launcher.source.still-empty missing="$m"
   done
 }
 
@@ -1367,17 +1432,18 @@ ensure_sources() {
 source_checkout_revision() {
   local module line status revision
   git -C .. rev-parse --git-dir >/dev/null 2>&1 ||
-    die "source images require a git checkout so their inputs can be identified"
+    die launcher.source.needs-git
 
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
     status="${line:0:1}"
     case "$status" in
       ' ') ;;
-      -) die "a required source submodule is not initialized. Run: git submodule update --init --recursive" ;;
-      +) die "a source submodule does not match this checkout. Preserve any local work, then run: git submodule update --init --recursive" ;;
-      U) die "a source submodule has an unresolved merge conflict; resolve it, then run git submodule update --init --recursive" ;;
-      *) die "could not verify the source submodule state; run git submodule status and correct the reported error" ;;
+      -) die launcher.source.submodule problem="A required part has not been checked out." ;;
+      +) die launcher.source.submodule problem="A part is checked out at a different version." ;;
+      U) die launcher.source.submodule problem="A part has an unresolved merge conflict. Resolve the conflict first." ;;
+      *) die launcher.source.submodule problem="Chronicle could not verify a required part." \
+           detail="Check git submodule status for the reported error." ;;
     esac
   done < <(git -C .. submodule status --recursive -- "${SOURCE_SUBMODULES[@]}")
 
@@ -1386,22 +1452,22 @@ source_checkout_revision() {
   if ! git -C .. diff --quiet --no-ext-diff HEAD -- \
       build.gradle.kts settings.gradle.kts gradle.properties gradle gradles gradlew \
       docker selfhost; then
-    die "tracked source-image inputs have local changes. Commit them on an appropriate branch or restore them before building a deployable source image"
+    die launcher.source.local-changes problem="Some tracked build files have local changes."
   fi
   if [[ -n "$(git -C .. ls-files --others --exclude-standard -- \
       build.gradle.kts settings.gradle.kts gradle.properties gradle gradles gradlew \
       docker selfhost)" ]]; then
-    die "untracked source-image inputs are present. Review and commit or remove them before building a deployable source image"
+    die launcher.source.local-changes problem="Some build files have not been added to git."
   fi
   for module in "${SOURCE_SUBMODULES[@]}"; do
     git -C "../$module" diff --quiet --no-ext-diff &&
       git -C "../$module" diff --cached --quiet --no-ext-diff &&
       [[ -z "$(git -C "../$module" ls-files --others --exclude-standard)" ]] ||
-      die "source submodule $module has local or untracked changes; refusing to label them as a published revision"
+      die launcher.source.local-changes problem="The source folder $module has local or untracked changes."
   done
 
   revision="$(git -C .. rev-parse --verify HEAD)"
-  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die "could not resolve the source revision; run git rev-parse HEAD in this checkout and correct the reported error"
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die launcher.source.no-revision
   printf '%s\n' "$revision"
 }
 
@@ -1409,35 +1475,35 @@ ensure_images() {
   if ! ops_python -c 'from chronicle_ops.images import requested_images; import sys; sys.exit(not any(image.managed() for image in requested_images(sys.argv[1])))' "${COMPOSE_FILE:-}"; then
     return 0
   fi
-  is_source_checkout || die "source images require a source checkout; use a published release bundle"
+  is_source_checkout || die launcher.source.needs-checkout
   ensure_sources
   local source_revision
   source_revision="$(source_checkout_revision)" || exit 1
   ops_python -c 'from chronicle_ops.images import build_source_images; import sys; build_source_images(sys.argv[1], sys.argv[2])' "$source_revision" "${COMPOSE_FILE:-}" ||
-    die "could not build and record source images; correct the first docker build error above, then rerun ./chronicle up"
+    die launcher.source.build-failed
   need_env
 }
 
 # ---------------------------------------------------------------------------------- up
 # Start the configured services after host checks, then run the trial CA export separately.
 assert_no_incomplete_mutation() {
-  ops_python reconcile "${2:-check}" || die "cannot ${1:-start Chronicle}; follow the operation recovery runbook"
+  ops_python reconcile "${2:-check}" || die launcher.unfinished command="${1:-up}"
 }
 
 lock_operation() {
   local path
-  path=$(ops_python reconcile lock-path) || die "could not resolve the operation lock; run ./chronicle doctor"
+  path=$(ops_python reconcile lock-path) || die launcher.lock.no-path
   if ops_python -c 'import sys; from chronicle_ops.common import holds_operation_lock; sys.exit(0 if holds_operation_lock(sys.argv[1]) else 1)' "$STATE_ROOT"; then
     return $?
   fi
   # Lock in place rather than re-running the command under the lock: a re-run replays setup's
   # prompts against stdin it already consumed. flock belongs to the open file, so the lock the
   # helper takes through fd 9 stays held by this shell. Fixed fd: macOS bash 3.2 has no {fd}.
-  [[ ! -L "$path" ]] || die "operation lock $path is a symlink"
-  exec 9<>"$path" || die "could not open the operation lock $path; make the state directory writable by this account, then retry"
+  [[ ! -L "$path" ]] || die launcher.lock.symlink file="$path" state="$STATE_ROOT"
+  exec 9<>"$path" || die launcher.lock.unwritable file="$path" state="$STATE_ROOT"
   export CHRONICLE_OPERATION_LOCK_FD=9
-  ops_python -c 'import sys; from chronicle_ops.common import acquire_operation_lock; sys.exit(acquire_operation_lock(sys.argv[1]) is not None)' \
-    "$STATE_ROOT" || die "could not acquire the operation lock; run ./chronicle doctor to find the running operation"
+  ops_python -c 'import sys; from chronicle_ops.common import acquire_operation_lock; sys.exit(acquire_operation_lock(sys.argv[1], storage_recovery=sys.argv[2] == "storage-recovery", replacement=sys.argv[2] == "replacement", key_recovery=sys.argv[2] == "keys") is not None)' \
+    "$STATE_ROOT" "${1:-}" || die launcher.lock.busy
 }
 
 cmd_up() {
@@ -1456,27 +1522,46 @@ cmd_up() {
   lock_operation
   need_env
   [[ "$STATE_ROOT" == "$locked_state" && "$PROJECT" == "$locked_project" ]] ||
-    die "state directory or Compose project changed while acquiring the lock; retry startup"
-  ops_python owner-check || die "startup must run from the active selfhost directory"
+    die launcher.up.changed-under-lock
+  ops_python owner-check || die launcher.stopped-above
   if [[ "${CHRONICLE_RECONCILE_RUN:-false}" == true ]] &&
       { [[ "${CHRONICLE_RECONCILE_ENABLED:-true}" == false ]] || ops_python reconcile stopped; }; then
     # Paused or disabled reconciliation is a successful no-op, not a failed start (AF-P5).
     operation_succeeded
     return 0
   fi
-  assert_no_incomplete_mutation "start Chronicle" check-start
+  assert_no_incomplete_mutation up check-start
   ensure_images
+  # Each PostgreSQL probe and start-core runs in a separate Python process.
+  local database_start startup_started CHRONICLE_OPS_STARTUP_STARTED
+  startup_started="$(ops_python -c 'import time; print(time.monotonic())')" || die "could not start the startup timer"
+  export CHRONICLE_OPS_STARTUP_STARTED="$startup_started"
   preflight
-  local certificate_after certificate_state
-  dc run --rm --no-deps cert-init || die "certificate preparation failed; correct the cert-init error above (files in $STATE_ROOT/tls), then rerun ./chronicle up"
-  if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
-    # Monitoring is optional: a failure here is reported, and Chronicle starts without it.
-    dc run --rm --no-deps monitoring-cert-init || warn "monitoring certificate preparation failed; Chronicle starts without monitoring. Inspect the monitoring-cert-init error above; ./chronicle doctor reports monitoring"
+  database_start="$(ops_python database-identity check)" || die "database verification failed before startup"
+  preflight_settings
+  # Initialization can finish before consent publication. Recheck enrollment on each restart.
+  if [[ "$database_start" == initialize || "$database_start" == resume ||
+        -e "$STATE_ROOT/.chronicle-passwords/setup.json" || -d "$STATE_ROOT/.chronicle-receipts" ]]; then
+    ops_python -c 'from chronicle_ops.backup_setup import require_fresh_registration; require_fresh_registration()' ||
+      die launcher.stopped-above
   fi
-  certificate_after=$(ops_python certificates digest) || die "could not read the prepared certificates; run ./chronicle doctor"
-  certificate_state=$(printf '%s\n' "$certificate_after" | ops_python certificates compare) || die "could not compare the prepared certificates; run ./chronicle doctor"
-  printf '%sStarting%s (%s)\n' "$BLD" "$RST" "${COMPOSE_FILE:-docker-compose.yml}"
-  printf '  on a first run this also initialises the database — no output until it settles\n\n'
+  local certificate_after certificate_state
+  dc run --rm --no-deps cert-init || die launcher.up.cert-failed folder="$STATE_ROOT/tls"
+  if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
+    # Keep the elapsed core time in the launcher even if the optional helper dies.
+    local core_elapsed
+    core_elapsed="$(python3 -c 'import sys,time; print(time.monotonic() - float(sys.argv[1]))' "$startup_started")" ||
+      die "could not read the startup timer"
+    ops_python -c 'from chronicle_ops.services import prepare_monitoring_certificates; prepare_monitoring_certificates()' ||
+      warn launcher.up.monitoring-cert-failed
+    CHRONICLE_OPS_STARTUP_STARTED="$(python3 -c 'import sys,time; print(time.monotonic() - float(sys.argv[1]))' "$core_elapsed")" ||
+      die "could not resume the startup timer"
+  fi
+  certificate_after=$(ops_python certificates digest) || die launcher.up.cert-state folder="$STATE_ROOT/tls"
+  certificate_state=$(printf '%s\n' "$certificate_after" | ops_python certificates compare) ||
+    die launcher.up.cert-state folder="$STATE_ROOT/tls"
+  say launcher.up.starting detail="${COMPOSE_FILE:-docker-compose.yml}"
+  say launcher.up.first-run
   # Compose's own progress stream prints one line per container per state transition: 34
   # lines for this stack, ten of them for the single config-guard that starts and exits.
   # It scrolls the preflight results off the screen and contains nothing an operator can
@@ -1495,14 +1580,16 @@ cmd_up() {
     startup_options+=(--no-recreate)
   fi
   if ! configured_services="$(dc config --services)"; then
-    die "could not resolve the Compose service list; run ./chronicle compose config and correct the reported error"
+    die launcher.up.no-services
   fi
   if ! monitoring_services="$(ops_python compose-services monitoring)"; then
-    die "could not resolve the monitoring services; run ./chronicle compose config and correct the reported error"
+    die launcher.up.no-services
   fi
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     if grep -Fxq -- "$service" <<<"$monitoring_services"; then
+      continue
+    elif [[ "$service" == postgres ]]; then
       continue
     elif [[ "$service" == ca-export ]]; then
       has_ca_export=true
@@ -1510,24 +1597,47 @@ cmd_up() {
       startup_services+=("$service")
     fi
   done <<<"$configured_services"
-  ((${#startup_services[@]} > 0)) || die "Compose has no long-running services to start"
-  if ! dc --progress quiet up -d --wait --wait-timeout "${START_WAIT_TIMEOUT_SECONDS:-3600}" --remove-orphans "${startup_options[@]}" "${startup_services[@]}"; then
+  ((${#startup_services[@]} > 0)) || die launcher.up.empty
+  local verified_start
+  verified_start="$(ops_python database-identity check)" && [[ "$verified_start" == "$database_start" ]] ||
+    die "PostgreSQL changed during preflight"
+  if [[ "$database_start" == initialize ]]; then
+    dc create --no-recreate postgres || die "could not prepare the first PostgreSQL container"
+    ops_python database-identity reserve || die "could not reserve the first PostgreSQL container"
+  fi
+  if [[ -z "$database_start" ]]; then
+    dc --progress quiet up --no-start --remove-orphans "${startup_options[@]}" postgres ||
+      die "could not prepare PostgreSQL"
+  fi
+  # Compose up can create a missing container even with --no-recreate. Start only the checked ID.
+  local CHRONICLE_OPS_POSTGRES_CONTAINER
+  CHRONICLE_OPS_POSTGRES_CONTAINER="$(ops_python database-identity prepared)" ||
+    die "database verification failed before starting PostgreSQL"
+  export CHRONICLE_OPS_POSTGRES_CONTAINER
+  local -a core_options=("${startup_options[@]}")
+  if [[ "$database_start" == initialize || "$database_start" == resume ]]; then
+    core_options+=(--initialize)
+  fi
+  if ! ops_python start-core "${core_options[@]}" "${startup_services[@]}"; then
     # Monitoring is independent of Chronicle's health so that it can explain this failure.
     ops_python start-monitoring "${startup_options[@]}"
-    die "startup failed — see ./chronicle logs"
+    die launcher.up.failed
   fi
   ops_python start-monitoring "${startup_options[@]}"
   # Healthy services loaded these certificates. Record that now: a public origin that is not
   # reachable yet must not make every reconcile run recreate the stack.
-  printf '%s\n' "$certificate_after" | ops_python certificates record || die "could not record the certificates applied at startup; make the state directory writable, then rerun ./chronicle up"
+  printf '%s\n' "$certificate_after" | ops_python certificates record || die launcher.up.record-failed folder="$STATE_ROOT"
   if [[ "$has_ca_export" == true ]]; then
-    dc run --rm --no-deps ca-export || die "local trial CA export failed; review the CA export error above"
+    dc run --rm --no-deps ca-export || die launcher.up.ca-failed
   fi
-  ops_python public-check || die "public HTTPS acceptance failed; resolve the failed check above"
-  dc ps --format '{{.Service}}\t{{.Status}}' 2>/dev/null | sort | sed 's/^/  /'
-  printf '\n%sStarted.%s Next: ./chronicle verify\n' "$GRN" "$RST"
+  ops_python public-check || die launcher.up.public-failed
+  local service_rows
+  if service_rows="$(dc ps --format '{{.Service}}\t{{.Status}}' 2>/dev/null)" && [[ -n "$service_rows" ]]; then
+    ui --table Service Status <<<"$service_rows"
+  fi
+  say launcher.up.started
   if [[ "${CHRONICLE_RECONCILE_RUN:-false}" != true && "${CHRONICLE_RECONCILE_ENABLED:-true}" == true ]]; then
-    ops_python reconcile resume || die "could not resume periodic reconciliation; run ./chronicle doctor"
+    ops_python reconcile resume || die launcher.up.resume-failed
   fi
   operation_succeeded
 }
@@ -1538,6 +1648,7 @@ cmd_verify() {
   ops_require_python
   need_env
   shift || true
+  export BACKUP_VERIFY_TIMEOUT_SECONDS
   ops_python verify "$@"
 }
 
@@ -1545,12 +1656,14 @@ cmd_verify() {
 cmd_check() {
   shift || true
   need_env
+  lock_operation
   begin_operation check configuration_invalid
   # config-guard runs from POSTGRES_IMAGE, which a source checkout builds.
   if is_source_checkout; then ensure_images; fi
   preflight check
-  ops_python backup-footprint || die "could not estimate backup disk use"
-  printf '%sConfiguration is valid.%s  Next: ./chronicle up\n' "$GRN" "$RST"
+  preflight_settings
+  ops_python backup-footprint || die launcher.stopped-above
+  say launcher.check.passed
   operation_succeeded
 }
 
@@ -1558,7 +1671,10 @@ cmd_status() {
   shift || true
   need_env
   begin_operation status status_failed
-  dc ps || die "could not inspect Compose service status; check that Docker is running (docker info)"
+  local services
+  services="$(dc ps -a --format json)" || die launcher.status.failed
+  ops_python -c 'from chronicle_ops.doctor_view import status_main; raise SystemExit(status_main())' \
+    <<<"$services" || return $?
   status_notes
   operation_succeeded
 }
@@ -1566,53 +1682,126 @@ cmd_status() {
 # What `status` adds below the service table: configuration drift (PR-O13). Informational; it
 # never changes the exit status.
 status_notes() {
-  local row state summary action
-  row="$(ops_python config-drift 2>/dev/null)" || return 0
-  IFS=$'\x1f' read -r _ state summary action <<<"$row"
-  if [[ "$state" == warn ]]; then
-    printf '\n%swarn%s %s\n       action: %s\n' "$YEL" "$RST" "$summary" "$action"
-  fi
-  # Firing alerts (chronicle_ops/alerts.py); nothing when monitoring is off.
-  row="$(ops_python alerts 2>/dev/null)" || return 0
-  [[ -n "$row" ]] || return 0
-  IFS=$'\x1f' read -r _ state summary action <<<"$row"
-  if [[ "$state" == warn ]]; then
-    printf '\n%swarn%s %s\n       action: %s\n' "$YEL" "$RST" "$summary" "$action"
-  fi
-  return 0
+  local drift alerts
+  drift="$(ops_python config-drift 2>/dev/null)" || drift=""
+  # Either query can fail without hiding the other result.
+  alerts="$(ops_python alerts 2>/dev/null)" || alerts=""
+  printf '%s\n%s\n' "$drift" "$alerts" |
+    ops_python -c 'from chronicle_ops.doctor_view import notes_main; raise SystemExit(notes_main())' || true
 }
 cmd_logs()   { need_env; shift || true; dc logs -f --tail=100 "$@"; }
-cmd_compose() { need_env; shift || true; dc "$@"; }
+cmd_enroll_database() {
+  need_env
+  lock_operation
+  is_source_checkout && [[ ! -e ../release-manifest.json ]] || die "only legacy source checkouts need enrollment"
+  ops_python owner-check || die "use the active selfhost directory"
+  assert_no_incomplete_mutation
+  ensure_images
+  ops_python enroll-database "$1" || die "could not verify the original PostgreSQL cluster"
+}
+
+cmd_compose() {
+  shift || true
+  # Accept only exact maintenance forms. Compose global options can select another project or volume.
+  case "${1:-}" in
+    ps|logs|config|images|top|events|version|port|help|ls) need_env; dc "$@"; return $? ;;
+    exec|cp) need_env; lock_operation; dc "$@"; return $? ;;
+    down)
+      [[ $# == 1 || ( $# == 2 && "$2" == --remove-orphans ) ]] || die "use ./chronicle down without volume options"
+      cmd_down down
+      return $? ;;
+    start|up)
+      if [[ $# == 1 || ( "$1" == up && ( ( $# == 2 && ( "$2" == -d || "$2" == --detach || "$2" == --wait ) ) ||
+          ( $# == 3 && ( "$2" == -d || "$2" == --detach ) && "$3" == --wait ) ) ) ]]; then
+        cmd_up up
+        return $?
+      fi ;;
+  esac
+  need_env
+  lock_operation
+  ops_python owner-check || die "use the active selfhost directory"
+  assert_no_incomplete_mutation
+  case "$1" in
+    run) [[ $# == 4 && "$2" == --rm && "$3" == --no-deps && "$4" == cert-init ]] ||
+      die "use ./chronicle backup or ./chronicle up for database services" ;;
+    restart)
+      [[ $# == 2 && ( "$2" == web || "$2" == db-backup ) ]] || die "use ./chronicle up"
+      if [[ "$2" == db-backup ]]; then
+        ops_python database-identity backup || die "run ./chronicle up to verify PostgreSQL"
+      fi ;;
+    up)
+      [[ $# -gt 2 && "$2" == -d ]] || die "use ./chronicle up"
+      local service monitoring
+      monitoring="$(ops_python compose-services monitoring)" || die "could not determine monitoring services"
+      for service in "${@:3}"; do
+        [[ "$service" =~ ^[a-z0-9-]+$ ]] && grep -Fxq -- "$service" <<<"$monitoring" || die "use ./chronicle up"
+      done
+      # Refresh generated monitoring configuration independently of database availability.
+      dc run --rm --no-deps monitoring-cert-init || die "monitoring certificate initialization failed"
+      dc run --rm --no-deps monitoring-config || die "monitoring configuration failed"
+      # The CONNECT proxy reads the generated hostname allowlist only at process start.
+      if [[ " ${*:3} " == *" grafana "* ]]; then
+        dc up -d --no-deps --force-recreate --renew-anon-volumes egress-proxy || die "monitoring egress refresh failed"
+        dc up -d --no-deps --force-recreate --renew-anon-volumes "${@:3}"
+      else
+        dc up -d --no-deps "${@:3}"
+      fi
+      return $? ;;
+    stop) ;;
+    *) die "unsupported Compose options or command. Use ./chronicle up for guarded startup" ;;
+  esac
+  dc "$@"
+}
 cmd_down() {
   shift || true
-  [[ $# -eq 0 ]] || die "usage: ./chronicle down (takes no arguments)"
+  [[ $# == 0 || ( $# == 2 && "$1" == --delete-volumes ) ]] || die "usage: ./chronicle down"
   need_env
   begin_operation down shutdown_failed
   lock_operation
-  ops_python owner-check || die "shutdown must run from the active selfhost directory"
-  ops_python reconcile stop || die "could not pause periodic reconciliation before shutdown; run ./chronicle doctor"
-  dc down --remove-orphans || die "Compose shutdown failed; correct the error above, then rerun ./chronicle down"
+  ops_python owner-check || die launcher.not-owner command=down
+  assert_no_incomplete_mutation "shut down Chronicle"
+  [[ ! -e "$STATE_ROOT/.chronicle-passwords/replace-1.json" ]] || die "finish ./chronicle passwords replace 1 before removing containers"
+  if [[ $# == 2 ]]; then
+    ops_python uninstall-volumes "$2" || die "volume removal stopped. Check the inventory before continuing"
+    operation_succeeded
+    return $?
+  fi
+  ops_python reconcile stop || die launcher.down.pause-failed
+  dc down --remove-orphans || die launcher.down.failed
+  say launcher.down.done
   operation_succeeded
 }
 
 doctor_add() { # id status summary action
   DOCTOR_ROWS+=("$1"$'\x1f'"$2"$'\x1f'"$3"$'\x1f'"$4")
   [[ "$2" == fail ]] && DOCTOR_FAILED=1
+  return 0
 }
 
 cmd_doctor() {
   shift || true
-  local json=false
+  local json=false doctor_script
   if (($#)); then
-    [[ "$#" -eq 1 && "$1" == --json ]] || die "usage: ./chronicle doctor [--json]"
+    [[ "$#" -eq 1 && "$1" == --json ]] || command_usage_error doctor "invalid doctor option"
     json=true
   fi
-  source "$(dirname "$SCRIPT_PATH")/doctor.sh" || die "could not load the installed diagnostic checks"
-  need_env
+  doctor_script="$(dirname "$SCRIPT_PATH")/doctor.sh"
+  source "$doctor_script" || die launcher.doctor.unavailable file="$doctor_script"
+  need_env --read-only doctor
   begin_operation doctor diagnosis_failed
   local -a DOCTOR_ROWS=()
   local DOCTOR_FAILED=0 running=""
+  if [[ "$move_pending" == true ]]; then
+    doctor_note storage-move fail "An interrupted storage move needs recovery" "chronicle storage recover" doctor.move-pending
+    doctor_render "$json"
+    return 1
+  fi
 
+  # Other checks can recommend restarting services. With missing keys that could lose access to the data.
+  if ! doctor_check_keys; then
+    doctor_render "$json"
+    return 1
+  fi
   doctor_check_runtime
 
   doctor_check_reconcile_host
@@ -1631,7 +1820,7 @@ cmd_doctor() {
 
   doctor_check_monitoring "$running"
 
-  doctor_render "$json"
+  doctor_render "$json" || return $?
 
   if [[ $DOCTOR_FAILED -eq 0 ]]; then
     operation_succeeded
@@ -1644,26 +1833,31 @@ cmd_doctor() {
 require_monitoring() {
   source "$(dirname "$SCRIPT_PATH")/network-policy.sh"
   [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]] ||
-    die "monitoring is disabled; rerun ./chronicle setup and enable the monitoring overlay"
+    die launcher.monitoring.off
 }
 
 read_viewer_password() {
-  local first second
+  local action="$1" viewer="$2" first second
   if [[ -t 0 ]]; then
-    read -rsp 'Viewer password (16+ characters): ' first; printf '\n'
-    read -rsp 'Confirm viewer password: ' second; printf '\n'
+    say launcher.monitoring.viewer-password viewer="$viewer"
+    read -rsp "$(ui_text launcher.monitoring.password-prompt)" first ||
+      die launcher.monitoring.password-missing
+    printf '\n'
+    read -rsp "$(ui_text launcher.monitoring.password-confirm)" second ||
+      die launcher.monitoring.password-missing
+    printf '\n'
   else
-    IFS= read -r first || die "expected viewer password on stdin"
-    IFS= read -r second || die "expected password confirmation on stdin"
+    IFS= read -r first || die launcher.monitoring.password-missing
+    IFS= read -r second || die launcher.monitoring.password-missing
   fi
-  [[ "$first" == "$second" ]] || die "viewer passwords do not match"
-  [[ ${#first} -ge 16 ]] || die "viewer password must be at least 16 characters"
+  [[ "$first" == "$second" ]] || die launcher.monitoring.password-mismatch action="$action" viewer="$viewer"
+  [[ ${#first} -ge 16 ]] || die launcher.monitoring.password-short action="$action" viewer="$viewer"
   VIEWER_PASSWORD="$first"
 }
 
 cmd_monitoring() {
   shift || true
-  [[ $# -ge 1 ]] || die "usage: ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer [name]"
+  [[ $# -ge 1 ]] || command_usage_error monitoring "choose a monitoring action"
   local action="$1" name="${2:-}" base
   need_env
   require_monitoring
@@ -1671,47 +1865,47 @@ cmd_monitoring() {
   base="$(grafana_base_url)"
   case "$action" in
     status)
-      [[ $# -eq 1 ]] || die "usage: ./chronicle monitoring status"
-      printf '%sPrivate monitoring%s (%s)\n' "$BLD" "$RST" "$base"
+      [[ $# -eq 1 ]] || command_usage_error monitoring "monitoring status takes no arguments"
+      say launcher.monitoring.heading grafana="$base"
       local monitoring_services service
       local -a monitoring_list=()
       monitoring_services="$(ops_python compose-services monitoring)" ||
-        die "could not resolve the monitoring services; run ./chronicle doctor"
+        die launcher.monitoring.list-failed
       while IFS= read -r service; do [[ -z "$service" ]] || monitoring_list+=("$service"); done <<<"$monitoring_services"
-      dc ps -a "${monitoring_list[@]}" ||
-        die "could not inspect monitoring service status; run ./chronicle doctor"
+      dc ps -a "${monitoring_list[@]}" || die launcher.status.failed
       if curl --noproxy '*' -fsS --max-time 8 --cacert "$STATE_ROOT/tls/monitoring.crt" "$base/api/health" >/dev/null 2>&1; then
-        printf '  %sok%s   Grafana answers on the configured private listener\n' "$GRN" "$RST"
+        ok launcher.monitoring.reachable
       else
-        die "Grafana is not reachable at $base; run ./chronicle doctor"
+        die launcher.monitoring.unreachable grafana="$base"
       fi
       ;;
     add-viewer|remove-viewer|reset-viewer)
-      [[ $# -eq 2 ]] || die "usage: ./chronicle monitoring ${action} NAME"
-      [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || die "viewer name must use 1..64 letters, numbers, dot, underscore, or dash"
-      [[ "$name" != admin ]] || die "the Grafana admin account cannot be managed as a viewer"
+      [[ $# -eq 2 ]] || command_usage_error monitoring "monitoring viewer actions require one name"
+      [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] ||
+        die launcher.monitoring.viewer-name action="$action" viewer="$name"
+      [[ "$name" != admin ]] || die launcher.monitoring.admin action="$action"
       local operation="${action%-viewer}" password=""
       if [[ "$action" != remove-viewer ]]; then
         VIEWER_PASSWORD=""
-        read_viewer_password
+        read_viewer_password "$action" "$name"
         password="$VIEWER_PASSWORD"
       fi
       if ! printf '%s\0' "$base" "${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is not set}" \
         "$operation" "$name" "$password" | GRAFANA_CA_FILE="$STATE_ROOT/tls/monitoring.crt" python3 ./monitoring/grafana-user.py; then
         VIEWER_PASSWORD=""; password=""
-        die "Grafana viewer operation failed; run ./chronicle logs grafana and correct the first error"
+        die launcher.monitoring.viewer-failed
       fi
       VIEWER_PASSWORD=""; password=""
       ;;
-    *) die "usage: ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer [name]" ;;
+    *) command_usage_error monitoring "invalid monitoring action" ;;
   esac
   operation_succeeded
 }
 
 ops_require_python() {
-  command -v python3 >/dev/null 2>&1 || die "required command is unavailable: python3; install it with the system package manager"
+  command -v python3 >/dev/null 2>&1 || die launcher.python-missing
   python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
-    die "python3 3.9 or newer is required; install it with the system package manager"
+    die launcher.python-old
 }
 
 ops_python() {
@@ -1736,7 +1930,11 @@ ops_python() {
     [[ -z "${!setting+x}" ]] || export "${setting?}"
   done
   case "$1" in restore|verify|rollback|update|operation-lock) launch="exec" ;; esac
-  case "$1" in -|-c) ;; *) set -- -m chronicle_ops "$@" ;; esac
+  case "$1" in
+    -) ;;
+    -c) shift; set -- -m chronicle_ops.run "$@" ;;
+    *) set -- -m chronicle_ops "$@" ;;
+  esac
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$script_dir" "$launch" python3 "$@"
 }
 
@@ -1744,12 +1942,14 @@ cmd_backup() {
   need_env
   lock_operation
   need_env
-  ops_python owner-check || die $"backup must run from the active selfhost directory"
-  assert_no_incomplete_mutation "back up Chronicle"
-  [[ "${COMPOSE_FILE:-}" == *overlays/backups.yml* ]] || die $"backup requires the backups overlay; run ./chronicle setup"
+  ops_python owner-check || die launcher.not-owner command=backup
+  assert_no_incomplete_mutation backup
+  [[ "${COMPOSE_FILE:-}" == *overlays/backups.yml* ]] || die launcher.backup.no-overlay
   begin_operation backup backup_failed
+  ops_python database-identity backup || die "database verification failed before backup"
   dc up -d --no-deps --force-recreate --renew-anon-volumes --wait --wait-timeout "${START_WAIT_TIMEOUT_SECONDS:-3600}" db-backup ||
-    die $"backup failed; inspect ./chronicle logs db-backup and ./chronicle doctor"
+    die launcher.backup.failed
+  say launcher.backup.done folder="$BACKUPS_HOST_DIR"
   operation_succeeded
 }
 
@@ -1758,7 +1958,7 @@ cmd_restore() {
   need_env
   lock_operation
   need_env
-  ops_python owner-check || die "restore must run from the active selfhost directory"
+  ops_python owner-check || die launcher.not-owner command=restore
   shift || true
   ops_python restore "$@"
 }
@@ -1767,19 +1967,24 @@ cmd_reconcile() {
   shift || true
   need_env
   lock_operation
-  ops_python owner-check || die "reconciliation changes must run from the active selfhost directory"
-  ops_python reconcile "$@" || die "could not change the reconciliation schedule; run ./chronicle doctor"
+  ops_python owner-check || die launcher.not-owner command=reconcile
+  ops_python reconcile "$@" || die launcher.reconcile.failed
+  case "${1:-}" in
+    stop) say launcher.reconcile.stopped ;;
+    uninstall) say launcher.reconcile.removed ;;
+  esac
+  return 0
 }
 
 cmd_deletion_status() {
   shift || true
   [[ $# -ge 1 && $# -le 2 ]] ||
-    die "usage: ./chronicle deletion-status STUDY_UUID [OPERATION_UUID]"
+    command_usage_error deletion-status "expected one study UUID and an optional operation UUID"
   local study_id="$1" operation_id="${2:-}"
   local uuid_pattern='^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
-  [[ "$study_id" =~ $uuid_pattern ]] || die "STUDY_UUID is not a UUID"
+  [[ "$study_id" =~ $uuid_pattern ]] || die launcher.deletion.bad-study
   [[ -z "$operation_id" || "$operation_id" =~ $uuid_pattern ]] ||
-    die "OPERATION_UUID is not a UUID"
+    die launcher.deletion.bad-operation
   need_env
   begin_operation deletion-status query_failed
 
@@ -1816,7 +2021,7 @@ SELECT operation.operation_id,
  ORDER BY operation.created_at DESC;
 SQL
   '; then
-    die "could not query deletion operation status; confirm the stack is healthy with ./chronicle status"
+    die launcher.deletion.failed
   fi
   operation_succeeded
 }
@@ -1825,55 +2030,89 @@ cmd_update() {
   shift || true
   local tool
   for tool in curl python3 ssh-keygen; do
-    command -v "$tool" >/dev/null 2>&1 || die "update requires missing tool: $tool"
+    command -v "$tool" >/dev/null 2>&1 || die launcher.update.tool-missing tool="$tool"
   done
   ops_python update "$@"
 }
-
-
+cmd_install_command() {
+  need_env
+  local locked_state="$STATE_ROOT" locked_project="$PROJECT"
+  lock_operation
+  need_env
+  [[ "$STATE_ROOT" == "$locked_state" && "$PROJECT" == "$locked_project" ]] ||
+    die launcher.lock.settings-changed
+  assert_no_incomplete_mutation install-command
+  ops_python install-command
+}
 
 cmd_rotate_secret() {
   shift || true
   need_env
   begin_operation rotate-secret rotation_failed
-  ./rotate-secret.sh "$@" || die "secret rotation failed; follow the ERROR above and docs/SECRET-ROTATION.md"
+  ./rotate-secret.sh "$@" || return 1
   operation_succeeded
 }
 
-print_help() { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$SCRIPT_PATH"; }
+print_help() { say launcher.help; }
 
-print_command_help() {
+command_syntax() {
   case "$1" in
-    setup) printf '%s\n' 'usage: ./chronicle setup' ;;
-    up) printf '%s\n' 'usage: ./chronicle up [--no-reconcile]' ;;
-    check) printf '%s\n' 'usage: ./chronicle check' ;;
-    backup) printf '%s\n' 'usage: ./chronicle backup' ;;
-    verify) printf '%s\n' 'usage: ./chronicle verify [--dashboard-password]' ;;
-    status) printf '%s\n' 'usage: ./chronicle status' ;;
-    doctor) printf '%s\n' 'usage: ./chronicle doctor [--json]' ;;
-    monitoring) printf '%s\n' 'usage: ./chronicle monitoring status|add-viewer|remove-viewer|reset-viewer [name]' ;;
-    logs) printf '%s\n' 'usage: ./chronicle logs [SERVICE ...]' ;;
-    compose) printf '%s\n' 'usage: ./chronicle compose COMPOSE_COMMAND [ARGS ...]' ;;
-    down) printf '%s\n' 'usage: ./chronicle down' ;;
-    reconcile) printf '%s\n' 'usage: ./chronicle reconcile stop|uninstall' ;;
-    rollback) printf '%s\n' 'usage: ./chronicle rollback --from OLD_DIR --trusted-sha256 SHA [--yes] DUMP' ;;
-    cleanup) printf '%s\n' 'usage: ./chronicle cleanup --releases-dir DIR [--apply]' ;;
-    restore) printf '%s\n' 'usage: ./chronicle restore [--yes] [--no-start] --trusted-sha256=SHA256 [DUMP]' \
-      '       ./chronicle restore --recover [--yes] [--no-start]' ;;
-    deletion-status) printf '%s\n' 'usage: ./chronicle deletion-status STUDY_UUID [OPERATION_UUID]' ;;
-    update) printf '%s\n' 'usage: ./chronicle update [VERSION] [--check]' \
-      '       ./chronicle update VERSION --recover-slh-key ABSOLUTE_PEM TRUSTED_SHA256' ;;
-    rotate-secret) printf '%s\n' 'usage: ./chronicle rotate-secret [--yes] dashboard|jwt|internal-web|reviewer|metrics|postgres|postgres-app|grafana|tde' \
-      '       ./chronicle rotate-secret [--yes] jwt --revoke-sessions' \
-      '       ./chronicle rotate-secret recover --forward|--rollback [--yes]' ;;
+    setup|check|backup|status|install-command) printf 'chronicle %s\n' "$1" ;;
+    help) printf '%s\n' 'chronicle help [COMMAND]' ;;
+    up) printf '%s\n' 'chronicle up [--no-reconcile]' ;;
+    verify) printf '%s\n' 'chronicle verify [--dashboard-password]' ;;
+    doctor) printf '%s\n' 'chronicle doctor [--json]' ;;
+    monitoring) printf '%s\n' 'chronicle monitoring status' \
+      'chronicle monitoring add-viewer|remove-viewer|reset-viewer NAME' ;;
+    logs) printf '%s\n' 'chronicle logs [SERVICE ...]' ;;
+    down) printf '%s\n' 'chronicle down [--delete-volumes CONFIRMED_PROJECT]' ;;
+    enroll-database) printf '%s\n' 'chronicle enroll-database SYSTEM_ID' ;;
+    keys) printf '%s\n' 'chronicle keys restore-from-backup' ;;
+    replacement) printf '%s\n' 'chronicle replacement prepare PROJECT SOURCE_ID' \
+      'chronicle replacement seal PROJECT SOURCE_ID TARGET_ID' \
+      'chronicle replacement restore PROJECT SOURCE_ID TARGET_ID MANIFEST_SHA256' \
+      'chronicle replacement offline PROJECT SOURCE_ID TARGET_ID MANIFEST_SHA256' ;;
+    passwords) printf '%s\n' 'chronicle passwords setup' 'chronicle passwords check 1|2' 'chronicle passwords restore 1' 'chronicle passwords replace 1' ;;
+    storage) printf '%s\n' 'chronicle storage [setup|check]' 'chronicle storage probe database|backups DIR' \
+      'chronicle storage move database|backups DIR' 'chronicle storage cleanup [--backups]' 'chronicle storage recover' ;;
+    partitions) printf '%s\n' 'chronicle partitions status' 'chronicle partitions repair' ;;
+    compose) printf '%s\n' 'chronicle compose COMPOSE_COMMAND [ARGS ...]' ;;
+    reconcile) printf '%s\n' 'chronicle reconcile stop|uninstall' ;;
+    rollback) printf '%s\n' 'chronicle rollback --from OLD_DIR --trusted-sha256 SHA [--yes] DUMP' ;;
+    cleanup) printf '%s\n' 'chronicle cleanup --releases-dir DIR [--apply]' ;;
+    restore) printf '%s\n' 'chronicle restore [--yes] [--no-start] [--replace-database --target-project NAME --target-system-id ID|empty [--target-keyring-sha256 SHA256] [--abandon-reservation | --supersede-sha256 SHA256]] --trusted-sha256=SHA256 [DUMP]' \
+      'chronicle restore --recover [--yes] [--no-start]' ;;
+    deletion-status) printf '%s\n' 'chronicle deletion-status STUDY_UUID [OPERATION_UUID]' ;;
+    update) printf '%s\n' 'chronicle update [VERSION] [--check]' \
+      'chronicle update VERSION --recover-slh-key ABSOLUTE_PEM TRUSTED_SHA256' ;;
+    rotate-secret) printf '%s\n' 'chronicle rotate-secret --help' ;;
     *) return 2 ;;
   esac
 }
 
+print_command_help() {
+  local syntax message=launcher.usage
+  if [[ "$1" == rotate-secret ]]; then
+    bash ./rotate-secret.sh --help
+    return $?
+  fi
+  syntax="$(command_syntax "$1")" || return 2
+  [[ "$syntax" != *$'\n'* ]] || message=launcher.usage-forms
+  if [[ "$1" == replacement ]]; then message=launcher.replacement-help; fi
+  if [[ "$1" == restore ]]; then message=launcher.restore-help; fi
+  say "$message" name="$1" usage="$syntax"
+}
+
 command_usage_error() {
-  local command="$1" detail="${2:-invalid arguments}"
-  printf '%s\n' "${RED}error:${RST} ${detail}" >&2
-  print_command_help "$command" >&2 || true
+  local syntax
+  if [[ "$1" == replacement ]]; then
+    warn launcher.replacement-invalid detail="${2:-}"
+    print_command_help "$1" >&2
+  elif syntax="$(command_syntax "$1")"; then
+    warn launcher.usage-error name="$1" usage="$syntax" detail="${2:-}"
+  else
+    warn launcher.command-unknown
+  fi
   exit 2
 }
 
@@ -1881,7 +2120,10 @@ validate_command_arguments() {
   local command="$1" argument
   shift
   case "$command" in
-    setup|check|status|down|backup)
+    down)
+      (($# == 0)) || [[ $# == 2 && "$1" == --delete-volumes && -n "$2" ]] ||
+        command_usage_error "$command" "invalid down option" ;;
+    setup|check|status|backup|install-command)
       (($# == 0)) || command_usage_error "$command" "${command} does not accept arguments" ;;
     up)
       (($# == 0)) || [[ $# == 1 && "$1" == --no-reconcile ]] ||
@@ -1904,10 +2146,23 @@ validate_command_arguments() {
     logs)
       for argument in "$@"; do
         [[ "$argument" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] ||
-          command_usage_error "$command" "invalid log service name or option: $argument"
+          command_usage_error "$command" "invalid log service name or option"
       done ;;
-    compose) ;;  # Every argument is Docker Compose's own; Compose validates them.
-    restore|rollback|cleanup|update)
+    enroll-database)
+      [[ $# == 1 && "$1" =~ ^[1-9][0-9]{0,19}$ ]] || command_usage_error "$command" "expected the original system identifier" ;;
+    compose) ;;
+    storage|passwords|keys|replacement|partitions|restore|rollback|cleanup|update)
+      if [[ "$command" == replacement || "$command" == restore ]]; then
+        for argument in "$@"; do
+          if [[ "$argument" == -h || "$argument" == --help ]]; then
+            case "$command-$1" in
+              restore-*|replacement-prepare|replacement-seal|replacement-restore|replacement-offline)
+                print_command_help "$command"; exit $? ;;
+              *) command_usage_error "$command" ;;
+            esac
+          fi
+        done
+      fi
       local parse_error
       parse_error="$(ops_python -c 'import sys; from chronicle_ops.__main__ import argument_parser; argument_parser().parse_args(sys.argv[1:])' "$command" "$@" 2>&1 >/dev/null)" ||
         command_usage_error "$command" "${parse_error##*error: }" ;;
@@ -1919,11 +2174,8 @@ validate_command_arguments() {
         command_usage_error "$command" "invalid operation UUID" ;;
     reconcile)
       [[ $# == 1 && ( "$1" == stop || "$1" == uninstall ) ]] || command_usage_error "$command" "expected stop or uninstall" ;;
-    rotate-secret) bash ./rotate-secret.sh --validate "$@" >/dev/null || command_usage_error "$command" ;;
-    *)
-      printf '%s\n\n' "${RED}error:${RST} unknown command '$command'" >&2
-      print_help >&2
-      exit 2 ;;
+    rotate-secret) bash ./rotate-secret.sh --validate "$@" >/dev/null || exit 2 ;;
+    *) command_usage_error "$command" ;;
   esac
 }
 
@@ -1932,9 +2184,9 @@ validate_command_arguments() {
 (($#)) || set -- help
 command="$1"
 if [[ "$command" == help || "$command" == -h || "$command" == --help ]]; then
-  (($# <= 2)) || { printf '%s\n' 'usage: ./chronicle help [COMMAND]' >&2; exit 2; }
+  (($# <= 2)) || command_usage_error help "help accepts one command name"
   if (($# == 2)); then
-    print_command_help "$2" || command_usage_error "$2" "unknown command: $2"
+    print_command_help "$2" || command_usage_error "$2"
   else
     print_help
   fi
@@ -1942,7 +2194,7 @@ if [[ "$command" == help || "$command" == -h || "$command" == --help ]]; then
 fi
 if [[ $# -ge 2 && ( "$2" == -h || "$2" == --help ) ]]; then
   [[ $# == 2 ]] || command_usage_error "$command" "help does not accept additional arguments"
-  print_command_help "$command" || command_usage_error "$command" "unknown command: $command"
+  print_command_help "$command" || command_usage_error "$command"
   exit 0
 fi
 validate_command_arguments "$@"
@@ -1952,10 +2204,28 @@ if [[ -z "${CHRONICLE_FRONT_DOOR_ENV_CHECKED:-}" ]]; then
   export CHRONICLE_FRONT_DOOR_ENV_CHECKED=1
   active="$(pwd -P)/.env"
   edited="$(ops_python -c 'from chronicle_ops.release import edited_front_door_env; print(edited_front_door_env(".") or "")' 2>/dev/null)" || edited=""
-  [[ -z "$edited" ]] || warn "$edited was changed after the last update, but this deployment reads $active."$'\n'"Make the change in $active; $edited is kept only for a rollback." || true
+  [[ -z "$edited" ]] || warn launcher.front-door-edited edited="$edited" active="$active" || true
 fi
 
 case "$command" in
+  storage|passwords|keys|replacement|partitions)
+    shift
+    case "$command-${1:-}" in
+      storage-|storage-probe) if [[ -e .env || -L .env ]]; then need_env --read-only; fi ;;
+      storage-check|partitions-status) need_env --read-only ;;
+      *)
+        recovery=""
+        if [[ "$command-$1" == storage-recover ]]; then recovery=storage-recovery; fi
+        need_env --read-only "$recovery"
+        locked_state="$STATE_ROOT" locked_project="$PROJECT"
+        if [[ "$command" == replacement || "$command" == keys ]]; then lock_operation "$command"; else lock_operation "$recovery"; fi
+        need_env --read-only "$recovery"
+        [[ "$STATE_ROOT" == "$locked_state" && "$PROJECT" == "$locked_project" ]] || die launcher.lock.settings-changed
+        ops_python owner-check || die launcher.not-owner command="$command"
+        assert_no_incomplete_mutation "$command"
+        if [[ "$command-$1" == passwords-setup ]]; then ensure_images; fi ;;
+    esac
+    ops_python "$command" "$@" ;;
   setup)  cmd_setup "$@" ;;
   up)     cmd_up "$@" ;;
   check)  cmd_check "$@" ;;
@@ -1964,14 +2234,16 @@ case "$command" in
   doctor) cmd_doctor "$@" ;;
   monitoring) cmd_monitoring "$@" ;;
   logs)   cmd_logs "$@" ;;
+  enroll-database) cmd_enroll_database "$2" ;;
   compose) cmd_compose "$@" ;;
   down)   cmd_down "$@" ;;
   reconcile) cmd_reconcile "$@" ;;
   restore) cmd_restore "$@" ;;
   backup) cmd_backup "$@" ;;
-  rollback) shift; need_env; ops_python rollback "$@" ;;
+  rollback) shift; need_env --read-only; ops_python rollback "$@" ;;
   cleanup) shift; need_env; ops_python cleanup "$@" ;;
   deletion-status) cmd_deletion_status "$@" ;;
   update) cmd_update "$@" ;;
   rotate-secret) cmd_rotate_secret "$@" ;;
+  install-command) cmd_install_command ;;
 esac

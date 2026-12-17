@@ -41,7 +41,7 @@ invalid_input=$(write_selfhost_setup_answers "$PASSWORD" true)
 if run_setup "$invalid_dir" 'Bad-Name' "$invalid_input" "${RUN_DIR}/invalid-output.log"; then
   fail 'setup accepted an invalid inherited Compose project name'
 fi
-grep -Fq 'deployment name must be lowercase letters, digits, dashes or underscores' \
+grep -Fq 'The installation name can use only small letters, digits, - and _' \
   "${RUN_DIR}/invalid-output.log" || { cat "${RUN_DIR}/invalid-output.log" >&2; fail 'invalid project failure did not explain the Compose naming rule'; }
 cmp -s "${invalid_dir}/selfhost/.env" "${RUN_DIR}/env-before-invalid-setup" ||
   fail 'invalid project name changed the prior .env configuration'

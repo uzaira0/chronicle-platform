@@ -1,0 +1,364 @@
+# Map of MEASURE-QUEUE.md (schema-review-20261208, 8 Dec, 77 items) to what each item settles in the model.
+# One entry per item:
+#   inputs  = configuration fields (input.rs) whose default the measurement replaces;
+#   coef    = coefficients (data/coefficients.toml keys, or prefixes ending in ".") it replaces or checks;
+#   outputs = model outputs it validates directly;
+#   none    = the reason it settles nothing in the model (behaviour, gate test, or not a quantity).
+# `capacity-model gen-coefficients` copies the item numbers into each coefficient's `queue` field from here, and
+# `capacity-model queue` prints this map as a table. Who measures: the benchmark agent (Mac, bench/RESULTS.md), the
+# Linux-machine agent (bench/RESULTS-linux.md), the battery agent (tablet).
+
+[[item]]
+n = 1
+inputs = ["sensors[].hz", "sensors[].burst_s", "sensors[].every_s"]
+outputs = ["readings_per_device_day", "bursts_per_device_day"]
+
+[[item]]
+n = 2
+inputs = ["sensors[light].readings_per_day", "sensors[light].bursts_per_day"]
+
+[[item]]
+n = 3
+inputs = ["sensors[].hz", "sensors[].burst_s", "sensors[].every_s", "study.screen_on_only"]
+outputs = ["readings_per_device_day", "bursts_per_device_day"]
+
+[[item]]
+n = 4
+inputs = ["study.screen_on_hours", "sensors[].hz", "sensors[].burst_s"]
+outputs = ["readings_per_device_day"]
+
+[[item]]
+n = 5
+coef = ["payload.pcodec.", "payload.pcodec_day.", "wire.", "dump.payload_factor", "dump.per_row_bytes"]
+outputs = ["payload_bytes_per_reading", "disk.sensor.per_reading", "wal.per_reading"]
+note = "real tablet data replaces the HAPT/WISDM profiles: add a data_profile for it in calib_payload.py and rerun gen-coefficients"
+
+[[item]]
+n = 6
+coef = ["payload.pcodec."]
+outputs = ["disk.sensor.heap", "disk.sensor.toast", "disk.sensor.per_reading"]
+note = "burst size 150/900/1500: the model's payload a + b n fit and the TOAST threshold rule (pglayout)"
+
+[[item]]
+n = 7
+none = "encryption behaviour of REPACK and the TOAST-index reindex; no quantity"
+
+[[item]]
+n = 8
+coef = ["cpu.pco_encode_ns_per_value", "cpu.pco_decode_ns_per_value", "payload.pcodec."]
+outputs = ["cpu.encode_core_s_per_day", "cpu.export_core_s_per_million"]
+
+[[item]]
+n = 9
+inputs = ["schema.burst_key"]
+coef = ["btree.leaf_fill.random"]
+outputs = ["disk.sensor.indexes"]
+
+[[item]]
+n = 10
+outputs = ["disk.sensor.heap"]
+note = "the fixed part of a burst row is computed by pglayout::heap_tuple from the PROPOSAL 5.1 columns (tests/results.rs burst_row_fixed_part prints it); a measured lp_len replaces nothing but checks the rule"
+
+[[item]]
+n = 11
+coef = ["lat.query_s", "lat.read_s_per_row", "lat.read_s_per_byte", "maint.vacuum_s_per_heap_page", "maint.vacuum_s_per_index_page"]
+outputs = ["lat.download_week_stream", "maint.vacuum_after_erasure", "disk.database"]
+
+[[item]]
+n = 12
+inputs = ["schema.partition"]
+outputs = ["disk.sensor.total", "disk.sensor.indexes"]
+note = "partition cost is structural in the model (per-partition index and TOAST pages, index fill per partition)"
+
+[[item]]
+n = 13
+coef = ["backup.freeze_rewrite_factor"]
+outputs = ["backup.per_location"]
+
+[[item]]
+n = 14
+coef = ["tput.svc_s_per_upload", "tput.usl_sigma", "tput.usl_kappa"]
+outputs = ["tput.insert_capacity_readings_s"]
+
+[[item]]
+n = 15
+inputs = ["events[].app_components"]
+coef = ["rows.lookup_bytes_per_row"]
+outputs = ["disk.small"]
+
+[[item]]
+n = 16
+outputs = ["disk.records.total", "disk.records.android_usage_events", "disk.records.ios_screen_time_captures"]
+note = "no coefficient: the leaf fill is simulated from nbtsplitloc.c's rules (btree_sim.rs). The 36 B item misses split-after-new-item, so leaves split 50:50 and stay about 53% full (about 68 B per row, not 40 B at 90%); E3's pgstatindex density checks the simulation"
+
+[[item]]
+n = 17
+coef = ["btree.leaf_fill.random"]
+outputs = ["wal.total"]
+
+[[item]]
+n = 18
+inputs = ["events[].rows_per_device_day"]
+outputs = ["disk.records.total"]
+note = "bytes per row are structural (pglayout on the PROPOSAL 5.2 columns); the measurement checks them"
+
+[[item]]
+n = 19
+outputs = ["disk.records.total"]
+
+[[item]]
+n = 20
+outputs = ["disk.uploads"]
+
+[[item]]
+n = 21
+outputs = ["disk.records.total"]
+note = "alignment is computed by pglayout; tests/results.rs utc_offset_in_padding finds the claim false for android_notification_events (80 to 88 B per row) and true for the other record tables"
+
+[[item]]
+n = 22
+outputs = ["disk.records.total"]
+
+[[item]]
+n = 23
+inputs = ["events[ios_screen_time_captures].rows_per_device_day"]
+outputs = ["disk.records.total"]
+
+[[item]]
+n = 24
+none = "sequence burn is not a capacity quantity (identity values are 8 bytes either way)"
+
+[[item]]
+n = 25
+none = "as item 24"
+
+[[item]]
+n = 26
+coef = ["wal.per_upload_bytes", "tput.svc_s_per_upload", "cpu.pg_s_per_upload"]
+outputs = ["wal.total", "tput.load_wall_s"]
+
+[[item]]
+n = 27
+none = "HOT share of stream_status; its table is a few MB and the model counts it as one heap page per 60 streams touched per checkpoint"
+
+[[item]]
+n = 28
+coef = ["lat.dash_s", "lat.dash_s_per_stream", "lat.daycount_s_per_row"]
+outputs = ["lat.dashboard"]
+
+[[item]]
+n = 29
+none = "client behaviour at an offset change"
+
+[[item]]
+n = 30
+inputs = ["upload.max_items_per_request", "upload.max_request_bytes"]
+coef = ["wire.", "net.record_wire_bytes", "net.record_deflate_ratio"]
+outputs = ["net.upload_per_android_device_day"]
+
+[[item]]
+n = 31
+none = "HTTP behaviour when a partition is missing"
+
+[[item]]
+n = 32
+coef = ["lat.csv_bytes_per_reading_value", "cpu.csv_ns_per_reading"]
+outputs = ["lat.export_study_bytes"]
+note = "byte equality of exports is a correctness test; the CSV size and time come from the same files"
+
+[[item]]
+n = 33
+none = "pandas float parsing; no server quantity"
+
+[[item]]
+n = 34
+none = "sample_id stability; no quantity"
+
+[[item]]
+n = 35
+inputs = ["host.fixed_disk_gb", "postgres.max_wal_size_mb", "postgres.max_slot_wal_keep_size_mb"]
+outputs = ["disk.pg_wal"]
+
+[[item]]
+n = 36
+outputs = ["disk.database", "disk.data_disk_used"]
+
+[[item]]
+n = 37
+inputs = ["schema.partition"]
+outputs = ["disk.repack_reserve", "backup.per_location", "tput.insert_capacity_readings_s"]
+
+[[item]]
+n = 38
+inputs = ["study.erasures_per_month"]
+outputs = ["disk.dead", "maint.vacuum_after_erasure"]
+
+[[item]]
+n = 39
+inputs = ["maintenance.repack_dead_share"]
+coef = ["maint.repack_fixed_s", "maint.repack_s_per_byte", "maint.repack_wal_per_byte"]
+outputs = ["maint.repack_partition", "maint.repack_free_needed"]
+
+[[item]]
+n = 40
+coef = ["dump.records_ratio"]
+outputs = ["backup.full_copy"]
+
+[[item]]
+n = 41
+inputs = ["backup.engine", "backup.keep_days", "backup.keep_weeks", "backup.keep_months"]
+coef = ["backup.restic_overhead", "dump.per_row_bytes", "dump.payload_factor"]
+outputs = ["backup.per_location"]
+
+[[item]]
+n = 42
+coef = ["backup.restic_overhead"]
+outputs = ["backup.per_location"]
+
+[[item]]
+n = 43
+coef = ["backup.pgbackrest_ratio", "backup.freeze_rewrite_factor", "backup.wal_archive_ratio", "maint.pgbackrest_bytes_per_s", "maint.pgbackrest_restore_bytes_per_s"]
+outputs = ["backup.per_location", "backup.full_copy", "maint.backup_time", "maint.restore_time"]
+
+[[item]]
+n = 44
+none = "repository encryption option; no quantity"
+
+[[item]]
+n = 45
+none = "MEASURE-QUEUE: cannot be a single figure"
+
+[[item]]
+n = 46
+inputs = ["postgres.wal_encrypt"]
+coef = ["tput.svc_s_per_byte"]
+note = "the model has no WAL-encryption throughput term (RESULTS.md walenc found none on arm64); an amd64 or idle-Mac difference would add one"
+
+[[item]]
+n = 47
+none = "encryption of temp files; no quantity"
+
+[[item]]
+n = 48
+none = "plaintext in pg_statistic; no quantity"
+
+[[item]]
+n = 49
+none = "log contents; no quantity"
+
+[[item]]
+n = 50
+none = "keyring handling; no quantity"
+
+[[item]]
+n = 51
+none = "plaintext in backups; no quantity"
+
+[[item]]
+n = 52
+inputs = ["events[].rows_per_device_day"]
+outputs = ["disk.records.total", "wal.total"]
+
+[[item]]
+n = 53
+inputs = ["study.ios_devices", "events[].platform", "events[].rows_per_device_day"]
+
+[[item]]
+n = 54
+inputs = ["maintenance.late_burst_share"]
+
+[[item]]
+n = 55
+coef = ["maint.checksum_fixed_s", "maint.sha256_bytes_per_s", "maint.move_fixed_s"]
+inputs = ["host.data_disk_read_mb_s", "host.data_disk_write_mb_s"]
+outputs = ["maint.storage_move_downtime"]
+
+[[item]]
+n = 56
+none = "client retry behaviour during a move"
+
+[[item]]
+n = 57
+none = "gate test of the move's reverts"
+
+[[item]]
+n = 58
+none = "mount detection; no quantity"
+
+[[item]]
+n = 59
+none = "backup target probes; no quantity"
+
+[[item]]
+n = 60
+none = "removable-disk detection; no quantity"
+
+[[item]]
+n = 61
+none = "a margin choice (MEASURE-QUEUE: cannot be measured)"
+
+[[item]]
+n = 62
+outputs = ["maint.storage_move_downtime"]
+note = "the move's extra space on the target; the model reports the database and pg_wal sizes it copies, not rsync's temporaries"
+
+[[item]]
+n = 63
+none = "second-location copy behaviour"
+
+[[item]]
+n = 64
+none = "systemd ordering"
+
+[[item]]
+n = 65
+none = "storage-check container gate"
+
+[[item]]
+n = 66
+none = "Docker restart ordering"
+
+[[item]]
+n = 67
+none = "initdb guard"
+
+[[item]]
+n = 68
+none = "SELinux labels"
+
+[[item]]
+n = 69
+none = "keyring checksum check"
+
+[[item]]
+n = 70
+none = "restore from the emergency kit; behaviour"
+
+[[item]]
+n = 71
+coef = ["maint.wal_replay_bytes_per_s"]
+outputs = ["maint.restore_time"]
+
+[[item]]
+n = 72
+none = "startup behaviour on a missing directory"
+
+[[item]]
+n = 73
+none = "Flyway option name"
+
+[[item]]
+n = 74
+none = "a function name"
+
+[[item]]
+n = 75
+none = "a function's result"
+
+[[item]]
+n = 76
+none = "ANALYZE ONLY behaviour"
+
+[[item]]
+n = 77
+none = "DETACH CONCURRENTLY behaviour"

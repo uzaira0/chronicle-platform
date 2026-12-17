@@ -632,7 +632,7 @@ server	chronicle-server/src/main/resources/messages.properties	error.study.unver
 server	chronicle-server/src/main/resources/messages.properties	error.webhook.twilioSignatureInvalid	drafted in BAND wording, owner-approved 2026-11-05	BAND review
 play-listing	chronicle/store/play/listing.es-419.md	app_name	drafted in BAND wording, owner-approved 2026-11-05	BAND review
 play-listing	chronicle/store/play/listing.es-419.md	short_description	drafted in BAND wording, owner-approved 2026-11-05	BAND review
-play-listing	chronicle/store/play/listing.es-419.md	full_description	drafted in BAND wording, owner-approved 2026-11-05	BAND review
+play-listing	chronicle/store/play/listing.es-419.md	full_description	build 103 draft from listing.md, earlier translation approved 2026-11-05	owner and BAND review pending
 android-research-flavor	chronicle/app/src/research/res/values/strings.xml	platform_privacy_policy_title	drafted in BAND wording, 2026-11-08 flavor gap	BAND review
 android-research-flavor	chronicle/app/src/research/res/values/strings.xml	open_public_privacy_policy	drafted in BAND wording, 2026-11-08 flavor gap	BAND review
 android-research-flavor	chronicle/app/src/research/res/values/strings.xml	interaction_accessibility_service_label	drafted in BAND wording, 2026-11-08 flavor gap	BAND review
@@ -885,3 +885,64 @@ web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_device_enroll
 web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_device_title	back-translation: End the enrollment?	needs-review
 web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.end_enrollment_failed	back-translation: The device enrollment could not be ended.	needs-review
 web	chronicle-web/src/modern/i18n/es/translation.json	qr_modal.ending_enrollment	back-translation: Ending the enrollment…	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.from_server	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.title	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.requires	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.download	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.file	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.unavailable	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	enrollment.get_on_play	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	enrollment.play_fallback_note	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.scan	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.steps	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.open	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.allow	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.invite	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.warning	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.hash	2026-12-12 Spanish draft in BAND wording	needs-review
+server	chronicle-server/src/main/resources/messages.properties	error.enrollment.collectionDecisionPending	2026-12-15 Spanish draft. Back-translation: Upload awaits the corresponding collection acknowledgment	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	terminal_deleted_count	2026-12-15 Spanish draft. Back-translation: Records deleted from this device %1$d	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	uploads_deleted_at_stop	2026-12-15 Spanish draft. Back-translation: Records deleted when collection stopped %1$d	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.acknowledge	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.acknowledged	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_change_failed	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_clock_skew	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_constant	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_expired	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_gap	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_losses	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_low_volume	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_no_data	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_non_finite	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_rejected	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alert_since	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.alerts_description	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.clear	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.empty_page	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.last_contact	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.last_data	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.never	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.no_open_alerts	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.open_alerts	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.previous	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.source_data	2026-12-15 Spanish draft for study alerts	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.thresholds	2026-12-15 Spanish draft for study alert thresholds	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.window	2026-12-15 Spanish draft for study alert thresholds	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.volume	2026-12-15 Spanish draft for study alert thresholds	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.clock	2026-12-15 Spanish draft for study alert thresholds	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	uploads_held_captures	2026-12-15 Spanish draft. Back-translation of added count: Waiting for the deletion cutoff %4$d	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.observed_seconds	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.observed_bursts	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.observed_records	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.observed_values	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.waiting_since	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.window_seconds	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.count_refused	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.count_dropped	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.count_deleted	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.count_expired	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.uncovered	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	compliance.reports	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	participants.diagnostics_category_usage_coverage	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	catalog.upload_issue.usage_history_expired	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review
+android-play	chronicle/app/src/main/res/values/strings.xml	uploads_issue_usage_history_expired	2026-12-15 Spanish draft for study alerts and usage coverage	needs-review

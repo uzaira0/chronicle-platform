@@ -91,7 +91,7 @@ test('the phone cohort accepts real usage receipts and generates post-consent sa
 test('each synthetic usage event is a distinct stored row, so accepted counts equal new rows', () => {
   // The server's logical-duplicate identity is every column except uploaded_at and client_event_id
   // (PostgresEventTables.kt): a fresh clientEventId does not make a repeated (package, type, timestamp) a new event.
-  const events = perf.generateUsageEventBatch(10, environment.STUDY_ID, 'perf-participant');
+  const events = perf.generateUsageEventBatch(10);
   const logical = events.map(({ clientEventId: _id, ...stored }: Record<string, unknown>) =>
     JSON.stringify(Object.entries(stored).sort(([left], [right]) => left.localeCompare(right))));
   expect(events).toHaveLength(10);
@@ -110,9 +110,9 @@ test('the compact load summary keeps the upload median and the sensor tail the t
 test('performance writes invite, bind a device key, acknowledge consent and authenticate uploads', () => {
   requests.length = 0;
   perf.enrollDevice(environment.STUDY_ID, 'perf-participant', environment.TEST_RANDOM_DEVICE_ID,
-    perf.generateAndroidDevice(environment.TEST_RANDOM_DEVICE_ID));
+    perf.generateAndroidDevice());
   perf.uploadAndroidUsageEvents(environment.STUDY_ID, 'perf-participant', environment.TEST_RANDOM_DEVICE_ID,
-    perf.generateUsageEventBatch(2, environment.STUDY_ID, 'perf-participant'));
+    perf.generateUsageEventBatch(2));
   expect(requests.some(({ path }) => path.endsWith('/form-access-codes'))).toBe(true);
   const enrolled = requests.find(({ path }) => path.endsWith('/enroll'));
   const acknowledged = requests.find(({ path }) => path.endsWith('/collection-ack'));
@@ -126,8 +126,10 @@ test('performance writes invite, bind a device key, acknowledge consent and auth
   expect(uploaded?.headers.Authorization).toBeUndefined();
   expect(JSON.parse(acknowledged?.body ?? '{}').disclosureVersion).toBe('fixture-policy');
   const events = JSON.parse(uploaded?.body ?? '[]');
-  expect(events[0].studyId).toBe(environment.STUDY_ID);
-  expect(events[0].participantId).toBe('perf-participant');
+  for (const event of events) {
+    expect(event).not.toHaveProperty('studyId');
+    expect(event).not.toHaveProperty('participantId');
+  }
   expect(events[0]['@class']).toBe('com.openlattice.chronicle.android.ChronicleUsageEvent');
   expect(new Set(events.map((event: { clientEventId: string }) => event.clientEventId)).size).toBe(2);
 });

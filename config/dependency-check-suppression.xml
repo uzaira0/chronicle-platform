@@ -33,13 +33,12 @@
          would still fail the gate. Confirmed 2026-07-18: no real advisory exists
          for org.glassfish.expressly:expressly 5.0.0.
          ==================================================================== -->
-    <suppress until="2026-12-18Z">
+    <suppress until="2027-01-08Z">
         <notes><![CDATA[
-            Expressly (Jakarta EL RI) is not GlassFish. The eclipse:glassfish CPE
-            is a vendor-string collision; the associated GlassFish app-server CVEs
-            are unreachable. Suppress the mis-assigned CPE, not the CVEs.
-            Owner: uzaira0. Rechecked 2026-11-06: the runtime resolves expressly 6.0.0, still
-            matched only through the eclipse:glassfish vendor string.
+            The eclipse:glassfish CPE matches only the vendor string. Expressly
+            implements Jakarta EL and contains no GlassFish application server code.
+            Owner: uzaira0. Rechecked 2026-12-12: the runtime locks Expressly 6.0.0.
+            Revisit the CPE mapping if the product changes.
         ]]></notes>
         <packageUrl regex="true">^pkg:maven/org\.glassfish\.expressly/expressly@6\.0\.0$</packageUrl>
         <cpe>cpe:/a:eclipse:glassfish</cpe>
@@ -76,12 +75,12 @@
         <cve>CVE-2026-42154</cve>
     </suppress>
 
-    <suppress until="2026-12-18Z">
+    <suppress until="2027-01-09Z">
         <notes><![CDATA[
-            CVE-2022-40152 affects the Woodstox parser implementation before
-            the patched releases. org.codehaus.woodstox:stax2-api is only the
-            API contract; Chronicle resolves woodstox-core 7.2.0 separately.
-            Owner: uzaira0. Rechecked 2026-11-06: the runtime resolves stax2-api 4.3.0.
+            CVE-2022-40152 affects older Woodstox parsers. stax2-api 4.3.0
+            defines the interfaces only. The runtime uses the patched parser
+            in woodstox-core 7.2.0. Revisit this mapping if the parser changes.
+            Owner: uzaira0. Rechecked 2026-12-12 against the runtime lockfile.
         ]]></notes>
         <packageUrl regex="true">^pkg:maven/org\.codehaus\.woodstox/stax2-api@4\.3\.0$</packageUrl>
         <cve>CVE-2022-40152</cve>

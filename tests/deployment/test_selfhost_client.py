@@ -1,14 +1,18 @@
 """Real HTTP controls for the generated upload ceiling and public mobile canary."""
+import csv
+import gzip
 import http.server
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import threading
 import unittest
 import urllib.error
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('selfhost_client', Path(__file__).with_name('selfhost-client.py'))
@@ -77,7 +81,109 @@ class ResearcherApi(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class FreshResearchEditTests(unittest.TestCase):
+    def exercise(self, defect=None):
+        base = 'https://dashboard.example.org/chronicle/api/web/study/test'
+        status = base + '/participant/fixture/status?participationStatus='
+        policy = {'version': 'smoke-1'}
+        tags = {None: 428, '*': 400, 'W/"8"': 412, '"7"': 412, '"8-br"': 412,
+                '"8-zstd"': 412, '"8-deflate"': 412, '"8--gzip"': 412}
+        participant = {'participantId': 'fixture', 'participationStatus': 'ENROLLED', 'statusRevision': 3}
+        edits = []
+
+        def reply(code, body=None):
+            payload = io.BytesIO(b'' if body is None else json.dumps(body).encode())
+            payload.status = code
+            payload.headers = {'Content-Type': 'application/json', 'ETag': '"8"'}
+            return payload
+
+        def respond(req, timeout):
+            self.assertEqual(req.get_header('X-csrf-token'), 'fixture')
+            path, tag = req.full_url, req.get_header('If-match')
+            if req.get_method() == 'GET':
+                if path == base + '/lifecycle':
+                    return reply(200, {'status': 'ACTIVE'} if defect == 'envelope' else 'ACTIVE')
+                if path == base + '/participants':
+                    return reply(200, [participant])
+                self.assertEqual(path, base)
+                return reply(200, {})
+            self.assertEqual(req.get_method(), 'PATCH')
+            edits.append((path, tag))
+            problem = 'PRECONDITION_WILDCARD_REFUSED'
+            if path == base + '/settings/type/ParticipantPolicy':
+                self.assertEqual(json.loads(req.data), policy)
+                code = tags.pop(tag)
+                if defect == 'weak accepted' and tag == 'W/"8"':
+                    return reply(204)
+            elif path in (status + 'ERASED', status + 'UNKNOWN'):
+                self.assertEqual(tag, '"3"')
+                code = 400
+                problem = 'PARTICIPATION_STATUS_NOT_WRITABLE'
+                if defect == 'changed revision':
+                    participant['statusRevision'] += 1
+                if defect == 'wrong problem':
+                    problem = 'BAD_REQUEST'
+            else:
+                self.assertEqual(path, status + 'ENROLLED')
+                if tag == '"3"':
+                    return reply(200 if defect == 'old 200' else 204, {} if defect == 'body' else None)
+                self.assertEqual(tag, '"3-gzip"')
+                code = 412
+            headers = client.http.client.HTTPMessage()
+            headers['Content-Type'] = 'application/problem+json'
+            payload = json.dumps({'status': code, 'type': 'tag:chronicle.internal,2026:' + problem}).encode()
+            raise urllib.error.HTTPError(path, code, 'fixture', headers, io.BytesIO(payload))
+
+        browser = Mock()
+        browser.open.side_effect = respond
+        client.verify_research_edits(browser, {'X-CSRF-Token': 'fixture'}, base, 'fixture', policy)
+        self.assertFalse(tags)
+        self.assertEqual(edits[8:], [(status + value, '"3"') for value in ('ERASED', 'UNKNOWN')]
+                         + [(status + 'ENROLLED', '"3-gzip"'), (status + 'ENROLLED', '"3"')])
+
+    def test_fresh_dashboard_revisions_and_participant_status(self):
+        self.exercise()
+
+    def test_rejects_drift_and_mutation_on_a_refused_edit(self):
+        for defect in ('envelope', 'weak accepted', 'wrong problem', 'changed revision', 'old 200', 'body'):
+            with self.subTest(defect=defect), self.assertRaises(RuntimeError):
+                self.exercise(defect)
+
+
 class ResearcherClientTests(unittest.TestCase):
+    def test_release_replays_the_exact_gzip_revision_and_refuses_another_variant(self):
+        class Proxy(ResearcherApi):
+            def do_GET(self):
+                if self.headers.get('Accept-Encoding') != 'gzip':
+                    return super().do_GET()
+                raw = gzip.compress(b'{}')
+                self.send_response(200)
+                self.send_header('Content-Encoding', 'gzip')
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('ETag', f'"{self.server.revision}{self.server.suffix}"')
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_PATCH(self):
+                self.server.seen.append(self.headers.get('If-Match'))
+                self.rfile.read(int(self.headers['Content-Length']))
+                self.server.revision += 1
+                self.reply(200, {}, self.server.revision)
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Proxy)
+        server.seen, server.revision, server.suffix = [], 7, '-gzip'
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        args = (client.client(), {}, f'http://127.0.0.1:{server.server_port}/api', 'test',
+                'https://public.example.org', client.datetime.now(client.timezone.utc))
+        client.configure_study(*args, verify_gzip=True)
+        self.assertEqual(['"7"', '"8-gzip"'], server.seen)
+        server.suffix = '--gzip'
+        with self.assertRaisesRegex(RuntimeError, 'strong gzip variant'):
+            client.configure_study(*args, verify_gzip=True)
+        self.assertEqual(['"7"', '"8-gzip"', '"9"'], server.seen)
+
     def test_creates_carry_a_fresh_key_and_settings_edits_chain_the_revision(self):
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ResearcherApi)
         server.keys, server.revision = [], 7
@@ -140,7 +246,7 @@ class ProbeFixtureApi(ResearcherApi):
             if (self.headers.get(client.ENROLLMENT_CODE_HEADER) != self.server.enrollment_code
                     or self.headers.get(client.MANIFEST_HEADER) != self.server.digest):
                 return self.reply(403)
-            self.server.source_device = body['randomDeviceId']
+            self.server.source_device = self.headers[client.DEVICE_HEADER]
             self.server.enrolled = True
             return self.reply(200, {'chronicleId': self.server.device, 'apiKey': self.server.credential})
         if path.endswith('/collection-ack'):
@@ -417,6 +523,25 @@ class DashboardSessionTests(unittest.TestCase):
 
 
 class MobileEdgeTests(unittest.TestCase):
+    @patch.object(client, 'MAX_REQUEST_SIZE_BYTES', 1024)
+    def test_decoded_limit_requires_the_typed_backend_reply(self):
+        url = 'https://fixture/upload'
+        phone = client.client(None)
+        for name in ('tag:chronicle.internal,2026:REQUEST_TOO_LARGE', 'REQUEST_TOO_LARGE'):
+            response = io.BytesIO(json.dumps({'status': 413, 'type': name}).encode())
+            error = urllib.error.HTTPError(url, 413, 'Too Large', {}, response)
+            with patch.object(phone, 'open', side_effect=error) as opened:
+                if name.startswith('tag:'):
+                    client.assert_decoded_limit(phone, url, {})
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'Chronicle size problem'):
+                        client.assert_decoded_limit(phone, url, {})
+                req = opened.call_args.args[0]
+                self.assertEqual('deflate', req.get_header('Content-encoding'))
+                self.assertLess(len(req.data), 1024)
+                self.assertEqual(1025, len(zlib.decompress(req.data)))
+
+
     def setUp(self):
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MobileEdge)
         self.server.block_posts = False
@@ -456,6 +581,68 @@ class MobileEdgeTests(unittest.TestCase):
             RouteProbe('/fixture', (status,), 'refused', kind=ProbeKind.DENIED)
 
 
+class UsageDownloadTests(unittest.TestCase):
+    def test_restored_download_uses_original_study_participant_and_event(self):
+        study, participant = str(uuid.uuid4()), 'smoke-original'
+        event = client.batches('2026-12-14T12:00:00Z')['usage'][0]
+        event['applicationLabel'] = ' Exact, Ö '
+        header = 'study_id,client_event_id,participant_id,app_package_name,application_label\n'
+        row = f'{study},{event["clientEventId"]},{participant},org.chronicle.smoke," Exact, Ö "\n'
+        browser = client.urllib.request.build_opener()
+        origin = 'https://example.org'
+        with tempfile.TemporaryDirectory() as folder, patch.object(client, 'dashboard_client') as login, \
+                patch.object(browser, 'open') as opened, patch('sys.stdin', io.StringIO()), patch('sys.stdout', io.StringIO()):
+            records = Path(folder) / 'seed.json'
+            records.write_text(json.dumps({'study': study, 'participant': participant, 'usage': event}))
+            login.return_value = browser, {'Origin': origin}
+            response = opened.return_value.__enter__.return_value
+            response.status = 200
+            response.headers = {'Content-Type': 'text/csv'}
+            response.read.return_value = (header + row).encode()
+            with patch('sys.argv', ['client', '--management', origin, '--assert-usage', '--records', str(records)]):
+                typed = dict(next(csv.DictReader(io.StringIO(header + row))), timezone='America/Santiago',
+                             timezone_provenance='reported_at_read', uncertain_reread=False, event_type=1)
+                with patch.object(client, 'request', return_value=[typed]) as fetch:
+                    client.main()
+                    fetch.assert_called_once_with(browser, f'{origin}/chronicle/api/web/study/{study}/participants/data?'
+                                                  f'dataType=AndroidUsageEvents&participantId={participant}'
+                                                  '&responseType=json&schemaVersion=2', headers={'Origin': origin}, expected=(200,))
+                    for bad in ([], [typed, typed], [dict(typed, timezone_provenance='unknown')],
+                                [dict(typed, timezone='UTC')], [dict(typed, uncertain_reread=0)],
+                                [dict(typed, event_type=True)], [dict(typed, client_event_id='other')]):
+                        with self.subTest(json=bad), self.assertRaisesRegex(RuntimeError, 'differs'):
+                            fetch.return_value = bad
+                            client.main()
+                request = opened.call_args.args[0]
+                self.assertEqual(origin, request.get_header('Origin'))
+                self.assertEqual(f'{origin}/chronicle/api/web/study/{study}/participants/data?'
+                                 f'dataType=AndroidUsageEvents&participantId={participant}&responseType=csv', request.full_url)
+                for bad in ('', row * 2, row.replace(study, 'other'), row.replace(event['clientEventId'], 'other'),
+                            row.replace(' Exact, Ö ', 'Exact, Ö')):
+                    with self.subTest(row=bad), self.assertRaisesRegex(RuntimeError, 'differs'):
+                        response.read.return_value = (header + bad).encode()
+                        client.main()
+
+    def test_authenticated_export_matches_each_inline_label_and_identity(self):
+        event = client.batches('2026-12-14T12:00:00Z')['usage'][0]
+        usage = [dict(event, clientEventId='a', applicationLabel=' App, uno '), dict(event, clientEventId='b')]
+        header = 'study_id,client_event_id,participant_id,app_package_name,application_label\n'
+        first = 'study,a,person,org.chronicle.smoke," App, uno "\n'
+        second = 'study,b,person,org.chronicle.smoke,Smoke\n'
+        with patch('urllib.request.OpenerDirector.open') as opened:
+            response = opened.return_value.__enter__.return_value
+            response.status = 200
+            response.headers = {'Content-Type': 'text/csv'}
+            browser = client.urllib.request.build_opener()
+            response.read.return_value = (header + second + first).encode()
+            client.export_download(browser, 'https://example.org', {}, 'study', 'person', usage)
+            for bad in (second, first.replace('person', 'other'), first.replace(' App, uno ', 'App, uno'),
+                        first.replace('org.chronicle.smoke', 'other')):
+                with self.subTest(row=bad), self.assertRaisesRegex(RuntimeError, 'differs'):
+                    response.read.return_value = (header + second + bad).encode()
+                    client.export_download(browser, 'https://example.org', {}, 'study', 'person', usage)
+
+
 class UploadBatchTests(unittest.TestCase):
     """The release smoke's uploads: one sensor sample with -0.0 goes through the exact-receipt route, twice."""
     def uploads(self, refuse_receipt_retry=False, server_release=None, named=None, unnamed_route=None):
@@ -472,11 +659,18 @@ class UploadBatchTests(unittest.TestCase):
                 return {'acceptedIds': [] if refused else [body[0]['id']], 'discardedIds': [], 'heldIds': []}
             return 1
 
-        study, participant = str(uuid.uuid4()), 'smoke-' + uuid.uuid4().hex
         with patch.object(client, 'request', answer), patch.object(client, 'UPLOAD_RETRY_INTERVAL_SECONDS', 0):
-            client.upload_batches(None, 'https://public/enrollment', {}, study, participant, '2026-12-02T12:00:00+00:00',
+            client.upload_batches(None, 'https://public/enrollment', {}, '2026-12-02T12:00:00+00:00',
                                   server_release=server_release)
         return sent
+
+    def test_usage_retries_do_not_repeat_route_identity(self):
+        batches = [body for url, body in self.uploads() if url.endswith('/android')]
+        self.assertEqual(2, len(batches))
+        self.assertEqual(*batches)
+        event, = json.loads(batches[0])
+        self.assertFalse({"studyId", "participantId", "randomDeviceId"} & event.keys())
+        self.assertEqual("Smoke", event["applicationLabel"])
 
     def test_a_negative_zero_sample_goes_through_the_receipt_route_and_its_retry(self):
         receipts = [body for url, body in self.uploads() if url == 'https://public/enrollment/android/sensors/receipt']

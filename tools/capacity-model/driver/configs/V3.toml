@@ -1,0 +1,16 @@
+# validation: 30 Hz accelerometer all day (900-reading bursts), small shared_buffers and work_mem, lz4, 60 s checkpoints
+[study]
+android_devices = 6
+collection_days = 1.0
+screen_on_only = false
+[[sensors]]
+name = "accelerometer"
+hz = 30.0
+data_profile = "hapt_acc"
+[postgres]
+shared_buffers_mb = 128.0
+work_mem_mb = 4.0
+wal_compression = "lz4"
+checkpoint_timeout_s = 60.0
+[run]
+clients = 2

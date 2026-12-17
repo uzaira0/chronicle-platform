@@ -14,13 +14,36 @@ from .restore import Restore
 from .startup import DEFAULT_STARTUP_TIMEOUT_SECONDS
 
 
+class OperatorParser(argparse.ArgumentParser):
+    """argparse uses this same class to construct every subcommand."""
+
+    def __init__(self, **kwargs):
+        super().__init__(allow_abbrev=False, **kwargs)
+
+
 def argument_parser():
-    parser = argparse.ArgumentParser()
+    parser = OperatorParser()
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("keys").add_argument("action", choices=("restore-from-backup",))
+    replacement = commands.add_parser("replacement").add_subparsers(dest="action", required=True)
+    for action in ("prepare", "seal", "restore", "offline"):
+        step = replacement.add_parser(action)
+        step.add_argument("project")
+        step.add_argument("source")
+        if action != "prepare":
+            step.add_argument("target")
+        if action in ("restore", "offline"):
+            step.add_argument("manifest", type=canonical_digest)
     restore = commands.add_parser("restore")
     restore.add_argument("--yes", action="store_true")
     restore.add_argument("--no-start", action="store_true")
     restore.add_argument("--recover", action="store_true")
+    restore.add_argument("--replace-database", action="store_true")
+    restore.add_argument("--target-project")
+    restore.add_argument("--target-system-id", metavar="ID|empty")
+    restore.add_argument("--target-keyring-sha256", type=canonical_digest)
+    restore.add_argument("--abandon-reservation", action="store_true")
+    restore.add_argument("--supersede-sha256", type=canonical_digest)
     restore.add_argument("--trusted-sha256", default=None, type=canonical_digest)
     restore.add_argument("dump", nargs="?", default="")
     child = commands.add_parser("rollback")
@@ -40,6 +63,29 @@ def argument_parser():
     child = commands.add_parser("reconcile")
     child.add_argument("action", nargs="?", choices=("install", "uninstall", "stop", "resume", "preflight", "host", "lock-path", "check", "check-start", "stopped"), default="install")
     commands.add_parser("owner-check")
+    commands.add_parser("install-command")
+    storage = commands.add_parser("storage").add_subparsers(dest="action")
+    storage.add_parser("setup")
+    storage.add_parser("check").add_argument("--doctor", action="store_true")
+    storage.add_parser("recover")
+    storage.add_parser("cleanup").add_argument("--backups", action="store_true")
+    for name in ("probe", "move"):
+        target = storage.add_parser(name)
+        target.add_argument("kind", choices=("database", "backups"))
+        target.add_argument("directory")
+    commands.add_parser("partitions").add_argument("action", choices=("status", "repair"))
+    passwords = commands.add_parser("passwords").add_subparsers(dest="action", required=True)
+    passwords.add_parser("setup")
+    passwords.add_parser("check").add_argument("number", choices=("1", "2"))
+    passwords.add_parser("replace").add_argument("number", choices=("1",))
+    passwords.add_parser("restore").add_argument("number", choices=("1",))
+    child = commands.add_parser("uninstall-volumes")
+    child.add_argument("project")
+    child = commands.add_parser("database-identity")
+    child.add_argument("action", choices=("setup", "setup-keyring", "check", "reserve", "initialize", "backup",
+                                          "rotate", "keyring", "disk", "prepared", "start-pinned"))
+    child = commands.add_parser("enroll-database")
+    child.add_argument("identifier")
     commands.add_parser("setup-env")
     commands.add_parser("setup-storage")
     child = commands.add_parser("host-memory")
@@ -68,18 +114,27 @@ def argument_parser():
     child.add_argument("action", choices=("digest", "compare", "record"))
     child = commands.add_parser("compose-services")
     child.add_argument("role", choices=("core", "monitoring"))
+    child = commands.add_parser("start-core")
+    child.add_argument("--initialize", action="store_true")
+    child.add_argument("--force-recreate", action="store_true")
+    child.add_argument("--renew-anon-volumes", action="store_true")
+    child.add_argument("--no-recreate", action="store_true")
+    child.add_argument("services", nargs="+")
     child = commands.add_parser("start-monitoring")
     # ./chronicle passes the options it gave Compose for the core services. A forced recreation
     # always renews the anonymous volumes (common.FORCED_RECREATION), with or without the second option.
     child.add_argument("--force-recreate", action="store_true")
     child.add_argument("--renew-anon-volumes", action="store_true")
     child.add_argument("--no-recreate", action="store_true")
+    child.add_argument("--no-deps", action="store_true")
     commands.add_parser("monitoring-health")
     commands.add_parser("config-drift")
     child = commands.add_parser("alerts")
     child.add_argument("--syslog", action="store_true")
-    commands.add_parser("host-versions")
-    commands.add_parser("host-architecture")
+    child = commands.add_parser("host-versions")
+    child.add_argument("--show", action="store_true", help="show the rows to the operator instead of printing them")
+    child = commands.add_parser("host-architecture")
+    child.add_argument("--show", choices=("setup", "check", "up"), help="show the problem as this command does")
     child = commands.add_parser("operation-lock")
     child.add_argument("--state")
     child.add_argument("--nonblocking", action="store_true")
@@ -189,6 +244,23 @@ def run_services(options):
     from .common import FORCED_RECREATION, compose, warn
     from .services import environment_monitoring, environment_roles, monitoring_health, start_monitoring
     import subprocess
+    if options.command == "start-core":
+        from .database_identity import command
+        from .services import start_split
+        from .startup import StartupBudget
+        recreate = FORCED_RECREATION if options.force_recreate else (("--no-recreate",) if options.no_recreate else ())
+        state = os.environ["CHRONICLE_OPS_STATE"]
+        budget = StartupBudget.for_launcher()
+        try:
+            with budget.stage("PostgreSQL"):
+                command(state, "start-pinned")
+                if options.initialize:
+                    command(state, "initialize")
+            start_split(compose, options.services, [], str(budget.limit), ("--no-deps", *recreate),
+                        verify_started=lambda: command(state, "backup"), budget=budget)
+        except subprocess.SubprocessError as error:
+            raise ValueError(f"core service startup failed ({error})") from None
+        return 0
     if options.command == "monitoring-health":
         for service, state in monitoring_health():
             print(service + "\t" + state)
@@ -207,15 +279,49 @@ def run_services(options):
         print("\n".join(core if options.role == "core" else monitoring))
         return 0
     start_monitoring(compose, monitoring, [*(FORCED_RECREATION if options.force_recreate else ()),
-                                           *(("--no-recreate",) if options.no_recreate else ())])
+                                           *(("--no-recreate",) if options.no_recreate else ()),
+                                           *(("--no-deps",) if options.no_deps else ())])
     return 0
 
 
 def run_settings_command(options):
     if options.command == "owner-check":
-        from .release import require_current_owner
+        import subprocess
         from pathlib import Path
-        require_current_owner(Path.cwd(), os.environ["CHRONICLE_OPS_STATE"], os.environ["CHRONICLE_OPS_PROJECT"])
+
+        from .release import require_current_owner
+        try:
+            require_current_owner(Path.cwd(), os.environ["CHRONICLE_OPS_STATE"], os.environ["CHRONICLE_OPS_PROJECT"])
+        except subprocess.SubprocessError:
+            raise ValueError("Could not check which release runs the study. Check Docker Compose.") from None
+    elif options.command == "install-command":
+        from .path_command import install_command
+        from pathlib import Path
+        return install_command(os.environ["CHRONICLE_OPS_STATE"], Path.cwd(), os.environ["CHRONICLE_OPS_PROJECT"])
+    elif options.command == "enroll-database":
+        from pathlib import Path
+        from .database_identity import MARKER, config_json, read_identity, running_cluster
+        from .receipts import durable_replace
+        state = Path(os.environ["CHRONICLE_OPS_STATE"])
+        evidence = state / ".chronicle-legacy-source" / "original-id"
+        consumed = evidence.with_name("enrolled")
+        # A missing system-id inside an existing identity directory is never a legacy upgrade.
+        if (os.path.lexists((state / MARKER).parent) or os.path.lexists(consumed)
+                or read_identity(evidence) != options.identifier):
+            raise ValueError("No unused pre-upgrade source identity. Preserve backups and follow docs/BACKUP-RESTORE.md.")
+        running_cluster(state, config_json(), target=options.identifier)
+        durable_replace(evidence, consumed)
+    elif options.command == "uninstall-volumes":
+        from .database_identity import uninstall_volumes
+        uninstall_volumes(os.environ["CHRONICLE_OPS_STATE"], options.project)
+    elif options.command == "database-identity":
+        from .database_identity import command as database_identity_command
+        from .startup import StartupBudget
+        if "CHRONICLE_OPS_STARTUP_STARTED" in os.environ:
+            with StartupBudget.for_launcher().stage("PostgreSQL"):
+                database_identity_command(os.environ["CHRONICLE_OPS_STATE"], options.action)
+        else:
+            database_identity_command(os.environ["CHRONICLE_OPS_STATE"], options.action)
     elif options.command == "record-source-images":
         from .release import record_source_images
         record_source_images({"BACKEND_IMAGE": options.backend_image,
@@ -257,12 +363,10 @@ def run_settings_command(options):
         return verify_database_storage(os.environ["CHRONICLE_OPS_PROJECT"],
                                        value(read_env(Path.cwd() / ".env"), STORAGE_ENCRYPTION_WAIVER))
     elif options.command == "backup-footprint":
-        from .common import RST, YEL
         from .envfile import read_env
-        from .verify import backup_footprint
+        from .verify import show_backup_footprint
         from pathlib import Path
-        _, status, message, action = backup_footprint(read_env(Path.cwd() / ".env"), os.environ["CHRONICLE_OPS_BACKUPS"])
-        print(f"Backup disk: {message}" if status == "ok" else f"{YEL}WARNING{RST} backup disk: {message}\n  {action}")
+        return show_backup_footprint(read_env(Path.cwd() / ".env"), os.environ["CHRONICLE_OPS_BACKUPS"])
     elif options.command == "database-privileges":
         from .verify import verify_database_privileges
         status, message = verify_database_privileges()
@@ -275,10 +379,10 @@ def run_settings_command(options):
         return update_reserve()
     elif options.command == "host-versions":
         from .host_versions import check
-        return check()
+        return check(options.show)
     elif options.command == "host-architecture":
         from .host_versions import architecture_check
-        return architecture_check()
+        return architecture_check(options.show)
     elif options.command == "alerts":
         from .alerts import command
         return command(options.syslog)
@@ -286,7 +390,7 @@ def run_settings_command(options):
         from .services import config_drift_row
         print("\x1f".join(config_drift_row()))
         return 0
-    elif options.command in ("compose-services", "start-monitoring", "monitoring-health"):
+    elif options.command in ("compose-services", "start-core", "start-monitoring", "monitoring-health"):
         return run_services(options)
     elif options.command == "record-operation":
         record_operation(options.operation, options.outcome, options.category)
@@ -295,10 +399,58 @@ def run_settings_command(options):
     return 0
 
 
+def run_partitions(repair):
+    import subprocess
+
+    from . import database_identity, partitions, ui
+    from .common import holds_operation_lock, require
+
+    state = os.environ["CHRONICLE_OPS_STATE"]
+    require(not repair or holds_operation_lock(state), "Use chronicle partitions repair to lock the installation.")
+    require((database_identity.recorded(state) or "").isdigit(), "Start the enrolled database first.")
+    try:
+        container = database_identity.postgres_container()
+        database_identity.running_cluster(state, database_identity.config_json(), pin=container)
+        report = partitions.maintain(container, repair=repair)
+    except subprocess.SubprocessError:
+        raise ValueError("Could not check weekly storage. Check the database service and run chronicle doctor.") from None
+    alarms = report["alarms"]
+    ui.show("partitions.alarm" if alarms else "partitions.ok", count=report["backlog"],
+            repaired=len(report["repaired"]), detail=", ".join(alarms))
+    if report["studies"]:
+        columns = ("key", "weeks", "missing", "future", "unsafe")
+        ui.table(("Study", "Weeks", "Missing", "Future", "Unsafe"),
+                 [[str(study[key]) for key in columns] for study in report["studies"]])
+    return int(bool(alarms))
+
+
 def main(args=None):
     options = argument_parser().parse_args(args)
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, interrupted)
+    if options.command == "storage":
+        from .storage import main as storage
+        if options.action in ("setup", "move", "cleanup") and not (
+                sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()):
+            raise ValueError("Use an interactive terminal to change storage.")
+        if options.action in ("probe", "move"):
+            return storage([options.action, options.kind, options.directory])
+        if options.action == "check" and options.doctor:
+            return storage(["check", "--doctor"])
+        if options.action == "cleanup" and options.backups:
+            return storage(["cleanup", "--backups"])
+        return storage([options.action] if options.action else [])
+    if options.command == "partitions":
+        return run_partitions(options.action == "repair")
+    if options.command == "keys":
+        from . import key_recovery
+        return key_recovery.restore()
+    if options.command == "replacement":
+        from . import replacement
+        return replacement.run(options)
+    if options.command == "passwords":
+        from .backup_setup import main as passwords
+        return passwords(["setup"] if options.action == "setup" else [options.action, options.number])
     if options.command == "operation-lock":
         return run_operation_lock(options)
     if options.command == "setup-env":
@@ -309,12 +461,25 @@ def main(args=None):
         from .host_memory import host_memory
         return host_memory(options.action)
     if options.command == "restore":
+        if options.replace_database and (options.recover or not options.trusted_sha256 or
+                                         not options.target_project or not options.target_system_id):
+            raise ValueError("--replace-database requires --trusted-sha256, --target-project and --target-system-id "
+                             "and cannot be combined with --recover")
+        if not options.replace_database and (options.target_project is not None or options.target_system_id is not None or
+                                             options.target_keyring_sha256 or options.abandon_reservation or options.supersede_sha256):
+            raise ValueError("target confirmation, --abandon-reservation and --supersede-sha256 require --replace-database")
+        if options.supersede_sha256 and options.abandon_reservation:
+            raise ValueError("--abandon-reservation cannot change the reviewed dump")
         if options.recover and (options.dump or options.trusted_sha256):
             raise ValueError(_("restore --recover resumes the committed database; do not supply a dump or digest"))
         return Restore(os.environ["CHRONICLE_OPS_STATE"], os.environ["CHRONICLE_OPS_BACKUPS"],
                        options.dump, options.trusted_sha256 or "",
                        os.environ.get("RESTORE_START_WAIT_TIMEOUT_SECONDS", os.environ.get("START_WAIT_TIMEOUT_SECONDS", DEFAULT_STARTUP_TIMEOUT_SECONDS)),
-                       options.no_start, options.yes).execute(recover=options.recover)
+                       options.no_start, options.yes, replace_database=options.replace_database,
+                       target_project=options.target_project, target_system_id=options.target_system_id,
+                       target_keyring_sha256=options.target_keyring_sha256,
+                       abandon_reservation=options.abandon_reservation,
+                       supersede_sha256=options.supersede_sha256).execute(recover=options.recover)
     if options.command == "rollback":
         from .restore import rollback
         return rollback(options.source, options.dump, options.trusted_sha256 or "", options.yes)
@@ -332,13 +497,26 @@ def main(args=None):
 
 def run_cli(args=None):
     args = sys.argv[1:] if args is None else args
+    # Doctor's JSON contract uses the probe's technical error, including the recovery command.
+    # Pass this internal option before the command to retain the original stderr format.
+    diagnostic_errors = bool(args and args[0] == "--diagnostic-errors")
+    if diagnostic_errors:
+        args = args[1:]
+    from .ui import OperatorError, render, report_error
     try:
         return main(args)
     except (OSError, ValueError) as error:
-        print("error: " + str(error), file=sys.stderr)
+        if diagnostic_errors:
+            detail = error.fields.get("detail") if isinstance(error, OperatorError) else None
+            print("error: " + str(detail or error), file=sys.stderr)
+        else:
+            report_error(error)
         return 1
     except Interrupted as error:
-        print("error: " + str(error), file=sys.stderr)
+        if diagnostic_errors:
+            print("error: " + str(error), file=sys.stderr)
+        else:
+            render("general.interrupted", sys.stderr, detail=str(error))
         return error.status
 
 

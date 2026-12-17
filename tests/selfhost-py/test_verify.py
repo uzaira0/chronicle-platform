@@ -18,12 +18,41 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "selfhost"))
-from chronicle_ops.verify import verify_backup, curl_config
+from chronicle_ops.verify import verify_backup, curl_config, failed_checks
 from test_restore import DUMP
 from selfhost_fixture import MobileCanaryFixture, run_cert_init
 
 
 class VerifyBackupTests(unittest.TestCase):
+    def test_full_backup_validation_has_a_deadline(self):
+        import time
+        from chronicle_ops.dump import DumpError, validate_backup_dump
+        with patch.dict('os.environ', BACKUP_VERIFY_TIMEOUT_SECONDS='1'), \
+             patch('chronicle_ops.dump.validate_dump', side_effect=lambda *_: time.sleep(5)):
+            with self.assertRaisesRegex(DumpError, 'timed out'):
+                validate_backup_dump(Path('unused'))
+
+    def test_fresh_and_cached_backups_must_match_enrolled_cluster(self):
+        import tempfile
+        from chronicle_ops import database_identity, dump
+        with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', CHRONICLE_OPS_STATE=folder), \
+             patch('sys.stdout', io.StringIO()):
+            backups = Path(folder) / 'backups'
+            path = backups / 'last/chronicle-1.sql.gz'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(gzip.compress(DUMP))
+            dump.publish_backup(path, 'chronicle', {'system_identifier': '123'})
+            cache = backups / dump.BACKUP_VERIFICATION_CACHE
+            for identity in (None, '123', '456'):
+                if identity:
+                    database_identity.store_identity(folder, identity)
+                self.assertEqual(int(identity != '123'), verify_backup(backups, 'chronicle', '@daily'))
+                if identity == '123':
+                    self.assertEqual(path, dump.cached_verified_backup(backups, 'chronicle', cache, '@daily').path)
+                else:
+                    with self.assertRaises(ValueError):
+                        dump.cached_verified_backup(backups, 'chronicle', cache, '@daily')
+
     def test_restored_privileges_report_preserved_violated_and_unavailable(self):
         from types import SimpleNamespace
         from chronicle_ops.verify import DATABASE_PRIVILEGES_SQL, DATABASE_PRIVILEGES_VIOLATION, DATABASE_PRIVILEGES_UNAVAILABLE, verify_database_privileges
@@ -53,13 +82,15 @@ class VerifyBackupTests(unittest.TestCase):
     def test_no_backup_retains_exact_message(self):
         status, output, opened = self.check([])
         self.assertEqual(status, 1)
-        self.assertEqual(output, "  \033[31mFAIL\033[0m no SQL dump yet — nothing recoverable if the keyring is lost\n")
+        self.assertIn("✖ No backup exists yet", output)
+        self.assertEqual(failed_checks(output), ["no SQL dump yet — nothing recoverable if the keyring is lost"])
         self.assertEqual(opened, [])
 
     def test_complete_dump_directs_operator_to_guarded_restore(self):
         status, output, _ = self.check([gzip.compress(DUMP)])
         self.assertEqual(status, 0)
-        self.assertEqual(output, "  \033[32mok\033[0m   a key-free SQL dump exists; recover with ./chronicle restore\n")
+        self.assertIn("✔ A backup exists that chronicle restore can restore", output)
+        self.assertEqual([], failed_checks(output))
 
     def test_normal_pg_dump_footer_needs_no_rewriting(self):
         dump = DUMP.replace(b"\\unrestrict fixture\n-- PostgreSQL database dump complete\n",
@@ -124,30 +155,34 @@ class VerifyCredentialsTests(unittest.TestCase):
         results = []
         with patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': '/fixture/absent-backups'}, clear=True), \
              patch('chronicle_ops.verify.verify_backup_storage', return_value=0), \
-             patch('chronicle_ops.verify.verify_backup', return_value=1) as check:
-            verify_configured_backups(settings, lambda ok, message, warning=False: results.append((ok, message)))
-        check.assert_called_once_with(Path('/fixture/absent-backups'), 'custom', '@weekly')
+             patch('chronicle_ops.verify.enrolled_backup_identity', return_value='123'), \
+             patch('chronicle_ops.verify.verified_backup', side_effect=OSError) as check:
+            verify_configured_backups(settings, lambda ok, message, **_: results.append((ok, message)))
+        check.assert_called_once_with(Path('/fixture/absent-backups'), 'custom', '@weekly', expected_system_identifier='123')
         self.assertIn((False, 'Backup restore verification'), results)
 
     def test_backup_directory_failures_survive_successful_dump_check(self):
         import os
+        import shlex
         import tempfile
         from contextlib import ExitStack
         from chronicle_ops.verify import verify
         from chronicle_ops.dump import publish_backup
+        from chronicle_ops.database_identity import store_identity
         with tempfile.TemporaryDirectory() as folder:
-            backups = Path(folder)
+            store_identity(folder, '123')
+            backups = Path(folder) / 'backups'
             child = backups / 'last'
-            child.mkdir()
+            child.mkdir(parents=True)
             with gzip.open(child / 'chronicle-dump.sql.gz', 'wb') as output:
                 output.write(DUMP)
-            publish_backup(child / 'chronicle-dump.sql.gz', 'chronicle', {})
+            publish_backup(child / 'chronicle-dump.sql.gz', 'chronicle', {'system_identifier': '123'})
             settings = dict(COMPOSE_FILE='overlays/backups.yml', ENABLE_ENCRYPTION='false', RATE_LIMIT_RETRY_SLEEP='0')
             for mode, writable, expected in ((0o700, True, 0), (0o755, True, 1), (0o700, False, 1)):
                 backups.chmod(mode)
                 child.chmod(0o700 if writable else 0o500)
                 with self.subTest(mode=mode, writable=writable), ExitStack() as stack:
-                    stack.enter_context(patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': folder}, clear=True))
+                    stack.enter_context(patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': str(backups)}, clear=True))
                     stack.enter_context(patch('chronicle_ops.verify.read_env', return_value=settings))
                     for name in ('verify_public_surface', 'verify_mobile_bootstrap', 'verify_mobile_rate_limit'):
                         stack.enter_context(patch('chronicle_ops.verify.' + name))
@@ -158,6 +193,9 @@ class VerifyCredentialsTests(unittest.TestCase):
                     stack.enter_context(patch('chronicle_ops.verify.os.access', side_effect=lambda directory, _: writable or directory != child))
                     output = stack.enter_context(patch('sys.stdout', io.StringIO()))
                     self.assertEqual(expected, verify([]), output.getvalue())
+                    if mode != 0o700:
+                        [repair] = [line for line in output.getvalue().splitlines() if line.startswith('       chmod ')]
+                        self.assertEqual(['chmod', '700', str(backups)], shlex.split(repair))
 
     def test_verify_rejects_changed_lock_identity_before_probing(self):
         import os
@@ -314,13 +352,13 @@ class VerifyCredentialsTests(unittest.TestCase):
                  patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(verify([]), expected, output.getvalue())
                 self.assertGreater(state.uploads, capacity)
-                self.assertIn("Encryption at rest", output.getvalue())
+                self.assertIn("Encryption of the stored study data", output.getvalue())
                 self.assertEqual(os.environ["COMPOSE_FILE"], settings["COMPOSE_FILE"])
                 self.assertNotIn(password, output.getvalue())
                 # Upgrade acceptance runs verify after the rollback dump: a minted invitation would outlive it.
                 self.assertEqual([], [args for args, kwargs in calls if reviewer in (kwargs.get("input") or "")])
                 if not denied:
-                    self.assertIn("backend issued an authenticated dashboard session", output.getvalue())
+                    self.assertIn("Signing in with the dashboard password works", output.getvalue())
                 if denied and bind == "127.0.0.1":
                     # This host's own request was refused at the source allowlist: nothing was answered.
                     self.assertNotIn("answered without an app session", output.getvalue())
@@ -330,7 +368,7 @@ class VerifyCredentialsTests(unittest.TestCase):
                 self.assertEqual(len(authenticated), 0 if denied and bind != "127.0.0.1" else 1)
                 self.assertNotIn("tests/deployment/", output.getvalue())
                 if mode == "behind-proxy":
-                    self.assertIn("Public HTTPS passed from this host", output.getvalue())
+                    self.assertIn("These checks ran from this computer", output.getvalue())
                     self.assertTrue(any(args[-1] == "https://example.test/health" for args, _ in calls))
 
     def test_real_verify_runs_every_probe_while_update_ingress_is_closed(self):
@@ -356,8 +394,8 @@ class VerifyMessagesTests(unittest.TestCase):
             with self.subTest(code=code, refused=refused):
                 self.assertIs(expected, probe_status(code, refused))
         reports = []
-        report_refusal(lambda ok, text: reports.append((ok, text)), "dashboard API", "403", None, ("401",),
-                       "requires an app session", "answered without an app session")
+        report_refusal(lambda ok, text, **_: reports.append((ok, text)), "dashboard API", "403", None, ("401",),
+                       "requires an app session", "answered without an app session", say="verify.internal.session")
         self.assertEqual([(False, "dashboard API was refused by the source allowlist before the app session check (403)")], reports)
 
     def test_operator_verification_never_replays_a_mutating_mobile_canary(self):
@@ -366,7 +404,7 @@ class VerifyMessagesTests(unittest.TestCase):
         for recipe in ('', '/private/fixture-recipe'):
             with self.subTest(recipe=recipe), patch('chronicle_ops.verify.curl', return_value=(0, '403')), \
                  patch('chronicle_ops.verify.send_canary') as replay, patch('sys.stdout', io.StringIO()) as output:
-                verify_mobile_bootstrap({CANARY_FILE_SETTING: recipe}, 'https://fixture.invalid', lambda *_args: None)
+                verify_mobile_bootstrap({CANARY_FILE_SETTING: recipe}, 'https://fixture.invalid', lambda *_args, **_: None)
                 replay.assert_not_called()
                 self.assertIn('release smoke', output.getvalue())
 
@@ -451,7 +489,7 @@ class VerifyMessagesTests(unittest.TestCase):
                     self.assertNotIn('DNS', output.getvalue())
 
     def check_storage(self, queries, keyring=True, keyring_size=1, backup_status=0, privileges=(0, 'Privileges verified'),
-                      backup_storage_status=0, database_storage_status=0):
+                      backup_storage_status=0, database_storage_status=0, private_route_status='404'):
         import os
         from types import SimpleNamespace
         from chronicle_ops.verify import verify
@@ -471,6 +509,8 @@ class VerifyMessagesTests(unittest.TestCase):
                 return 0, '200|https://example.test/chronicle/reviewer|128'
             elif url.endswith(('/chronicle', '/chronicle/', '/chronicle/survey', '/DataCollection')):
                 code = '200'
+            elif url.endswith('/.git/config'):
+                code = private_route_status
             else:
                 code = '404'
             return 0, code + (' 128' if '%{http_code} %{size_download}' in args else '')
@@ -482,14 +522,29 @@ class VerifyMessagesTests(unittest.TestCase):
             path = Path(folder.name) / 'keyring' / 'chronicle-keyring.per'
             path.parent.mkdir()
             path.write_bytes(bytes(keyring_size))
-        with patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': folder.name}, clear=True), \
+        database = Path(folder.name) / 'database'
+        database.mkdir()
+        def storage(device, **_kwargs):
+            if device[0] in ('findmnt', 'df'):
+                status = database_storage_status if Path(device[-1]) == database.resolve() else backup_storage_status
+                return SimpleNamespace(returncode=status, stdout='/dev/fixture')
+            if device[0] == 'diskutil':
+                return SimpleNamespace(returncode=0, stdout='<?xml version="1.0"?><plist version="1.0">'
+                                       '<dict><key>Encrypted</key><true/></dict></plist>')
+            self.assertEqual('lsblk', device[0])
+            return SimpleNamespace(returncode=0, stdout='{"blockdevices": [{"type": "crypt"}]}')
+        from chronicle_ops.database_identity import store_identity
+        store_identity(folder.name, '123')
+        settings.update(CHRONICLE_STATE_DIR=folder.name, COMPOSE_PROJECT_NAME='fixture')
+        with patch.dict(os.environ, {'CHRONICLE_OPS_BACKUPS': folder.name, 'CHRONICLE_OPS_STATE': folder.name,
+                                      'CHRONICLE_OPS_PROJECT': 'fixture'}, clear=True), \
              patch('chronicle_ops.verify.read_env', return_value=settings), patch('chronicle_ops.verify.curl', curl), \
              patch('chronicle_ops.verify.compose', side_effect=replies), \
              patch('chronicle_ops.verify.verify_database_privileges', return_value=privileges), \
-             patch('chronicle_ops.verify.verify_backup', return_value=backup_status), \
+             patch('chronicle_ops.verify.verified_backup', side_effect=OSError('backup missing') if backup_status else None), \
              patch('chronicle_ops.verify.verify_mobile_bootstrap'), \
-             patch('chronicle_ops.verify.verify_backup_storage', return_value=backup_storage_status), \
-             patch('chronicle_ops.verify.verify_database_storage', return_value=database_storage_status), \
+             patch('chronicle_ops.verify.run', side_effect=storage), \
+             patch('chronicle_ops.verify.database_volume_path', return_value=database), \
              patch('chronicle_ops.verify.verify_core_network'), \
              patch('sys.stdout', new_callable=io.StringIO) as output:
             status = verify([])
@@ -505,7 +560,7 @@ class VerifyMessagesTests(unittest.TestCase):
                 self.assertIn('Could not verify table encryption. Check the PostgreSQL query failure.', output)
                 self.assertNotIn('table(s) still on plain heap', output)
                 self.assertNotIn('tables are encrypted', output)
-        for enc, plain, expected, message in (('7', '0', 0, 'all 7 tables are encrypted'),
+        for enc, plain, expected, message in (('7', '0', 0, 'Every table of the study\'s data is stored encrypted (7 tables)'),
                                               ('7', '3', 1, '3 table(s) still on plain heap'),
                                               ('0', '0', 1, 'No encrypted public tables were found')):
             with self.subTest(enc=enc, plain=plain):
@@ -528,8 +583,19 @@ class VerifyMessagesTests(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 status, output = self.check_storage([(0, '7'), (0, '0')], **overrides)
                 self.assertEqual(status, 1)
-                self.assertIn('Resolve the failed checks listed above.', output)
-                self.assertNotIn('not exposed as configured', output)
+                self.assertIn('Some checks did not pass', output)
+                self.assertNotIn('A protected address returned a success response', output)
+                self.assertTrue(failed_checks(output), output)
+
+    def test_a_protected_route_failure_only_reports_exposure_on_success(self):
+        for answer, title in (('200', 'A protected address returned a success response'),
+                              ('401', 'Some checks did not pass'), ('500', 'Some checks did not pass')):
+            with self.subTest(answer=answer):
+                status, output = self.check_storage([(0, '7'), (0, '0')], private_route_status=answer)
+                self.assertEqual(1, status)
+                self.assertIn(title, output)
+                self.assertEqual([f'{answer} /.git/config (expected 404) private deployment file blocked'],
+                                 failed_checks(output))
 
 
 class RedirectTests(unittest.TestCase):
@@ -684,6 +750,7 @@ class OperatorProbeTests(unittest.TestCase):
     """Doctor and verify probes against fake Compose/curl answers, one real failure each."""
 
     def test_dashboard_password_comes_from_one_stdin_line_or_the_terminal(self):
+        from chronicle_ops.ui import OperatorError
         from chronicle_ops.verify import verification_password
         environment = patch.dict(os.environ)
         environment.start()
@@ -695,14 +762,14 @@ class OperatorProbeTests(unittest.TestCase):
                  patch('chronicle_ops.verify.getpass.getpass', return_value='typed at the prompt') as prompt:
                 try:
                     return verification_password(['--dashboard-password']), prompt.called, 'DASHBOARD_PASSWORD' in os.environ
-                except ValueError as error:
-                    return str(error), prompt.called, 'DASHBOARD_PASSWORD' in os.environ
+                except OperatorError as error:
+                    return error.message_id, prompt.called, 'DASHBOARD_PASSWORD' in os.environ
         os.environ.pop('DASHBOARD_PASSWORD', None)
         self.assertEqual(('fixture-🔐', False, False), ask('fixture-🔐\nsecond line\n'))
         self.assertEqual(('typed at the prompt', True, False), ask('', tty=True))
-        self.assertEqual(('--dashboard-password expected one password line on stdin', False, False), ask(''))
-        self.assertEqual(('dashboard password must not be empty', False, False), ask('\n'))
-        self.assertEqual(('use either --dashboard-password or DASHBOARD_PASSWORD, not both', False, False),
+        self.assertEqual(('verify.password.missing', False, False), ask(''))
+        self.assertEqual(('verify.password.empty', False, False), ask('\n'))
+        self.assertEqual(('verify.password.both', False, False),
                          ask('piped\n', {'DASHBOARD_PASSWORD': 'from environment'}))
         with patch.dict(os.environ, DASHBOARD_PASSWORD='from environment'):
             self.assertEqual('from environment', verification_password([]))
@@ -716,7 +783,7 @@ class OperatorProbeTests(unittest.TestCase):
             reports, replies = [], iter(answers)
             with self.subTest(answers=answers), patch('chronicle_ops.verify.curl', side_effect=lambda *_a, **_k: (0, next(replies))), \
                  patch('chronicle_ops.verify.time.sleep') as wait:
-                surface_probe('https://estudio.example.cl', 7, lambda ok, message: reports.append((ok, message)))(
+                surface_probe('https://estudio.example.cl', 7, lambda ok, message, **_: reports.append((ok, message)))(
                     '/chronicle/v3/auth/session', ('404',))
                 self.assertEqual([expected], reports)
                 self.assertEqual([7] * (len(answers) - (answers[-1] != '429')), [call.args[0] for call in wait.call_args_list])
@@ -732,11 +799,27 @@ class OperatorProbeTests(unittest.TestCase):
              patch('chronicle_ops.verify.compose', return_value=SimpleNamespace(returncode=0)), \
              patch('chronicle_ops.verify.time.monotonic', side_effect=lambda: next(clock)), \
              patch('chronicle_ops.verify.time.sleep') as wait, patch('sys.stdout', io.StringIO()):
-            verify_internal_surface({'INTERNAL_BIND': '127.0.0.1'}, 'correct password', lambda ok, message: reports.append((ok, message)),
+            verify_internal_surface({'INTERNAL_BIND': '127.0.0.1'}, 'correct password', lambda ok, message, **_: reports.append((ok, message)),
                                     lambda *_args, **_kwargs: None)
         self.assertEqual((True, 'backend issued an authenticated dashboard session and accepted its cookie'), reports[-1])
         self.assertIn((True, 'wrong dashboard password is rejected (401)'), reports)
         wait.assert_called_once_with(15)
+
+    def test_wrong_password_needs_an_authenticated_session_to_confirm_exposure(self):
+        from chronicle_ops.verify import reporter, verify_internal_surface
+
+        for authenticated in (False, True):
+            with self.subTest(authenticated=authenticated), \
+                 patch('chronicle_ops.verify.curl', return_value=(0, '')), \
+                 patch('chronicle_ops.verify.anonymous_request', return_value=('401', None)), \
+                 patch('chronicle_ops.verify.dashboard_session', return_value=(authenticated, '200')), \
+                 patch('chronicle_ops.verify.compose', return_value=SimpleNamespace(returncode=0)), \
+                 patch('sys.stdout', new_callable=io.StringIO) as output:
+                report, failed, exposed = reporter()
+                verify_internal_surface({}, '', report, lambda *_args: None)
+                self.assertTrue(failed())
+                self.assertEqual(authenticated, exposed())
+                self.assertEqual(['wrong dashboard password was not rejected (200)'], failed_checks(output.getvalue()))
 
     def test_settings_server_error_is_reported_as_such(self):
         from chronicle_ops.verify import verify_mobile_bootstrap
@@ -788,13 +871,13 @@ class OperatorProbeTests(unittest.TestCase):
             with self.subTest(external=external, location=location), patch('chronicle_ops.verify.run', side_effect=run), \
                  patch('sys.stdout', io.StringIO()):
                 verify_proxy_surface({'PUBLIC_HTTP_ENABLED': 'true'}, DeploymentMode.BEHIND_PROXY, external,
-                                     lambda *_args, **_kwargs: None, lambda ok, message: reports.append((ok, message)))
+                                     lambda *_args, **_kwargs: None, lambda ok, message, **_: reports.append((ok, message)))
                 self.assertEqual([expected], reports)
                 self.assertEqual([http], asked)
         reports = []
         with patch('chronicle_ops.verify.run', side_effect=AssertionError('probed plain HTTP')):
             verify_proxy_surface({'PUBLIC_HTTP_ENABLED': 'false'}, DeploymentMode.BEHIND_PROXY, 'https://estudio.example.cl',
-                                 lambda *_args, **_kwargs: None, lambda ok, message: reports.append((ok, message)))
+                                 lambda *_args, **_kwargs: None, lambda ok, message, **_: reports.append((ok, message)))
         self.assertEqual([], reports)
 
     def test_doctor_reads_the_active_tde_key_creation_date(self):
@@ -867,7 +950,7 @@ class OperatorProbeTests(unittest.TestCase):
             with patch('chronicle_ops.verify.sys.platform', 'linux'), \
                  patch('chronicle_ops.verify.run', side_effect=linux), patch('sys.stdout', io.StringIO()) as output:
                 self.assertEqual(0, verify_backup_storage(existing / 'backups/not-created-yet'))
-            self.assertIn('backup backing device is encrypted', output.getvalue())
+            self.assertIn('The backup folder is on encrypted storage', output.getvalue())
             for answer, expected in (({'FileVault': True}, 0), ({'Encrypted': True}, 0), ({'FileVault': False}, 1)):
                 def macos(args, **_kwargs):
                     if args[0] == 'df':
@@ -899,7 +982,7 @@ class CoreNetworkTests(unittest.TestCase):
                    side_effect=lambda *args, **_: subprocess.CompletedProcess([], 0, ids[args[-1]] + '\n')), \
              patch('chronicle_ops.verify.run', return_value=subprocess.CompletedProcess([], 0, json.dumps(networks))) as inspect, \
              patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'):
-            verify_core_network({'CHRONICLE_CORE_PREFIX': prefix}, lambda ok, message: results.append((ok, message)))
+            verify_core_network({'CHRONICLE_CORE_PREFIX': prefix}, lambda ok, message, **_: results.append((ok, message)))
         self.assertEqual(['docker', 'network', 'inspect', 'fixture_core', 'fixture_ingress'], inspect.call_args.args[0])
         return results
 

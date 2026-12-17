@@ -17,8 +17,12 @@ CHRONICLE_HOST_UID=$(id -u)
 CHRONICLE_HOST_GID=$(id -g)
 export CHRONICLE_RECONCILE_ENABLED=false CHRONICLE_HOST_UID CHRONICLE_HOST_GID
 mkdir -p "$STACK" "$TOPOLOGY_FIXTURE/lb" "$TOPOLOGY_FIXTURE/client" "$RUN/pki"
-tar -C "$SOURCE" --exclude=.env --exclude='.env.*' --exclude='.chronicle-*' --exclude=reconcile.sh --exclude=tls --exclude=backups --exclude=operator-receipts --exclude=upgrade-receipts --exclude='*.lock' --exclude=__pycache__ -cf - . | tar -C "$STACK" -xpf -
+tar -C "$SOURCE" --exclude=.env --exclude='.env.*' --exclude='.chronicle-*' --exclude=tls --exclude=backups --exclude=operator-receipts --exclude=upgrade-receipts --exclude='*.lock' --exclude=__pycache__ -cf - . | tar -C "$STACK" -xpf -
 cp "$SOURCE/.env.example" "$STACK/.env.example"
+# The database guard authenticates the release's PostgreSQL image against this inventory.
+if [[ -f "$SOURCE/../release-manifest.json" ]]; then
+  cp "$SOURCE/../release-manifest.json" "$RUN/release-manifest.json"
+fi
 # Compose bind-mounts the database role script from the bundle's sibling docker/ directory.
 mkdir -p "$RUN/docker"
 cp -p "$SOURCE/../docker/init-db-roles.sql" "$RUN/docker/init-db-roles.sql"
@@ -54,6 +58,9 @@ cleanup() {
   # shellcheck source=tests/security/lib/selfhost-python.sh
   source "$ROOT/tests/security/lib/selfhost-python.sh"
   remove_compose_project "$TOPOLOGY_PROJECT" -f "$CLIENT_COMPOSE" >/dev/null 2>&1 || true
+  if [[ -e "$STACK/.chronicle-database/keyring-reservation" ]]; then
+    selfhost_python "$ROOT/tests/smoke/selfhost_smoke.py" remove-keyring "$STACK" "$PROJECT" || status=1
+  fi
   (cd "$STACK" && remove_compose_project "$PROJECT" >/dev/null 2>&1) || true
   # Created by this script before the stack; gone already when Compose removed the project.
   docker network rm "${PROJECT}_database-probe" >/dev/null 2>&1 || true
@@ -127,6 +134,7 @@ for key, env in pins.items():
     if '@sha256:' not in values[key]: raise SystemExit('digest-pinned '+key+' is required')
 values.update(COMPOSE_PROJECT_NAME=os.environ['TOPOLOGY_PROJECT_NAME'], CHRONICLE_STATE_DIR='.',
     COMPOSE_FILE='docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml',
+    CHRONICLE_BACKUP_ENGINE='restic',
     DOMAIN=os.environ['TOPOLOGY_PUBLIC_HOST'], CHRONICLE_PUBLIC_BASE_URL='https://'+os.environ['TOPOLOGY_PUBLIC_HOST']+':'+os.environ['TOPOLOGY_PUBLIC_PORT'],
     CHRONICLE_SUBNET=os.environ.get('TOPOLOGY_SUBNET','172.28.0.0/16'), HTTP_BIND=os.environ['POOL_BIND'], HTTP_PORT=os.environ['TOPOLOGY_POOL_PORT'],
     INTERNAL_BIND=os.environ['MANAGEMENT_BIND'], INTERNAL_PORT=os.environ['TOPOLOGY_INTERNAL_PORT'], INTERNAL_CERT_SANS='DNS:'+os.environ['TOPOLOGY_MANAGEMENT_HOST'],
@@ -191,7 +199,27 @@ probe_subnet=$(python3 network-subnet.py select 10.251.11.0/24 "$PROJECT")
 docker network create --internal --subnet "$probe_subnet" \
   --label "com.docker.compose.project=$PROJECT" --label com.docker.compose.network=database-probe \
   "${PROJECT}_database-probe" >/dev/null
-docker compose up -d --wait --wait-timeout "${START_WAIT_TIMEOUT_SECONDS:-3600}"
+PYTHONPATH="$STACK:$ROOT/tests/smoke" python3 - "$PROJECT" <<'PY'
+import os
+import sys
+from pathlib import Path
+from chronicle_ops import database_identity as db
+from chronicle_ops.database_identity import setup
+from selfhost_release_setup import register_fixture_backups
+
+setup(Path.cwd())
+if hasattr(db, 'setup_keyring'):
+    project = sys.argv[1]
+    db.setup_keyring(Path.cwd(), project)
+    owners = os.environ.get('SELFHOST_SMOKE_OWNED_PROJECTS')
+    if owners:
+        # The worker can discard its temporary stack before the parent drains a cancelled run.
+        reservation = db.read_identity(Path.cwd() / db.KEYRING_RESERVATION)
+        db.write_text(Path(owners).with_name(project + '.keyring-reservation'), reservation + '\n')
+register_fixture_backups(Path.cwd(), dict(os.environ, COMPOSE_PROJECT_NAME=sys.argv[1]))
+PY
+./chronicle up --no-reconcile
+test -s .chronicle-consent/head.json
 install -m 644 tls/internal-ca.crt "$TOPOLOGY_FIXTURE/lb/pool-ca.crt"
 clients up -d lb
 sleep 3
@@ -385,7 +413,9 @@ container = subprocess.run([*command, 'ps', '-q', 'postgres'], check=True, text=
 assert int(postgres_sql(container, "SELECT count(*) FROM participant_form_access_codes WHERE form_kind = 'ENROLLMENT' AND revoked_at IS NULL")) > 0
 postgres_sql(container, "CREATE TABLE public.selfhost_restore_probe (value TEXT); INSERT INTO public.selfhost_restore_probe VALUES ('before-backup')")
 backup = stack / 'backups/rollback-transaction-fixture.sql.gz'
-digest = rollback_dump([*command, 'exec', '-T', 'postgres', '/bin/bash', '-ceu', ROLLBACK_DUMP], backup)
+target = postgres_sql(container, 'SELECT system_identifier FROM pg_control_system()')
+dump_command = ['docker', 'exec', container, '/bin/bash', '-ceu', ROLLBACK_DUMP, 'chronicle-dump', target]
+digest = rollback_dump(dump_command, backup)
 postgres_sql(container, "UPDATE public.selfhost_restore_probe SET value = 'after-backup'; UPDATE public.participant_form_access_codes SET revoked_at = now() WHERE form_kind = 'ENROLLMENT' AND revoked_at IS NULL")
 result = subprocess.run(['./chronicle', 'restore', '--yes', '--no-start', '--trusted-sha256=' + digest,
                          '/backups/' + backup.name], text=True, capture_output=True)
@@ -401,7 +431,7 @@ assert privileges_status == 0, privileges_message
 print('PASS older-backup restore captures continuity for startup and keeps database ACLs')
 subprocess.run([*command, 'stop', 'backend', 'web', 'db-init', 'db-backup'], check=True)
 fresh = backup.with_name('restore-acl-fixture.sql.gz')
-fresh_digest = rollback_dump([*command, 'exec', '-T', 'postgres', '/bin/bash', '-ceu', ROLLBACK_DUMP], fresh)
+fresh_digest = rollback_dump(dump_command, fresh)
 result = subprocess.run(['./chronicle', 'restore', '--yes', '--no-start', '--trusted-sha256=' + fresh_digest,
                          '/backups/' + fresh.name], text=True, capture_output=True)
 assert result.returncode == 0, result.stdout + result.stderr

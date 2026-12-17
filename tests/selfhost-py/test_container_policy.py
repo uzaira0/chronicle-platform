@@ -119,7 +119,8 @@ class AlertWebhookPromptTests(unittest.TestCase):
         result = subprocess.run(['bash', str(fixture.host / 'chronicle'), 'setup'], input=answers,
                                 env=fixture.environment, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn('alert webhook must be HTTPS', result.stdout + result.stderr)
+        self.assertIn('The alert address was not saved.', result.stderr)
+        self.assertIn('starts with the letters https', result.stderr)
         self.assertEqual('https://alerts.example.org/hook',
                          value(read_env(fixture.host / '.env'), 'CHRONICLE_ALERT_WEBHOOK_URL'))
 

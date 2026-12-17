@@ -13,10 +13,14 @@ all read them from here.
 """
 import os
 import subprocess
+import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from .common import PREPARATION_TIMEOUT_SECONDS, SHOWN, compose, failure_cause, warn
 from .egress import BLACKHOLE_RESOLVER
+from .ui import show
+from .startup import StartupBudget
 
 # Networks Compose creates with `internal: true`: Docker gives them no gateway route, so nothing
 # that joins only these can open a connection off the host, whoever routes its subnet upstream.
@@ -239,30 +243,36 @@ def report(failed, cause=None, problem=None, unread=None):
     is UNKNOWN. A service that was not created has no container and so no logs: it is named with
     the others like it, and Compose's error is called the thing to correct only when it gave one."""
     if cause:
-        warn(f"docker compose reported an error while starting monitoring: {cause}")
+        warn("services.monitoring.compose-error", detail=f"docker compose reported an error while starting monitoring: {cause}")
     if problem:
-        warn(problem)
+        warn("services.monitoring.problem", detail=problem)
     if unread:
-        warn(f"the state of the monitoring services could not be read ({unread}): "
-             f"{', '.join(service for service, _ in failed)}; Chronicle itself is running. "
-             "./chronicle doctor reports their state")
+        warn("services.monitoring.unread", services=", ".join(service for service, _ in failed),
+             detail=f"the state of the monitoring services could not be read ({unread})")
         return
     missing = [service for service, state in failed if state == NOT_CREATED]
     for service, state in failed:
         if state != NOT_CREATED:
-            warn(f"monitoring service {service} is {state}; Chronicle itself is running. "
-                 f"Inspect it with ./chronicle logs {service}")
+            warn("services.monitoring.failed", service=service, state=state,
+                 detail=f"monitoring service {service} is {state}")
     if missing and cause:
-        warn(f"monitoring services not created: {', '.join(missing)}; Chronicle itself is running. They have no "
-             "logs to read: correct Docker Compose's error, then run ./chronicle up, which reports it again if "
-             "they still cannot be created")
+        warn("services.monitoring.not-created", services=", ".join(missing),
+             detail="monitoring services not created: " + ", ".join(missing))
     elif missing:
-        warn(f"monitoring services without a container: {', '.join(missing)}; Chronicle itself is running. They "
-             "have no logs to read: run ./chronicle up, which reports Docker Compose's error if they still "
-             "cannot be created")
+        warn("services.monitoring.no-container", services=", ".join(missing),
+             detail="monitoring services without a container: " + ", ".join(missing))
     if failed:
-        warn("monitoring is degraded: dashboards, metrics, logs or alerts may be missing until it is healthy; "
-             "./chronicle doctor reports its state")
+        warn("services.monitoring.degraded")
+
+
+def prepare_monitoring_certificates():
+    """Prepare optional certificates before the launcher reads the certificate digest."""
+    try:
+        compose("run", "--rm", "--no-deps", "monitoring-cert-init", timeout=int(MONITORING_WAIT_TIMEOUT_SECONDS),
+                stdout=sys.stderr, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        warn(f"monitoring-cert-init failed ({error}). Chronicle will continue starting. "
+             "./chronicle doctor reports monitoring health")
 
 
 def start_monitoring(dc, services, options=(), timeout=MONITORING_WAIT_TIMEOUT_SECONDS):
@@ -303,54 +313,88 @@ def report_unawaited(dc, services):
     except ValueError as error:
         rows, unread = None, str(error)
     if rows is None:
-        warn(f"could not inspect {', '.join(services)} ({unread}); ./chronicle doctor reports its state")
+        warn("services.unawaited.unread", services=", ".join(services), detail=f"could not inspect {', '.join(services)} ({unread})")
         return []
     # A service still in its start period is "starting" (db-backup taking its first dump).
     states = failures(rows, services)
     for service, state in states:
         if service == "db-backup" and state == "starting":
-            print("db-backup is taking its first backup since this start; ./chronicle doctor reports when it "
-                  "has finished, and the safety dump taken before the update is kept meanwhile.")
+            show("services.unawaited.first-backup")
         elif state == "starting":
-            print(f"{service} is still starting; ./chronicle doctor reports its state.")
+            show("services.unawaited.starting", service=service)
         elif state == NOT_CREATED:
-            warn(f"{service} is {state}; Chronicle itself is running. It has no logs to read: run ./chronicle up "
-                 "and correct the error Docker Compose prints")
+            warn("services.unawaited.not-created", service=service, detail=f"{service} is {state}")
         else:
-            warn(f"{service} is {state}; Chronicle itself is running. Inspect it with ./chronicle logs {service}, "
-                 "correct the first error, then run ./chronicle up")
+            warn("services.unawaited.failed", service=service, state=state, detail=f"{service} is {state}")
     return states
 
 
-def start_unawaited(dc, services, options=()):
+def start_unawaited(dc, services, options=(), *, budget=None):
     """Start services an update does not wait on, after the waited ones are healthy. Never raises:
     a service that could not start is reported by report_unawaited and doctor."""
     if not services:
         return
     try:
         # --no-deps: their dependencies were just started and waited on; don't recreate them again.
-        cause = unwatched_up(dc, "up", "-d", "--no-deps", *options, *services, timeout=PREPARATION_TIMEOUT_SECONDS)
+        stage = budget.stage(", ".join(services)) if budget else nullcontext(PREPARATION_TIMEOUT_SECONDS)
+        with stage as seconds:
+            cause = unwatched_up(dc, "up", "-d", "--no-deps", *options, *services,
+                                 timeout=min(seconds, PREPARATION_TIMEOUT_SECONDS))
     except subprocess.TimeoutExpired as error:
-        warn(f"{', '.join(services)} may not have started: docker compose up did not finish within "
-             f"{error.timeout:g} seconds and was stopped; Chronicle itself is running. "
-             "./chronicle doctor reports its state")
+        warn("services.unawaited.timeout", services=", ".join(services), seconds=f"{error.timeout:g}",
+             detail=f"docker compose up did not finish within {error.timeout:g} seconds")
         return
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         cause = str(error)
     if cause:
-        warn(f"could not start {', '.join(services)} ({cause}); Chronicle itself is running. "
-             "./chronicle doctor reports its state")
+        warn("services.unawaited.failed-start", services=", ".join(services), detail=cause)
 
 
-def start_split(dc, core, monitoring, timeout, options=(), unawaited=()):
+def start_split(dc, core, monitoring, timeout, options=(), unawaited=(), verify_started=None, *, budget=None):
     """Wait on core services (raising if one is not healthy), start the unawaited core services
     without a wait, then start monitoring separately.
     The only place operator Python passes --wait to Compose (ast-grep rule selfhost-compose-wait-owner)."""
-    if core:  # `up` with no service names would start every configured service.
-        arguments = ("up", "-d", "--wait", "--wait-timeout", timeout, *options, *core)
-        checked(dc(*arguments, check=True), arguments)
+    # --no-deps protects the pinned postgres container but drops Compose's health and completion gates.
+    budget = budget or StartupBudget(timeout)
+
+    def run_stage(job, arguments):
+        with budget.stage(job) as seconds:
+            checked(dc(*arguments, check=True, timeout=seconds), arguments)
+
+    def verify_database():
+        with budget.stage("PostgreSQL verification"):
+            verify_started()
+
+    def wait_for(services):
+        job = ", ".join(services)
+        seconds = str(budget.remaining(job, whole=True))
+        run_stage(job, ("up", "-d", "--wait", "--wait-timeout", seconds, *options, *services))
+
+    if verify_started:
+        remaining = list(core)
+        for job in ("secrets-init", "config-guard", "cert-init", "caddy-storage-init", "db-init", "migrate"):
+            if job not in remaining:
+                continue
+            remaining.remove(job)
+            if job in ("db-init", "migrate"):
+                verify_database()
+            arguments = ("up", *options, "--exit-code-from", job, job)
+            run_stage(job, arguments)
+        writers, backups = awaited_by_update(remaining)
+        verify_database()
+        if "migrate" in core and "overlays/restic-consent.yml" in os.environ.get("COMPOSE_FILE", "").split(":"):
+            run_stage("Consent history", ("run", "--rm", "--no-deps", "-T", "--entrypoint", "python3",
+                                          "db-backup", "/restic_set.py", "consent-ready"))
+            verify_database()
+        if writers:
+            wait_for(writers)
+            verify_database()
+        if backups:
+            wait_for(backups)
+    elif core:
+        wait_for(core)
     later = [option for option in options if option != "--remove-orphans"]
-    start_unawaited(dc, list(unawaited), later)
+    start_unawaited(dc, list(unawaited), later, budget=budget)
     return start_monitoring(dc, monitoring, later)
 
 

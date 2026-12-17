@@ -28,8 +28,8 @@ class LauncherTests(unittest.TestCase):
                 result = run(['bash', str(host / 'chronicle'), 'rotate-secret', *arguments],
                              capture=True, stderr=subprocess.PIPE, timeout=10)
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertIn('usage:', result.stderr.lower())
-                self.assertNotIn('run ./chronicle setup', result.stderr)
+                self.assertIn('chronicle help rotate-secret', result.stderr)
+                self.assertNotIn('This installation has no settings file', result.stderr)
 
     def setUp(self):
         disabled = patch.dict(os.environ, {ENABLED_ENV: "false"})
@@ -120,7 +120,7 @@ class LauncherSetupTests(setup_fixture.SelfhostSetupFixture):
         result = run(['bash', str(self.host / 'chronicle'), 'setup'], input='n\n',
                      env=self.environment, capture=True, stderr=subprocess.PIPE, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Keeping existing .env.', result.stdout)
+        self.assertIn('Setup kept the current settings.', result.stdout)
         self.assertEqual((self.host / '.env').read_bytes(), before)
 
     def test_setup_prints_the_installed_public_fingerprint_and_docs_match(self):
@@ -130,6 +130,6 @@ class LauncherSetupTests(setup_fixture.SelfhostSetupFixture):
             self.assertIn(fingerprint, (ROOT / document).read_text())
         result = self.run_setup()
         self.assertIn(fingerprint, result.stdout)
-        self.assertIn('Public key shipped in the bundle', result.stdout)
-        self.assertIn("email or message from your study's Chronicle contact", result.stdout)
-        self.assertIn('If it differs, stop. Do not install.', result.stdout)
+        self.assertIn('Compare the release fingerprint before you go on', result.stdout)
+        self.assertIn("your study's Chronicle contact sent you separately, by email or message", result.stdout)
+        self.assertIn('If the two fingerprints differ, do not answer the questions below.', result.stdout)

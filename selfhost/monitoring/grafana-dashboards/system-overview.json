@@ -176,7 +176,8 @@
     },
     {
       "id": 17,
-      "title": "Backup age",
+      "title": "Local backup verification age",
+      "description": "Time since the local backup passed verification. If no current verification is available, check the backup alerts and schedule. This check cannot confirm external copies or phone backup coverage.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -191,7 +192,9 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - chronicle_backup_latest_success_timestamp_seconds",
+          "expr": "(((time() - chronicle_backup_latest_success_timestamp_seconds) >= 0) <= chronicle_backup_max_age_seconds and chronicle_backup_latest_verified == 1 and chronicle_backups_expected == 1) or (chronicle_backups_expected - 2)",
+          "instant": true,
+          "range": false,
           "datasource": {
             "type": "prometheus",
             "uid": "chronicle-victoriametrics"
@@ -200,7 +203,16 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-2": { "text": "Schedule off", "color": "gray" },
+                "-1": { "text": "No current verification", "color": "red" }
+              }
+            }
+          ]
         },
         "overrides": []
       },

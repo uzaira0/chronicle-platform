@@ -1,0 +1,102 @@
+{
+  "android_usage_events": {
+    "index_bytes": 82296832,
+    "table_bytes": 272343040,
+    "toast_bytes": 8192
+  },
+  "client_record_ids": {
+    "index_bytes": 184016896,
+    "table_bytes": 107307008,
+    "toast_bytes": 8192
+  },
+  "profile": {
+    "days": 30,
+    "devices": 200,
+    "events_per_day": 192,
+    "pattern": [
+      [
+        22,
+        45,
+        9
+      ],
+      [
+        28,
+        54,
+        12
+      ],
+      [
+        17,
+        null,
+        7
+      ],
+      [
+        35,
+        62,
+        15
+      ],
+      [
+        21,
+        39,
+        8
+      ],
+      [
+        23,
+        67,
+        18
+      ],
+      [
+        28,
+        null,
+        12
+      ],
+      [
+        26,
+        55,
+        24
+      ],
+      [
+        19,
+        27,
+        6
+      ],
+      [
+        28,
+        54,
+        12
+      ],
+      [
+        24,
+        66,
+        15
+      ],
+      [
+        38,
+        null,
+        42
+      ],
+      [
+        21,
+        39,
+        8
+      ],
+      [
+        34,
+        85,
+        29
+      ],
+      [
+        23,
+        51,
+        9
+      ],
+      [
+        19,
+        27,
+        6
+      ]
+    ]
+  },
+  "rows": 1152000,
+  "scope": "Fresh usage relations only, one original UUID string per event, incompressible labels, no WAL or backups",
+  "total_bytes": 645963776
+}

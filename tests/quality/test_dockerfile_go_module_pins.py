@@ -127,8 +127,14 @@ class DockerfileGoModulePinTest(unittest.TestCase):
 
     def test_selfhost_dockerfiles_pin_their_go_modules(self):
         contexts = build_contexts()
+        # storage-backup19.sh builds its private image with selfhost/ as context.
+        contexts[(SELFHOST / "Dockerfile.backup19").resolve()] = SELFHOST.resolve()
         offenders = []
         for dockerfile in sorted(SELFHOST.glob("Dockerfile*")):
+            # The private PG19 context builder includes no Go module files.
+            if dockerfile.name == "Dockerfile.postgres19":
+                offenders += [f"{dockerfile.name}: {finding}" for finding in findings(dockerfile.read_text(), set())]
+                continue
             context = contexts.get(dockerfile.resolve())
             if context is None:
                 offenders.append(f"{dockerfile.name}: not in chronicle_ops.images.SOURCE_IMAGES, build context unknown")

@@ -81,6 +81,13 @@ Fast jobs:
   web-a11y              chronicle-web axe WCAG 2 A/AA scans in Chromium (Playwright)
   web-e2e               Every browser spec against the isolated Testcontainers backend
   api-probes            Cross-study/admin/export authorization probes and GET Schemathesis against that backend
+  fresh-pg19            Private encrypted receipt and research download checks (see tests/deployment/storage-preprocessing.md)
+  storage-package       PG19 package and schema dump (requires server installDist)
+  storage-partitions    Partition maintenance on the local schema-bench-pg19 image
+  storage-backup        Build and exercise private PG19 and backup images
+  storage-keys          Disposable recovery and key transitions (run storage-backup first)
+  storage-repository    Repository and interrupted dump checks (set LINUX_RESTIC to the fixture binary)
+  storage-rollback      Isolated same-major PG19 rollback (set PG19_IMAGE to a local release image)
   jvm-smoke             Gradle project list, OpenAPI validation, shared/API/server tests, JaCoCo, Checkstyle, SpotBugs, PIT
   repo-automation       Compose config + repo guardrail scripts
   linkml-ssot           LinkML schema freshness and domain contract drift checks
@@ -1021,7 +1028,7 @@ job_engineering() {
     --include '*.kt' --include '*.java' --include '*.py' --include '*.ts' --include '*.tsx' \
     --include '*.sh' --include '*.sql' --include '*.yml' \
     --exclude '**/build/**' --exclude '**/node_modules/**' --exclude '**/.gradle/**' \
-    --exclude '**/.git/**' --exclude 'chronicle-ios/**' --exclude '.claude/**' --exclude 'docker/**' --exclude 'k8s/**' \
+    --exclude '**/.git/**' --exclude '.local/**' --exclude 'chronicle-ios/**' --exclude '.claude/**' --exclude 'docker/**' --exclude 'k8s/**' \
     --exclude '**/lint/**' --exclude 'tests/security/fixtures/**' \
     --exclude 'tests/security/semgrep-tests/**' --exclude 'chronicle-web/vendor/**' "$ROOT_DIR"
 }
@@ -1111,10 +1118,10 @@ job_architecture() {
   selfhost_python "$ROOT_DIR/tests/security/selfhost-monitoring.py"
   require_cmd uvx "install uv"
   # --check-untyped-defs: without it mypy skipped every unannotated body and reported 0 errors (AF-P12).
-  # slh_signature.py imports slhdsa from the vendored wheel; mypy reads that same file (uvx does not
-  # check --hash lines, and slh_signature.py checks this wheel against vendor/requirements.txt).
+  # Typecheck with the same wheels the operator package verifies against vendor/requirements.txt.
   uvx --with types-PyYAML==6.0.12.20250915 \
     --with "$ROOT_DIR/selfhost/chronicle_ops/vendor/slh_dsa-0.2.5-py3-none-any.whl" \
+    --with "$ROOT_DIR/selfhost/chronicle_ops/vendor/rich-15.0.0-py3-none-any.whl" \
     --from mypy==1.18.2 mypy --check-untyped-defs "$ROOT_DIR/selfhost/chronicle_ops"
 }
 
@@ -2693,6 +2700,24 @@ dispatch_job() {
     api-probes) job_api_probes ;;
     selfhost-browser) job_selfhost_browser ;;
     k6-benchmarks) job_k6_benchmarks ;;
+    fresh-pg19) require_jdk21 && gradle --no-parallel --init-script "$ROOT_DIR/scripts/fresh-pg19.init.gradle" :chronicle-server:freshDownloads ;;
+    storage-package)
+      local dist="$ROOT_DIR/chronicle-server/build/install/chronicle-server"
+      require_jdk21 && python3 -B "$ROOT_DIR/tests/security/storage-runtime-readiness.py" "$dist" &&
+        bash "$ROOT_DIR/tests/security/storage-postgres19.sh" "$dist" ;;
+    storage-partitions) bash "$ROOT_DIR/tests/security/selfhost-partitions.sh" ;;
+    storage-backup) bash "$ROOT_DIR/tests/security/storage-backup19.sh" ;;
+    storage-keys)
+      local image
+      image=$(docker image inspect --format '{{.Id}}' chronicle-private-postgres19:rehearsal) || return $?
+      bash "$ROOT_DIR/tests/security/storage-key-readiness.sh" --fresh "$image" &&
+        python3 -IB "$ROOT_DIR/tests/security/storage-key-transition.py" &&
+        python3 -IB "$ROOT_DIR/tests/security/storage-key-recovery.py" &&
+        bash "$ROOT_DIR/tests/security/storage-key-recovery.sh" ;;
+    storage-repository)
+      bash "$ROOT_DIR/tests/security/selfhost-restic-set.sh" "${LINUX_RESTIC:?provide the Linux restic executable}" &&
+        bash "$ROOT_DIR/tests/security/storage-dump-interrupted.sh" "$LINUX_RESTIC" ;;
+    storage-rollback) bash "$ROOT_DIR/tests/security/storage-postgres19-rollback.sh" "${PG19_IMAGE:?provide a local PG19 image}" ;;
     jvm-smoke) run_coverage_job jvm-smoke job_jvm_smoke ;;
     repo-automation) job_repo_automation ;;
     linkml-ssot) job_linkml_ssot ;;

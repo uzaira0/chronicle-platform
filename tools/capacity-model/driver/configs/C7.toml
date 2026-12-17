@@ -1,0 +1,17 @@
+# calibration: record tables only, uploads every 2 h instead of 15 min (eight times the records per upload): with
+# C6 it separates the per-record cost of the write path from the per-upload cost
+[study]
+android_devices = 10
+collection_days = 2.0
+[[sensors]]
+name = "accelerometer"
+on = false
+[upload]
+android_interval_min = 120.0
+ios_interval_min = 120.0
+[postgres]
+max_connections = 200
+[backup]
+engine = "pgdump_full"
+[run]
+clients = 1

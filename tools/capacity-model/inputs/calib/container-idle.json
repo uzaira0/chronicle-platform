@@ -1,0 +1,24 @@
+{
+ "taken": "2026-12-08T08:38:17-0600",
+ "samples": 5,
+ "backend": {
+  "container": "chronicle-selfhost-3-backend-1",
+  "bytes": 871471513.6,
+  "min": 870213222.4
+ },
+ "web": {
+  "container": "chronicle-selfhost-3-web-1",
+  "bytes": 29160898.56,
+  "min": 29150412.8
+ },
+ "backup": {
+  "container": "chronicle-selfhost-3-db-backup-1",
+  "bytes": 9637462.016,
+  "min": 9314500.608
+ },
+ "postgres": {
+  "container": "chronicle-selfhost-3-postgres-1",
+  "bytes": 124570828.8,
+  "min": 122578534.4
+ }
+}

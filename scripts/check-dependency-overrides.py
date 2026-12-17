@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REVIEW_FILE = "config/dependency-overrides.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os_packages  # scripts/os_packages.py: the OS-package helper calls in Dockerfiles
 
@@ -43,6 +44,19 @@ def inventory(root):
             artifact, version = coordinate.rsplit(":", 1)
             version = re.sub(r'\$\{(\w+)\}', lambda match: versions[match[1]], version)
             found[name + "::" + artifact] = version
+        for call in re.finditer(r"\buseVersion\b", source):
+            # Literal targets in eachDependency guards. Bind computed rules (Guava)
+            # to the script so changes to the version calculation also need review.
+            guard = source[:call.start()].rsplit("}", 1)[-1]
+            selector = dict(re.findall(r"""requested\.(group|name)\s*==\s*['"]([^'"]+)['"]""", guard))
+            pin = re.match(r"""\s*\(?\s*['"]([^'"$]+)['"]\s*(?=\)|}|;|$)""", source[call.end():], re.MULTILINE)
+            if pin and "group" in selector:
+                key = name + "::" + selector["group"] + ":" + selector.get("name", "*")
+                if key in found:
+                    raise ValueError("duplicate override: " + key)
+                found[key] = pin[1]
+            else:
+                found[name + "::useVersion"] = "sha256:" + hashlib.sha256(source.encode()).hexdigest()
     package = json.loads((root / "chronicle-web/package.json").read_text())
     found.update({"chronicle-web/package.json::" + name: pin for name, pin in package.get("overrides", {}).items()})
     web = root / "chronicle-web"
@@ -64,6 +78,11 @@ def inventory(root):
         found["selfhost/Dockerfile.caddy::" + module] = pin
     for patch in re.findall(r'^COPY\s+(selfhost/caddy/\S+\.patch)\s', caddy, re.MULTILINE):
         found["selfhost/Dockerfile.caddy::patch:" + patch] = "sha256:" + hashlib.sha256((root / patch).read_bytes()).hexdigest()
+    # Debian package metadata cannot identify the decoder compiled into the vendor binary.
+    fluentbit = root / "selfhost/Dockerfile.fluentbit"
+    if fluentbit.is_file():
+        found["selfhost/Dockerfile.fluentbit::bundled:zstd"] = re.search(
+            r"^FROM (fluent/fluent-bit:\S+)", fluentbit.read_text(), re.MULTILINE)[1]
     # The replace may be quoted and take its version from an ARG (selfhost/Dockerfile.grafana since 2026-11-07).
     grafana = os_packages.expand_stage_args((root / "selfhost/Dockerfile.grafana").read_text())
     for module, pin in re.findall(r'go\s+work\s+edit\s+-replace=["\']?([^\s"\'=]+)=[^\s"\'@]+@([^\s"\']+)', grafana):
@@ -101,8 +120,8 @@ def review_problems(pins, records, today):
 
 
 def problems(root, today=None):
-    records = json.loads((root / "config/dependency-overrides.json").read_text())
-    return review_problems(inventory(root), records, today or datetime.date.today())
+    records = json.loads((root / REVIEW_FILE).read_text())
+    return review_problems(inventory(root), records, today or datetime.datetime.now(datetime.timezone.utc).date())
 
 
 if __name__ == "__main__":

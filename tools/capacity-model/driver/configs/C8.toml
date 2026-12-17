@@ -1,0 +1,36 @@
+# calibration (rerun 8 Dec evening: the first C8 left light without mode = "on_change", so it ran as a third
+# 50 Hz motion stream; that result is in calib/invalid/C8-light-scheduled): seven sensor streams at 25 Hz in 30 s bursts (the light stream as a seventh at the default rate), the
+# event tables, one session: every calibration run before it carried at most two sensor streams per request, so the write path's cost
+# per stream a request carries was not determined (the validation runs carry three to seven)
+[study]
+android_devices = 8
+collection_days = 1.0
+screen_on_hours = 1.0
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+[[sensors]]
+name = "gyroscope"
+hz = 25.0
+[[sensors]]
+name = "magnetometer"
+hz = 25.0
+[[sensors]]
+name = "gravity"
+hz = 25.0
+[[sensors]]
+name = "linear_acceleration"
+hz = 25.0
+[[sensors]]
+name = "rotation_vector"
+hz = 25.0
+[[sensors]]
+name = "light"
+values = 1
+mode = "on_change"
+readings_per_day = 5979.0
+bursts_per_day = 288.0
+[backup]
+engine = "pgbackrest"
+[run]
+clients = 1

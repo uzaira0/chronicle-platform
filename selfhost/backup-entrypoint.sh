@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+trap 'exit 0' TERM INT
 
 # Docker restart policies do not re-evaluate Compose depends_on conditions. After a host
 # or Docker daemon restart the backup sidecar can therefore start while PostgreSQL and the

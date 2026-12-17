@@ -1,5 +1,31 @@
 # Upgrade and rollback
 
+## PostgreSQL 18 to 19
+
+**This candidate supports fresh installations only.** Keep the existing
+PostgreSQL 18 server running. Preserve its data, keyring, settings and
+backups. Do not point PostgreSQL 19 at its volumes or use a historical
+dump to initialize a new project.
+
+Use an isolated project and empty storage for the rehearsal. See the
+[setup guide](../README.md) and [encrypted recovery guide](BACKUP-RESTORE.md).
+The upgrade and rollback procedures below do not apply to moving an
+existing server onto this candidate.
+
+### Maintenance during the private rehearsal
+
+Keep the original backup until the restored data and every stored relation
+pass the encryption checks. In Chronicle’s encrypted partition test,
+`REPACK (CONCURRENTLY)` followed by rebuilding the TOAST index left that
+index in plaintext. Do not use that sequence to reclaim space. A check
+of the main table alone misses its out-of-line data and indexes.
+
+For migration authors, setting `executeInTransaction=false` alone did
+not prevent a concurrent index build from waiting on Flyway’s separate
+schema-history transaction. The test timed out and left an invalid index.
+Check index validity before retrying. Test any replacement on an isolated
+copy using the release’s actual migration runner and lock settings.
+
 ## Upgrade a post-reset installation
 
 From the active release's `selfhost/` directory:
@@ -129,12 +155,14 @@ For example, after assigning your chosen duration to `transfer_seconds`:
 CHRONICLE_TRANSFER_TIMEOUT_SECONDS="$transfer_seconds" ./chronicle update
 ```
 
-This setting controls transfers; `START_WAIT_TIMEOUT_SECONDS` and
-`UPGRADE_WAIT_TIMEOUT_SECONDS` control service startup waits.
+This setting controls transfers. The update uses `UPGRADE_WAIT_TIMEOUT_SECONDS` or,
+if unset, `START_WAIT_TIMEOUT_SECONDS` as one cumulative startup budget for
+PostgreSQL, initialization, migration, writers and backup launch. The update
+does not wait for the first scheduled dump to finish.
 
-The signed manifest's `upgrade_from_minimum` is the upgrade floor. Releases at or above
-that floor upgrade in place. Releases before this reset (2026.10.9 and earlier) require a
-fresh installation with fresh volumes; their dumps cannot migrate into the new baseline.
+The signed manifest sets `upgrade_from_minimum` to this candidate’s own version.
+Older clients can discover the bundle but refuse the upgrade before handoff.
+Use fresh volumes and a new keyring. PostgreSQL 18 dumps cannot initialize this release.
 Keep required exports and independent recovery copies before retiring the old installation.
 See [Quick start](../README.md#quick-start).
 
@@ -154,9 +182,11 @@ that passed before the update and fails after it rolls the update back, or one t
 more tables on plain heap or more unwritable backup directories, or a backup directory mode that
 gained a permission bit. The update records those pre-update results in its recovery journal, so
 a resumed recovery or rollback judges the same way, including with an older release's verify.
-If the pre-update verification cannot run at all (it times out after 600 seconds, or exits
-without naming a check), a check that fails after the update is reported and does not roll it
-back, because nothing shows whether it failed before.
+Each verification allows `BACKUP_VERIFY_TIMEOUT_SECONDS` (default 3600 seconds)
+for dump validation plus 600 seconds for other checks. If pre-update verification
+times out or exits without naming a check, later failures are reported as warnings
+because the update has no baseline. A post-start timeout stops acceptance and
+leaves recovery to the update journal.
 Keep running `./chronicle` from the directory you installed. After the first update, its
 `chronicle` forwards every command to the release that owns the deployment (recorded in
 `<state>/.chronicle-owner`), and runs its own release again after a rollback to it; the
@@ -227,6 +257,11 @@ restore-verified backup; a backup that was already missing or stale before the u
 warning, not a reason to roll back. A crontab the update or rollback cannot write is a warning
 too: the release still starts and serves, and the next `./chronicle up` installs the schedule.
 
+During a PostgreSQL major upgrade, the previous cluster’s backup cannot verify the new
+cluster. The update can finish with a warning while the new cluster’s first dump is
+demonstrably in progress and the previous backup marker is unchanged. Keep the safety
+dump until `./chronicle verify` confirms a restore-verified backup for the new cluster.
+
 If the recovery itself fails, its journal stays and periodic reconciliation resumes: each run
 refuses to start anything while the journal exists and logs the failure. Participant ingress
 reopens on the data in place, as before the update, except while resuming would restore the
@@ -278,18 +313,42 @@ with the newest eligible dump, or stay on the current release.
 A release that moves to a new PostgreSQL major names new database and TDE keyring volumes in
 its Compose file. `./chronicle update` then takes its usual safety dump, starts only the new
 PostgreSQL on the empty new volumes, restores the dump into it, and starts the release, whose
-migrations run on the restored data. The old volumes are never touched or removed: the previous
-release still names them, so an automatic rollback (or a later guarded rollback, below) starts it
-on them again with no restore. The update needs free space for a second copy of the database
-and refuses before stopping anything when it is missing. It also refuses, before stopping
-anything, a release whose new major would reuse the old volumes; publishing refuses such a
-release first, comparing each supported published release's PostgreSQL major and database
-volumes with the new one's. An automatic rollback removes the volumes the failed update created
-(the new major's database volumes and any new secrets volumes), so a retry starts as the first
-attempt did. A guarded rollback (above) after such an update restores the dump into the
-previous release's own database volumes, the ones it starts on. Remove the old volumes with
-`docker volume rm` (the update names them) only after the new release has run long enough to
-trust it.
+migrations run on the restored data. The updater checks free space and refuses
+existing destination volumes before stopping services. The PostgreSQL 18 to 19
+restriction above remains in force. The original data and keyring stay
+together. If the update fails before commit, automatic recovery restarts the previous
+release on its untouched cluster while participant ingress remains closed.
+
+**After commit, Chronicle refuses a manual rollback across PostgreSQL majors.** The older
+cluster may lack recent withdrawals and credential changes. Keep the current release running
+and use a forward fix. A pre-upgrade dump cannot establish the current withdrawal state.
+Same-major rollback still checks protected changes.
+
+#### Reviewing retained volumes
+
+Both successful and failed major upgrades leave the inactive data and keyring pair in
+place. Each attempt has a private inventory under
+`CHRONICLE_STATE_DIR/.chronicle-database/volumes-from-VERSION-ATTEMPT.json`. VERSION
+identifies the previous release and ATTEMPT distinguishes retries. Each inventory
+lists the Compose project, release directories, both pairs, known system IDs and auxiliary
+volume names. A missing candidate ID means initialization was never confirmed.
+Rollback consults the separate `committed-from-VERSION.json` record for a completed
+major upgrade. It follows the cluster identity and PostgreSQL major across release
+directory repairs. Failed attempts leave their inventories for cleanup only. A retry
+refuses an occupied destination. Never delete a volume on the strength of its name alone.
+
+1. Finish recovery first. Confirm `./chronicle verify` and `./chronicle doctor --json` on the
+   active deployment. Verify an independent backup by restoring it on an isolated host.
+2. Compare the inventory with `docker context show`, the active `./chronicle compose config --volumes`,
+   the active PostgreSQL container's mounts from `docker inspect`, and its enrolled system ID.
+   On a successful upgrade the candidate is active. After automatic rollback the original is active.
+3. For each inactive name check `docker volume inspect VOLUME_NAME` for the expected project
+   and volume labels. Confirm `docker ps -a --filter volume=VOLUME_NAME` lists no containers.
+   Preserve the volume if any name, label, mount, ownership or recovery status is uncertain.
+4. Keep the inactive pair for the required retention period. Once authorized to retire it,
+   remove only the individually reviewed, unused volumes with `docker volume rm VOLUME_NAME`.
+   Review retained auxiliary volumes the same way. Chronicle checks Compose ownership
+   before reuse. Never use a project-wide volume deletion or prune to make an update retry pass.
 
 ### Release signatures and key rotation
 

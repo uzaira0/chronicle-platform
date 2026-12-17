@@ -41,6 +41,20 @@ for (const field of fields) {
   });
 }
 
+test('captured zone names share the same UTF-16 limit across request schemas', () => {
+  for (const model of Object.values(document.components.schemas) as { properties?: Record<string, object> }[]) {
+    for (const key of ['timezone', 'zone', 'timezoneIdentifier']) {
+      const field = model.properties?.[key];
+      if (!field) continue;
+      const validate = validator.compile(field);
+      for (const zone of ['a'.repeat(100), '😀'.repeat(50)]) {
+        expect(validate(zone)).toBe(true);
+        expect(validate(zone + 'x')).toBe(false);
+      }
+    }
+  }
+});
+
 test('standard maxLength retains Unicode semantics while the declared application constraint counts UTF-16', () => {
   const schema = document.components.schemas.Study.properties.title;
   const value = '😀'.repeat(schema.maxLength);

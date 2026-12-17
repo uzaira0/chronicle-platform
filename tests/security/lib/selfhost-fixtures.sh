@@ -35,15 +35,23 @@ SH
   chmod 0755 "${command_dir}/findmnt" "${command_dir}/lsblk" "${command_dir}/df" "${command_dir}/diskutil"
 }
 
-make_selfhost_setup_fixture() {
-  local case_dir="$1"
-  copy_selfhost_setup_fixture "${case_dir}/selfhost"
-  mkdir -p "${case_dir}/bin"
-  cat >"${case_dir}/bin/docker" <<'SH'
+write_selfhost_setup_docker_fixture() {
+  cat >"$1" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == 'compose ls --all --format json' ]]; then
   printf '[]\n'
+elif [[ "$*" == 'volume create --driver local '* ]]; then
+  [[ $# == 11 && $5 == --label && $7 == --label && $9 == --label &&
+     $6 == "io.chronicle.project=${11%_postgres_tde_keyring_19}" &&
+     $8 == io.chronicle.volume=postgres_tde_keyring &&
+     ${10} =~ ^io[.]chronicle[.]keyring-reservation=[0-9a-f]{32}$ ]] || exit 94
+  printf '%s\n' "${10#*=}" >"$0.keyring-reservation"
+  printf '%s\n' "${!#}"
+elif [[ "$*" == 'volume inspect --format '* && "${!#}" == *_postgres_tde_keyring_19 ]]; then
+  name="${!#}"
+  printf '{"driver":"local","options":null,"labels":{"io.chronicle.project":"%s","io.chronicle.volume":"postgres_tde_keyring","io.chronicle.keyring-reservation":"%s"}}\n' \
+    "${name%_postgres_tde_keyring_19}" "$(cat "$0.keyring-reservation")"
 elif [[ "$*" == 'info --format {{.DockerRootDir}}' ]]; then
   printf '%s\n' /fixture/docker
 elif [[ "${1:-}" == run ]]; then
@@ -52,6 +60,14 @@ elif [[ "${1:-}" == run ]]; then
 fi
 exit 0
 SH
+  chmod 0700 "$1"
+}
+
+make_selfhost_setup_fixture() {
+  local case_dir="$1"
+  copy_selfhost_setup_fixture "${case_dir}/selfhost"
+  mkdir -p "${case_dir}/bin"
+  write_selfhost_setup_docker_fixture "${case_dir}/bin/docker"
   write_encrypted_storage_fixture "${case_dir}/bin"
   cat >"${case_dir}/bin/crontab" <<'SH'
 #!/usr/bin/env bash

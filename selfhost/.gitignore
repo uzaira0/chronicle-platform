@@ -23,6 +23,15 @@ backups/
 # hold the OLD secrets for the duration of a rotation. It must never reach a commit.
 .chronicle-secret-rotation/
 .chronicle-restore.lock/
+.chronicle-restore.lock.completed-*/
+.chronicle-database/
+.chronicle-replacement/
+.chronicle-legacy-source/
 .chronicle-upgrade.lock/
 operator-receipts/
 upgrade-receipts/
+
+.chronicle-passwords/
+.chronicle-password-replacement/
+.chronicle-consent/
+.chronicle-receipts/

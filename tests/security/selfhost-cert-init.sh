@@ -154,7 +154,7 @@ env PATH="$RUN_DIR/bin:$PATH" TLS_DIR="$UPGRADE" TLS_MODE=behind-proxy DASHBOARD
 [[ $(sha256sum <"$UPGRADE/internal-cert.pem") != "$old_leaf" ]] || fail 'the upgrade kept the RSA-2048 pool leaf'
 key_is_p384 "$UPGRADE/internal-cert.pem" || fail 'the reissued pool leaf is not P-384'
 [[ -s "$UPGRADE/internal-cert.pem.expired" ]] || fail 'the RSA-2048 pool leaf was not kept aside'
-grep -Fq 'internal-ca.crt (the load balancer trusts it) has a key below RSA-3072/P-384' "$RUN_DIR/output" ||
+grep -Fq "Details: $UPGRADE/internal-ca.crt uses a key below RSA-3072/P-384. Chronicle kept the key so existing trust on the load balancer can continue to work." "$RUN_DIR/output" ||
   { cat "$RUN_DIR/output" >&2; fail 'no warning for the RSA-2048 pool listener CA'; }
 grep -Fq 'X509v3 Name Constraints: critical' <<<"$(openssl x509 -noout -text -in "$UPGRADE/dashboard-ca.crt")" ||
   fail 'the upgrade did not create a constrained dashboard CA'
@@ -223,7 +223,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 5 -subj /CN=dashboard.example.or
 operator_cert=$(<"$TLS/internal-cert.pem")
 cert_init behind-proxy || { cat "$RUN_DIR/output" >&2; fail 'expiring operator certificate refused'; }
 [[ "$(<"$TLS/internal-cert.pem")" == "$operator_cert" ]] || fail 'operator certificate was replaced'
-grep -Fq 'check the host clock and certificate dates' "$RUN_DIR/output" || fail 'no expiry warning for operator certificate'
+grep -Fq '▲ The certificate for the load balancer connection is outside the valid dates or expires within 30 days.' "$RUN_DIR/output" || fail 'no expiry warning for operator certificate'
 echo 'PASS: expiring generated pair renewed; operator certificate kept with a warning'
 
 # A failed generation publishes nothing at the final names.
@@ -249,12 +249,12 @@ cp "$TLS/other-key.pem" "$TLS/key.pem"
 chmod 0644 "$TLS/key.pem"
 ! cert_init own-tls || fail 'mismatched own-tls pair accepted'
 [[ "$(mode "$TLS/key.pem")" == 600 ]] || fail 'rejected own-tls key left readable by others'
-grep -Fq 'not a matching certificate' "$RUN_DIR/output" || fail 'missing own-tls mismatch diagnostic'
+grep -Fq '✖ Supply a matching certificate and private key' "$RUN_DIR/output" || fail 'missing own-tls mismatch diagnostic'
 cp "$RUN_DIR/own-key.pem" "$TLS/key.pem"   # renewal with a plain cp
 cert_init own-tls || { cat "$RUN_DIR/output" >&2; fail 'matching own-tls pair refused'; }
 grep -Fqx "$(id -u):0 $TLS/key.pem" "$CERT_INIT_CHOWN_LOG" || fail 'own key not left with the ./tls owner'
 [[ "$(mode "$TLS/key.pem")" == 640 ]] || fail 'own key mode is not 0640'
-grep -Fq 'cert.pem has a key below RSA-3072/P-384; at its next renewal' "$RUN_DIR/output" ||
+grep -Fq '▲ Ask the certificate issuer for a P-384 or RSA-3072 key at the next renewal' "$RUN_DIR/output" ||
   fail 'no warning for an RSA-2048 operator certificate'
 echo 'PASS: own-tls pair validated and left operator-owned'
 echo 'PASS: selfhost-cert-init'

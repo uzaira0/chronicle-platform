@@ -141,11 +141,11 @@ def publish_revision(browser, url, headers):
             {**headers, "If-Match": revision["etag"]})
 
 def publish_pause(browser, url, headers, participant):
-    revision = {}
     request = CLIENT["request"]
-    request(browser, url, headers=headers, response_headers=revision)
+    participants = request(browser, url + "/participants", headers=headers)
+    revision, = (row["statusRevision"] for row in participants if row["participantId"] == participant)
     request(browser, f"{url}/participant/{participant}/status?participationStatus=PAUSED", "PATCH", None,
-            {**headers, "If-Match": revision["etag"]})
+            {**headers, "If-Match": f'"{revision}"'}, expected=(204,))
 
 
 def as_instant(value):
@@ -213,13 +213,20 @@ def verify_exports(browser, base, headers, role, study, participant, receipt_pat
         if role == "wire" and source != "ios_screen_time":
             assert set(by_id) == {row["recordId"] for row in queued[source]}, data_type
             assert not set(result["pausedResearchIds"]) & set(by_id), data_type
+            if source == "ios_battery":
+                # Double(Float(0.79)) as captured by the phone.
+                assert {None, 0, 0.7900000214576721} <= {record["level"] for record in records}
         for row in queued.get(source, ()):
             columns = {"zone": "timezone", "trigger": "prompt_trigger"}
             sent = {columns.get(field, re.sub(r"([A-Z])", r"_\1", field).lower()): value
                     for field, value in json.loads(row["json"]).items()}
             received = by_id[row["recordId"].lower()]
             for name, value in sent.items():
-                if types[name] == "instant":
+                if source == "ios_battery" and name == "recorded_at":
+                    expected = datetime.fromtimestamp(int(row["captureSeconds"]), UTC).replace(
+                        microsecond=int(row["captureNanos"]) // 1000)
+                    assert as_instant(received[name]) == expected, (source, name, expected, received[name])
+                elif types[name] == "instant":
                     assert same_instant(received[name], value), (source, name, value, received[name])
                 elif name == "record_id":
                     assert received[name] == value.lower(), (source, name)

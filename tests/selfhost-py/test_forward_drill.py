@@ -25,13 +25,14 @@ from urllib.error import HTTPError
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from chronicle_ops import release, upgrade
+from chronicle_ops import database_identity, release, upgrade
 from chronicle_ops.ingress import VERIFY_HEADER, VERIFY_SCHEME, fence_path, RETRY_AFTER_SECONDS
 from chronicle_ops.dump import file_sha256
 from chronicle_ops.envfile import set_env_values, read_env
 from chronicle_ops.migrations import migration_hashes
 from selfhost_fixture import (FIXTURE_POSTGRES_PASSWORD, AnonymousVolumeWatch, anonymous_volumes_removed,
-                              bundle_fixture_files, fixture_name, reserve_fixture_network)
+                              bundle_fixture_files, fixture_name, fixture_probe_image,
+                              reserve_fixture_network)
 import test_restore_deployment as deployed
 import test_restore_schemas as schemas
 from test_forward_update import next_version
@@ -47,6 +48,7 @@ class QuietHTTP(SimpleHTTPRequestHandler):
 
 
 class ForwardUpgradeDrill(schemas.PgTdeFixture):
+    pg_image = deployed.DeploymentCatalogTests.pg_image
     database_user = 'testuser'
     network_options = ('-p', '127.0.0.1::5432')
     # The release the drill installs first; every other bundle also carries a future-only service.
@@ -84,8 +86,6 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
     @classmethod
     def start_database(cls, initialize_tde=True):
         cls.project = fixture_name('chronicle-sat-r1-fu2-drill')
-        from selfhost_fixture import postgres_image
-        cls.pg_image = postgres_image()
         cls.bootstrap = cls.work / 'bootstrap'
         cls.bootstrap.mkdir()
         cls.subnet = reserve_fixture_network(f'{cls.project}_default', '10.251.2.0/24', project=cls.project)
@@ -149,7 +149,8 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         one_shot = dict(image=self.pg_image, entrypoint=['/bin/true'], restart='no',
                         depends_on=dict(postgres=dict(condition='service_healthy')))
         # The upgrade preflight runs secrets-init, then config-guard, on the candidate.
-        services.update({'config-guard': dict(one_shot, profiles=['tools']), 'db-init': one_shot,
+        services.update({'config-guard': dict(one_shot, profiles=['tools']),
+                         'db-init': dict(one_shot, volumes=['keys:/var/lib/postgresql/tde-keyring']),
                          'secrets-init': dict(image=self.pg_image, entrypoint=['/bin/true'], restart='no',
                                               profiles=['tools'])})
         sources = self.sources[version] / 'chronicle-server/src/main/resources/db/migration'
@@ -212,6 +213,8 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         manifest_path = bundle / 'release-manifest.json'
         manifest = json.loads(manifest_path.read_text())
         if future:
+            # Simulate a later release that explicitly supports an in-place PG19 update.
+            manifest[release.UPGRADE_FLOOR_KEY] = self.first_version
             manifest['images']['future-worker'] = self.java_image
             manifest['image_inputs']['future-worker'] = 'b' * 40
         manifest['files'] = {path.relative_to(bundle).as_posix(): file_sha256(path)
@@ -235,7 +238,7 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         from chronicle_ops.env_migration import compose_names
         result = release.compose_release(directory, self.project,
                                          names or compose_names(settings, directory), *args, **kwargs)
-        if 'up' in args and self.kill_after_migration:
+        if self.kill_after_migration and args[:2] == ('up', '-d') and 'web' in args:
             self.assert_fenced(directory)
             os.kill(os.getpid(), signal.SIGKILL)
         return result
@@ -305,6 +308,8 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         print(self.last_output, flush=True)
         if result.returncode == 0:
             self.assertFalse((self.work / 'state' / upgrade.UPGRADE_LOCK).exists())
+            self.assertEqual(self.sql('SELECT system_identifier FROM pg_control_system();'),
+                             database_identity.recorded(self.work / 'state'))
             self.assertEqual('retained', self.sql('SELECT value FROM public.forward_drill_data WHERE id=1;'))
         return result.returncode
 
@@ -315,6 +320,8 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         self.http.mkdir()
         self.backups = self.work / 'state/backups'
         self.backups.mkdir(parents=True)
+        # Both generated releases ship record-init.sql. The drill's installed cluster already exists.
+        database_identity.store_identity(self.work / 'state', self.sql('SELECT system_identifier FROM pg_control_system();'))
         (self.work / 'state/tls').mkdir()
         shutil.copy2(Path(__file__).with_name('ForwardMigration.java'), self.work / 'ForwardMigration.java')
         self.environment, self.stopped, self.fail_version = [], False, None
@@ -407,7 +414,11 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
             stack.enter_context(patch('chronicle_ops.release.compose_projects', return_value=[]))
             stack.enter_context(patch('chronicle_ops.release.cleanup_releases'))
             stack.enter_context(patch('chronicle_ops.upgrade.compose_release', self.compose))
-            stack.enter_context(patch('chronicle_ops.restore.compose', lambda *a, **k: self.compose(None, None, None, *a, **k)))
+            for module in ('restore', 'database_identity'):
+                stack.enter_context(patch(f'chronicle_ops.{module}.compose', functools.partial(self.compose, None, None, None)))
+            # The signed fixture manifests contain dummy digests. Probe only the pinned legacy image.
+            stack.enter_context(patch('chronicle_ops.database_identity.probe_image',
+                                      functools.partial(fixture_probe_image, self.pg_image)))
             stack.enter_context(patch('chronicle_ops.upgrade.run', self.command))
             docker_root = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'],
                                          capture_output=True, text=True, check=True, timeout=60).stdout.strip()
@@ -444,12 +455,14 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
         older, newer = sorted(self.backups.glob('pre-upgrade-*.sql.gz'))[:2]
         operation = Restore(self.work / 'state', self.backups, '/backups/' + older.name,
                             file_sha256(older), '3600', False, True)
-        self.assertEqual(0, operation.execute())
-        self.assertEqual('t', self.sql('SELECT migrated FROM public.forward_drill_data;'))
-        rejected = Restore(self.work / 'state', self.backups, '/backups/' + newer.name,
-                           file_sha256(newer), '3600', False, True, target_version=first)
-        with patch('chronicle_ops.restore.compose', side_effect=AssertionError('mutation before version guard')):
-            self.assertEqual(1, rejected.execute())
+        # Without the project, both restores would stop at 'missing Compose project' instead of the guard under test.
+        with patch.dict(os.environ, CHRONICLE_OPS_PROJECT=self.project):
+            self.assertEqual(0, operation.execute())
+            self.assertEqual('t', self.sql('SELECT migrated FROM public.forward_drill_data;'))
+            rejected = Restore(self.work / 'state', self.backups, '/backups/' + newer.name,
+                               file_sha256(newer), '3600', False, True, target_version=first)
+            with patch('chronicle_ops.restore.compose', side_effect=AssertionError('mutation before version guard')):
+                self.assertEqual(1, rejected.execute())
         self.assertEqual('retained', self.sql('SELECT value FROM public.forward_drill_data WHERE id=1;'))
 
     def return_to_shipped(self, host, backup):

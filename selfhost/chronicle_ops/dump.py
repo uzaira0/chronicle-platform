@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import sys
 import time
 import zlib
@@ -33,12 +34,25 @@ APPLICATION_TABLE_POLICIES = {
 }
 SESSION_STATE_TABLE, = (name for name, policy in APPLICATION_TABLE_POLICIES.items()
                         if policy == TableRestorePolicy.SESSION_CUTOFF)
-SESSION_CUTOFF_SQL = """
+_SESSION_CUTOFF = """
 INSERT INTO {table} (state_group, state_key, state_value, expires_at)
 VALUES ('{}', '{}', floor(extract(epoch FROM clock_timestamp()))::bigint, NULL)
 ON CONFLICT (state_group, state_key) DO UPDATE
 SET state_value = GREATEST({table}.state_value, EXCLUDED.state_value), expires_at = NULL;
 """.format(*(_SESSION_VALUES[key].replace("'", "''") for key in ("blocklistMap", "revokeAllBeforeKey")), table=SESSION_STATE_TABLE)
+SESSION_CUTOFF_SQL = f"""
+DO $session_cutoff$
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        IF to_regclass('{SESSION_STATE_TABLE}') IS NOT NULL THEN
+            RAISE EXCEPTION 'Ambiguous Chronicle session state';
+        END IF;
+        {_SESSION_CUTOFF.replace(SESSION_STATE_TABLE, 'public.jwt_session_states')}
+    ELSE
+        {_SESSION_CUTOFF}
+    END IF;
+END $session_cutoff$;
+"""
 RESTORE_MUTATION_MARKER = ".chronicle-restore-mutation-started"
 EXIT_REJECTED_BEFORE_MUTATION = 46
 EXIT_RESTORE_TRANSACTION_ROLLED_BACK = 47
@@ -74,13 +88,23 @@ ROUTINE_DROP_TYPES = {"f": "FUNCTION", "w": "FUNCTION", "p": "PROCEDURE"}
 TYPE_DROP_TYPES = {"c": "TYPE", "d": "DOMAIN", "e": "TYPE"}
 UNCLASSIFIED_OBJECTS = "Unclassified database object; review the restore policy before continuing"
 LIVE_OBJECTS_CHANGED = "Live database objects changed during restore"
-_POLICY_SQL = "'" + json.dumps(dict(schemas=SCHEMA_SOURCES, extensions=EXTENSION_SOURCES, globals=GLOBAL_SOURCES, platform=PLATFORM_SOURCES,
-                                   relations=RELATION_DROP_TYPES, routines=ROUTINE_DROP_TYPES,
-                                   types=TYPE_DROP_TYPES,
-                                   messages=dict(unclassified=UNCLASSIFIED_OBJECTS, live_changed=LIVE_OBJECTS_CHANGED))).replace("'", "''") + "'"
+
+
+def _catalog_policy(schemas):
+    policy = {
+        "schemas": schemas, "extensions": EXTENSION_SOURCES, "globals": GLOBAL_SOURCES, "platform": PLATFORM_SOURCES,
+        "relations": RELATION_DROP_TYPES, "routines": ROUTINE_DROP_TYPES, "types": TYPE_DROP_TYPES,
+        "messages": {"unclassified": UNCLASSIFIED_OBJECTS, "live_changed": LIVE_OBJECTS_CHANGED},
+    }
+    return "'" + json.dumps(policy).replace("'", "''") + "'"
+
+
+_POLICY_SQL = _catalog_policy(SCHEMA_SOURCES)
 PRESERVED_SCHEMAS = tuple(name for name, source in SCHEMA_SOURCES.items() if source == RestoreSource.LIVE)
 PRESERVED_EXTENSIONS = tuple(name for name, source in EXTENSION_SOURCES.items() if source == RestoreSource.LIVE)
-DUMP_EXCLUDE_OPTIONS = (tuple("--exclude-schema=" + name for name in PRESERVED_SCHEMAS) +
+# A restored database must earn its own coverage before phones discard their accepted copies.
+DUMP_EXCLUDE_OPTIONS = (("--exclude-table-data=public.backup_coverage",) +
+                        tuple("--exclude-schema=" + name for name in PRESERVED_SCHEMAS) +
                         tuple("--exclude-extension=" + name for name in PRESERVED_EXTENSIONS))
 # Dumps carry no CREATE EXTENSION for live extensions, and Flyway never re-runs V1 or V17 over a
 # restored history: a fresh volume lacks pgcrypto and pg_stat_statements unless restore creates
@@ -182,7 +206,7 @@ WITH RECURSIVE extension_members(classid, objid, extension) AS (
 ), classified AS (
   SELECT *, CASE
     WHEN owner IS NOT NULL AND owner NOT IN (current_user, 'chronicle', 'chronicle_app',
-                                            'chronicle_admin', 'pg_database_owner') THEN NULL
+                                            'chronicle_admin', 'chronicle_maintenance', 'pg_database_owner') THEN NULL
     WHEN extension IS NOT NULL THEN (__POLICY__::jsonb -> 'extensions' ->> extension)
     -- Auto-dependency allows user-created objects too; it is not extension membership.
     WHEN extension_dependent THEN NULL
@@ -209,6 +233,9 @@ CATALOG_GATE_SQL = "DO $catalog_gate$ BEGIN IF EXISTS (" + CATALOG_SQL + """
  RAISE EXCEPTION '%', """ + _POLICY_SQL + """::jsonb -> 'messages' ->> 'unclassified';
  END IF; END $catalog_gate$;
 """
+# Only the approved PG19 conversion may include the restricted archive. The V17 gate remains unchanged.
+CONVERTED_CATALOG_GATE_SQL = CATALOG_GATE_SQL.replace(
+    _POLICY_SQL, _catalog_policy({**SCHEMA_SOURCES, "chronicle_v17": RestoreSource.DUMP}))
 LIVE_CATALOG_TABLE = "chronicle_restore_live_objects"
 PRESERVED_SCHEMA_TABLE = "chronicle_preserved_schemas"
 _LIVE_SOURCE_SQL = "'" + RestoreSource.LIVE.value + "'"
@@ -298,8 +325,30 @@ BEGIN
       EXECUTE format('ALTER SCHEMA %I RENAME TO %I', r.saved_name, r.original_name);
     END IF;
   END LOOP;
+  -- A V17 --no-owner dump still names its original owner in ALTER DEFAULT PRIVILEGES.
+  -- Remove only the shipped defaults on the retired role. Keep object grants and
+  -- let the catalog check reject any other defaults after replay.
+  IF current_setting('server_version_num')::integer / 10000 = 19 AND current_user <> 'chronicle'
+     AND to_regclass('public.flyway_schema_history') IS NOT NULL
+     AND EXISTS (SELECT FROM pg_roles WHERE rolname = 'chronicle'
+                 AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls) THEN
+    ALTER DEFAULT PRIVILEGES FOR ROLE chronicle IN SCHEMA public
+      REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM chronicle_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE chronicle IN SCHEMA public
+      REVOKE USAGE, SELECT ON SEQUENCES FROM chronicle_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE chronicle IN SCHEMA public
+      REVOKE ALL ON TABLES FROM chronicle_admin;
+    ALTER DEFAULT PRIVILEGES FOR ROLE chronicle IN SCHEMA public
+      REVOKE ALL ON SEQUENCES FROM chronicle_admin;
+    ALTER DEFAULT PRIVILEGES FOR ROLE chronicle IN SCHEMA public
+      REVOKE EXECUTE ON FUNCTIONS FROM chronicle_app, chronicle_admin;
+  END IF;
 END $$;
 """
+
+
+def backup_scratch_bytes(database_bytes, archive_bytes):
+    return BACKUP_SCRATCH_FACTOR * max(database_bytes, archive_bytes)
 
 
 def backup_marker(backups, database):
@@ -377,12 +426,14 @@ def require_restore_version(path, current):
     with gzip.open(path, 'rb') as stream:
         header = stream.readline()
     if not header.startswith(BACKUP_RELEASE_PREFIX):
-        raise DumpError(FRESH_INSTALL_REQUIRED)  # Every post-reset producer stamps its release.
+        # Every post-reset producer stamps its release.
+        raise DumpError('restore.dump-too-old', version=current, detail=FRESH_INSTALL_REQUIRED)
     version = header[len(BACKUP_RELEASE_PREFIX):].decode('ascii').strip()
     if parse_version(version, path) < parse_version(UPGRADE_FROM_MINIMUM, 'reset floor'):
-        raise DumpError(FRESH_INSTALL_REQUIRED)
+        raise DumpError('restore.dump-too-old', version=current, detail=FRESH_INSTALL_REQUIRED)
     if parse_version(version, path) > parse_version(current, 'restore target'):
-        raise DumpError('backup comes from a newer release; restore into that release or a newer one')
+        raise DumpError('restore.dump-newer', version=version,
+                        detail='backup comes from a newer release; restore into that release or a newer one')
 
 
 def publish_backup(path, database, source, *, pending=None):
@@ -408,7 +459,12 @@ def publish_backup(path, database, source, *, pending=None):
         temporary.unlink(missing_ok=True)
 
 
-def retention_time(backups):
+def tell(message_id, **fields):
+    from .ui import tell as show_on_stderr
+    show_on_stderr(message_id, **fields)
+
+
+def retention_time(backups, *, new_dumps=()):
     """Return conservative pruning time, proven elapsed time since a clock break, and the tier suffix."""
     import errno
     import subprocess
@@ -433,9 +489,9 @@ def retention_time(backups):
         if previous is None:
             # On upgrade an old dump's mtime may already be a year behind the host.
             tiers = (root / name for name in ("last", "daily", "weekly", "monthly", "secret-rotation"))
-            if any(root.glob("*.sql.gz")) or any(any(tier.glob("*.sql.gz")) for tier in tiers):
+            if any(root.glob("*.sql.gz")) or any(path not in new_dumps for tier in tiers for path in tier.glob("*.sql.gz")):
                 elapsed, suffix = 0, uuid.uuid4().hex
-                print("Existing backups have no retention clock record; counting retention from this run", file=sys.stderr)
+                tell("restore.retention-new-record")
         else:
             if (not isinstance(previous, dict) or not isinstance(previous.get("boot"), str)
                     or not all(type(previous.get(k)) in (int, float) and math.isfinite(previous[k])
@@ -457,8 +513,7 @@ def retention_time(backups):
             gap = wall - previous["wall"] - interval
             if gap < -300 or (same_boot and gap > 300):
                 elapsed, suffix = 0, uuid.uuid4().hex
-                print("Host clock discontinuity: keeping existing backup tiers and counting retention "
-                      "from this clock change; check host UTC", file=sys.stderr)
+                tell("restore.retention-clock-jump", detail="host clock discontinuity of {:.0f} seconds".format(gap))
             else:
                 # A reboot gives no proof of the wall gap before this boot. Small wall adjustments
                 # within the tolerance cannot advance pruning any faster than the elapsed clock.
@@ -473,11 +528,10 @@ def retention_time(backups):
         except OSError as error:
             if not continuity_checked or error.errno not in (errno.ENOSPC, errno.EDQUOT):
                 raise
-            print(f"Could not record backup retention clock: {error}. Reclaiming space using the checked clock.",
-                  file=sys.stderr)
+            tell("restore.retention-record-not-written", detail=str(error))
         return prune_wall, elapsed, suffix
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
-        print(f"Backup retention paused: cannot verify the host clock: {error}", file=sys.stderr)
+        tell("restore.retention-paused", detail="cannot verify the host clock: {}".format(error))
         return None
 
 
@@ -493,18 +547,50 @@ def backup_max_age_seconds(schedule):
                          f"(received '{schedule}'; use a cron line such as 0 3 * * *, @daily or @every 6h)") from None
 
 
-def verified_backup(backups, database, schedule, *, require_fresh=True):
+def enrolled_backup_identity(backups):
+    from .database_identity import SYSTEM_ID, recorded
+    identity = recorded(os.environ.get("CHRONICLE_OPS_STATE", Path(backups).parent))
+    if not identity or not re.fullmatch(SYSTEM_ID, identity):
+        raise DumpError("missing enrolled PostgreSQL cluster identity")
+    return identity
+
+
+def backup_verify_timeout(raw):
+    limit = raw or "3600"
+    if not re.fullmatch("[1-9][0-9]{0,8}", limit):
+        raise DumpError("invalid BACKUP_VERIFY_TIMEOUT_SECONDS")
+    return int(limit)
+
+
+def validate_backup_dump(path, expected=None):
+    # Bound full digest and gzip reads in verify, doctor and the operational probe.
+    def expired(_signum, _frame):
+        raise DumpError("backup validation timed out")
+
+    limit = backup_verify_timeout(os.environ.get("BACKUP_VERIFY_TIMEOUT_SECONDS"))
+    handler = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, limit)
+        return validate_dump(path, expected)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+
+
+def verified_backup(backups, database, schedule, *, require_fresh=True, expected_system_identifier=None):
     marker = backup_marker(backups, database)
     data = json.loads(marker.read_text())
     if not isinstance(data, dict) or data.get("database") != database:
         raise DumpError("verified backup belongs to another database or is stale")
+    if expected_system_identifier is not None and data.get("system_identifier") != expected_system_identifier:
+        raise DumpError("verified backup has missing or mismatched PostgreSQL cluster identity")
     if require_fresh and not 0 <= time.time() - data["verified_at"] <= backup_max_age_seconds(schedule):
         raise DumpError("verified backup belongs to another database or is stale")
     name = data["file"]
     if Path(name).name != name or not name.startswith(database + "-") or not name.endswith(".sql.gz"):
         raise DumpError("invalid verified backup path")
     path = marker.parent / name
-    size = validate_dump(path, data["sha256"])
+    size = validate_backup_dump(path, data["sha256"])
     if size != data["uncompressed_bytes"]:
         raise DumpError("verified backup size does not match its marker")
     return VerifiedBackup(path, data, size)
@@ -517,26 +603,38 @@ def file_identity(path):
 
 def cached_verified_backup(backups, database, cache, schedule):
     from .receipts import write_json
+    expected = enrolled_backup_identity(backups)
     marker_text = backup_marker(backups, database).read_text()
     data = json.loads(marker_text)
+    if not isinstance(data, dict) or data.get("database") != database or data.get("system_identifier") != expected:
+        raise DumpError("verified backup does not match the enrolled PostgreSQL cluster and database")
     cache = Path(cache)
     try:
         previous = json.loads(cache.read_text())
         path = Path(previous['path'])
-        unchanged = previous['marker'] == marker_text and previous['identity'] == file_identity(path)
+        unchanged = (previous['marker'] == marker_text and path == Path(backups) / "last" / data['file']
+                     and previous['identity'] == file_identity(path))
     except (OSError, ValueError, KeyError, TypeError):
         unchanged = False
     if unchanged:
         if not 0 <= time.time() - data['verified_at'] <= backup_max_age_seconds(schedule):
             raise DumpError('stale verified backup')
         return VerifiedBackup(path, data, data['uncompressed_bytes'])
-    backup = verified_backup(backups, database, schedule)
+    backup = verified_backup(backups, database, schedule, expected_system_identifier=expected)
     write_json(cache, dict(path=str(backup.path), marker=marker_text, identity=file_identity(backup.path)))
     return backup
 
 
 class DumpError(ValueError):
-    pass
+    """A backup file the restore refuses. message is an operator message id (chronicle_ops/text/restore.py),
+    which the restore screens show; str() stays the technical detail, which verify and the backup image's
+    self-check print in their own lines."""
+
+    def __init__(self, message, **fields):
+        from .ui import is_message
+        self.message_id = message if is_message(message) else None
+        self.fields = fields
+        super().__init__(fields.get("detail", message) if self.message_id else message)
 
 
 def file_sha256(path):
@@ -701,17 +799,19 @@ def validate_dump(path, expected=None):
         try:
             expected = canonical_digest(expected)
         except ValueError as error:
-            raise DumpError(str(error)) from None
+            raise DumpError("restore.digest-mismatch", detail=str(error)) from None
         if file_sha256(path) != expected:
-            raise DumpError("provenance digest mismatch")
+            raise DumpError("restore.digest-mismatch", detail="provenance digest mismatch")
     try:
         with gzip.open(path, "rb") as stream:
             safe = safe_dump(stream)  # Read to EOF so gzip checks the CRC and trailer too.
             size = stream.tell()
     except (OSError, EOFError, zlib.error):
-        raise DumpError("failed gzip integrity verification (truncated or corrupt)") from None
+        raise DumpError("restore.dump-incomplete",
+                        detail="failed gzip integrity verification (truncated or corrupt)") from None
     if not safe:
-        raise DumpError("lacks safe pg_dump restricted framing or contains executable commands or lacks the final PostgreSQL database dump complete marker")
+        raise DumpError("restore.dump-not-chronicle", detail="lacks safe pg_dump restricted framing or contains "
+                        "executable commands or lacks the final PostgreSQL database dump complete marker")
 
     return size
 
@@ -734,5 +834,12 @@ if __name__ == "__main__":
         else:
             validate_dump(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     except (OSError, DumpError) as error:
-        print("FAIL restore " + str(error), file=sys.stderr)
+        from .ui import render
+        if isinstance(error, DumpError) and error.message_id:
+            fields = dict(error.fields)
+            fields.setdefault("file", sys.argv[1] if len(sys.argv) > 1 else "")
+            fields.setdefault("backups", "/backups")
+            render(error.message_id, sys.stderr, **fields)
+        else:
+            render("general.stopped", sys.stderr, detail=str(error))
         sys.exit(EXIT_REJECTED_BEFORE_MUTATION)

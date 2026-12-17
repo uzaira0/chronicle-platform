@@ -235,7 +235,10 @@ completed = subprocess.run(
     timeout=10,
     check=False,
 )
-if completed.returncode != 0:
+if encryption == "false":
+    if not completed.returncode or "PostgreSQL 19 requires ENABLE_ENCRYPTION=true" not in completed.stdout:
+        raise SystemExit("guard did not refuse unencrypted PostgreSQL 19:\n" + completed.stdout)
+elif completed.returncode != 0:
     raise SystemExit("guard rejected supported render:\n" + completed.stdout)
 PY
 }
@@ -342,7 +345,7 @@ cases = [
     ("domain-localhost", {"DOMAIN": "localhost"}, "DOMAIN must be a public DNS name"),
     ("domain-documentation-example", {"DOMAIN": "study.example.org"}, "DOMAIN must be a public DNS name"),
     ("metrics-password-short", {"METRICS_PASSWORD": "m" * 20}, "METRICS_PASSWORD is 20 characters"),
-    ("own-tls-without-certificates", {"TLS_MODE": "own-tls", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-own-tls-internal.yml:overlays/backups.yml", "CHRONICLE_GUARD_TLS_DIR": tls_dir + "-absent"}, "./tls/cert.pem or ./tls/key.pem is missing"),
+    ("own-tls-without-certificates", {"TLS_MODE": "own-tls", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-own-tls-internal.yml:overlays/backups.yml", "CHRONICLE_GUARD_TLS_DIR": tls_dir + "-absent"}, "✖ Add both the HTTPS certificate and the key file to the tls folder"),
     ("compose-file-empty", {"COMPOSE_FILE_SELECTION": ""}, "COMPOSE_FILE is empty"),
     ("trial-public-hostname", {"TLS_MODE": "local-https", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-local-https.yml:overlays/backups.yml", "DOMAIN": "study.research-matrix.org"}, "local trial mode must use a private LAN address"),
     ("trial-public-ip", {"TLS_MODE": "local-https", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-local-https.yml:overlays/backups.yml", "DOMAIN": "8.8.8.8"}, "local trial mode must use a private LAN address"),
@@ -372,17 +375,19 @@ for name, changes, expected in cases:
     )
     if completed.returncode == 0:
         errors.append(f"guard accepted rejected shape {name}")
+    elif "\x1b[" in completed.stdout or "▲  ACTION NEEDED\n" not in completed.stdout:
+        errors.append(f"guard rejection for {name} did not end with the plain action screen")
     elif expected not in completed.stdout:
         errors.append(f"guard rejection for {name} omitted {expected!r}:\n{completed.stdout}")
 
 # Accepted shapes that must still say something. A warn line is the only signal the operator gets.
 remote_proxy = '10.242.0.0/24'
 warn_cases = [
-    ("http-bind-any-v4-tls", {"HTTP_BIND": "0.0.0.0", "POOL_LISTENER_TLS": "true", "CADDY_TRUSTED_PROXIES": remote_proxy}, "HTTP_BIND=0.0.0.0 serves the pool listener to your whole network"),
-    ("http-bind-any-v6-tls", {"HTTP_BIND": "::", "POOL_LISTENER_TLS": "true", "CADDY_TRUSTED_PROXIES": remote_proxy}, "HTTP_BIND=:: serves the pool listener to your whole network"),
+    ("http-bind-any-v4-tls", {"HTTP_BIND": "0.0.0.0", "POOL_LISTENER_TLS": "true", "CADDY_TRUSTED_PROXIES": remote_proxy}, "▲ The address for the load balancer connection is available to the whole network."),
+    ("http-bind-any-v6-tls", {"HTTP_BIND": "::", "POOL_LISTENER_TLS": "true", "CADDY_TRUSTED_PROXIES": remote_proxy}, "▲ The address for the load balancer connection is available to the whole network."),
     ("http-bind-plaintext-waiver", {"HTTP_BIND": "10.242.0.5", "POOL_LISTENER_TLS": "false", "POOL_PLAINTEXT_WAIVER": "RR-12", "CADDY_TRUSTED_PROXIES": remote_proxy}, "serves plain HTTP under recorded waiver: RR-12"),
-    ("plaintext-dumps", {}, "SQL dumps in ./backups are unencrypted"),
-    ("trial-lan-address", {"TLS_MODE": "local-https", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-local-https.yml:overlays/backups.yml", "DOMAIN": "192.168.1.50", "CADDY_TRUSTED_PROXIES": local_proxy}, "phones will reach this stack at https://192.168.1.50"),
+    ("plaintext-dumps", {}, "▲ Backups are stored without encryption."),
+    ("trial-lan-address", {"TLS_MODE": "local-https", "COMPOSE_FILE_SELECTION": "docker-compose.yml:overlays/mode-local-https.yml:overlays/backups.yml", "DOMAIN": "192.168.1.50", "CADDY_TRUSTED_PROXIES": local_proxy}, "✔ Test phones will use the local trial address\n    Details: https://192.168.1.50"),
 ]
 for name, changes, expected in warn_cases:
     environment = dict(base)

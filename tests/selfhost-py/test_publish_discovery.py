@@ -3,7 +3,7 @@
 An installed server discovers releases with its own, older chronicle_ops/update.py. This test
 builds the catalog row GitHub serves once the publisher's draft is published (the assets that
 scripts/publish-images.sh uploads) and runs discovery with the code of every published release
-at or above the upgrade floor, read from its git tag, and with the code in this tree."""
+at or above the publication floor, read from its git tag, and with the code in this tree."""
 
 import io
 import json
@@ -21,7 +21,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
 
-from chronicle_ops.release import UPGRADE_FROM_MINIMUM, parse_version  # noqa: E402
+from chronicle_ops.release import PUBLICATION_FLOOR, parse_version  # noqa: E402
 
 DISCOVER = '''
 import json, sys
@@ -57,15 +57,15 @@ def published_catalog(version):
         return dict(tag_name=tag, draft=False, prerelease=False, assets=[
             dict(name=name, browser_download_url=f'https://github.com/uzaira0/chronicle-platform/releases/download/{tag}/{name}')
             for name in names])
-    previous = f'chronicle-selfhost-{UPGRADE_FROM_MINIMUM}.tar.gz'
+    previous = f'chronicle-selfhost-{PUBLICATION_FLOOR}.tar.gz'
     return [row(version, uploaded_assets(version)),
-            row(UPGRADE_FROM_MINIMUM, [previous, previous + '.sha256', previous + '.sha256.sig'])]
+            row(PUBLICATION_FLOOR, [previous, previous + '.sha256', previous + '.sha256.sig'])]
 
 
 def supported_tags(version):
     tags = subprocess.run(['git', '-C', str(ROOT), 'tag', '--list'], capture_output=True, text=True, check=True,
                           timeout=60).stdout.split()
-    floor, target = parse_version(UPGRADE_FROM_MINIMUM, 'floor'), parse_version(version, 'release')
+    floor, target = parse_version(PUBLICATION_FLOOR, 'floor'), parse_version(version, 'release')
     supported = []
     for tag in tags:
         try:

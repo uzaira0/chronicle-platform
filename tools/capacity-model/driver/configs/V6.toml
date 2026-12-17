@@ -1,0 +1,19 @@
+# validation: 10 Hz in 300-reading bursts, half the devices iOS, full_page_writes off
+[study]
+android_devices = 6
+ios_devices = 6
+collection_days = 2.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 10.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "rotation_vector"
+values = 5
+hz = 10.0
+data_profile = "hapt_gyro"
+[postgres]
+full_page_writes = false
+[run]
+clients = 2

@@ -46,7 +46,10 @@ def memory_ceilings(services):
 
 def require_memory(services, available_kib):
     required = MEMORY_HEADROOM_BYTES + memory_ceilings(services)
-    require(required <= available_kib * 1024, f"selected service ceilings plus host headroom need {required // 1024 ** 2} MiB; host has {available_kib // 1024}. Disable monitoring or review memory ceilings before setup")
+    require(required <= available_kib * 1024, "host.memory-services", needed=required // 1024 ** 2,
+            available=available_kib // 1024,
+            detail=f"selected service ceilings plus host headroom need {required // 1024 ** 2} MiB; "
+                   f"host has {available_kib // 1024}")
     return required
 
 
@@ -95,14 +98,20 @@ def host_memory(action):
                 if available_kib is not None:
                     require_memory(services, available_kib)
         except ValueError as error:
-            print(str(error).replace(' before setup', ''))
+            # Warn only, on stderr: check, up and update never refuse on sizing.
+            from .ui import tell
+            fields = getattr(error, 'fields', {}) or {'detail': str(error)}
+            tell('host.memory-log-buffer' if action == 'logging' else 'host.memory-services-line',
+                 detail=fields.get('detail', str(error)))
         return 0
     available_kib = total_memory_kib(native_fallback=action == 'check')
     if action == 'monitoring-default':
         print('Y' if available_kib is not None and available_kib >= MONITORING_MIN_MEMORY_KIB else 'N')
     elif available_kib is not None and available_kib < MIN_MEMORY_KIB:
-        print(f'{available_kib // 1048576} GiB of memory; below the 4 GB minimum the stack is sized for '
-              '(README Sizing), so containers may be OOM-killed. Use a host with 4 GB or more')
+        from .ui import tell
+        tell('host.memory-small', gib=available_kib // 1048576,
+             detail=f'{available_kib // 1048576} GiB of memory; below the 4 GB minimum the stack is sized for '
+                    '(README Sizing), so containers may be OOM-killed')
     return 0
 
 
@@ -119,6 +128,6 @@ def require_logging_budget(services):
         require(count > 0, 'fluentd pending-channel limit must be a positive event count')
         queued_events += count
     queued_bytes = queued_events * LOG_EVENT_ESTIMATE_BYTES
-    require(queued_bytes <= MEMORY_HEADROOM_BYTES,
-            f'Docker pending log messages need an estimated {queued_bytes} bytes; host headroom is {MEMORY_HEADROOM_BYTES}')
+    require(queued_bytes <= MEMORY_HEADROOM_BYTES, 'host.memory-log-buffer',
+            detail=f'Docker pending log messages need an estimated {queued_bytes} bytes; host headroom is {MEMORY_HEADROOM_BYTES}')
     return queued_bytes

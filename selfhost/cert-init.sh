@@ -16,6 +16,14 @@ set -euo pipefail
 : "${INTERNAL_CERT_SANS:=}"
 : "${TLS_DIR:=/tls}"
 
+row() {
+  printf '  %s %s\n' "$1" "$2"
+  [[ -z "${3:-}" ]] || printf '    Details: %s\n' "$3"
+}
+ok()   { row ✔ "$@"; }
+warn() { row ▲ "$@"; }
+bad()  { row ✖ "$@"; }
+
 # Docker creates a missing bind-mount source as 0755 root, which is already traversable.
 # Set it anyway so a directory the operator created as 0700 does not silently deny Caddy.
 chmod 755 "$TLS_DIR"
@@ -61,14 +69,14 @@ weak_key() { # <certificate>
   bits="${BASH_REMATCH[1]}"
   if [[ "$text" == *'Public Key Algorithm: rsaEncryption'* ]]; then ((bits < 3072)); else ((bits < 384)); fi
 }
-report_weak_ca() { # <CA certificate> <what> <rotation section>
+report_weak_ca() { # <CA certificate> <clients that may trust the CA> <rotation section>
   weak_key "$1" || return 0
-  echo "  warn ${1#"$TLS_DIR"/} ($2) has a key below RSA-3072/P-384. It is kept so existing trust does not" >&2
-  echo "       break; replace it as in docs/SECRET-ROTATION.md ($3). New CAs are P-384." >&2
+  warn "The certificate authority uses an older key. Follow the $3 instructions in docs/SECRET-ROTATION.md to replace the key and update the computers that trust the certificate." \
+    "$1 uses a key below RSA-3072/P-384. Chronicle kept the key so existing trust $2 can continue to work. Replacement keys use P-384." >&2
 }
 report_weak_operator_certificate() { # <certificate>: one the operator supplied, renewed by its issuer
   weak_key "$1" || return 0
-  echo "  warn ${1#"$TLS_DIR"/} has a key below RSA-3072/P-384; at its next renewal ask the issuer for a P-384 or RSA-3072 key" >&2
+  warn "Ask the certificate issuer for a P-384 or RSA-3072 key at the next renewal" "$1 has a key below RSA-3072/P-384" >&2
 }
 
 covers_sans() { # certificate SANs
@@ -98,7 +106,7 @@ prepare_service_pair() { # directory name SAN owner [key mode]
         -keyout "$tmp_key" -out "$tmp_crt" -subj "/CN=$name" \
         -addext "subjectAltName=$san" >/dev/null 2>&1 || ! valid_pair "$tmp_crt" "$tmp_key"; then
       rm -f "$tmp_crt" "$tmp_key"
-      echo "FATAL: could not generate $name service certificate" >&2
+      bad "Chronicle could not create a certificate for an internal service" "Service: $name. Certificate: $crt. Key: $key." >&2
       return 1
     fi
     mv -f "$tmp_crt" "$crt"; mv -f "$tmp_key" "$key"
@@ -149,19 +157,19 @@ if [[ "$TLS_MODE" == own-tls ]]; then
     # Close a copied key to others first, so a key this check rejects is not left readable.
     chmod go-rwx "$TLS_DIR/key.pem"
     valid_pair "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem" || {
-      echo "FATAL: ./tls/cert.pem and ./tls/key.pem are not a matching certificate and unencrypted private key" >&2
+      bad "Supply a matching certificate and private key that Chronicle can read without a password" "${TLS_DIR}/cert.pem and ${TLS_DIR}/key.pem are not a matching certificate and unencrypted private key" >&2
       exit 1
     }
     protect "$TLS_DIR/cert.pem" 644
     protect "$TLS_DIR/key.pem" 640
     report_weak_operator_certificate "$TLS_DIR/cert.pem"
     if valid_now "$TLS_DIR/cert.pem"; then
-      echo "  ok   ./tls/cert.pem and ./tls/key.pem prepared for Caddy"
+      ok "The web service can read the HTTPS certificate and key files" "${TLS_DIR}/cert.pem and ${TLS_DIR}/key.pem"
     else
-      echo "  warn ./tls/cert.pem is not currently valid; check the host clock and the certificate dates before participant uploads" >&2
+      warn "The HTTPS certificate is outside the dates when the certificate can be used. Check this computer's clock and the certificate dates before accepting participant uploads." "${TLS_DIR}/cert.pem" >&2
     fi
   else
-    echo "FATAL: TLS_MODE=own-tls but ./tls/cert.pem or ./tls/key.pem is missing or empty" >&2
+    bad "Add both the HTTPS certificate and the key file to the tls folder" "TLS_MODE=own-tls but ${TLS_DIR}/cert.pem or ${TLS_DIR}/key.pem is missing or empty" >&2
     exit 1
   fi
 fi
@@ -219,7 +227,7 @@ prepare_pool_pair() (
   [[ -n "$EXTRA_SANS" ]] && SAN="${SAN},${EXTRA_SANS}"
   REQUIRED_SAN="$(management_san)"
   SAN="${SAN},${REQUIRED_SAN}"
-  [[ ! -s "$CA_CRT" ]] || report_weak_ca "$CA_CRT" 'the load balancer trusts it' 'Pool listener CA'
+  [[ ! -s "$CA_CRT" ]] || report_weak_ca "$CA_CRT" 'on the load balancer' 'Pool listener CA'
 
   # Idempotent, so replacing these two files with a real certificate survives every `up`.
   preserve_as=""
@@ -240,22 +248,22 @@ prepare_pool_pair() (
       [[ "$expiring" == true ]] || ! weak_key "$CRT" || expiring=weak
       if [[ "$local_sans_match" == false && "$(openssl x509 -noout -subject -nameopt RFC2253 -in "$CRT" 2>/dev/null)" != 'subject=CN=chronicle-dashboard' ]]; then
         covers_sans "$CRT" "$REQUIRED_SAN" || {
-          echo "FATAL: operator internal certificate does not cover management identity: $REQUIRED_SAN" >&2
+          bad "Add the required address to the certificate for the load balancer connection" "${TLS_DIR}/internal-cert.pem must cover $REQUIRED_SAN" >&2
           exit 1
         }
       fi
       if [[ ( "$expiring" == false && "$local_sans_match" == true ) ||
         "$(openssl x509 -noout -subject -nameopt RFC2253 -in "$CRT" 2>/dev/null)" != 'subject=CN=chronicle-dashboard' ]]; then
         [[ "$expiring" != true ]] ||
-          echo "  warn ./tls/internal-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
+          warn "The certificate for the load balancer connection is outside the valid dates or expires within 30 days. Check this computer's clock and the certificate dates." "${TLS_DIR}/internal-cert.pem" >&2
         report_weak_operator_certificate "$CRT"
         protect "$CRT" 644
         protect "$KEY" 640
-        echo "  ok   pool listener certificate already present (./tls/internal-cert.pem)"
+        ok "Chronicle kept the certificate for the load balancer connection" "${TLS_DIR}/internal-cert.pem"
         exit 0
       fi
       if [[ -s "$CA_CRT" && "$local_sans_match" == true ]] && ! pool_ca_can_sign; then
-        echo '  warn pool listener CA signing is unavailable; check the host clock, CA dates and signing key. Existing pool listener pair preserved; its clients still enforce TLS validity.' >&2
+        warn "Chronicle kept the current certificate for the load balancer connection. Check this computer's clock, the certificate authority dates, and the signing key before trying to renew the certificate." "A load balancer that verifies the certificate against ${TLS_DIR}/internal-ca.crt can still reject a certificate that is outside the valid dates." >&2
         protect "$CRT" 644
         protect "$KEY" 640
         exit 0
@@ -288,7 +296,7 @@ prepare_pool_pair() (
     mv -f "$TMP_CA_CRT" "$CA_CRT"
   fi
   if ! pool_ca_can_sign; then
-    echo 'FATAL: check the host clock and pool listener CA validity and signing key before replacing the pool listener certificate' >&2
+    bad "Chronicle could not use the certificate authority for the load balancer connection. Check this computer's clock, the certificate authority dates, and the signing key." "${TLS_DIR}/internal-ca.crt and ${TLS_DIR}/internal-ca.key" >&2
     exit 1
   fi
   printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
@@ -296,7 +304,7 @@ prepare_pool_pair() (
       -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
     openssl x509 -req -in "$TMP_CSR" -CA "$CA_CRT" -CAkey "$CA_KEY" -CAcreateserial \
       -days 825 -sha384 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
-    echo 'FATAL: could not generate the pool listener certificate' >&2; exit 1;
+    bad "Chronicle could not create the certificate for the load balancer connection" "${TLS_DIR}/internal-cert.pem" >&2; exit 1;
   }
 
   protect "$TMP_CRT" 644
@@ -306,13 +314,12 @@ prepare_pool_pair() (
   if [[ -n "$preserve_as" ]]; then
     ln -f "$CRT" "$CRT.$preserve_as"
     ln -f "$KEY" "$KEY.$preserve_as"
-    echo "  warn previous pool listener certificate and key archived as *.$preserve_as"
+    warn "Chronicle saved the previous certificate and key for the load balancer connection" "${TLS_DIR}/internal-cert.pem.$preserve_as and ${TLS_DIR}/internal-key.pem.$preserve_as"
   fi
   mv -f "$TMP_KEY" "$KEY"
   mv -f "$TMP_CRT" "$CRT"
 
-  echo "  ok   generated a CA-signed certificate for the pool listener (./tls/internal-cert.pem)"
-  echo "       SANs: ${SAN}"
+  ok "Chronicle created a certificate for the load balancer connection" "${TLS_DIR}/internal-cert.pem. Certificate names and addresses: ${SAN}"
 )
 
 # ------------------------------------------------------------- the dashboard listener
@@ -390,11 +397,9 @@ prepare_dashboard_pair() (
     [[ "$ca_reviewed" == false ]] || return 0
     ca_reviewed=true
     [[ -e "$CA_CRT" || -L "$CA_CRT" ]] || return 0
-    dashboard_ca_limited && { report_weak_ca "$CA_CRT" 'researchers trust it' 'Dashboard CA'; return 0; }
+    dashboard_ca_limited && { report_weak_ca "$CA_CRT" 'on researcher computers' 'Dashboard CA'; return 0; }
     if [[ -L "$CA_CRT" || -L "$CA_KEY" ]] || ! valid_pair "$CA_CRT" "$CA_KEY" || [[ "$(subject_of "$CA_CRT")" != "$OURS" ]]; then
-      echo "  warn ./tls/dashboard-ca.crt is not limited to this dashboard's names ($SAN); do not trust it on a workstation." >&2
-      echo '       cert-init replaces only a CA it generated whose key is in ./tls. Replace this one as in' >&2
-      echo '       docs/SECRET-ROTATION.md (Dashboard CA).' >&2
+      warn "The dashboard certificate authority can sign for addresses outside the dashboard. Follow the Dashboard CA instructions in docs/SECRET-ROTATION.md before trusting the certificate on a researcher computer." "${TLS_DIR}/dashboard-ca.crt should be limited to ${SAN}. Chronicle can replace only a certificate authority that Chronicle created and whose key is available." >&2
     else
       replace_ca=true
     fi
@@ -412,7 +417,7 @@ prepare_dashboard_pair() (
     protect "$CRT.carried" 644
     mv -f "$KEY.carried" "$KEY"
     mv -f "$CRT.carried" "$CRT"
-    echo "  ok   your own ./tls/internal-cert.pem now also serves the dashboard, as ./tls/dashboard-cert.pem"
+    ok "The dashboard uses the certificate you supplied" "${TLS_DIR}/internal-cert.pem was copied to ${TLS_DIR}/dashboard-cert.pem"
   fi
 
   # Idempotent, so replacing these two files with a real certificate survives every `up`.
@@ -434,7 +439,7 @@ prepare_dashboard_pair() (
       [[ "$(subject_of "$CRT")" == "$GENERATED" ]] || operator_leaf=true
       if [[ "$local_sans_match" == false && "$operator_leaf" == true ]]; then
         covers_sans "$CRT" "$REQUIRED_SAN" || {
-          echo "FATAL: operator dashboard certificate does not cover management identity: $REQUIRED_SAN" >&2
+          bad "Add the required dashboard address to the certificate you supplied" "${TLS_DIR}/dashboard-cert.pem must cover $REQUIRED_SAN" >&2
           exit 1
         }
       fi
@@ -448,15 +453,15 @@ prepare_dashboard_pair() (
       fi
       if [[ "$keep_leaf" == true ]]; then
         [[ "$expiring" == false ]] ||
-          echo "  warn ./tls/dashboard-cert.pem is outside its validity period or expires within 30 days; check the host clock and certificate dates" >&2
+          warn "The dashboard certificate is outside the valid dates or expires within 30 days. Check this computer's clock and the certificate dates." "${TLS_DIR}/dashboard-cert.pem" >&2
         [[ "$operator_leaf" == false ]] || report_weak_operator_certificate "$CRT"
         protect "$CRT" 644
         protect "$KEY" 640
-        echo "  ok   dashboard certificate already present (./tls/dashboard-cert.pem)"
+        ok "Chronicle kept the existing dashboard certificate" "${TLS_DIR}/dashboard-cert.pem"
         exit 0
       fi
       if [[ -s "$CA_CRT" && "$local_sans_match" == true && "$replace_ca" == false ]] && ! dashboard_ca_can_sign; then
-        echo '  warn dashboard CA signing is unavailable; check the host clock, CA dates and signing key. Existing dashboard pair preserved; dashboard clients still enforce TLS validity.' >&2
+        warn "Chronicle kept the current dashboard certificate. Check this computer's clock, the certificate authority dates, and the signing key before trying to renew the certificate." "Browsers can still reject a certificate that is outside the valid dates." >&2
         protect "$CRT" 644
         protect "$KEY" 640
         exit 0
@@ -481,11 +486,11 @@ prepare_dashboard_pair() (
   signer_crt="$CA_CRT" signer_key="$CA_KEY" new_ca=false
   if [[ "$replace_ca" == true || ( ! -e "$CA_CRT" && ! -L "$CA_CRT" && ! -e "$CA_KEY" && ! -L "$CA_KEY" ) ]]; then
     new_dashboard_ca "$TMP_CA_KEY" "$TMP_CA_CRT" || {
-      echo 'FATAL: could not generate the dashboard CA' >&2; exit 1;
+      bad "Chronicle could not create the dashboard certificate authority" "${TLS_DIR}/dashboard-ca.crt and ${TLS_DIR}/dashboard-ca.key" >&2; exit 1;
     }
     signer_crt="$TMP_CA_CRT" signer_key="$TMP_CA_KEY" new_ca=true
   elif ! dashboard_ca_can_sign; then
-    echo 'FATAL: check the host clock and dashboard CA validity and signing key before replacing the dashboard certificate' >&2
+    bad "Chronicle could not use the dashboard certificate authority. Check this computer's clock, the certificate authority dates, and the signing key." "${TLS_DIR}/dashboard-ca.crt and ${TLS_DIR}/dashboard-ca.key" >&2
     exit 1
   fi
   printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n' "$SAN" >"$TMP_EXT"
@@ -493,12 +498,12 @@ prepare_dashboard_pair() (
       -subj '/CN=chronicle-dashboard' >/dev/null 2>&1 &&
     openssl x509 -req -in "$TMP_CSR" -CA "$signer_crt" -CAkey "$signer_key" -set_serial "0x$(openssl rand -hex 16)" \
       -days 825 -sha384 -extfile "$TMP_EXT" -out "$TMP_CRT" >/dev/null 2>&1 && valid_pair "$TMP_CRT" "$TMP_KEY"; } || {
-    echo 'FATAL: could not generate the dashboard certificate' >&2; exit 1;
+    bad "Chronicle could not create the dashboard certificate" "${TLS_DIR}/dashboard-cert.pem" >&2; exit 1;
   }
   # Every name in the leaf must be one the CA may sign for.
   if ! verdict="$(openssl verify -CAfile "$signer_crt" "$TMP_CRT" 2>&1)"; then
-    echo "FATAL: a dashboard certificate for $SAN does not verify against its CA:" >&2
-    while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$verdict" >&2
+    bad "Chronicle could not verify the new dashboard certificate" "Certificate names and addresses: ${SAN}" >&2
+    while IFS= read -r line; do printf '    Details: %s\n' "$line"; done <<<"$verdict" >&2
     exit 1
   fi
 
@@ -517,16 +522,15 @@ prepare_dashboard_pair() (
   if [[ -n "$preserve_as" ]]; then
     ln -f "$CRT" "$CRT.$preserve_as"
     ln -f "$KEY" "$KEY.$preserve_as"
-    echo "  warn previous dashboard certificate and key archived as *.$preserve_as"
+    warn "Chronicle saved the previous dashboard certificate and key" "${TLS_DIR}/dashboard-cert.pem.$preserve_as and ${TLS_DIR}/dashboard-key.pem.$preserve_as"
   fi
   mv -f "$TMP_KEY" "$KEY"
   mv -f "$TMP_CRT" "$CRT"
 
   [[ "$replace_ca" == false ]] ||
-    echo "  ok   replaced ./tls/dashboard-ca.crt with a CA limited to the names below (the old one is dashboard-ca.crt.replaced); trust the new one on researcher machines"
-  echo "  ok   generated a CA-signed certificate for the dashboard (./tls/dashboard-cert.pem)"
-  echo "       SANs: ${SAN}"
-  echo "       Browsers will warn until you trust ./tls/dashboard-ca.crt; replace dashboard-cert.pem and dashboard-key.pem to use a real cert."
+    ok "Chronicle replaced the dashboard certificate authority and limited the addresses that the authority can sign for" "New: ${TLS_DIR}/dashboard-ca.crt. Previous: ${TLS_DIR}/dashboard-ca.crt.replaced."
+  ok "Chronicle created a dashboard certificate" "${TLS_DIR}/dashboard-cert.pem. Certificate names and addresses: ${SAN}"
+  warn "Before using the dashboard, install the certificate authority on the computers that will use the dashboard, or supply a certificate those computers already trust" "${TLS_DIR}/dashboard-ca.crt. For a certificate you supply, use ${TLS_DIR}/dashboard-cert.pem and ${TLS_DIR}/dashboard-key.pem."
 )
 
 # A pool listener or dashboard error must be reported before replacing service certificates in use.

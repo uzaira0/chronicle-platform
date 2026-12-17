@@ -1,0 +1,15 @@
+# Private rehearsal only. scripts/build-storage-postgres.py provides a normalized,
+# allowlisted context. Never initialize a PG18 data directory with this image.
+FROM docker.io/percona/percona-distribution-postgresql:19.0.1-3@sha256:2af146d94fab086733f5e338b8b58322ff499ec288512d3afd7c341985918b8e
+
+USER 26
+COPY chronicle/ /opt/chronicle/
+COPY storage-wal-init.sql /docker-entrypoint-initdb.d/95-chronicle-wal.sql
+RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' percona-postgresql19-server)" = '19.0.1-7.1.el9' \
+    && test "$(rpm -q --qf '%{VERSION}' percona-pg_tde19)" = '2.3.0' \
+    && ! rpm -q percona-telemetry-agent && ! rpm -q percona-pg-telemetry19 \
+    && sha256sum -c /opt/chronicle/SHA256SUMS
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=12 \
+    CMD ["/bin/sh", "-c", "exec pg_isready -h 127.0.0.1 -U \"${POSTGRES_USER:-postgres}\" -d \"${POSTGRES_DB:-postgres}\""]
+CMD ["postgres", "-c", "wal_compression=zstd", "-c", "shared_preload_libraries=pg_tde,pg_stat_statements", "-c", "pg_tde.cipher=aes_256"]

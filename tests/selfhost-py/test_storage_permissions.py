@@ -39,7 +39,7 @@ class StoragePermissionTests(unittest.TestCase):
                 with patch.dict(os.environ, CHRONICLE_OPS_BACKUPS=str(backups)), \
                      patch("chronicle_ops.verify.verify_backup_storage", return_value=0), \
                      patch("chronicle_ops.verify.verify_backup", return_value=0):
-                    verify_configured_backups(settings, lambda ok, label: rows.append((ok, label)))
+                    verify_configured_backups(settings, lambda ok, label, **_: rows.append((ok, label)))
                 self.assertTrue(any(not ok and "permissions" in label for ok, label in rows), rows)
             finally:
                 protected.chmod(0o700)

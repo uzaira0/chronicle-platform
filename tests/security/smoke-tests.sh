@@ -519,23 +519,31 @@ if require_container "$PG_CONTAINER" "PostgreSQL checks"; then
     UNION ALL SELECT 'pw_enc|' || current_setting('password_encryption')
     UNION ALL SELECT 'tde_ext|' || count(*)::text FROM pg_extension WHERE extname='pg_tde'
     UNION ALL SELECT 'spl|' || current_setting('shared_preload_libraries')
+    UNION ALL SELECT 'wal|' || current_setting('wal_compression')
     UNION ALL SELECT 'encrypted|' || count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND pg_tde_is_encrypted(c.oid)
     UNION ALL SELECT 'total_tables|' || count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'
     UNION ALL SELECT 'audit_triggers|' || count(*)::text FROM information_schema.triggers WHERE trigger_name LIKE '%immut%' OR trigger_name LIKE '%audit%prevent%' OR trigger_name LIKE '%no_delete%' OR trigger_name LIKE '%no_update%';
   " 2>/dev/null || echo "")
 
-  ssl_status=""; pw_enc=""; pg_tde_exists=""; spl=""; encrypted_count=""; total_tables=""; audit_trigger=""
+  ssl_status=""; pw_enc=""; pg_tde_exists=""; spl=""; wal=""; encrypted_count=""; total_tables=""; audit_trigger=""
   while IFS='|' read -r key val; do
     case "$key" in
       ssl) ssl_status="$val" ;;
       pw_enc) pw_enc="$val" ;;
       tde_ext) pg_tde_exists="$val" ;;
       spl) spl="$val" ;;
+      wal) wal="$val" ;;
       encrypted) encrypted_count="$(echo "$val" | tr -d ' ')" ;;
       total_tables) total_tables="$(echo "$val" | tr -d ' ')" ;;
       audit_triggers) audit_trigger="$(echo "$val" | tr -d ' ')" ;;
     esac
   done <<< "$pg_batch"
+
+  if [ "$wal" = zstd ]; then
+    pass "PostgreSQL uses zstd for WAL full-page images"
+  else
+    fail "PostgreSQL wal_compression must be zstd"
+  fi
 
   # 4b. SSL enabled
   if [ "$ssl_status" = "on" ]; then

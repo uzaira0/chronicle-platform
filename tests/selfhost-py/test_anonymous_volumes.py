@@ -383,6 +383,9 @@ def wrapper_command(wrapper, args, folder, file, project, traps=''):
     function = '\n'.join(re.findall(rf'(?ms)^{function_name}\(\) \{{.*?^\}}', script_file.read_text()))
     if not function:
         raise AssertionError(f'{script_file} defines no {function_name}()')
+    if script_file == SELFHOST / 'rotate-secret.sh':
+        helper, = re.findall(r'(?ms)^rotation_docker\(\) \{.*?^\}', script_file.read_text())
+        function = helper + '\n' + function
     script = f'set -euo pipefail\n{settings}\n{traps}{function}\n{function_name} "$@"\n'
     environment = {key: value for key, value in os.environ.items() if not key.startswith('COMPOSE_')}
     environment.update(FIXTURE_FOLDER=str(folder), FIXTURE_FILE=file, FIXTURE_PROJECT=project,
@@ -621,10 +624,12 @@ class OperatorPathTests(ComposeProject):
     def test_rollback_shutdown_removes_only_the_volumes_the_candidate_created(self):
         volumes = self.start()
         created = self.project + '_candidate-secrets'
-        docker('volume', 'create', created)
+        docker('volume', 'create', '--label', 'com.docker.compose.project=' + self.project,
+               '--label', 'com.docker.compose.volume=candidate-secrets', created)
         self.seen.add(created)
         rollback = Rollback.__new__(Rollback)
-        rollback.record = {'created_volumes': [created]}
+        rollback.project = self.project
+        rollback.record = {'created_volumes': [created], 'created_volume_keys': {created: 'candidate-secrets'}}
         with self.operator_environment():
             rollback.stop_candidate()
         self.assertEqual([], self.existing([created, *volumes]))
@@ -639,11 +644,41 @@ class OperatorPathTests(ComposeProject):
         self.assertEqual([], self.containers())
         self.assertEqual([], self.existing(volumes), 'the update left the previous release\'s anonymous volumes')
         self.assert_kept()
-        upgrade.start_release(self.folder, self.project, names, '120')
-        started = self.mounted()
-        self.assertEqual(8, len(started))
-        # A rerun recreates every container, each with its own new anonymous volumes.
-        upgrade.start_release(self.folder, self.project, names, '120')
+        # The guarded release path selects the actual service name before starting dependents.
+        path = self.folder / names[0]
+        config = yaml.safe_load(path.read_text())
+        services = config['services']
+        services['postgres'] = services.pop('database')
+        # The fixture runs sleep in the database image. Let the real pinned start wait on that
+        # container's health check and replace just the database-specific identity evidence.
+        services['postgres']['healthcheck'] = dict(test=['CMD', '/bin/true'], interval='1s')
+        # The second up waits only for dependents. Keep the other six anonymous mounts on a
+        # running service instead of a one-shot with no remaining consumer in that command.
+        del services['postgres']['depends_on']
+        services['job'].update(entrypoint=['sleep', 'infinity'], init=True,
+                               depends_on=dict(postgres=dict(condition='service_healthy')))
+        path.write_text(yaml.safe_dump(config))
+
+        def before_start(*_):
+            pinned = None
+
+            def verify_started(*, prepared=False):
+                nonlocal pinned
+                container = self.raw('ps', *(['--all'] if prepared else []), '-q', 'postgres').stdout.strip()
+                self.assertRegex(container, r'^[0-9a-f]{64}$')
+                if prepared:
+                    pinned = container
+                self.assertEqual(pinned, container)
+                return pinned
+
+            return verify_started
+
+        with patch('chronicle_ops.database_identity.before_start', before_start):
+            upgrade.start_release(self.folder, self.project, names, '120')
+            started = self.mounted()
+            self.assertEqual(8, len(started))
+            # A rerun recreates every container, each with its own new anonymous volumes.
+            upgrade.start_release(self.folder, self.project, names, '120')
         renewed = self.mounted()
         self.assertEqual(8, len(renewed))
         self.assertFalse(set(renewed) & set(started))
@@ -1099,7 +1134,7 @@ class UnansweredDockerTests(unittest.TestCase):
             common.after_compose('pilot', [self.VOLUME], seconds=5)
         self.assertLess(time.monotonic() - began, 10)
         self.assertEqual(1, warned.call_count)
-        self.assertIn('Docker did not answer within 5 seconds', warned.call_args.args[0])
+        self.assertIn('Docker did not answer within 5 seconds', warned.call_args.kwargs['detail'])
         self.assertEqual(1, len(self.hung(state)), 'one call was given the whole budget; none was started after it')
         self.assertEqual([], self.running(self.hung(state)))
 
@@ -1166,7 +1201,7 @@ class ProjectNameTests(unittest.TestCase):
                 patch.object(common, 'volume_ownership') as listed, patch.object(common, 'warn') as warned:
             self.assertEqual([], common.project_volumes_before(self.OPTIONS, ['down']))
             self.assertEqual((1, 0), (warned.call_count, listed.call_count))
-            self.assertIn('no configuration file', warned.call_args.args[0])
+            self.assertIn('no configuration file', warned.call_args.kwargs['detail'])
 
 
 class ForcedRecreationTests(unittest.TestCase):
@@ -1186,6 +1221,33 @@ class ForcedRecreationTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_reusing_candidate_secrets_requires_both_compose_labels(self):
+        from chronicle_ops.upgrade import Upgrade
+        operation = Upgrade.__new__(Upgrade)
+        operation.project, operation.recovery = 'fixture', {}
+        candidate = {'services': {'postgres': {}}, 'volumes': {'secrets': {'name': 'fixture_secrets'}}}
+        for project, key in [('other', 'secrets'), ('fixture', 'wrong'), ('fixture', 'secrets')]:
+            labels = {'com.docker.compose.project': project, 'com.docker.compose.volume': key}
+            replies = [Mock(stdout='fixture_secrets'), Mock(stdout=json.dumps(labels))]
+            with self.subTest(project=project, key=key), patch('chronicle_ops.upgrade.run', side_effect=replies):
+                if project == 'fixture' and key == 'secrets':
+                    operation.record_created_volumes({}, candidate)
+                    self.assertEqual([], operation.recovery['created_volumes'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'does not belong'):
+                        operation.record_created_volumes({}, candidate)
+
+    def test_rollback_never_removes_unowned_or_legacy_named_volumes(self):
+        from chronicle_ops.restore import Rollback
+        rollback = Rollback.__new__(Rollback)
+        rollback.project = 'fixture'
+        rollback.record = {'created_volumes': ['old', 'other'], 'created_volume_keys': {'other': 'secrets'}}
+        with patch('chronicle_ops.restore.compose'), patch('chronicle_ops.upgrade.owned_volume', return_value=False), \
+                patch('chronicle_ops.common.run') as run, redirect_stderr(io.StringIO()):
+            rollback.stop_candidate()
+        run.assert_not_called()
+
+
     """What may be removed, decided from Docker's answers (no Docker needed)."""
 
     def answers(self, containers, volumes):
@@ -1324,13 +1386,13 @@ class SelectionTests(unittest.TestCase):
             common.after_compose('pilot', listed)
         self.assertEqual([['docker', 'volume', 'rm', gone]], [call for call in calls if call[:3] == ['docker', 'volume', 'rm']])
         self.assertEqual(1, noted.call_count)
-        self.assertIn('1 volume without a name was left: the removed containers mounted it by name', noted.call_args.args[0])
+        self.assertIn('1 volume without a name was left: the removed containers mounted it by name', noted.call_args.kwargs['detail'])
         # Only kept volumes: nothing to remove, the report alone.
         calls.clear()
         with patch.object(common, 'run', side_effect=docker_answers), patch.object(common, 'note') as noted:
             common.after_compose('pilot', [common.KEPT_VOLUME_PREFIX + kept_unused, common.KEPT_VOLUME_PREFIX + 'e' * 64])
         self.assertEqual([], [call for call in calls if call[:3] == ['docker', 'volume', 'rm']])
-        self.assertIn('2 volumes without a name were left: the removed containers mounted them by name', noted.call_args.args[0])
+        self.assertIn('2 volumes without a name were left: the removed containers mounted them by name', noted.call_args.kwargs['detail'])
 
     def test_nothing_is_asked_or_removed_without_a_list_or_when_docker_fails(self):
         calls, run = self.answers([], [])
@@ -1361,8 +1423,8 @@ class SelectionTests(unittest.TestCase):
                     patch.object(common, 'warn') as warned:
                 common.after_compose('pilot', listed)
                 self.assertEqual(1, warned.call_count)
-                self.assertIn(said, warned.call_args.args[0])
-                self.assertNotIn(' 0 ', warned.call_args.args[0])
+                self.assertIn(said, warned.call_args.kwargs['detail'])
+                self.assertNotIn(' 0 ', warned.call_args.kwargs['detail'])
         # A removal Docker refused for a reason of its own is counted the same way.
         for refused, said in ((1, 'could not remove 1 anonymous volume that removed containers left'),
                               (2, 'could not remove 2 anonymous volumes that removed containers left')):
@@ -1372,7 +1434,7 @@ class SelectionTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, '', '')
             with self.subTest(refused=refused), patch.object(common, 'run', side_effect=run), patch.object(common, 'warn') as warned:
                 common.after_compose('pilot', ['a' * 64, 'b' * 64])
-                self.assertIn(said, warned.call_args.args[0])
+                self.assertIn(said, warned.call_args.kwargs['detail'])
 
     def test_a_docker_error_is_a_failure_and_an_object_removed_meanwhile_is_not(self):
         anonymous = 'a' * 64

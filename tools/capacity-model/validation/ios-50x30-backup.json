@@ -1,0 +1,296 @@
+{
+  "log_sha256": "6f4b90723163a5e27abf78f4bf30c55c8fae3bb779bfa8e83bdf664b5150dcdf",
+  "workload_sha256": "a5c4499494bce524c7c474d6a85f17b3c4227fba1742d85ab86842e992836909",
+  "sql": {
+    "rows": 7075125,
+    "database_growth_bytes": 3747184640,
+    "total_bytes": 3746390016,
+    "payload_bytes": 3737231360,
+    "items_wal_bytes": 5573368,
+    "setup_wal_bytes": 233648,
+    "inline_wal_bytes": 7654427736,
+    "aliases_wal_bytes": 4508686616,
+    "uploads_wal_bytes": 9436776,
+    "captures_wal_bytes": 3145741120,
+    "payload_phase_wal_bytes": 7733542456,
+    "setup_through_load_wal_bytes": 7748990528,
+    "image": "sha256:259b5feaa1bc84075d59fe70b18c3b1fb7f74b670cda1e276ea07df6004130eb",
+    "builds": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "profile": {
+      "days": 30,
+      "source": "ios_screen_time",
+      "devices": 50,
+      "platform": "ios",
+      "uploads_per_day": 24,
+      "rows_per_eight_days": 37734
+    },
+    "streams": {
+      "index_bytes": 65536,
+      "table_bytes": 49152,
+      "toast_bytes": 8192,
+      "total_bytes": 114688,
+      "heap_forks_bytes": 40960
+    },
+    "uploads": {
+      "index_bytes": 2285568,
+      "table_bytes": 3080192,
+      "toast_bytes": 0,
+      "total_bytes": 5365760,
+      "heap_forks_bytes": 3080192
+    },
+    "time_zones": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "distribution": "7dc92fc4cfeb53a9f08b12a8fa1243b6a38293f5315a5555bf46409c016c9e5e",
+    "streams_rows": 50,
+    "uploads_rows": 36000,
+    "profile_sha256": "6f0048cb6b7cc65a47ed49d1f7d43f7600c7ccf10f27a45cb4e18de35e0ad80a",
+    "client_record_ids": {
+      "index_bytes": 1141096448,
+      "table_bytes": 658849792,
+      "toast_bytes": 8192,
+      "total_bytes": 1799946240,
+      "heap_forks_bytes": 658841600
+    },
+    "screen_time_items": {
+      "index_bytes": 2252800,
+      "table_bytes": 1327104,
+      "toast_bytes": 8192,
+      "total_bytes": 3579904,
+      "heap_forks_bytes": 1318912
+    },
+    "export_rows_verified": 7075125,
+    "loaded_database_bytes": 3766811167,
+    "client_record_ids_rows": 7075125,
+    "initial_database_bytes": 19626527,
+    "screen_time_items_rows": 18300,
+    "ios_screen_time_captures": {
+      "index_bytes": 609779712,
+      "table_bytes": 1327505408,
+      "toast_bytes": 8192,
+      "total_bytes": 1937285120,
+      "heap_forks_bytes": 1327497216
+    }
+  },
+  "backup": {
+    "backup_image": "sha256:f30035f67742f4418547b5192dd107549efee4045894c8a484ebb1bac2efab0f",
+    "samples": 742,
+    "seconds": 473.447,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 430911488,
+    "backup_fs_end_bytes": 430907392,
+    "restored_database_peak_bytes": 3119036959,
+    "pg_wal_initial_bytes": 1073741824,
+    "pg_wal_peak_bytes": 1140850688,
+    "backup_and_verification_generated_wal_bytes": 6090694928,
+    "both_passwords_verified": true
+  },
+  "phases": [
+    [
+      0,
+      89722024,
+      98216120
+    ],
+    [
+      1,
+      89811280,
+      98271704
+    ],
+    [
+      2,
+      90776848,
+      99037952
+    ],
+    [
+      3,
+      111278592,
+      116319328
+    ],
+    [
+      4,
+      94053728,
+      104052832
+    ],
+    [
+      5,
+      112618760,
+      106703576
+    ],
+    [
+      6,
+      123081880,
+      102780752
+    ],
+    [
+      7,
+      90122584,
+      98371872
+    ],
+    [
+      8,
+      159541888,
+      110667840
+    ],
+    [
+      9,
+      101450064,
+      121459872
+    ],
+    [
+      10,
+      187412408,
+      103593240
+    ],
+    [
+      11,
+      91158144,
+      98427464
+    ],
+    [
+      12,
+      89649416,
+      105573392
+    ],
+    [
+      13,
+      205542152,
+      118859024
+    ],
+    [
+      14,
+      101813784,
+      99204816
+    ],
+    [
+      15,
+      205884472,
+      107853000
+    ],
+    [
+      16,
+      111899376,
+      98643872
+    ],
+    [
+      17,
+      212497176,
+      98988776
+    ],
+    [
+      18,
+      92291168,
+      107833472
+    ],
+    [
+      19,
+      246771600,
+      111059032
+    ],
+    [
+      20,
+      99331544,
+      98298888
+    ],
+    [
+      21,
+      234135912,
+      99254120
+    ],
+    [
+      22,
+      110922912,
+      109536880
+    ],
+    [
+      23,
+      285451800,
+      106123112
+    ],
+    [
+      24,
+      103695552,
+      99133712
+    ],
+    [
+      25,
+      265933152,
+      106868072
+    ],
+    [
+      26,
+      116824480,
+      117739560
+    ],
+    [
+      27,
+      279376176,
+      98387464
+    ],
+    [
+      28,
+      96075184,
+      99185744
+    ],
+    [
+      29,
+      309562560,
+      105295632
+    ]
+  ],
+  "load_stats": {
+    "timed": 0,
+    "requested": 16,
+    "fpi": 765718,
+    "wal": 7677127747
+  },
+  "forecast": {
+    "rows": 7075125,
+    "tolerance": 0.15,
+    "method": "Linear interpolation of bytes per row from 10 and 200 devices across 30 days",
+    "aliases_wal_bytes": 4835810837,
+    "captures_wal_bytes": 2989941891,
+    "inline_wal_bytes": 7825752728,
+    "payload_bytes": 3713106351
+  },
+  "errors": {
+    "aliases_wal_bytes": 0.07255421564211906,
+    "captures_wal_bytes": -0.04952703450689544,
+    "inline_wal_bytes": 0.022382469063523924,
+    "payload_bytes": -0.006455315894598468
+  },
+  "phase_columns": [
+    "day_zero_based",
+    "aliases_wal_bytes",
+    "captures_wal_bytes"
+  ],
+  "anchors": [
+    {
+      "devices": 10,
+      "log_sha256": "fdae48c2f1f3c6b526bc5b44ed8307b818b1b29f727d52bff4e627d03c854b32",
+      "rows": 1415025,
+      "aliases_wal_bytes": 604817160,
+      "captures_wal_bytes": 595223680,
+      "inline_wal_bytes": 1200040840,
+      "payload_bytes": 740941824
+    },
+    {
+      "devices": 200,
+      "log_sha256": "5e7dde1c1add21b01639d2c83dce29650af323a3a6445846eea18547d782197d",
+      "rows": 28300500,
+      "aliases_wal_bytes": 46519118904,
+      "captures_wal_bytes": 12167119920,
+      "inline_wal_bytes": 58686238824,
+      "payload_bytes": 14978383872
+    }
+  ]
+}

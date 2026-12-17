@@ -1,0 +1,14 @@
+# Compose keeps an existing volume's driver options. Every verified move needs
+# fresh names for both bindings, leaving the previous pair available for recovery.
+volumes:
+  postgres_data:
+    name: "${COMPOSE_PROJECT_NAME}_postgres_data_19_${CHRONICLE_STORAGE_GENERATION:?missing move identity}"
+  postgres_tde_keyring:
+    # Only the wrapper is managed here. The key files stay on the guarded disk.
+    external: false
+    name: "${COMPOSE_PROJECT_NAME}_postgres_tde_keyring_19_${CHRONICLE_STORAGE_GENERATION:?missing move identity}"
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: "${CHRONICLE_KEYRING_DIR:?missing key store}"

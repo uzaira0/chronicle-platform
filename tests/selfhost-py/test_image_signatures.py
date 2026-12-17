@@ -45,6 +45,24 @@ class ImageSignatureTests(unittest.TestCase):
     def test_real_cosign_bundles_verify_for_every_first_party_image(self):
         self.assertEqual(sorted(image.component for image in SOURCE_IMAGES), sorted(self.verify()))
 
+    def test_signature_verification_respects_remaining_startup_time(self):
+        from chronicle_ops.startup import StartupBudget
+        now = [0]
+        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.common.spawn') as spawn, patch('subprocess.run') as unbounded:
+            child = spawn.return_value.__enter__.return_value
+            child.communicate.return_value, child.returncode = (None, None), 0
+            with StartupBudget(30).stage('PostgreSQL'):
+                now[0] = 28
+                self.assertTrue(image_signatures.openssl_verifies(self.bundle / 'selfhost/image-signing.pub', b'sig', b'message'))
+            unbounded.assert_not_called()
+            self.assertEqual('openssl', spawn.call_args.args[0][0])
+            self.assertEqual(2, child.communicate.call_args.kwargs['timeout'])
+            self.assertTrue(image_signatures.openssl_verifies(self.bundle / 'selfhost/image-signing.pub', b'sig', b'message'))
+            unbounded.assert_not_called()
+            self.assertEqual(2, spawn.call_count)
+            self.assertEqual(60, child.communicate.call_args.kwargs['timeout'])
+
     def test_a_release_without_signatures_is_accepted_unchanged(self):
         # Every release before 2026.11.12: their digests are bound by the SSH-signed manifest alone.
         manifest = dict(self.manifest)
@@ -121,7 +139,7 @@ class ImageSignatureTests(unittest.TestCase):
     def test_without_openssl_the_update_warns_and_relies_on_the_signed_manifest(self):
         warnings = []
         with patch.object(image_signatures.shutil, 'which', return_value=None), \
-                patch.object(image_signatures, 'warn', warnings.append):
+                patch.object(image_signatures, 'warn', lambda message, **fields: warnings.append(f"{message} {fields}")):
             self.assertEqual([], self.verify())
         self.assertTrue(any('openssl' in line for line in warnings), warnings)
 

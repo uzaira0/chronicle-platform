@@ -1,0 +1,129 @@
+{
+  "profile": "10x30",
+  "log_sha256": "fdae48c2f1f3c6b526bc5b44ed8307b818b1b29f727d52bff4e627d03c854b32",
+  "workload_sha256": "3e2a49e6c37db1b39341502e5599f579f56aa2f71a6e274ef8a4b2ccf36db6ab",
+  "sql": {
+    "rows": 1415025,
+    "image": "sha256:259b5feaa1bc84075d59fe70b18c3b1fb7f74b670cda1e276ea07df6004130eb",
+    "builds": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "profile": {
+      "days": 30,
+      "source": "ios_screen_time",
+      "devices": 10,
+      "platform": "ios",
+      "uploads_per_day": 24,
+      "rows_per_eight_days": 37734
+    },
+    "streams": {
+      "index_bytes": 65536,
+      "table_bytes": 49152,
+      "toast_bytes": 8192,
+      "total_bytes": 114688,
+      "heap_forks_bytes": 40960
+    },
+    "uploads": {
+      "index_bytes": 466944,
+      "table_bytes": 647168,
+      "toast_bytes": 0,
+      "total_bytes": 1114112,
+      "heap_forks_bytes": 647168
+    },
+    "time_zones": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "total_bytes": 743055360,
+    "distribution": "7dc92fc4cfeb53a9f08b12a8fa1243b6a38293f5315a5555bf46409c016c9e5e",
+    "streams_rows": 10,
+    "uploads_rows": 7200,
+    "payload_bytes": 740941824,
+    "profile_sha256": "7db8809cfc9fdbcddaf586487d12d8e3d6c2b9e0d0a386cb05b231f24b688d31",
+    "items_wal_bytes": 1117632,
+    "setup_wal_bytes": 160384,
+    "inline_wal_bytes": 1200040840,
+    "aliases_wal_bytes": 604817160,
+    "client_record_ids": {
+      "index_bytes": 226041856,
+      "table_bytes": 131792896,
+      "toast_bytes": 8192,
+      "total_bytes": 357834752,
+      "heap_forks_bytes": 131784704
+    },
+    "screen_time_items": {
+      "index_bytes": 483328,
+      "table_bytes": 303104,
+      "toast_bytes": 8192,
+      "total_bytes": 786432,
+      "heap_forks_bytes": 294912
+    },
+    "uploads_wal_bytes": 1885192,
+    "captures_wal_bytes": 595223680,
+    "export_rows_verified": 1415025,
+    "loaded_database_bytes": 763165215,
+    "client_record_ids_rows": 1415025,
+    "initial_database_bytes": 19626527,
+    "screen_time_items_rows": 3660,
+    "payload_phase_wal_bytes": 1204915920,
+    "ios_screen_time_captures": {
+      "index_bytes": 117579776,
+      "table_bytes": 265527296,
+      "toast_bytes": 8192,
+      "total_bytes": 383107072,
+      "heap_forks_bytes": 265519104
+    },
+    "setup_through_load_wal_bytes": 1208252576
+  },
+  "backup": {
+    "backup_image": "sha256:f30035f67742f4418547b5192dd107549efee4045894c8a484ebb1bac2efab0f",
+    "samples": 288,
+    "seconds": 181.44,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 86573056,
+    "backup_fs_end_bytes": 86568960,
+    "restored_database_peak_bytes": 640113183,
+    "pg_wal_initial_bytes": 1073741824,
+    "pg_wal_peak_bytes": 1073741824,
+    "backup_and_verification_generated_wal_bytes": 884335072,
+    "both_passwords_verified": true
+  },
+  "forecast": {
+    "source_sha256": "e2f68facdaebae7a5fc762646523bc0545e6a9a388f791bbeb8cabf0e654fc72",
+    "profile": "10x30",
+    "rows": 1415025,
+    "tolerance": 0.15,
+    "forecast": {
+      "payload_bytes": 713318400,
+      "growth": 761241600,
+      "inline_wal_bytes": 1083958800,
+      "backup_fs_end_bytes": 86507951,
+      "restored_database_peak_bytes": 712351532,
+      "backup_and_verification_generated_wal_bytes": 906137775
+    }
+  },
+  "relation-forecast": {
+    "ios_screen_time_captures": [
+      363200512,
+      388292608,
+      391282688
+    ],
+    "client_record_ids": [
+      343130112,
+      360660992,
+      363446272
+    ],
+    "payload_bytes": [
+      706330624,
+      748953600,
+      754728960
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 """Storage reserve decisions are identical for host and daemon measurements."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -8,6 +9,40 @@ from chronicle_ops import common
 
 
 class StorageReportTests(unittest.TestCase):
+    def test_stopped_cluster_measures_the_configured_volume_across_upgrade_rollback_and_move(self):
+        old, new = 'demo_postgres_data', 'demo_postgres_data_19'
+        moved = new + '_' + 'a' * 32
+        for active in (old, new, moved):
+            config = {'services': {'postgres': {'volumes': [
+                {'type': 'volume', 'source': 'postgres_data', 'target': '/data/db'}]}},
+                'volumes': {'postgres_data': {'name': active}}}
+            volume = {'Mountpoint': '/docker/' + active}
+            if active == moved:
+                volume['Options'] = {'device': '/data/chronicle/postgres'}
+            with self.subTest(active=active), patch.dict(common.os.environ, COMPOSE_FILE='docker-compose.yml'), \
+                    patch.object(common, 'run', side_effect=[
+                        SimpleNamespace(stdout=''), SimpleNamespace(stdout=f'{old} {new} {moved}'),
+                        SimpleNamespace(stdout=json.dumps(config)), SimpleNamespace(stdout=json.dumps([volume]))
+                    ]) as command:
+                self.assertEqual(str(common.database_volume_path('demo')),
+                                 '/data/chronicle/postgres' if active == moved else '/docker/' + active)
+                self.assertEqual(command.call_args.args[0], ['docker', 'volume', 'inspect', active])
+
+    def test_stopped_cluster_refuses_a_retained_volume_when_the_active_one_is_missing(self):
+        config = {'services': {'postgres': {'volumes': [
+            {'type': 'volume', 'source': 'postgres_data', 'target': '/data/db'}]}},
+            'volumes': {'postgres_data': {'name': 'demo_postgres_data_19'}}}
+        with patch.dict(common.os.environ, COMPOSE_FILE='docker-compose.yml'), \
+                patch.object(common, 'run', side_effect=[SimpleNamespace(stdout=''),
+                    SimpleNamespace(stdout='demo_postgres_data'), SimpleNamespace(stdout=json.dumps(config))]):
+            self.assertRaisesRegex(ValueError, 'demo_postgres_data_19 is missing', common.database_volume_path, 'demo')
+
+    def test_stopped_cluster_does_not_guess_without_compose_context(self):
+        with patch.dict(common.os.environ, clear=True), patch.object(common.Path, 'is_file', return_value=False), \
+                patch.object(common, 'run', side_effect=[SimpleNamespace(stdout=''),
+                    SimpleNamespace(stdout='demo_postgres_data demo_postgres_data_19')]):
+            self.assertRaisesRegex(ValueError, 'Multiple PostgreSQL volumes', common.database_volume_path, 'demo')
+
     def test_local_and_daemon_inode_and_byte_boundaries_agree(self):
         cases = (
             dict(total=0, available=0, free_gib=6, enough=True),

@@ -8,10 +8,12 @@ import json
 import os
 import re
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -36,11 +38,17 @@ def release_directory(directory, names, state=None):
     (directory / '.env').write_text(settings)
     (directory / '.env').chmod(0o600)
     (directory / '.env.example').write_text(settings)
+    from chronicle_ops.database_identity import store_identity
+    store_identity(state or directory, '123')
     return directory
 
 
 def wait_calls(environment):
     return [command for command in compose_shim.compose_calls(environment, 'up') if '--wait' in command]
+
+
+def command_text(launcher, *arguments):
+    return '       ' + shlex.join((str(launcher), *arguments))
 
 
 class Captured:
@@ -63,6 +71,191 @@ class Captured:
 
 
 class ReleaseStartupTests(unittest.TestCase):
+    def test_monitoring_certificate_preparation_has_its_own_timeout(self):
+        from chronicle_ops import services
+        timeout = int(services.MONITORING_WAIT_TIMEOUT_SECONDS)
+        with Captured() as output, patch.object(services, 'compose', side_effect=subprocess.TimeoutExpired(
+                'monitoring-cert-init', timeout)) as compose:
+            services.prepare_monitoring_certificates()
+        self.assertEqual(('run', '--rm', '--no-deps', 'monitoring-cert-init'), compose.call_args.args)
+        self.assertEqual(timeout, compose.call_args.kwargs['timeout'])
+        self.assertIn('monitoring-cert-init failed', output.text)
+        self.assertIn(str(timeout), output.text)
+
+    def test_update_backup_launch_uses_remaining_time_and_only_warns_on_timeout(self):
+        from chronicle_ops import upgrade
+        from chronicle_ops.startup import active_startup
+        now = [0]
+        launches = []
+
+        def preflight(*_):
+            self.assertIsNotNone(active_startup.get())
+            now[0] += 1
+            return lambda **_: None
+
+        def compose(directory, project, names, *args, **kwargs):
+            if '--wait' in args:
+                self.assertEqual('backend', args[-1])
+                now[0] += 57
+            elif '--no-start' not in args:
+                self.assertEqual('db-backup', args[-1])
+                self.assertIn('--no-deps', args)
+                launches.append((kwargs['timeout'], active_startup.get() is not None))
+                now[0] += kwargs['timeout']
+                raise subprocess.TimeoutExpired(args, kwargs['timeout'])
+            return SimpleNamespace(returncode=0)
+
+        roles = (['postgres', 'backend', 'db-backup'], [])
+        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.database_identity.before_start', preflight), patch('chronicle_ops.database_identity.start_pinned'), \
+             patch.object(upgrade, 'release_roles', return_value=roles), \
+             patch.object(upgrade, 'compose_release', side_effect=compose), Captured() as output:
+            upgrade.start_release(Path('candidate'), 'fixture', BASE, '60')
+        self.assertEqual([(2, True)], launches)
+        self.assertIn('db-backup', output.text)
+        self.assertIn('chronicle doctor', output.text)
+        self.assertIsNone(active_startup.get())
+
+    def test_expired_update_budget_skips_the_backup_launch_and_warns(self):
+        from chronicle_ops.services import start_split
+        from chronicle_ops.startup import StartupBudget
+        with patch('chronicle_ops.startup.time.monotonic', side_effect=[0, 60]), Captured() as output:
+            start_split(self.fail, [], [], '60', unawaited=['db-backup'], budget=StartupBudget(60))
+        self.assertIn('db-backup', output.text)
+        self.assertIn('chronicle doctor', output.text)
+
+    def test_short_process_timeout_does_not_claim_the_startup_budget_expired(self):
+        from chronicle_ops.startup import StartupBudget
+        with patch('chronicle_ops.startup.time.monotonic', side_effect=[0, 3, 18]), \
+             self.assertRaisesRegex(ValueError, 'PostgreSQL.*15s') as failure, StartupBudget(3600).stage('PostgreSQL'):
+            raise subprocess.TimeoutExpired(['docker', 'inspect', 'private-argument'], 15)
+        self.assertNotIn('3600', str(failure.exception))
+        self.assertNotIn('private-argument', str(failure.exception))
+
+    def test_postgres_migration_and_backup_share_the_launcher_budget(self):
+        from chronicle_ops.__main__ import (
+            argument_parser,
+            run_services,
+            run_settings_command,
+        )
+        from chronicle_ops.startup import active_startup
+        parser = argument_parser()
+        options = parser.parse_args(['start-core', '--initialize', 'migrate', 'backend', 'db-backup'])
+        now, calls = [0], []
+
+        def identity(state, action):
+            self.assertIsNotNone(active_startup.get(), action)
+            if action == 'start-pinned':
+                now[0] += 22
+            elif action in ('check', 'reserve', 'prepared'):
+                now[0] += 5
+            elif action == 'initialize':
+                now[0] += 2
+
+        def compose(*args, timeout, **kwargs):
+            calls.append((args[-1], timeout))
+            now[0] += {'migrate': 10, 'backend': 5, 'db-backup': 2}[args[-1]]
+            return SimpleNamespace(returncode=0)
+
+        with patch.dict(os.environ, CHRONICLE_OPS_STATE='state', START_WAIT_TIMEOUT_SECONDS='60',
+                        CHRONICLE_OPS_STARTUP_STARTED='0'), \
+             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.database_identity.command', side_effect=identity), \
+             patch('chronicle_ops.common.compose', side_effect=compose), \
+             self.assertRaisesRegex(ValueError, 'db-backup after 61.0s .*limit 60s'):
+            for action in ('check', 'check', 'reserve', 'prepared'):
+                run_settings_command(parser.parse_args(['database-identity', action]))
+            run_services(options)
+        self.assertEqual([('migrate', 16), ('backend', 6), ('db-backup', 1)], calls)
+
+    def test_compose_wait_uses_the_time_left_after_preparation(self):
+        from chronicle_ops import common, services
+        now = [0]
+
+        def prepare(*_):
+            now[0] += 8.5
+
+        with patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'), \
+             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch.object(common, 'before_compose', side_effect=prepare), \
+             patch.object(common, 'after_compose'), patch.object(common, 'spawn') as spawn:
+            child = spawn.return_value.__enter__.return_value
+            child.communicate.return_value = (None, None)
+            child.returncode = 0
+            services.start_split(common.compose, ['backend'], [], '15', verify_started=lambda: None)
+        command = spawn.call_args.args[0]
+        self.assertEqual('7', command[command.index('--wait-timeout') + 1])
+        self.assertEqual(6.5, child.communicate.call_args.kwargs['timeout'])
+
+    def test_expired_preparation_cannot_launch_migration(self):
+        from chronicle_ops import common, services
+        now = [0]
+
+        def prepare(*_):
+            now[0] += 8
+
+        with patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'), \
+             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch.object(common, 'before_compose', side_effect=prepare), \
+             patch.object(common, 'after_compose'), patch.object(common, 'spawn') as spawn, \
+             self.assertRaisesRegex(ValueError, 'migrate after 8.0s .*limit 5s'):
+            services.start_split(common.compose, ['migrate'], [], '5', verify_started=lambda: None)
+        spawn.assert_not_called()
+
+    def test_core_jobs_and_writer_wait_share_one_startup_deadline(self):
+        from chronicle_ops.services import start_split
+        for last in ('migrate', 'backend'):
+            with self.subTest(last=last):
+                now = [100.0]
+                calls = []
+
+                def dc(*args, timeout, calls=calls, now=now, **kwargs):
+                    calls.append((args[-1], timeout))
+                    if args[-1] == 'backend':
+                        self.assertEqual('10', args[args.index('--wait-timeout') + 1])
+                        now[0] += timeout
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    now[0] += 50
+                    return SimpleNamespace(returncode=0)
+
+                with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda now=now: now[0]), \
+                     self.assertRaisesRegex(ValueError, f'{last} after .*s .*limit 60s'):
+                    start_split(dc, ['db-init', last, 'db-backup'], [], '60', verify_started=lambda: None)
+                self.assertEqual([('db-init', 60), (last, 10)], calls)
+
+    def test_each_database_stage_requires_a_healthy_pinned_postgres(self):
+        from chronicle_ops.services import start_split
+        for failure in ('initial', 'db-init', 'migrate', 'backend', None):
+            with self.subTest(after=failure):
+                starts = []
+
+                def verify():
+                    if (starts[-1] if starts else 'initial') == failure:
+                        raise ValueError('lost postgres')
+
+                def dc(*args, **kwargs):
+                    self.assertIn('--no-deps', args)
+                    self.assertNotIn('postgres', args)
+                    if '--exit-code-from' in args:
+                        self.assertEqual(args[-1], args[args.index('--exit-code-from') + 1])
+                    else:
+                        self.assertIn('--wait', args)
+                    starts.append(args[-1])
+                    return SimpleNamespace(returncode=0)
+
+                def start():
+                    start_split(dc, ['db-backup', 'backend', 'migrate', 'db-init'], [], '60',
+                                ('--no-deps',), verify_started=verify)
+
+                expected = ['db-init', 'migrate', 'backend', 'db-backup']
+                if failure:
+                    with self.assertRaisesRegex(ValueError, 'lost postgres'):
+                        start()
+                    expected = expected[:(['initial'] + expected).index(failure)]
+                else:
+                    start()
+                self.assertEqual(expected, starts)
+
     def test_update_waits_only_on_core_and_warns_about_unhealthy_monitoring(self):
         from chronicle_ops.upgrade import start_release
         with tempfile.TemporaryDirectory() as folder:
@@ -72,12 +265,15 @@ class ReleaseStartupTests(unittest.TestCase):
             with patch.dict(os.environ, environment), Captured() as output:
                 start_release(directory, 'fixture', WITH_MONITORING, '60')
             core_wait = wait_calls(environment)[0]
+            self.assertNotIn('postgres', core_wait)
+            self.assertIn('--no-deps', core_wait)
+            self.assertIn('--no-recreate', core_wait)
             self.assertIn('backend', core_wait)
             self.assertFalse(set(compose_shim.MONITORING) & set(core_wait), core_wait)
             started = [command for command in compose_shim.compose_calls(environment, 'up') if 'grafana' in command]
             self.assertTrue(started, 'monitoring was never started')
             self.assertIn('grafana', output.text)
-            self.assertIn('./chronicle logs grafana', output.text)
+            self.assertIn(command_text('chronicle', 'logs', 'grafana') + '\n', output.text)
             self.assertNotIn('victoriametrics is', output.text)
 
     def test_an_unhealthy_core_service_still_fails_the_update(self):
@@ -98,14 +294,17 @@ class ReleaseStartupTests(unittest.TestCase):
             environment = compose_shim.install(root / 'bin')
             with patch.dict(os.environ, environment), Captured():
                 start_release(directory, 'fixture', BASE, '60')
-            self.assertEqual([compose_shim.CORE], [[name for name in command if name in compose_shim.CORE]
-                                                   for command in compose_shim.compose_calls(environment, 'up')])
+            self.assertEqual([['backend', 'web']],
+                             [[name for name in command if name in compose_shim.CORE]
+                              for command in wait_calls(environment)])
 
     def test_post_restore_start_ignores_unhealthy_monitoring(self):
         from chronicle_ops.restore import Restore, RestorePhase
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             (root / 'backups').mkdir()
+            from chronicle_ops.database_identity import store_identity
+            store_identity(root, '123')
             environment = compose_shim.install(root / 'bin', unhealthy=['victorialogs'])
             environment.update(CHRONICLE_OPS_PROJECT='fixture', COMPOSE_FILE=':'.join(WITH_MONITORING))
             operation = Restore(root, root / 'backups', '', '', '60', False, True)
@@ -115,7 +314,7 @@ class ReleaseStartupTests(unittest.TestCase):
                 operation.start()
             self.assertIs(operation.phase, RestorePhase.VERIFIED)
             self.assertFalse(set(compose_shim.MONITORING) & set(wait_calls(environment)[0]))
-            self.assertIn('./chronicle logs victorialogs', output.text)
+            self.assertIn(command_text('chronicle', 'logs', 'victorialogs') + '\n', output.text)
 
 
 # The stderr of the monitoring start that failed in the 2026.11.12 release smoke on 2026-11-11:
@@ -143,9 +342,9 @@ class FailedStartCauseTests(unittest.TestCase):
         self.assertEqual(1, text.count(CAUSE), text)
         self.assertNotIn('Creating', text)  # progress events are left out
         self.assertNotIn('error during connect', text)  # and so is each resource's copy of the error
-        self.assertNotIn('./chronicle logs', text)  # no container, so no logs to read
+        self.assertNotIn(command_text('chronicle', 'logs'), text)  # no container, so no logs to read
         self.assertIn('Chronicle itself is running', text)
-        self.assertIn('./chronicle up', text)
+        self.assertIn(command_text('chronicle', 'up') + '\n', text)
         for service in services:
             self.assertIn(service, text)
 
@@ -158,7 +357,7 @@ class FailedStartCauseTests(unittest.TestCase):
             with patch.dict(os.environ, environment), Captured() as output:
                 start_release(directory, 'fixture', WITH_MONITORING, '60')  # monitoring never fails the update
             self.assert_names_the_cause(output.text, compose_shim.MONITORING)
-            self.assertIn('monitoring is degraded', output.text)
+            self.assertIn('▲ Monitoring is not fully working', output.text)
 
     def test_an_unhealthy_service_keeps_its_logs_hint_and_gains_composes_reason(self):
         from chronicle_ops.upgrade import start_release
@@ -168,7 +367,7 @@ class FailedStartCauseTests(unittest.TestCase):
             environment = compose_shim.install(root / 'bin', unhealthy=['grafana'])
             with patch.dict(os.environ, environment), Captured() as output:
                 start_release(directory, 'fixture', WITH_MONITORING, '60')
-            self.assertIn('./chronicle logs grafana', output.text)
+            self.assertIn(command_text('chronicle', 'logs', 'grafana') + '\n', output.text)
             self.assertIn('container fixture-grafana-1 is unhealthy', output.text)
 
     def fake_dc(self, style, stderr=ADDRESS_POOLS, status=1):
@@ -209,10 +408,10 @@ class FailedStartCauseTests(unittest.TestCase):
                     self.assertIsNone(start_unawaited(dc, ['db-backup'], ('--force-recreate',)))
                 text = plain(output.text)
                 self.assertEqual(1, text.count(CAUSE), text)
-                self.assertIn('could not start db-backup', text)
+                self.assertIn('▲ db-backup could not be started', text)
                 self.assertIn('Chronicle itself is running', text)
                 self.assertNotIn('Creating', text)
-                self.assertNotIn('./chronicle logs', text)
+                self.assertNotIn(command_text('chronicle', 'logs'), text)
                 self.assertTrue(calls[0][1].get('quiet'))
 
     def test_a_failed_up_that_printed_nothing_is_reported_with_its_exit_status(self):
@@ -260,9 +459,9 @@ class FailedStartCauseTests(unittest.TestCase):
         self.assertEqual([('db-backup', 'not created')], states)
         for service in ('grafana', 'cadvisor', 'db-backup'):
             self.assertIn(service, text)
-            self.assertNotIn('./chronicle logs ' + service, text)
-        self.assertIn('./chronicle logs victorialogs', text)
-        self.assertIn('./chronicle up', text)
+            self.assertNotIn(command_text('chronicle', 'logs', service) + '\n', text)
+        self.assertIn(command_text('chronicle', 'logs', 'victorialogs') + '\n', text)
+        self.assertIn(command_text('chronicle', 'up') + '\n', text)
 
 
 class UnknownStateTests(unittest.TestCase):
@@ -307,7 +506,7 @@ class UnknownStateTests(unittest.TestCase):
         self.assertIn('did not finish starting monitoring within 420 seconds', text)
         self.assert_claims_no_compose_error(text)
         self.assertIn('cadvisor', text)
-        self.assertNotIn('./chronicle logs', text)
+        self.assertNotIn(command_text('chronicle', 'logs'), text)
         self.assertNotIn("Command '[", text)
 
     def test_a_timed_out_start_whose_state_cannot_be_read_says_the_state_is_unknown(self):
@@ -323,10 +522,10 @@ class UnknownStateTests(unittest.TestCase):
                 self.assertIn('did not finish starting monitoring within 420 seconds', text)
                 self.assertIn('could not be read (' + why, text)
                 self.assertIn('grafana, cadvisor', text)
-                self.assertIn('./chronicle doctor', text)
+                self.assertIn(command_text('chronicle', 'doctor') + '\n', text)
                 self.assertNotIn('not created', text)
                 self.assertNotIn('no logs to read', text)
-                self.assertNotIn('./chronicle logs', text)
+                self.assertNotIn(command_text('chronicle', 'logs'), text)
                 self.assert_claims_no_compose_error(text)
 
     def test_a_started_monitoring_whose_state_cannot_be_read_is_not_called_not_created(self):
@@ -340,8 +539,8 @@ class UnknownStateTests(unittest.TestCase):
         failed, text = self.start(up='')
         self.assertEqual([('cadvisor', 'not created')], failed)
         self.assertIn('cadvisor', text)
-        self.assertIn('./chronicle up', text)
-        self.assertNotIn('./chronicle logs', text)
+        self.assertIn(command_text('chronicle', 'up') + '\n', text)
+        self.assertNotIn(command_text('chronicle', 'logs'), text)
         self.assert_claims_no_compose_error(text)
 
     def test_docker_that_cannot_be_run_is_reported_as_that(self):
@@ -359,7 +558,7 @@ class UnknownStateTests(unittest.TestCase):
                     self.assertEqual([], report_unawaited(self.compose(ps=ps), ['db-backup']))
                 text = plain(output.text)
                 self.assertIn('could not inspect db-backup', text)
-                self.assertIn('./chronicle doctor', text)
+                self.assertIn(command_text('chronicle', 'doctor') + '\n', text)
                 self.assertNotIn('not created', text)
                 self.assertNotIn('no logs to read', text)
 
@@ -370,7 +569,7 @@ class UnknownStateTests(unittest.TestCase):
         text = plain(output.text)
         self.assertIn('did not finish within 600 seconds', text)
         self.assertIn('db-backup may not have started', text)
-        self.assertNotIn('could not start', text)
+        self.assertNotIn('could not be started', text)
         self.assertNotIn("Command '[", text)
 
 
@@ -419,10 +618,11 @@ class OutputThatIsNotTextTests(unittest.TestCase):
         self.assertEqual('', output.text)
         with Captured() as output:
             self.assertIsNone(start_unawaited(self.compose(1), ['db-backup']))
-        self.assertIn(f'could not start db-backup ({self.SHOWN})', plain(output.text))
+        self.assertIn('▲ db-backup could not be started', output.text)
+        self.assertIn('Details: ' + self.SHOWN, plain(output.text))
 
     def test_record_operation(self):
-        for status, expected in ((0, ''), (1, 'its monitoring event could not be recorded: ' + self.SHOWN)):
+        for status, expected in ((0, ''), (1, 'Details: ' + self.SHOWN)):
             with self.subTest(status=status):
                 with patch.dict(os.environ, {'COMPOSE_FILE': 'overlays/monitoring.yml'}), \
                      patch('chronicle_ops.receipts.compose', side_effect=self.compose(status, b'operational-probe\n')), \
@@ -430,19 +630,27 @@ class OutputThatIsNotTextTests(unittest.TestCase):
                     receipts.record_operation('restore', 'failure', 'restore_failed')
                 self.assertIn(expected, plain(output.text))
                 self.assertEqual(bool(expected), bool(output.text))
+                if status:
+                    self.assertIn('the monitoring could not record the command', output.text)
 
     def test_the_stop_after_a_failed_start(self):
         from chronicle_ops.restore import Restore, RestoreError
         operation = Restore.__new__(Restore)
         operation.stopped = ['backend', 'web']
-        for status, expected in ((0, ''), (1, 'could not confirm every application service stopped after startup failure: '
-                                           + self.SHOWN)):
+        for status, expected in ((0, ''), (1, 'Details: after the startup failure: ' + self.SHOWN)):
             with self.subTest(status=status):
                 with patch('chronicle_ops.restore.compose', side_effect=self.compose(status)), \
                      Captured() as output, self.assertRaises(RestoreError):
                     operation.stop_failed_start('post-restore startup failed', 'startup failure', 'database restored')
                 self.assertIn(expected, plain(output.text))
                 self.assertEqual(bool(expected), 'could not confirm' in output.text)
+
+
+def hold_rollback_dump(marker, name='reviewed.sql.gz', digest='a' * 64):
+    dump = marker.parent / 'backups' / name
+    dump.parent.mkdir(exist_ok=True)
+    dump.write_bytes(b'synthetic')
+    receipts.protect_dump(marker, dump, digest)
 
 
 class RollbackTests(unittest.TestCase):
@@ -453,13 +661,18 @@ class RollbackTests(unittest.TestCase):
         release_directory(current, WITH_MONITORING, state)
         (old / 'chronicle_ops').mkdir()
         (old / 'chronicle_ops/__main__.py').touch()
+        (old / 'chronicle').write_text('#!/bin/sh\nexit 0\n')
+        (old / 'chronicle').chmod(0o755)
         marker = state / reconcile.UPGRADE_LOCK
         marker.mkdir()
+        hold_rollback_dump(marker)
         receipts.write_json(marker / reconcile.RECOVERY_FILE,
-                            {'previous': str(old), 'owner': str(current), 'phase': reconcile.RECOVERY_PHASE})
+                            {'previous': str(old), 'owner': str(current), 'phase': reconcile.RECOVERY_PHASE,
+                             'previous_database_id': '123', 'sha256': 'a' * 64, 'dump': '/backups/reviewed.sql.gz'})
         environment = compose_shim.install(root / 'bin', unhealthy=unhealthy)
         verified = subprocess.CompletedProcess(['verify'], 0, '')
         patches = [patch.object(Path, 'cwd', return_value=current),
+                   patch('chronicle_ops.restore.require_restore_runtime'),
                    patch('chronicle_ops.restore.Restore.execute', return_value=restore_status),
                    patch('chronicle_ops.restore.compose'),
                    patch('chronicle_ops.common.run', return_value=verified),
@@ -493,7 +706,7 @@ class RollbackTests(unittest.TestCase):
             self.assertFalse(fence_path(state).exists())
             self.assertFalse((state / reconcile.STOP_MARKER).exists())
             self.assertFalse(marker.exists())
-            self.assertIn('./chronicle logs grafana', text)
+            self.assertIn(command_text(state.parent / 'old/chronicle', 'logs', 'grafana') + '\n', text)
 
     def test_failed_start_after_the_restore_reopens_ingress_and_resumes_reconciliation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -513,7 +726,7 @@ class RollbackTests(unittest.TestCase):
             # A resumed rollback replays the dump: writes accepted now would be discarded.
             self.assertTrue(fence_path(state).exists())
             self.assertFalse((state / reconcile.STOP_MARKER).exists())
-            self.assertIn('ingress stays closed', text)
+            self.assertIn('✖ Phones cannot send data to this server until the update is finished or undone.', text)
 
     def test_failed_rollback_keeps_an_operator_pause(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -523,6 +736,33 @@ class RollbackTests(unittest.TestCase):
 
 
 class RecoverUpdateTests(unittest.TestCase):
+    def test_prepared_recovery_charges_the_database_probe_to_the_release_start(self):
+        from chronicle_ops import upgrade
+        from chronicle_ops.startup import active_startup
+        now = [0]
+
+        def probe(*_, reverting):
+            self.assertFalse(reverting)
+            self.assertIsNotNone(active_startup.get())
+            now[0] += 57
+
+        def compose(*args, **kwargs):
+            if '--wait' in args:
+                self.assertEqual('backend', args[-1])
+                self.assertEqual(3, kwargs['timeout'])
+                now[0] += 3
+            return SimpleNamespace(returncode=0)
+
+        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.database_identity.verify_recovery', probe), \
+             patch('chronicle_ops.database_identity.before_start'), patch('chronicle_ops.database_identity.start_pinned'), \
+             patch.object(upgrade, 'release_roles', return_value=(['postgres', 'backend'], [])), \
+             patch.object(upgrade, 'compose_release', side_effect=compose), patch.object(upgrade, 'verify_release') as verify, \
+             self.assertRaisesRegex(ValueError, 'backend after 60.0s .*limit 60s'):
+            upgrade.resume_recovery(Path('state'), None, {'phase': upgrade.PREPARED}, Path('previous'), None,
+                                    {'START_WAIT_TIMEOUT_SECONDS': '60'}, BASE, 'fixture')
+        verify.assert_not_called()
+
     def recover(self, phase, failure):
         from chronicle_ops.upgrade import recover_update
         with tempfile.TemporaryDirectory() as folder:
@@ -541,12 +781,24 @@ class RecoverUpdateTests(unittest.TestCase):
             try:
                 with patch('chronicle_ops.upgrade.start_release', side_effect=failure), \
                      patch('chronicle_ops.upgrade.run', side_effect=failure), \
-                     patch.dict(os.environ, {'CHRONICLE_OPS_STATE': str(state)}), Captured(), \
+                     patch.dict(os.environ, CHRONICLE_OPS_STATE=str(state), **compose_shim.install(root / 'bin')), Captured(), \
                      self.assertRaises(subprocess.CalledProcessError):
                     recover_update(state)
             finally:
                 os.chdir(initial)
             return fence_path(state).exists(), marker.exists()
+
+    def test_older_cross_major_recovery_refuses_before_fencing(self):
+        from chronicle_ops.upgrade import recover_update
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            marker = state / reconcile.UPGRADE_LOCK
+            marker.mkdir()
+            receipts.write_json(marker / reconcile.RECOVERY_FILE, {'restore_into': 'previous'})
+            with self.assertRaisesRegex(ValueError, 'withdrawals'):
+                recover_update(state)
+            self.assertFalse(fence_path(state).exists())
+            self.assertTrue(marker.exists())
 
     def test_failed_pre_migration_recovery_reopens_ingress(self):
         closed, journal = self.recover('prepared', subprocess.CalledProcessError(1, ['up']))
@@ -578,24 +830,202 @@ class LauncherTests(unittest.TestCase):
         return subprocess.run(['bash', str(ROOT / 'tests/selfhost-py/chronicle_harness.sh'), str(selfhost), *command],
                               env=environment, capture_output=True, text=True, timeout=120)
 
+    def test_compose_rejects_project_overrides_and_unguarded_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            host, env = self.install(Path(folder).resolve(), [])
+            for args in ('--profile logs up', '-f alternate.yml up', 'scale postgres=1',
+                         'scale db-backup=1', 'run --no-deps db-backup', 'up -d postgres',
+                         'down -v', 'down --volumes --remove-orphans', 'down --rmi all'):
+                with self.subTest(args=args):
+                    result = self.harness(host, env, 'cmd_compose', 'compose', *args.split())
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('./chronicle', result.stderr)
+            for verb in ('up', 'run', 'scale', 'down'):
+                self.assertFalse(compose_shim.compose_calls(env, verb))
+
+    def test_down_preserves_containers_for_pending_recovery(self):
+        for marker in reconcile.MUTATION_MARKERS:
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as folder:
+                host, env = self.install(Path(folder).resolve(), [])
+                (host / marker).mkdir()
+                (host / marker / 'phase').write_text('pending')
+                for command in [('cmd_down', 'down'), ('cmd_compose', 'compose', 'down')]:
+                    result = self.harness(host, env, *command)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn('incomplete operation', result.stderr)
+                self.assertEqual([], compose_shim.compose_calls(env, 'down'))
+
+    def test_enrolled_retry_cannot_start_without_consent_overlay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            host, env = self.install(Path(folder).resolve(), [])
+            (host / '.chronicle-receipts').mkdir(mode=0o700)
+            with (host / 'docker-compose.yml').open('a') as compose:
+                compose.write('\n    name: "${COMPOSE_PROJECT_NAME}_postgres_data_19"\n')
+            settings = host / '.env'
+            settings.write_text(settings.read_text().replace(
+                'monitoring.yml', 'monitoring.yml:overlays/backups.yml:overlays/restic.yml') +
+                'CHRONICLE_BACKUP_ENGINE=restic\n')
+            result = self.harness(host, env, 'cmd_compose', 'compose', 'up', '--wait')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn('passwords setup', result.stderr)
+            self.assertFalse(compose_shim.compose_calls(env, 'up'))
+
+    def test_no_writers_or_backups_on_identity_failure(self):
+        from chronicle_ops.database_identity import FRESH, MARKER, store_identity
+        for command, scenario in [('up', {'lose_after_preflight': True}), ('up', {'mount': 'replacement'}),
+                                  ('restart', {'mount': 'replacement'}), ('reconcile', {}), ('up', {})]:
+            with self.subTest(command=command, scenario=scenario), tempfile.TemporaryDirectory() as folder:
+                host, env = self.install(Path(folder).resolve(), [])
+                settings = host / '.env'
+                settings.write_text(settings.read_text().replace('monitoring.yml', 'monitoring.yml:overlays/backups.yml'))
+                data = Path(env['FAKE_DOCKER_SCENARIO'])
+                data.write_text(json.dumps({**json.loads(data.read_text()), **scenario}))
+                if command == 'reconcile':
+                    env['CHRONICLE_RECONCILE_RUN'] = 'true'
+                    settings.write_text(settings.read_text().replace('ENABLED=false', 'ENABLED=true'))
+                    store_identity(host, FRESH)
+                elif not scenario:
+                    (host / MARKER).unlink()
+                args = ('restart', 'db-backup') if command == 'restart' else ('up', '--wait')
+                result = self.harness(host, env, 'cmd_compose', 'compose', *args)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn('PostgreSQL', result.stderr)
+                for verb in ('create', 'up', 'restart'):
+                    self.assertFalse(compose_shim.compose_calls(env, verb))
+                if scenario.get('lose_after_preflight'):
+                    self.assertTrue(json.loads(data.read_text())['missing_volume'])
+
+    def test_enroll_source_requires_original_identity_and_cannot_rebind(self):
+        from chronicle_ops.database_identity import MARKER, recorded
+        with tempfile.TemporaryDirectory() as folder:
+            host, env = self.install(Path(folder).resolve(), [])
+            (host / MARKER).unlink()
+            (host.parent / 'docker').mkdir()
+            for path in ('../docker/Dockerfile.backend', 'Dockerfile.frontend', 'Dockerfile.caddy'):
+                (host / path).touch()
+            # Losing the marker in an existing installation is not a migration.
+            result = self.harness(host, env, 'cmd_enroll_database', '123')
+            self.assertNotEqual(0, result.returncode)
+            (host / MARKER).parent.rmdir()
+            evidence = host / '.chronicle-legacy-source'
+            evidence.mkdir(mode=0o700)
+            from chronicle_ops.receipts import write_text
+            write_text(evidence / 'original-id', '123\n')
+            for identifier, success in [('456', False), ('123', True), ('123', False)]:
+                result = self.harness(host, env, 'cmd_enroll_database', identifier)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(recorded(host), None if identifier == '456' else '123')
+            self.assertTrue((evidence / 'enrolled').exists())
+            self.assertFalse((evidence / 'original-id').exists())
+            (host / MARKER).unlink()
+            (host / MARKER).parent.rmdir()
+            write_text(evidence / 'original-id', '123\n')
+            self.assertNotEqual(0, self.harness(host, env, 'cmd_enroll_database', '123').returncode)
+            self.assertIsNone(recorded(host))
+
+    def test_grafana_refresh_runs_config_without_starting_postgres(self):
+        with tempfile.TemporaryDirectory() as folder:
+            host, env = self.install(Path(folder).resolve(), ['postgres'])
+            result = self.harness(host, env, 'cmd_compose', 'compose', 'up', '-d', 'grafana')
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual([['run', '--rm', '--no-deps', name] for name in ('monitoring-cert-init', 'monitoring-config')],
+                             compose_shim.compose_calls(env, 'run'))
+            self.assertEqual([['up', '-d', '--no-deps', '--force-recreate', '--renew-anon-volumes', 'egress-proxy'],
+                              ['up', '-d', '--no-deps', '--force-recreate', '--renew-anon-volumes', 'grafana']],
+                             compose_shim.compose_calls(env, 'up'))
+
+    def test_killed_monitoring_helper_preserves_elapsed_core_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            host, environment = self.install(root, [])
+            python = root / 'python3'
+            python.write_text("""#!/bin/sh
+# The installed operator routes inline checks through the error-screen helper.
+if [ "$2" = chronicle_ops.run ]; then
+  shift 2
+  set -- -c "$@"
+fi
+case "$2" in
+  *prepare_monitoring_certificates*)
+    touch helper-exited
+    exit 137 ;;
+  *'time.monotonic()'*)
+    if [ -f helper-exited ]; then stamp=$NOW
+    elif [ -n "$CHRONICLE_OPS_STARTUP_STARTED" ]; then stamp=$((NOW - 300))
+    else stamp=$((NOW - 319))
+    fi
+    code=$2
+    shift 2
+    exec "$REAL_PYTHON" -c "import time; time.monotonic=lambda: $stamp; $code" "$@" ;;
+esac
+if [ "$3" = database-identity ] && [ "$4" = prepared ]; then
+  echo "$CHRONICLE_OPS_STARTUP_STARTED" >> timer
+fi
+exec "$REAL_PYTHON" "$@"
+""")
+            python.chmod(0o755)
+            # Anchor the simulated 19 s core work and 300 s optional wait before live probes.
+            now = int(time.monotonic())
+            environment.pop('CHRONICLE_OPS_STARTUP_STARTED', None)
+            environment.update(REAL_PYTHON=sys.executable, NOW=str(now), START_WAIT_TIMEOUT_SECONDS='3600',
+                               PATH=str(root) + os.pathsep + environment['PATH'])
+            result = self.harness(host, environment, 'cmd_up', 'up')
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn('The monitoring certificates could not be prepared', result.stderr + result.stdout)
+            resumed = float((host / 'timer').read_text())
+            self.assertEqual(3600 - 19, 3600 - (now - resumed))
+
+    def test_up_continues_after_a_noisy_monitoring_certificate_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            host, environment = self.install(root, [])
+            docker = root / 'docker'
+            docker.write_text("""#!/bin/sh
+if [ "$*" = "compose -p fixture run --rm --no-deps monitoring-cert-init" ]; then
+    echo 'certificate fixture failed'
+    exit 7
+fi
+exec "$(dirname "$0")/bin/docker" "$@"
+""")
+            docker.chmod(0o755)
+            environment['PATH'] = str(root) + os.pathsep + environment['PATH']
+            result = self.harness(host, environment, 'cmd_up', 'up')
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn('certificate fixture failed', result.stderr)
+            self.assertIn('monitoring-cert-init failed', result.stderr)
+            self.assertIn('Chronicle is running', result.stdout)
+
     def test_up_succeeds_and_names_the_unhealthy_monitoring_service(self):
         with tempfile.TemporaryDirectory() as folder:
             selfhost, environment = self.install(Path(folder).resolve(), ['grafana'])
+            # The launcher supplies its own timestamp before the first check, even on a nested invocation.
+            environment['CHRONICLE_OPS_STARTUP_STARTED'] = '-1'
             result = self.harness(selfhost, environment, 'cmd_up', 'up')
             output = result.stdout + result.stderr
             self.assertEqual(0, result.returncode, output)
-            self.assertIn('Started.', output)
-            self.assertIn('./chronicle logs grafana', output)
+            self.assertIn('Chronicle is running', output)
+            self.assertIn(command_text(selfhost / 'chronicle', 'logs', 'grafana') + '\n', output)
             core_wait = wait_calls(environment)[0]
+            self.assertNotIn('postgres', core_wait)
+            self.assertIn('--no-deps', core_wait)
             self.assertIn('backend', core_wait)
             self.assertFalse(set(compose_shim.MONITORING) & set(core_wait), core_wait)
 
-    def test_up_still_fails_on_an_unhealthy_core_service_after_starting_monitoring(self):
+    def test_unhealthy_running_postgres_fails_before_any_service_start(self):
         with tempfile.TemporaryDirectory() as folder:
             selfhost, environment = self.install(Path(folder).resolve(), ['postgres'])
             result = self.harness(selfhost, environment, 'cmd_up', 'up')
             self.assertNotEqual(0, result.returncode)
+            self.assertIn('database verification failed before startup', result.stdout + result.stderr)
+            self.assertFalse(compose_shim.compose_calls(environment, 'up'))
+
+    def test_up_still_fails_on_an_unhealthy_core_service_after_starting_monitoring(self):
+        with tempfile.TemporaryDirectory() as folder:
+            selfhost, environment = self.install(Path(folder).resolve(), ['backend'])
+            result = self.harness(selfhost, environment, 'cmd_up', 'up')
+            self.assertNotEqual(0, result.returncode)
             self.assertIn('startup failed', result.stdout + result.stderr)
+            self.assertNotIn('Traceback', result.stderr)
             # Grafana and the retained evidence stay available to explain the failure.
             self.assertTrue([command for command in compose_shim.compose_calls(environment, 'up') if 'grafana' in command])
 
@@ -603,13 +1033,12 @@ class LauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             selfhost, environment = self.install(Path(folder).resolve(), ['grafana'])
             result = self.harness(selfhost, environment, 'doctor_monitoring')
-            plain = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
-            rows = {line.split()[1]: line for line in plain.splitlines() if line.strip().startswith(('ok', 'warn', 'FAIL'))}
-            self.assertIn('warn', rows['monitor-grafana'], plain)
-            self.assertIn('unhealthy', rows['monitor-grafana'])
-            self.assertIn('./chronicle logs grafana', result.stdout)
+            self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+            self.assertIn('▲ The monitoring service grafana is not working (unhealthy)', result.stdout)
+            self.assertIn(command_text(selfhost / 'chronicle', 'logs', 'grafana') + '\n', result.stdout)
+            passed = next(line for line in result.stdout.splitlines() if line.strip().startswith('Services:'))
             for service in ('cadvisor', 'victoriametrics', 'metrics-exporter'):
-                self.assertIn('ok', rows['monitor-' + service], plain)
+                self.assertIn(service, passed)
 
     def test_up_succeeds_and_names_composes_error_when_monitoring_cannot_be_created(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -619,9 +1048,10 @@ class LauncherTests(unittest.TestCase):
             result = self.harness(selfhost, environment, 'cmd_up', 'up')
             output = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout + result.stderr)
             self.assertEqual(0, result.returncode, output)
-            self.assertIn('Started.', output)
+            self.assertIn('Chronicle is running', output)
             self.assertEqual(1, output.count(CAUSE), output)
-            self.assertNotIn('./chronicle logs', output)
+            self.assertNotIn(command_text(selfhost / 'chronicle', 'logs'), output)
+            self.assertNotIn(command_text('chronicle', 'logs'), output)
             self.assertNotIn('Creating', output)
 
     def test_doctor_does_not_send_the_operator_to_the_logs_of_a_missing_monitoring_container(self):
@@ -630,10 +1060,11 @@ class LauncherTests(unittest.TestCase):
             environment.update(compose_shim.install(Path(folder).resolve() / 'bin', unhealthy=['victorialogs'],
                                                     uncreated=['grafana']))
             result = self.harness(selfhost, environment, 'doctor_monitoring')
-            plain = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
-            self.assertIn('grafana is not created', plain)
-            self.assertNotIn('./chronicle logs grafana', plain)
-            self.assertIn('./chronicle logs victorialogs', plain)
+            self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+            self.assertIn('▲ The monitoring service grafana has not been created', result.stdout)
+            self.assertNotIn(command_text(selfhost / 'chronicle', 'logs', 'grafana') + '\n', result.stdout)
+            self.assertNotIn(command_text('chronicle', 'logs', 'grafana') + '\n', result.stdout)
+            self.assertIn(command_text(selfhost / 'chronicle', 'logs', 'victorialogs') + '\n', result.stdout)
 
 
 if __name__ == '__main__':

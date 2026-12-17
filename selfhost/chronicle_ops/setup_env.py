@@ -3,11 +3,13 @@
 import ipaddress
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .common import compose_project
+from .common import compose_project, require, run
 from .credentials import GENERATION_DATES_KEY, SETUP_SECRETS, setup_credentials
 from .env_migration import merge_env
 from .envfile import parse_env_text, read_env, set_env_values, value
@@ -57,6 +59,91 @@ SETUP_FIELDS = (
 )
 
 
+def setup_inventory(state, project, rerun):
+    """Recognize Chronicle evidence without opening another installation's settings or data."""
+    from . import database_identity as identity, release
+
+    projects = set()
+    local_projects = set()
+    here = {Path(state).resolve(), Path.cwd().resolve()}
+    for row in release.compose_projects():
+        name = row.get('Name')
+        if not name:
+            continue
+        for config in (row.get('ConfigFiles') or '').split(','):
+            if not Path(config).is_absolute():
+                continue
+            directory = Path(config).parent
+            if directory.resolve() in here:
+                local_projects.add(name)
+            if os.path.lexists(directory / identity.MARKER) or os.path.lexists(directory / 'chronicle/cluster-id'):
+                projects.add(name)
+
+    reservation = identity.read_identity(Path(state) / identity.KEYRING_RESERVATION) if rerun else None
+    roles: dict[str, set[str]] = {}
+    for volume in identity.docker_volumes():
+        match = re.fullmatch(r'([a-z0-9][a-z0-9_-]*)_(postgres_data|postgres_tde_keyring|guard_secrets)'
+                             r'(?:_19)?(?:_[0-9a-f]{32})?', volume)
+        if not match:
+            continue
+        name, role = match.groups()
+        # A volume at the exact destination would be reused even without Compose labels.
+        require(rerun or name != project or role == 'guard_secrets',
+                f'Volume {volume} already exists. Resume {name} with ./chronicle up in its original directory.')
+        result = run(['docker', 'volume', 'inspect', '--format', '{{json .Labels}}', volume],
+                     check=True, capture=True, timeout=15)
+        labels = json.loads(result.stdout) or {}
+        require(isinstance(labels, dict), 'Invalid Docker volume labels.')
+        if reservation and labels.get(identity.KEYRING_LABEL) == reservation:
+            require(name == project, f'This key store belongs to {name}. Restore its original settings '
+                    'and run ./chronicle up in its original directory.')
+        if ((labels.get('com.docker.compose.project') == name and labels.get('com.docker.compose.volume') == role) or
+                (role == identity.KEYRING_VOLUME and volume == identity.default_keyring(name) and
+                 labels.get(identity.KEYRING_PROJECT) == name and labels.get(identity.KEYRING_ROLE) == role)):
+            roles.setdefault(name, set()).add(role)
+    # postgres_data is common to unrelated stacks. Require corroborating evidence.
+    for name, found in roles.items():
+        if 'postgres_tde_keyring' in found or {'postgres_data', 'guard_secrets'} <= found:
+            projects.add(name)
+    for name in projects & local_projects:
+        require(rerun and name == project,
+                f'This directory already belongs to {name}. Resume it with ./chronicle up.')
+    return projects, roles.get(project, set())
+
+
+def check_setup_project(state, project, *, rerun, explicit):
+    """Run under the setup lock before publishing either first-start authorization or .env."""
+    from . import database_identity as identity
+
+    marker = identity.recorded(state)
+    if not rerun:
+        require(marker in (None, identity.FRESH) and not os.path.lexists(Path(state) / identity.OWNER_FILE)
+                and not os.path.lexists(Path(state) / 'chronicle/cluster-id')
+                and not os.path.lexists(Path(state) / identity.KEYRING_RESERVATION),
+                'This directory already has Chronicle state. Recover its original settings first, '
+                'then run ./chronicle up in its original directory.')
+    try:
+        projects, roles = setup_inventory(state, project, rerun)
+    except subprocess.SubprocessError as error:
+        raise ValueError('Could not check Docker for existing Chronicle installations. Retry setup.') from error
+    if rerun:
+        # Settings may point to a relocated state directory before first start. A settings
+        # rewrite cannot mint a fresh identity there. OPS-01 still checks it at startup.
+        if marker is None:
+            require(not projects and not roles, f'Cannot identify the original database. {identity.HINT}')
+        elif marker.isdigit():
+            require('postgres_data' in roles,
+                    f'Could not match the original database to project {project}. {identity.HINT}')
+        return
+    # COMPOSE_PROJECT_NAME may be inherited from the shell without any intent to start a second study.
+    separate = explicit and os.environ.get('CHRONICLE_SEPARATE_PROJECT') == project
+    if project in projects or (projects and not separate):
+        existing = project if project in projects else sorted(projects)[0]
+        raise ValueError(f'Chronicle project {existing} already exists. Run ./chronicle up in its original directory. '
+                         'For a separate installation in a new directory, confirm a distinct name with '
+                         'COMPOSE_PROJECT_NAME=new-study CHRONICLE_SEPARATE_PROJECT=new-study ./chronicle setup.')
+
+
 def parse_setup_fields(raw):
     if not raw.endswith(b'\0'):
         raise ValueError('setup records must be NUL terminated')
@@ -85,7 +172,9 @@ def validate_alert_webhook(alert_webhook):
             parsed.scheme == 'http' and not is_local(parsed.hostname)) or any(
             char in alert_webhook for char in "'\"\\\r\n \t"
         ):
-            raise ValueError('alert webhook must be an HTTPS URL without credentials, quotes or line breaks')
+            from .ui import OperatorError
+            raise OperatorError('settings.alert-address-invalid',
+                                detail='alert webhook must be an HTTPS URL without credentials, quotes or line breaks')
 
 
 def append_unique_list_setting(text, existing, key, item, separator):
@@ -99,7 +188,8 @@ def add_management_origin(s, existing, management_url):
     if management_url:
         parsed = urlsplit(management_url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.path or parsed.query or parsed.fragment or parsed.username:
-            raise ValueError('researcher URL must be an HTTPS origin')
+            from .ui import OperatorError
+            raise OperatorError('settings.dashboard-address-invalid', detail='researcher URL must be an HTTPS origin')
         try:
             ipaddress.ip_address(parsed.hostname)
             san = 'IP:' + parsed.hostname
@@ -116,12 +206,15 @@ def apply_setup_memory(s, existing, compose_file):
     mem_kb = total_memory_kib()
     if not existing and mem_kb is not None and mem_kb < SMALL_HOST_MEMORY_KIB:
         s = set_env_values(s, SMALL_HOST_LIMITS, require_existing=False)
-        print(f"Host has {mem_kb // 1024} MiB of memory; sized backend/Postgres limits for a 4 GB host (see README Sizing).")
+        from .ui import show
+        show('host.memory-sized-small', mib=mem_kb // 1024,
+             detail='sized backend/Postgres limits for a 4 GB host (see README Sizing)')
     if mem_kb is not None:
         services = rendered_services(parse_env_text(s), compose_file)
         if services is None:
             # check and up render the written .env and warn about the same ceilings.
-            print("Could not render the Compose configuration to size memory ceilings; ./chronicle check reports them.")
+            from .ui import show
+            show('host.memory-unrendered', detail='could not render the Compose configuration to size memory ceilings')
         else:
             require_memory(services, mem_kb)
     return s
@@ -131,6 +224,16 @@ def write_setup_environment():
     fields = parse_setup_fields(sys.stdin.buffer.read())
     validate_alert_webhook(fields['CHRONICLE_ALERT_WEBHOOK_URL'])
     existing = read_env('.env') if Path('.env').exists() else {}
+    from .storage import OVERLAY, fresh_restic_supported
+    if not existing and fresh_restic_supported():
+        fields['CHRONICLE_BACKUP_ENGINE'] = 'restic'
+    for overlay in ('overlays/restic.yml', 'overlays/restic-copy.yml', 'overlays/restic-consent.yml'):
+        if overlay in value(existing, 'COMPOSE_FILE').split(':'):
+            fields['COMPOSE_FILE'] += ':' + overlay
+    if value(existing, 'CHRONICLE_DATA_DIR'):
+        fields['COMPOSE_FILE'] += ':' + OVERLAY
+        if value(existing, 'CHRONICLE_STORAGE_GENERATION'):
+            fields['COMPOSE_FILE'] += ':overlays/storage-move.yml'
     compose_file = fields['COMPOSE_FILE']
     text = merge_env(existing, Path('.env.example').read_text(), None, fields['CHRONICLE_STATE_DIR'],
                      compose_file.split(':'), preserve_images=True)
@@ -155,7 +258,8 @@ def default_reconciliation(text, existing):
     reason = unavailable()
     if not reason:
         return text
-    print(f'Automatic reconciliation is off on this host ({reason}); set {ENABLED_ENV}=true after installing cron.')
+    from .ui import show
+    show('reconcile.off-by-default', detail=reason)
     return set_env_values(text, {ENABLED_ENV: 'false'}, require_existing=False)
 
 
@@ -169,14 +273,20 @@ def confirm_storage_encryption():
         return
     project = os.environ.get('CHRONICLE_OPS_PROJECT') or compose_project(settings)
     database_confirmed = verify_database_storage(project, waiver) == 0
+    # Before the first start, Docker only reports the default storage hosting the key store.
+    selected = value(settings, 'CHRONICLE_DATA_DIR')
+    if selected:
+        database_confirmed = verify_backup_storage(selected, waiver, 'database volume') == 0 and database_confirmed
     backup_confirmed = verify_backup_storage(os.environ.get('CHRONICLE_OPS_BACKUPS', root / 'backups'), waiver) == 0
     if database_confirmed and backup_confirmed:
         return
+    from .ui import OperatorError, show
     required = 'confirmed encryption or a reviewed storage-encryption waiver is required'
+    show('settings.waiver-question')
     try:
-        waiver = input('Storage encryption is unconfirmed. Enter a reviewed storage-encryption waiver reference (blank stops setup): ').strip()
+        waiver = input('Reviewed exception reference: ').strip()
     except EOFError:
-        raise ValueError(required) from None
+        raise OperatorError('settings.waiver-required', detail=required) from None
     if not reviewed_storage_waiver(waiver):
-        raise ValueError(required)
+        raise OperatorError('settings.waiver-required', detail=required)
     write_text(settings_path, set_env_values(settings_path.read_text(), {STORAGE_ENCRYPTION_WAIVER: waiver}, require_existing=False))

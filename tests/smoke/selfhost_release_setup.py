@@ -1,14 +1,17 @@
 """Drive each release's shipped setup without duplicating deployment policy."""
 
 import argparse
-from enum import Enum
 import os
-from pathlib import Path
+import re
+import select
 import subprocess
 import sys
+import time
+from enum import Enum
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'selfhost'))
-from chronicle_ops.envfile import set_env_values
+from chronicle_ops.envfile import read_env, set_env_values, value
 from chronicle_ops.receipts import write_text
 
 
@@ -49,11 +52,58 @@ def release_environment(environment):
     return environment
 
 
+ISOLATED_PROJECT = re.compile(r'chronicle-(?:release-smoke-[0-9]+-[0-9a-f]{6}-base|topology-[0-9]+)')
+
+
+def require_isolated_fixture(bundle, settings, project):
+    if (not ISOLATED_PROJECT.fullmatch(project)
+            or project != value(settings, 'COMPOSE_PROJECT_NAME')
+            or (bundle / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve() != bundle.resolve()
+            or any(value(settings, key) for key in ('CHRONICLE_DATA_DIR', 'CHRONICLE_KEYRING_DIR',
+                                                    'CHRONICLE_BACKUP_DIR', 'CHRONICLE_OPTIONAL_BACKUP_DIR'))):
+        raise ValueError('Backup registration requires an isolated release smoke fixture')
+
+
+def register_fixture_backups(bundle, environment):
+    """Exercise the shipped wizard only in an isolated, disposable smoke project."""
+    settings = read_env(bundle / '.env')
+    if value(settings, 'CHRONICLE_BACKUP_ENGINE') != 'restic':
+        return
+    require_isolated_fixture(bundle, settings, environment.get('COMPOSE_PROJECT_NAME', ''))
+    master, slave = os.openpty()
+    try:
+        # Only retain the prompt boundary. Generated test passwords must never reach logs.
+        with subprocess.Popen(['bash', 'chronicle', 'passwords', 'setup'], cwd=bundle,
+                              env=dict(environment, TERM='dumb', LC_ALL='C'),
+                              stdin=slave, stdout=slave, stderr=slave) as process:
+            answers = iter((b'\n', b's\n', b's\n', b'y\n'))
+            deadline = time.monotonic() + STARTUP_WAIT_SECONDS
+            tail = b''
+            while process.poll() is None:
+                if time.monotonic() > deadline:
+                    process.kill()
+                    raise TimeoutError('Timed out registering encrypted fixture backups')
+                if select.select([master], [], [], 0.2)[0]:
+                    tail = (tail + os.read(master, 8192))[-2:]
+                    if tail == b'> ':
+                        os.write(master, next(answers, b'q\n'))
+                        tail = b''
+    finally:
+        os.close(master)
+        os.close(slave)
+    files = value(read_env(bundle / '.env'), 'COMPOSE_FILE').split(':')
+    if process.returncode or 'overlays/restic.yml' not in files:
+        raise RuntimeError('Encrypted fixture backup registration failed')
+
+
 def setup_release(bundle, *, mode, public_host, password, monitoring, environment,
                   backup_storage_encryption_waiver=None, capture=False):
     if (bundle / '.env').exists():
         raise ValueError('release smoke setup requires a clean installation')
     environment = release_environment(environment)
+    project = environment.get('COMPOSE_PROJECT_NAME', '')
+    if ISOLATED_PROJECT.fullmatch(project):
+        environment['CHRONICLE_SEPARATE_PROJECT'] = project
     answers = setup_answers(mode=mode, public_host=public_host, password=password, monitoring=monitoring,
                             backup_storage_encryption_waiver=backup_storage_encryption_waiver)
     result = subprocess.run(['./chronicle', 'setup'], cwd=bundle, env=environment,
@@ -69,6 +119,7 @@ def setup_release(bundle, *, mode, public_host, password, monitoring, environmen
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--register-fixture-backups', action='store_true')
     parser.add_argument('bundle', type=Path, nargs='?')
     parser.add_argument('--mode', type=SetupMode, default=SetupMode.BEHIND_PROXY)
     parser.add_argument('--backup-storage-encryption-waiver')
@@ -92,6 +143,8 @@ if __name__ == '__main__':
             parser.error('bundle is required unless --answers-only is used')
         setup_release(args.bundle, **choices, environment=os.environ,
                       backup_storage_encryption_waiver=args.backup_storage_encryption_waiver)
+        if args.register_fixture_backups:
+            register_fixture_backups(args.bundle, release_environment(os.environ))
         if args.install:
             environment = release_environment(os.environ)
             subprocess.run(['./chronicle', 'up'], cwd=args.bundle,

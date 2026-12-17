@@ -1,0 +1,25 @@
+# validation: 5 Hz, weekly partitions, wal_compression off, pg_dump + restic
+[study]
+android_devices = 6
+collection_days = 7.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 5.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 5.0
+data_profile = "hapt_gyro"
+[[sensors]]
+name = "magnetometer"
+hz = 5.0
+data_profile = "hapt_acc"
+[schema]
+partition = "week"
+[postgres]
+wal_compression = "off"
+[backup]
+engine = "pgdump_restic"
+[run]
+clients = 1

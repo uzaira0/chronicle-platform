@@ -51,14 +51,16 @@ run_builder() {
   GIT_WORK_TREE="$SOURCE_SNAPSHOT" GIT_OPTIONAL_LOCKS=0 "$BUILDER" "$@"
 }
 
-# The fixture digests exist in no registry: answer the builder's provenance-label lookup for them and pass
-# every other docker call through.
+# The fixture digests exist in no registry. Answer the builder's provenance-label lookup for them.
 REAL_DOCKER="$(command -v docker)"
 INPUTS_TREE="$(git -C "$ROOT_DIR" rev-parse "${SOURCE_REVISION}^{tree}")"
 MISLABELLED_IMAGE='ghcr.io/example/chronicle-backend@sha256:9999999999999999999999999999999999999999999999999999999999999999'
 /bin/mkdir "${RUN_DIR}/bin"
 cat >"${RUN_DIR}/bin/docker" <<STUB
 #!/usr/bin/env bash
+if [[ "\$1" == volume && "\${SELFHOST_BUNDLE_SETUP:-}" == yes ]]; then
+  exec "$RUN_DIR/bin/setup-docker" "\$@"
+fi
 if [[ "\$1 \$2" == "image inspect" ]]; then
   case "\${@: -1}" in
     "$MISLABELLED_IMAGE") echo 0000000000000000000000000000000000000000 linux/amd64; exit 0 ;;
@@ -193,9 +195,9 @@ last_build=$(grep -n 'docker build ' <<<"$publish_plan" | tail -1 | cut -d: -f1)
 [[ -n "$runtime_scan" && "$runtime_scan" -lt "$first_build" && -n "$first_scan" && "$last_build" -lt "$first_scan" ]] \
   || fail "publish must scan third-party images before the builds and first-party images after the builds"
 grep -Fq -- '--severity HIGH,CRITICAL --exit-code 1' "$ROOT_DIR/scripts/scan-selfhost-release-images.sh" || fail "publish scan does not gate HIGH and CRITICAL"
-replay_line=$(grep -n -m 1 'bash .*scripts/local-ci.sh android-replay' <<<"$publish_plan" | cut -d: -f1 || true)
+replay_line=$(grep -n -m 1 'bash .*scripts/local-ci.sh fresh-pg19' <<<"$publish_plan" | cut -d: -f1 || true)
 [[ -n "$replay_line" && "$replay_line" -lt "$first_build" ]] \
-  || fail "release cut must gate the Android upload and export replay before building images"
+  || fail "release cut must gate the fresh PG19 receipt and export replay before building images"
 # A dedicated write:packages token, never the operator's general gh token.
 ! grep -Fq 'gh auth token' "$ROOT_DIR/scripts/publish-images.sh" || fail "publish logs in to GHCR with the general gh token"
 grep -Fq 'printf %s "$ghcr_token" | docker login ghcr.io' <<<"$publish_plan" \
@@ -278,8 +280,12 @@ done
 [[ -x "${BUNDLE}/selfhost/chronicle" ]] || fail "bundled operator command is not executable"
 help_output="$(cd "$BUNDLE" && selfhost/chronicle help)" \
   || fail "bundled operator help fails outside the selfhost directory"
-grep -Fq './chronicle doctor [--json]' <<<"$help_output" \
+grep -Fq 'chronicle doctor' <<<"$help_output" \
   || fail "bundled operator help omits doctor"
+doctor_help="$(cd "$BUNDLE" && selfhost/chronicle help doctor)" \
+  || fail "bundled doctor help fails outside the selfhost directory"
+grep -Fq 'chronicle doctor [--json]' <<<"$doctor_help" \
+  || fail "bundled doctor help omits the JSON option"
 grep -Fq 'deletion-status) cmd_deletion_status' "${BUNDLE}/selfhost/chronicle" \
   || fail "bundled operator command omits deletion proof status"
 grep -Fq 'doctor) cmd_doctor' "${BUNDLE}/selfhost/chronicle" \
@@ -337,6 +343,7 @@ grep -Fq 'first_partition <> 0 OR last_partition <> 65535' "${BUNDLE}/selfhost/d
   || fail "bundled database initialization does not reject a corrupt ID partition range"
 # The shared runner imports the bundled package before tests can alter their search path.
 SELFHOST_PYTHON_PACKAGE="${BUNDLE}/selfhost" run_selfhost_python_suite test_update test_release.ReleaseTests \
+  test_operator_ui test_path_command \
   test_upstream_runtime.UpstreamRuntimeTests.test_reset_release_refuses_all_in_place_handoffs_before_reading_old_state
 grep -Fq '.chronicle-restore.lock' "${BUNDLE}/selfhost/rotate-secret.sh" \
   || fail "bundled secret rotation does not exclude an active restore"
@@ -363,9 +370,11 @@ PY
 
 setup_password='turnkey-dashboard-password-123!'
 mkdir "${RUN_DIR}/setup-home"
+# This wizard checks the bundled setup only. Keep its external keyring reservation inside RUN_DIR.
+write_selfhost_setup_docker_fixture "$RUN_DIR/bin/setup-docker"
 run_bundle_setup() (
   cd "${BUNDLE}/selfhost" || exit 1
-  exec env "HOME=${RUN_DIR}/setup-home" "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" ./chronicle setup
+  exec env SELFHOST_BUNDLE_SETUP=yes "HOME=${RUN_DIR}/setup-home" "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" ./chronicle setup
 )
 # A non-public hostname must stop the wizard at the hostname question, not at `up`.
 if write_selfhost_setup_answers "$setup_password" false false --public-host study.pilot.test |
@@ -373,7 +382,7 @@ if write_selfhost_setup_answers "$setup_password" false false --public-host stud
     >"${RUN_DIR}/turnkey-setup-badhost.log" 2>&1; then
   fail "setup accepted a non-public hostname"
 fi
-grep -Fq 'is not a public DNS name' "${RUN_DIR}/turnkey-setup-badhost.log" || fail "setup did not explain the refused hostname"
+grep -Fq 'is not a public internet name' "${RUN_DIR}/turnkey-setup-badhost.log" || fail "setup did not explain the refused hostname"
 [[ ! -e "${BUNDLE}/selfhost/.env" ]] || fail "setup wrote .env for a refused hostname"
 # The refusal leaves its own failed-setup receipt; the assertions below want the real one.
 /bin/rm -rf -- "${BUNDLE}/selfhost/operator-receipts"
@@ -383,8 +392,11 @@ SELFHOST_SETUP_MONITORING=y write_selfhost_setup_answers "$setup_password" false
   CADDY_SETUP_HASH_IMAGE='caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d' \
   run_bundle_setup >"${RUN_DIR}/turnkey-setup.log" 2>&1 \
   || { cat "${RUN_DIR}/turnkey-setup.log" >&2; fail "interactive turnkey setup failed"; }
+cmp -s "$RUN_DIR/bin/setup-docker.keyring-reservation" "$BUNDLE/selfhost/.chronicle-database/keyring-reservation" \
+  || fail "bundle setup did not reserve its keyring in the fixture"
 ! grep -Fq "$setup_password" "${RUN_DIR}/turnkey-setup.log" || fail "setup printed its dashboard password"
-grep -Fq 'Next:  ./chronicle up' "${RUN_DIR}/turnkey-setup.log" || fail "setup did not give the guarded startup command"
+grep -Fq "${BUNDLE}/selfhost/chronicle passwords setup" "${RUN_DIR}/turnkey-setup.log" \
+  || fail "setup did not give the required backup password enrollment command"
 setup_env_mode="$(stat -c '%a' "${BUNDLE}/selfhost/.env" 2>/dev/null || stat -f '%Lp' "${BUNDLE}/selfhost/.env")"
 [[ "$setup_env_mode" == 600 ]] || fail "turnkey setup did not protect .env"
 grep -Fq ':overlays/monitoring.yml' "${BUNDLE}/selfhost/.env" || fail "turnkey setup did not enable selected monitoring"

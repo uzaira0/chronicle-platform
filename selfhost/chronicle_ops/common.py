@@ -10,9 +10,8 @@ from pathlib import Path
 import re
 import signal
 import subprocess
-import sys
 import time
-from .startup import startup_timeout
+from .startup import active_startup, startup_timeout
 
 GIB = 1024 ** 3
 
@@ -79,8 +78,14 @@ def same_path(recorded, actual):
     return Path(recorded).resolve() == Path(actual).resolve()
 
 
-def require(condition, message):
+def require(condition, message, **fields):
+    """Refuse when condition is false. message is an operator message id (chronicle_ops.text), raised as
+    an OperatorError with fields; any other text is a check the operator cannot act on by itself, raised as
+    a ValueError and shown under the general explanation with the text on its Details line."""
     if not condition:
+        from .ui import OperatorError, is_message
+        if is_message(message):
+            raise OperatorError(message, **fields)
         raise ValueError(message)
 
 
@@ -100,8 +105,19 @@ def database_volume_path(project):
     else:
         volumes = run(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}",
                        "--filter", "label=com.docker.compose.volume=postgres_data"], capture=True, timeout=15, check=True)
-        if volumes.stdout.strip():
-            inspected = run(["docker", "volume", "inspect", *volumes.stdout.split()], capture=True, timeout=15, check=True)
+        names = volumes.stdout.split()
+        if names and (Path(".env").is_file() or os.environ.get("COMPOSE_FILE")):
+            # A move or major upgrade keeps the previous volume with the same Compose labels.
+            from .database_identity import volume_name
+            config = run(["docker", "compose", "-p", project, "config", "--format", "json"],
+                         capture=True, timeout=30, check=True)
+            active = volume_name(json.loads(config.stdout))
+            require(active in names, f"Configured PostgreSQL volume {active} is missing from this project's inventory.")
+            names = [active]
+        elif len(names) > 1:
+            raise ValueError("Multiple PostgreSQL volumes found. Verify the active storage before measuring it.")
+        if names:
+            inspected = run(["docker", "volume", "inspect", *names], capture=True, timeout=15, check=True)
             for volume in json.loads(inspected.stdout):
                 device = (volume.get("Options") or {}).get("device", "")
                 return Path(device if device.startswith("/") else volume["Mountpoint"])
@@ -147,14 +163,45 @@ def storage_report(state, project, floor_gib=DEFAULT_MIN_FREE_DISK_GIB, peak_byt
     return rows
 
 
+# What each storage_report row measures, in the operator's words (chronicle_ops.text host.storage-low).
+STORAGE_PLACES = {"state": "Chronicle's own folder",
+                  "docker-data": "the services and the data the services keep",
+                  "database-volume": "the study's data"}
+
+
+def gib_text(count):
+    return f"{count / GIB:.1f} GiB"
+
+
 def require_storage(state, project, floor_gib=DEFAULT_MIN_FREE_DISK_GIB, peak_bytes=0, *, image=None):
     for name, enough, free, inodes, required in storage_report(state, project, floor_gib, peak_bytes, image=image):
         if not enough:
-            raise ValueError(f"{name}: {free} bytes and {inodes} inodes free; require {required} bytes and {MIN_FREE_INODES} inodes before mutation")
+            from .ui import OperatorError
+            raise OperatorError("host.storage-low", place=STORAGE_PLACES.get(name, name), needed=gib_text(required),
+                                free=gib_text(free),
+                                detail=f"{name}: {free} bytes and {inodes} inodes free; require {required} bytes "
+                                       f"and {MIN_FREE_INODES} inodes before mutation")
 
 
-def acquire_operation_lock(state, blocking=True):
+KEY_RECOVERY_JOURNAL = ".chronicle-database/key-recovery.json"
+REPLACEMENT_JOURNAL = ".chronicle-replacement/journal.json"
+
+
+def acquire_operation_lock(state, blocking=True, *, storage_recovery=False, replacement=False, key_recovery=False):
     from .reconcile import clear_empty_markers
+
+    def check_locked_state():
+        if not key_recovery and os.path.lexists(Path(state) / KEY_RECOVERY_JOURNAL):
+            raise ValueError("Key recovery is in progress. Resume ./chronicle keys restore-from-backup.")
+        if not replacement and os.path.lexists(Path(state) / REPLACEMENT_JOURNAL):
+            raise ValueError("Encrypted recovery is in progress. Keep services stopped and resume ./chronicle replacement.")
+        if not storage_recovery and os.path.lexists(Path(state) / ".chronicle-database/storage-move.json"):
+            from .ui import OperatorError
+            raise OperatorError("launcher.move-pending")
+        clear_empty_markers(state)
+
+    if Path(state).is_symlink() or (Path(state) / ".chronicle-database").is_symlink():
+        raise ValueError("state and database identity directories must not be symlinks")
     path = Path(state) / OPERATION_LOCK
     inherited = os.environ.get(LOCK_FD_ENV, "")
     if inherited.isdigit():
@@ -167,14 +214,14 @@ def acquire_operation_lock(state, blocking=True):
         if held:
             # Outside the suppress: a marker error falling through to a second open would wait
             # forever on the lock this process already holds through the inherited descriptor.
-            clear_empty_markers(state)
+            check_locked_state()
             return None
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
         os.fchmod(descriptor, OPERATION_LOCK_MODE)
         os.environ[LOCK_FD_ENV] = str(descriptor)
-        clear_empty_markers(state)
+        check_locked_state()
     except BaseException:
         if os.environ.get(LOCK_FD_ENV) == str(descriptor):
             os.environ.pop(LOCK_FD_ENV)
@@ -239,14 +286,23 @@ def interrupted(signum, _frame):
     raise Interrupted(signum)
 
 
-def warn(message):
-    print("{}warning:{} {}".format(YEL, RST, message), file=sys.stderr)
+def warn(message, **fields):
+    """A warning row on stderr. message is an operator message id (chronicle_ops.text)."""
+    from . import ui
+    if ui.is_message(message):
+        ui.tell(message, **fields)
+    else:
+        ui.tell("general.warning", detail=message)
 
 
-def note(message):
+def note(message, **fields):
     """Something an operator may want to know that is not a fault. On stderr, like warn: commands
     whose output a script reads print only that output on stdout."""
-    print("note: {}".format(message), file=sys.stderr)
+    from . import ui
+    if ui.is_message(message):
+        ui.tell(message, **fields)
+    else:
+        ui.tell("general.note", detail=message)
 
 
 def compose_project(settings):
@@ -285,6 +341,15 @@ def run(args, capture=False, quiet=False, timeout=None, **kwargs):
     data, check = kwargs.pop("input", None), kwargs.pop("check", False)
     if text and isinstance(data, str):
         data = data.encode(locale.getpreferredencoding(False))
+    # Compose preparation may have spent the rest of the stage's budget.
+    startup = active_startup.get()
+    if startup:
+        budget, job = startup
+        if "--wait-timeout" in args:
+            args = list(args)
+            args[args.index("--wait-timeout") + 1] = str(budget.remaining(job, whole=True))
+        left = budget.remaining(job)
+        timeout = min(left, timeout) if timeout is not None else left
     if timeout is None:
         finished = subprocess.run(args, input=data, **streams, **kwargs)
         status, output, diagnostics = finished.returncode, finished.stdout, finished.stderr
@@ -323,6 +388,43 @@ def spawn(args, **kwargs):
     return subprocess.Popen(args, start_new_session=True, **kwargs)
 
 
+def never_started(state):
+    return (state.get("Status") == "created"
+            and re.fullmatch(r"0001-01-01T00:00:00(?:\.0+)?Z", state.get("StartedAt", "")))
+
+
+def interrupted_replacement(project, service, containers, *, remove_for=None):
+    """Resolve exactly one Compose placeholder alongside the server it was replacing.
+
+    The first lookup is read-only. Reinspect after verifying the server and its storage,
+    then remove only the never-started replacement of that same server.
+    """
+    error = f"Cannot verify the interrupted recreation of {service}"
+    require(len(set(containers)) == len(containers) == 2 and
+            all(re.fullmatch("[0-9a-f]{64}", item) for item in containers), error)
+    template = ('{"Id":{{json .Id}},"Name":{{json .Name}},"Labels":{{json .Config.Labels}},'
+                '"State":{"Status":{{json .State.Status}},"StartedAt":{{json .State.StartedAt}}}}')
+    result = run(["docker", "inspect", "--format", template, *containers], capture=True, check=True, timeout=15)
+    records = [json.loads(line) for line in result.stdout.splitlines()]
+    require(len(records) == 2 and {item["Id"] for item in records} == set(containers), error)
+    for item in records:
+        labels = item.get("Labels") or {}
+        require(labels.get("com.docker.compose.project") == project
+                and labels.get("com.docker.compose.service") == service
+                and labels.get("com.docker.compose.oneoff", "false").lower() == "false", error)
+    name = f"{project}-{service}-1"
+    original, replacement = records
+    if original["Name"] != "/" + name:
+        original, replacement = replacement, original
+    server = original["Id"]
+    require(original["Name"] == "/" + name and replacement["Name"] == "/" + server[:12] + "_" + name
+            and never_started(replacement["State"]), error)
+    if remove_for is not None:
+        require(server == remove_for, error)
+        run(["docker", "rm", "--volumes", replacement["Id"]], quiet=True, check=True, timeout=15)
+    return server
+
+
 def clear_interrupted_recreates(project):
     """Compose names a replacement "<old id>_<name>" and renames it once the old container is gone.
     An interrupted recreation leaves that never-started placeholder, and every later `up` then fails
@@ -345,8 +447,7 @@ def clear_interrupted_recreates(project):
                 state = current.get("State", {})
                 if (current.get("Config", {}).get("Labels", {}).get("com.docker.compose.project") == project
                         and placeholder.match(current.get("Name", "").lstrip("/"))
-                        and state.get("Status") == "created"
-                        and re.fullmatch(r"0001-01-01T00:00:00(?:\.0+)?Z", state.get("StartedAt", ""))):
+                        and never_started(state)):
                     run(["docker", "rm", "--volumes", current["Id"]], quiet=True)
 
 
@@ -520,8 +621,8 @@ def project_volumes_before(options, args):
     try:
         project = resolved_project(options)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        warn(f"could not ask Compose for the project name ({error}); the anonymous volumes this command leaves "
-             f"will stay; {ANONYMOUS_VOLUME_HINT}")
+        warn("host.leftover-unchecked", detail=f"could not ask Compose for the project name ({error}); the "
+             f"anonymous volumes this command leaves will stay; {ANONYMOUS_VOLUME_HINT}")
         return []
     volumes = anonymous_volumes_before(project, args)
     return [project, *volumes] if volumes else []
@@ -539,8 +640,8 @@ def anonymous_volumes_before(project, args):
             own, asked_for = volume_ownership(project)
             return [*own, *(KEPT_VOLUME_PREFIX + name for name in asked_for)]
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            warn(f"could not list the project's anonymous volumes ({error}); the ones this command leaves "
-                 f"will stay; {ANONYMOUS_VOLUME_HINT}")
+            warn("host.leftover-unchecked", detail=f"could not list the project's anonymous volumes ({error}); "
+                 f"the ones this command leaves will stay; {ANONYMOUS_VOLUME_HINT}")
     return []
 
 
@@ -592,7 +693,7 @@ def after_compose(project, volumes, seconds=AFTER_COMPOSE_SECONDS):
         # With nothing removable in the list, only the count of kept volumes is lost.
         what = (f"could not remove the {anonymous(len(removable))} that removed containers may have left" if removable
                 else "could not see which volumes without a name the removed containers left unused")
-        warn(f"{what} ({reason}); {ANONYMOUS_VOLUME_HINT}")
+        warn("host.leftover-unchecked", detail=f"{what} ({reason}); {ANONYMOUS_VOLUME_HINT}")
     try:
         attached = mounted_volumes(project_containers(project, until))
         unattached = [volume for volume in (*removable, *kept) if volume not in attached]
@@ -600,10 +701,11 @@ def after_compose(project, volumes, seconds=AFTER_COMPOSE_SECONDS):
         detached = [volume for volume in removable if volume not in attached and volume not in used]
         left = [volume for volume in kept if volume not in attached and volume not in used]
         if left:
-            note(f"{len(left)} volume{'s' if len(left) != 1 else ''} without a name {'were' if len(left) != 1 else 'was'} left: "
-                 f"the removed containers mounted {'them' if len(left) != 1 else 'it'} by name, "
-                 "as Compose does for a volume of yours and for the "
-                 f"anonymous volumes it carries over to a container it recreates; {ANONYMOUS_VOLUME_HINT}")
+            note("host.leftover-kept", count=len(left),
+                 detail=f"{len(left)} volume{'s' if len(left) != 1 else ''} without a name "
+                        f"{'were' if len(left) != 1 else 'was'} left: the removed containers mounted "
+                        f"{'them' if len(left) != 1 else 'it'} by name, as Compose does for a volume of yours and for "
+                        f"the anonymous volumes it carries over to a container it recreates; {ANONYMOUS_VOLUME_HINT}")
         if not detached:
             return
         removal = run(["docker", "volume", "rm", *detached], capture=True, stderr=subprocess.PIPE, errors=SHOWN,
@@ -612,8 +714,8 @@ def after_compose(project, volumes, seconds=AFTER_COMPOSE_SECONDS):
         refused = [line for line in (removal.stderr or "").splitlines()
                    if line.strip() and "in use" not in line and "no such volume" not in line.lower()]
         if refused:
-            warn(f"could not remove {anonymous(len(refused))} that removed containers left "
-                 f"({refused[0].strip()[:COMPOSE_ERROR_LINE_LENGTH]}); {ANONYMOUS_VOLUME_HINT}")
+            warn("host.leftover-unchecked", detail=f"could not remove {anonymous(len(refused))} that removed "
+                 f"containers left ({refused[0].strip()[:COMPOSE_ERROR_LINE_LENGTH]}); {ANONYMOUS_VOLUME_HINT}")
     except subprocess.TimeoutExpired:
         unanswered(f"Docker did not answer within {seconds} second{'s' if seconds != 1 else ''}")
     except (OSError, ValueError, subprocess.SubprocessError) as error:

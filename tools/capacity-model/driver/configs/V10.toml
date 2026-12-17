@@ -1,0 +1,32 @@
+# validation, holdout (run after every coefficient and model change of 8 Dec evening; nothing was fitted on it): the
+# proposal's row and nanosecond offsets, five 50 Hz motion sensors with their measured data (accelerometer and gyroscope
+# HAPT, magnetometer, gravity and linear acceleration from the tablet), light on change, the event tables,
+# wal_compression zstd, a CHECKPOINT every 60 uploads, 12 devices x 2 days, 2 h/day, 2 sessions
+[study]
+android_devices = 12
+collection_days = 2.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+data_profile = "hapt_gyro"
+[[sensors]]
+name = "magnetometer"
+data_profile = "tablet_mag"
+[[sensors]]
+name = "gravity"
+data_profile = "tablet_gravity"
+[[sensors]]
+name = "linear_acceleration"
+data_profile = "tablet_linacc"
+[[sensors]]
+name = "light"
+values = 1
+mode = "on_change"
+readings_per_day = 5979.0
+bursts_per_day = 288.0
+[run]
+clients = 2
+forced_checkpoint_every = 60

@@ -1,0 +1,23 @@
+# calibration: 150-reading bursts (5 Hz x 30 s), two sensors, pg_dump, one session
+[study]
+android_devices = 8
+collection_days = 2.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 5.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 5.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_gyro"
+[postgres]
+max_connections = 100
+[backup]
+engine = "pgdump_full"
+[run]
+clients = 1

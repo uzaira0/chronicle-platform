@@ -53,6 +53,9 @@ manifest = {'database_bytes': 1024, 'version': '112', 'tables': ['studies', 'stu
             'extensions': []}
 if '-c' in args:
     sql = args[args.index('-c') + 1]
+    if 'pg_control_system()' in sql:
+        print('123')
+        sys.exit(0)
 else:
     first = sys.stdin.readline()
     if first.startswith('BEGIN ISOLATION LEVEL REPEATABLE READ'):
@@ -61,6 +64,9 @@ else:
             time.sleep(5)
         buffer = ''
         for line in sys.stdin:
+            if 'pg_control_system()' in line:
+                print('456|127.0.0.2' if mode == 'wrong_snapshot' else '123|127.0.0.1', flush=True)
+                continue
             if 'json_object_agg' in line:
                 print(json.dumps(manifest['row_counts']), flush=True)
                 continue
@@ -73,19 +79,32 @@ else:
                 buffer = ''
         sys.exit(0)
     sql = first + sys.stdin.read()
+    guard, sql = sql.split('END $$;\n', 1)
+    assert 'ON_ERROR_STOP=1' in args and 'pg_catalog.pg_control_system()' in guard
+    assert "IS DISTINCT FROM '123'" in guard and 'RAISE EXCEPTION' in guard
+    if ((mode == 'wrong_create' and 'CREATE DATABASE' in sql) or
+            (mode == 'wrong_restore' and '-- PostgreSQL database dump' in sql) or
+            (mode == 'wrong_cleanup' and 'DROP DATABASE' in sql)):
+        print('PostgreSQL cluster identity mismatch', file=sys.stderr)
+        sys.exit(3)
+scratch = state / 'scratch'
+if database.startswith('chronicle_restore_selfcheck_'):
+    assert database == scratch.read_text()
 with (state / 'sql.log').open('a') as log:
     log.write(database + ': ' + sql + '\n')
 if 'DROP DATABASE' in sql:
-    (state / 'scratch').unlink(missing_ok=True)
+    assert sql.strip() == 'DROP DATABASE ' + scratch.read_text() + ';'
+    scratch.unlink()
     with (state / 'drops').open('a') as log:
         log.write('drop\n')
 elif 'CREATE DATABASE' in sql:
-    (state / 'scratch').touch()
+    assert not scratch.exists() and sql.startswith('CREATE DATABASE chronicle_restore_selfcheck_')
+    scratch.write_text(sql.split()[2])
 elif 'pg_tde_set_key_using_database_key_provider' in sql:
-    assert "ALTER DATABASE \"chronicle_restore_selfcheck\" SET default_table_access_method = 'tde_heap'" in sql
+    assert f"ALTER DATABASE \"{scratch.read_text()}\" SET default_table_access_method = 'tde_heap'" in sql
     (state / 'tde').touch()
 elif 'CREATE EXTENSION' in sql:
-    assert database == 'chronicle_restore_selfcheck' and 'WITH SCHEMA public' in sql and 'pg_tde' not in sql
+    assert database == scratch.read_text() and 'WITH SCHEMA public' in sql and 'pg_tde' not in sql
 elif "current_setting('default_table_access_method')" in sql:
     assert (state / 'tde').exists()
     print('f' if mode == 'missing_tde' else 't')
@@ -95,7 +114,7 @@ elif 'COPY backup_selfcheck_disk FROM PROGRAM' in sql:
     print('Filesystem 1024-blocks Used Available Capacity Mounted on')
     print('volume 999999 1 ' + ('0' if mode == 'insufficient_space' else '999998') + ' 1% /data/db')
 elif 'SELECT json_build_object' in sql or 'json_object_agg' in sql:
-    if database == 'chronicle_restore_selfcheck':
+    if database == scratch.read_text():
         if mode == 'row_mismatch':
             manifest['row_counts']['public.study_participants'] = 4
         elif mode == 'studies_mismatch':
@@ -109,7 +128,7 @@ elif 'SELECT json_build_object' in sql or 'json_object_agg' in sql:
     print(json.dumps(manifest['row_counts'] if 'json_object_agg' in sql else manifest))
 elif "a.amname <>" in sql:
     print('0')
-elif database == 'chronicle_restore_selfcheck' and '-- PostgreSQL database dump' in sql:
+elif database == scratch.read_text() and '-- PostgreSQL database dump' in sql:
     assert os.environ.get('ENABLE_ENCRYPTION', 'true') == 'false' or (state / 'tde').exists(), 'restored before TDE setup'
     (state / 'restore').touch()
     if mode == 'restore_failure':
@@ -128,6 +147,7 @@ from chronicle_ops.dump import DUMP_EXCLUDE_OPTIONS
 state = Path(os.environ['SELFCHECK_TEST_STATE'])
 args = sys.argv[1:]
 if any(argument.startswith('--snapshot=') for argument in args):
+    assert os.environ.get('PGHOSTADDR') == '127.0.0.1'
     assert '--snapshot=00000003-00000001-1' in args
     assert args == ['-d', 'chronicle', '-Z1', *DUMP_EXCLUDE_OPTIONS, '--snapshot=00000003-00000001-1'], args
     (state / 'snapshot').touch()
@@ -150,6 +170,8 @@ SH
 chmod 0755 "${COMMAND_DIR}/psql" "${COMMAND_DIR}/pg_dump" "${COMMAND_DIR}/curl"
 export PATH="${COMMAND_DIR}:$PATH"
 export PYTHONPATH="${ROOT_DIR}/selfhost"
+export CHRONICLE_POSTGRES_ID_FILE="$RUN_DIR/system-id"
+echo 123 > "$CHRONICLE_POSTGRES_ID_FILE"
 export POSTGRES_DB=chronicle POSTGRES_HOST=postgres POSTGRES_PORT=5432 POSTGRES_USER=chronicle
 export POSTGRES_PASSWORD=''
 export POSTGRES_DB_FILE='**None**' POSTGRES_USER_FILE='**None**' POSTGRES_PASSWORD_FILE='**None**'
@@ -164,6 +186,24 @@ run_case() {
   export SELFCHECK_TEST_MODE="$mode" SELFCHECK_TEST_STATE="${RUN_DIR}/${mode}/state"
   export BACKUP_DIR="${RUN_DIR}/${mode}/backups"
   mkdir -p "$BACKUP_DIR" "$SELFCHECK_TEST_STATE"
+  if [[ "$mode" == wrong_* ]]; then
+    selfhost_python - "$BACKUP_DIR" <<'PY'
+import gzip, os, sys
+from pathlib import Path
+from chronicle_ops.dump import publish_backup, retention_time
+from test_restore import DUMP
+root = Path(sys.argv[1])
+retention_time(root)
+previous = root / 'last/chronicle-20261001-000000.sql.gz'
+previous.parent.mkdir()
+previous.write_bytes(gzip.compress(DUMP))
+publish_backup(previous, 'chronicle', {'system_identifier': '123'})
+expired = root / 'daily/chronicle-20261001.sql.gz'
+expired.parent.mkdir()
+expired.write_bytes(gzip.compress(DUMP))
+os.utime(expired, (0, 0))
+PY
+  fi
   rm -f "$BACKUP_SUCCESS_MARKER"
   selfhost_python "${IMAGE_DIR}/selfcheck.py" health && fail "startup health passed before publication"
   # A failure must not leave an earlier run's success reporting healthy.
@@ -179,7 +219,18 @@ run_case() {
     [[ ! -e "${BACKUP_DIR}/daily/chronicle-latest.sql.gz" ]] || fail "$mode published a failed dump"
   fi
   grep -Fq "$reason" "${RUN_DIR}/${mode}/output.log" || fail "$mode omitted its result diagnostic"
-  [[ -s "${SELFCHECK_TEST_STATE}/drops" ]] || fail "$mode did not drop scratch on exit"
+  if [[ "$mode" == wrong_* ]]; then
+    [[ -s "$BACKUP_DIR/daily/chronicle-20261001.sql.gz" ]] || fail "$mode pruned history before checking every session"
+  fi
+  case "$mode" in
+    wrong_cleanup)
+      [[ ! -e "$SELFCHECK_TEST_STATE/drops" && -e "$SELFCHECK_TEST_STATE/scratch" ]] || fail 'cleanup dropped on a replacement cluster'
+      return $? ;;
+    wrong_snapshot|wrong_create|unknown_space|insufficient_space|truncated_dump|corrupt_gzip|timeout)
+      [[ ! -e "$SELFCHECK_TEST_STATE/drops" ]] || fail "$mode dropped an unowned scratch database" ;;
+    *)
+      [[ "$(cat "$SELFCHECK_TEST_STATE/drops")" == drop ]] || fail "$mode did not drop its own scratch database exactly once" ;;
+  esac
   [[ ! -e "${SELFCHECK_TEST_STATE}/scratch" ]] || fail "$mode left scratch present"
 }
 
@@ -205,8 +256,14 @@ run_case row_mismatch false 'study_participants row count mismatch'
 run_case studies_mismatch false 'studies row count mismatch'
 run_case version_mismatch false 'schema version mismatch'
 run_case missing_table false 'missing public tables'
+run_case wrong_snapshot false 'cluster identity mismatch'
+[[ ! -e "$SELFCHECK_TEST_STATE/snapshot" ]] || fail 'dump ran against a replacement cluster'
+run_case wrong_create false 'cluster identity mismatch'
+run_case wrong_restore false 'cluster identity mismatch'
+[[ ! -e "$SELFCHECK_TEST_STATE/restore" ]] || fail 'restore ran against a replacement cluster'
+run_case wrong_cleanup false 'scratch cleanup failed'
 
-# A missing gzip trailer is rejected before any scratch restore, and cleanup still runs.
+# A missing gzip trailer is rejected before scratch creation.
 run_case corrupt_gzip false 'failed gzip integrity verification'
 [[ ! -e "${SELFCHECK_TEST_STATE}/restore" ]] || fail 'corrupt gzip was restored'
 
@@ -362,8 +419,7 @@ for pause in 'ln:/weekly/chronicle-2' 'replace:-verified.json.partial|-verified.
     replace:*) export PAUSE_REPLACE="${pause#replace:}" ;;
   esac
   FIXTURE_DUMP_ID=scheduled paused_backup
-  # Stepping aside exits 0: go-cron serves 503 after any non-zero run, and the holder reports this slot.
-  FIXTURE_DUMP_ID=manual plain_backup || fail 'a run that stepped aside reported failure to go-cron'
+  if FIXTURE_DUMP_ID=manual plain_backup; then fail 'a skipped backup reported success to go-cron'; fi
   grep -Fq 'Backup skipped: another backup run is still publishing' "${BACKUP_DIR}/../plain.log" ||
     fail 'a competing run entered the backup publication transaction'
   selfhost_python "${IMAGE_DIR}/selfcheck.py" health || fail 'refusing a concurrent run withdrew the previous health marker'

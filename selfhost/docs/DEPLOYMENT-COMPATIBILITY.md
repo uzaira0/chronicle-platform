@@ -1,9 +1,10 @@
 # Supported deployment combinations
 
-Install fresh with the reset baseline. Pre-reset releases, databases, app installs, and
-backups cannot cross this reset. Starting with this release, `./chronicle update`
-upgrades supported installations in place and preserves their data. A combination
-is supported only when it appears below.
+**Private PostgreSQL 19 candidate for new installations only.** Start with
+a new project, an independent state directory and empty data and keyring
+volumes. Leave existing installations and their backups intact. This
+candidate cannot upgrade them or import their data. See the
+[installation boundary](UPGRADE-ROLLBACK.md).
 
 ## Components and status
 
@@ -13,7 +14,7 @@ is supported only when it appears below.
 | `mode-behind-proxy-internal.yml` | **Supported production mode** | An upstream proxy terminates TLS; mobile traffic is public and researcher routes use a private HTTPS listener. |
 | `mode-own-tls-internal.yml` | **Supported production mode** | Caddy uses the supplied certificate; mobile traffic is public and researcher routes use a private HTTPS listener. |
 | `mode-local-https.yml` | **Supported trial mode** | Caddy's private CA is for operator-owned test devices on one LAN, never study participants. |
-| `backups.yml` | **Supported** | Required in both production modes and whenever TDE encryption is enabled. Optional only for an unencrypted local trial. |
+| `backups.yml` | **Supported** | Required in every PostgreSQL 19 deployment. |
 | `monitoring.yml` | **Supported optional overlay** | cAdvisor, VictoriaMetrics, VictoriaLogs, Fluent Bit, operational probes, and private Grafana. It is not required by the base stack and is rendered with every row below; rendering does not establish runtime acceptance. |
 
 The supported release has no public researcher dashboard. Its dashboard password login requires explicit password entry against the setup bcrypt hash.
@@ -34,22 +35,21 @@ API routes remain on the internal listener.
 
 ## Declared profiles
 
-Each profile is declared with or without `overlays/monitoring.yml`. All 14 runtime cases
+Test each profile with and without `overlays/monitoring.yml`. The six encrypted startup cases and eight unencrypted refusal cases
 must complete the [VM acceptance procedures](../../tests/deployment/selfhost-platform.md)
 for the release; the combination guard provides rendering evidence only.
 
 | Profile ID | Mode overlay | `ENABLE_ENCRYPTION` | Backups overlay | Intended use |
 |---|---|---:|---:|---|
 | `proxy-encrypted` | `mode-behind-proxy-internal.yml` | `true` | required | Recommended production configuration. |
-| `proxy-plain` | `mode-behind-proxy-internal.yml` | `false` | required | Production only when the host/storage layer supplies approved encryption at rest. |
+| `proxy-plain` | `mode-behind-proxy-internal.yml` | `false` | required | Refused before initialization on PostgreSQL 19. |
 | `tls-encrypted` | `mode-own-tls-internal.yml` | `true` | required | Production with an operator-supplied certificate and TDE. |
-| `tls-plain` | `mode-own-tls-internal.yml` | `false` | required | Production with an operator-supplied certificate and approved host/storage encryption. |
+| `tls-plain` | `mode-own-tls-internal.yml` | `false` | required | Refused before initialization on PostgreSQL 19. |
 | `trial-encrypted` | `mode-local-https.yml` | `true` | required | LAN trial that exercises the production TDE and recovery path. |
-| `trial-plain-backed-up` | `mode-local-https.yml` | `false` | present | LAN trial without TDE, retaining scheduled logical dumps. |
-| `trial-plain-no-backup` | `mode-local-https.yml` | `false` | absent | Disposable LAN evaluation only; Docker volumes still persist, but there is no recovery copy. |
+| `trial-plain-backed-up` | `mode-local-https.yml` | `false` | present | Refused before initialization on PostgreSQL 19. |
+| `trial-plain-no-backup` | `mode-local-https.yml` | `false` | absent | Refused before initialization on PostgreSQL 19. |
 
-`ENABLE_ENCRYPTION=false` disables database-level TDE; it does not prove that the host disk
-is encrypted.
+Use `ENABLE_ENCRYPTION=true` in every mode. Keep host storage encrypted as well.
 
 ## Container network and client IPs
 
@@ -65,9 +65,9 @@ The base Compose file creates four fixed-subnet networks (docs/NETWORK-EGRESS.md
   guard accepts only a private /24 prefix, and `./chronicle verify` fails when the running core
   network or web's address on it differs from `.env` (`./chronicle up` recreates them).
 
-`setup` and `update` choose a free `CHRONICLE_CORE_PREFIX` themselves and write it to `.env`;
-Compose refuses to start without it. `up`, `setup` and
-`update` warn, and never stop, when either range overlaps a host route, a VPN, or another
+`setup` chooses a free `CHRONICLE_CORE_PREFIX` and writes it to `.env`.
+Compose refuses to start without it. `up` and `setup` warn when either
+range overlaps a host route, a VPN, or another
 project's Docker network (this deployment's own networks are recognised by their Compose
 labels and are never reported). Docker refuses to create a network over another Docker
 network, and containers cannot reach hosts behind an overlapping route, so set
@@ -114,13 +114,9 @@ Append monitoring without changing anything else:
 COMPOSE_FILE=docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml:overlays/monitoring.yml
 ```
 
-For a production mode, do not remove `overlays/backups.yml`. For a disposable unencrypted
-trial, use exactly:
-
-```ini
-ENABLE_ENCRYPTION=false
-COMPOSE_FILE=docker-compose.yml:overlays/mode-local-https.yml
-```
+Keep `overlays/backups.yml` for local trials too. On a fresh installation,
+run `./chronicle passwords setup` to register both recovery passwords.
+Preserve the generated backup and storage overlays when editing `COMPOSE_FILE`.
 
 After editing `.env`, run `./chronicle check`; after startup, run
 `./chronicle verify --dashboard-password` and supply the password on the prompt or stdin.
@@ -143,18 +139,27 @@ The dashboard is the frontend image of the same release; it is never mixed acros
 
 | Server release | Android app | Dashboard | Install path |
 |---|---|---|---|
-| Android usage identity V2 (this release) | Minimum versionCode **101**, versionName `2026.12.5-internal.open.5`, Play **internal** track. Usage uploads require a build that sends device-scoped usage identity V2. | The frontend image of the same release | `./chronicle update` in place from a supported post-reset release |
-| Reset baseline (first release after 2026.10.9) through 2026.12.7 | Minimum versionCode **80**, versionName `2026.10.31-internal.open.1`, Play **internal** track. Use a build with the legacy usage upload contract. | The frontend image of the same release | Fresh install from 2026.10.9 or earlier and enroll every phone again. Upgrade in place between post-reset releases. |
-| 2026.10.9 and earlier | The pre-reset builds of that release | The frontend image of the same release | No upgrade path to the reset baseline: fresh install, and pre-reset backups do not restore |
+| Android usage identity V2 (this release) | Minimum versionCode **101**, versionName `2026.12.5-internal.open.5`, Play **internal** track. Usage uploads require a build that sends device-scoped usage identity V2. | The frontend image of the same release | Fresh PostgreSQL 19 installation only |
 
-Update the server before distributing a build that sends usage identity V2, then update the enrolled
-phones in the same rollout. The upgraded server requires V2 for new usage uploads from those phones.
-Build 101 keeps its V2 usage rows queued when the older server rejects the request body. After upgrading
-the server, confirm the existing queue drains from the same enrollment.
+Build 101 is the minimum for usage identity V2. That version check says
+nothing about how long a phone keeps an accepted upload. The Play-signed
+build 102 can delete accepted records before
+the server has verified a backup. Losing the server in that interval can
+lose those records.
 
-Use the app and server shipped with the reset baseline together. Restore backups into the
-same or a newer post-reset release. A newer backup cannot restore into an older release.
-See [upgrade and rollback](UPGRADE-ROLLBACK.md).
+Build 103, available at `/download-app`, requests row receipts with `X-Chronicle-Row-Receipt: 1`
+for the ten dedicated streams, including connectivity and device settings.
+The server still returns a count to clients that omit the header. If a new
+client receives only a count, a partial reply or no backup acceptance mark,
+the batch stays queued. Preserve the app's data and check that the server
+supports row receipts and the proxy forwards Chronicle headers in both
+directions.
+
+For studies that require a phone copy until backup confirmation, keep
+enrollment closed until a compatible signed build has demonstrated that
+behavior. Keep the installed app and its data if an update fails. See
+[mobile installation](../README.md#mobile-apps) and
+[recovery from a fresh installation's backups](BACKUP-RESTORE.md).
 
 Internal installs always use `TESTING_LOGIN_ENABLED=false` and `REQUIRE_MFA=false`.
 Run `./chronicle setup` to configure the dashboard hash. Caddy retains network isolation and

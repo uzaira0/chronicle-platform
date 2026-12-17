@@ -32,6 +32,11 @@ def write_guard_secrets(host, folder):
     return folder
 
 class FreshBundleSetupTests(SelfhostSetupFixture):
+    def test_postgres_health_requires_the_final_tcp_listener(self):
+        source = (ROOT / 'selfhost/docker-compose.yml').read_text()
+        probe, = [line for line in source.splitlines() if 'pg_isready' in line]
+        self.assertIn('pg_isready -h 127.0.0.1 ', probe)
+
     def install_ip_stub(self, extra=''):
         """An `ip` that reports loopback and one LAN IPv4 address (plus `extra` printf lines) and no policy routes."""
         (self.host.parent / 'bin/ip').write_text('''#!/bin/sh
@@ -44,14 +49,14 @@ esac
     def setup_output(self, mode, public_host='chronicle.study-host.org', monitoring=False, rerun=False):
         driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
         if not rerun:
-            (self.host / '.env').unlink(missing_ok=True)
+            self.reset_setup_fixture()
         answers = driver['setup_answers'](mode=driver['SetupMode'][mode], public_host=public_host,
                                           password='synthetic-dashboard-password', monitoring=monitoring,
                                           overwrite=rerun, reuse_hash=rerun)
         result = run(['bash', str(self.host / 'chronicle'), 'setup'], input=answers,
                      env=self.environment, capture=True, stderr=subprocess.PIPE, timeout=20)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        return result.stdout
+        return result.stdout + result.stderr
 
     def stub(self, name, body):
         (self.host.parent / 'bin' / name).write_text('#!/bin/sh\n' + body)
@@ -62,7 +67,8 @@ esac
         self.stub('ss', "printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\\n"
                         "LISTEN 0 128 127.0.0.1:8081 0.0.0.0:*\\n'\n")
         output = self.setup_output('LOCAL_HTTPS', public_host='192.168.50.10')
-        self.assertIn('The dashboard will be at https://127.0.0.1:8082 on this machine only.', output)
+        self.assertIn('The dashboard will be on this computer only', output)
+        self.assertIn('https://127.0.0.1:8082/chronicle', output)
         self.assertNotIn('127.0.0.1:8081', output)
 
     def test_setup_says_where_alerts_go_from_the_saved_reconciliation_choice(self):
@@ -72,12 +78,13 @@ esac
                 self.stub('systemctl', f'exit {0 if cron else 1}\n')  # is-enabled/is-active cron
                 output = self.setup_output('BEHIND_PROXY', monitoring=True)
                 if cron and platform.system() == 'Linux':
-                    says, never = 'writes firing alerts to the host system log', 'reach no one'
+                    says, never = "Alerts go to this computer's system log.", 'Alerts would reach nobody.'
                 else:
-                    says, never = 'firing alerts reach no one', 'host system log'
+                    says, never = 'Alerts would reach nobody.', "Alerts go to this computer's system log."
                 self.assertIn(says, output)
                 self.assertNotIn(never, output)
-                runbook = output.split('  See ', 1)[1].split(',', 1)[0]
+                runbook = 'docs/MONITORING-RUNBOOK.md'
+                self.assertIn(f'{runbook}, section', output)
                 # Printed for an operator in the selfhost directory, where the bundle ships docs/.
                 self.assertTrue((ROOT / 'selfhost' / runbook).is_file(), runbook)
 
@@ -91,17 +98,19 @@ esac
         state.mkdir()
         settings.write_text(set_env_values(settings.read_text(), {'CHRONICLE_STATE_DIR': str(state)}, require_existing=True))
         rerun = self.run_setup(rerun=True).stdout
-        self.assertIn(f'the LB must trust {state}/tls/internal-ca.crt.', rerun)
-        self.assertIn(f'Researcher browsers trust {state}/tls/dashboard-ca.crt', rerun)
+        self.assertIn(f'The load balancer must trust the certificate {state}/tls/internal-ca.crt', rerun)
+        self.assertIn(f"The researchers' browsers need to trust the certificate {state}/tls/dashboard-ca.crt",
+                      rerun)
         output = self.setup_output('OWN_TLS', rerun=True)
-        self.assertIn(f'Put cert.pem and key.pem in {state}/tls before starting.', output)
+        self.assertIn(f'Put the certificate files cert.pem and key.pem in {state}/tls before you start Chronicle.',
+                      output)
 
     def test_trial_setup_rejects_ipv6_before_publishing_settings(self):
         driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
         self.install_ip_stub(r'3: lan inet6 fd12:3456::5/64 scope global lan\n')
         for address, accepted in (('fd12:3456::5', False), ('192.168.50.10', True)):
             with self.subTest(address=address):
-                (self.host / '.env').unlink(missing_ok=True)
+                self.reset_setup_fixture()
                 answers = driver['setup_answers'](mode=driver['SetupMode'].LOCAL_HTTPS,
                     public_host=address, password='synthetic-dashboard-password', monitoring=False)
                 result = run(['bash', str(self.host / 'chronicle'), 'setup'], input=answers,
@@ -113,7 +122,7 @@ esac
                     self.assertEqual('https://' + address,
                                      value(read_env(self.host / '.env'), 'CHRONICLE_PUBLIC_BASE_URL'))
                 else:
-                    self.assertIn('IPv4', result.stderr)
+                    self.assertIn('A trial needs an address of four numbers', result.stderr)
 
     def test_leaving_the_local_trial_drops_its_private_origin_and_passes_the_production_guard(self):
         from chronicle_ops.envfile import read_env, value
@@ -136,7 +145,7 @@ esac
         self.install_ip_stub()
         for mode in driver['SetupMode']:
             with self.subTest(mode=mode):
-                (self.host / '.env').unlink(missing_ok=True)
+                self.reset_setup_fixture()
                 public_host = '192.168.50.10' if mode == driver['SetupMode'].LOCAL_HTTPS else 'chronicle.study-host.org'
                 answers = driver['setup_answers'](mode=mode, public_host=public_host,
                                                   password='synthetic-dashboard-password', monitoring=False)
@@ -165,9 +174,11 @@ esac
         settings = self.host / '.env'
         for optional in (False, True):
             pins = {image.variable: 'fixture/' + image.component + '@sha256:' + 'a' * 64
-                    if optional or not image.overlay else image.placeholder for image in SOURCE_IMAGES}
-            pins['COMPOSE_FILE'] = ':'.join(['docker-compose.yml', 'overlays/mode-behind-proxy-internal.yml',
-                *dict.fromkeys(image.overlay for image in SOURCE_IMAGES if optional and image.overlay)])
+                    if optional or not image.overlay or image.overlay == "overlays/backups.yml" else image.placeholder for image in SOURCE_IMAGES}
+            pins['COMPOSE_FILE'] = ':'.join(dict.fromkeys([
+                'docker-compose.yml', 'overlays/mode-behind-proxy-internal.yml',
+                'overlays/backups.yml', 'overlays/restic.yml',
+                *(image.overlay for image in SOURCE_IMAGES if optional and image.overlay)]))
             settings.write_text(set_env_values(settings.read_text(), pins, require_existing=False))
             result = run(['bash', '-c', 'source "$1"; need_env; ensure_images; printf pinned',
                           'fixture', str(self.host / 'chronicle')], cwd=self.host,
@@ -312,6 +323,69 @@ esac
         return run(['bash', str(self.host / 'guard-config.sh')], cwd=self.host, env=environment,
                    capture=True, stderr=subprocess.PIPE, timeout=20)
 
+    def test_registered_backup_and_moved_database_overlays_reach_the_guard(self):
+        from chronicle_ops.envfile import read_env, value
+        self.setup_registered_fixture()
+        files = value(read_env(self.host / '.env'), 'COMPOSE_FILE')
+        result = self.guard(COMPOSE_FILE_SELECTION=files + ':overlays/restic-copy.yml:overlays/restic-consent.yml:overlays/storage.yml:overlays/storage-move.yml')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertNotIn('Backups are stored without encryption', result.stdout)
+        for overlay, parent in (('storage-move', 'storage'), ('restic-copy', 'restic'), ('restic-consent', 'restic')):
+            selected = files.replace(':overlays/restic.yml', '') + f':overlays/{overlay}.yml'
+            result = self.guard(COMPOSE_FILE_SELECTION=selected)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f'needs overlays/{parent}.yml first', result.stdout)
+        refused = self.guard(ENABLE_ENCRYPTION='false')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('PostgreSQL 19 requires ENABLE_ENCRYPTION=true', refused.stdout)
+
+    def test_release_smoke_enrolls_independent_consent_before_canary(self):
+        from chronicle_ops.env_migration import compose_selection
+        from chronicle_ops.envfile import read_env, value
+        self.setup_registered_fixture()
+        smoke = (ROOT / 'tests/smoke/selfhost-release-smoke.sh').read_text()
+        topology = (ROOT / 'tests/deployment/selfhost-topology.sh').read_text()
+        self.assertLess(topology.index('register_fixture_backups(Path.cwd()'), topology.index('./chronicle up'))
+        for driver, enroll in ((smoke, 'verify_with_dashboard_password'), (topology, 'for phone in phone-a phone-b')):
+            rest = driver.split('.chronicle-consent/head.json', 1)[1]
+            self.assertIn(enroll, rest)
+            self.assertNotIn('/restic_set.py consent-init', driver)
+        from chronicle_ops.backup_setup import provision_receipts
+        from chronicle_ops.envfile import set_env_values
+        path = self.host / '.env'
+        env = read_env(path)
+        changes = provision_receipts(self.host.resolve(), env, '00000000-0000-4000-8000-000000000001')
+        changes['COMPOSE_FILE'] = value(env, 'COMPOSE_FILE') + ':overlays/restic-consent.yml'
+        path.write_text(set_env_values(path.read_text(), changes, require_existing=True))
+        settings = read_env(self.host / '.env')
+        selected, dropped = compose_selection(settings, self.host)
+        self.assertFalse(dropped)
+        self.assertEqual('overlays/restic-consent.yml', selected[-1])
+        self.assertEqual('overlays/restic.yml', selected[-2])
+        from chronicle_ops.release import set_current_owner
+        set_current_owner(self.host, self.host)
+        registration = self.host / '.chronicle-passwords/setup.json'
+        registration.parent.mkdir(exist_ok=True)
+        saved = {'entries': {'/backups/restic': {'repository_id': 'retained'}},
+                 'locations': {'/backups/restic': str(self.host.resolve() / 'backups')}}
+        registration.write_text(json.dumps(saved))
+        clone = self.host.parent / 'worker'
+        shutil.copytree(self.host, clone)
+        with patch.object(sys, 'argv', ['snapshot_settings.py', str(clone), 'worker', '8081', '8082', '8083',
+                                        '172.28.3.0/24', '172.28.4', '8084']):
+            runpy.run_path(str(ROOT / 'tests/smoke/snapshot_settings.py'))
+        self.assertEqual(json.loads(registration.read_text()), saved)
+        saved['locations']['/backups/restic'] = str(clone.resolve() / 'backups')
+        self.assertEqual(json.loads((clone / '.chronicle-passwords/setup.json').read_text()), saved)
+        head = value(settings, 'CHRONICLE_CONSENT_AUTHORITY_DIR')
+        key = value(settings, 'CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE')
+        (clone / head / 'head.json').write_text('worker')
+        self.assertFalse((self.host / head / 'head.json').exists())
+        self.assertFalse((clone / key).samefile(self.host / key))
+        signing = (clone / key).stat()
+        self.assertEqual(json.loads((clone / key).read_text())['generation'], 1)
+        self.assertEqual(signing.st_mode & 0o077, 0)
+
     def test_pool_listener_off_loopback_needs_tls_or_a_recorded_waiver(self):
         self.run_setup()
         for overrides, accepted in (
@@ -404,11 +478,12 @@ class BackupRetentionSetupTests(SelfhostSetupFixture):
         from chronicle_ops.envfile import read_env, value
         refused = self.setup(('', '', '', ''))
         self.assertNotEqual(0, refused.returncode, refused.stdout)
-        self.assertIn('BACKUP_KEEP_DAYS needs an answer', refused.stderr + refused.stdout)
+        self.assertIn('Setup needs an answer for Daily backups, in days', refused.stderr + refused.stdout)
         self.assertFalse((self.host / '.env').exists())
         refused = self.setup(('7', 'weekly', '6', 'all'))
         self.assertNotEqual(0, refused.returncode)
-        self.assertIn('BACKUP_KEEP_WEEKS must be all or a whole number', refused.stderr + refused.stdout)
+        self.assertIn('Setup cannot read the answer for Weekly backups, in weeks', refused.stderr + refused.stdout)
+        self.assertIn('all, or a whole number', refused.stderr + refused.stdout)
         accepted = self.setup(('3', 'all', '12', 'all'))
         self.assertEqual(0, accepted.returncode, accepted.stderr + accepted.stdout)
         settings = read_env(self.host / '.env')
@@ -447,5 +522,10 @@ class InterruptedSetupTests(SelfhostSetupFixture):
             except subprocess.TimeoutExpired:
                 self.fail('setup was still running 30 seconds after SIGKILL to its process group')
         storage_probe.write_text(encrypted)
-        self.assertEqual([], [path.name for path in self.host.glob('.chronicle-*') if path.name != '.chronicle-stopped'])
+        from chronicle_ops.database_identity import FRESH, MARKER, recorded
+        self.assertEqual(FRESH, recorded(self.host))
+        marker = self.host / MARKER
+        self.assertEqual([marker], list(marker.parent.iterdir()))
+        self.assertEqual([], [path for path in self.host.glob('.chronicle-*')
+                              if path not in (self.host / '.chronicle-stopped', marker.parent)])
         self.run_setup(rerun=True)

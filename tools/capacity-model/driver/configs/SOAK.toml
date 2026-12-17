@@ -1,0 +1,7 @@
+# validation soak: default sensors and event tables, 8 devices x 7 days, 1 h/day, four sessions
+[study]
+android_devices = 8
+collection_days = 7.0
+screen_on_hours = 1.0
+[run]
+clients = 4

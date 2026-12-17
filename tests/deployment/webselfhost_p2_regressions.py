@@ -288,7 +288,7 @@ def check_w55() -> None:
     backup = yaml.safe_load(read("selfhost/overlays/backups.yml"))["services"]["db-backup"]
     assert backup["read_only"] is True
     assert any(mount.startswith("/tmp:size=") for mount in backup["tmpfs"])
-    assert "${CHRONICLE_STATE_DIR:-.}/backups:/backups:z" in backup["volumes"]
+    assert "${CHRONICLE_BACKUP_DIR:-${CHRONICLE_STATE_DIR:-.}/backups}:/backups:z" in backup["volumes"]
 
     ca_export = yaml.safe_load(read("selfhost/overlays/mode-local-https.yml"))["services"]["ca-export"]
     assert ca_export["read_only"] is True

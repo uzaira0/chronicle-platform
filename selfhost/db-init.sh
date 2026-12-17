@@ -13,13 +13,6 @@
 
 set -euo pipefail
 
-# The database passwords arrive as files from secrets-init (secret-files.sh); init-tde.sh, run below,
-# inherits the exported variable.
-if [[ -n "${CHRONICLE_SECRETS_DIR:-}" ]]; then
-  source "$(dirname "${BASH_SOURCE[0]}")/secret-files.sh"
-  load_secret_files "$CHRONICLE_SECRETS_DIR" POSTGRES_PASSWORD:postgres-password POSTGRES_APP_PASSWORD:postgres-app-password
-fi
-
 BACKUPS_DIR=/backups
 # Owned by the operator who unpacked the bundle (compose mounts it read-only, alone).
 REFERENCE_PATH=/selfhost/db-init.sh
@@ -58,33 +51,63 @@ prepare_backups_dir() {
 # all. Second, this copy lets the volume itself be remounted rather than only rebuilt from
 # SQL. Storing it next to the dumps adds no exposure those dumps do not already carry; what
 # stays apart is the key and the *encrypted volume*, and it does.
-copy_keyring() {
-  local destination_dir temporary source_digest destination_digest
-  [[ -s "$KEYRING_SRC" ]] || {
+copy_keyring() (
+  local destination_dir temporary source_digest destination_digest expected=""
+  if [[ "${1:-}" == --copy-keyring ]]; then
+    if ! IFS= read -r expected || [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "  ERROR: missing or invalid PostgreSQL keyring digest" >&2
+      return 1
+    fi
+  fi
+  [[ -f "$KEYRING_SRC" && ! -L "$KEYRING_SRC" && -s "$KEYRING_SRC" ]] || {
+    if [[ "${1:-}" == --copy-keyring ]]; then
+      echo "  ERROR: missing keyring at ${KEYRING_SRC}" >&2
+      return 1
+    fi
     echo "  WARNING: no keyring at ${KEYRING_SRC} — the data volume is not recoverable without it" >&2
     return 0
   }
   destination_dir="$(dirname "$KEYRING_DEST")"
-  temporary="${destination_dir}/.chronicle-keyring.per.copy-$$"
+  [[ ! -L "$destination_dir" && ! -L "$KEYRING_DEST" && ! -d "$KEYRING_DEST" ]] || return 1
   mkdir -p "$destination_dir"
-  rm -f -- "$temporary"
+  temporary="$(mktemp "$destination_dir/.chronicle-keyring.per.copy-XXXXXXXX")"
+  trap 'rm -f -- "${temporary:?}"' EXIT
   cp "$KEYRING_SRC" "$temporary"
   chmod 600 "$temporary"
-  if [[ -e "$REFERENCE_PATH" ]]; then
-    chown -R "$(stat -c %u "$REFERENCE_PATH")":"$(stat -c %g "$REFERENCE_PATH")" \
-      "$destination_dir"
-  fi
-  mv -f "$temporary" "$KEYRING_DEST"
+  # Verify the staged bytes before replacing the last recoverable copy.
   source_digest="$(sha256sum "$KEYRING_SRC")"
   source_digest="${source_digest%% *}"
-  destination_digest="$(sha256sum "$KEYRING_DEST")"
+  destination_digest="$(sha256sum "$temporary")"
   destination_digest="${destination_digest%% *}"
-  [[ -n "$source_digest" && "$source_digest" == "$destination_digest" ]] || {
+  [[ -s "$temporary" && "$source_digest" =~ ^[0-9a-f]{64}$ && "$source_digest" == "$destination_digest" &&
+     ( -z "$expected" || "$destination_digest" == "$expected" ) ]] || {
     echo "  ERROR: copied keyring does not match the live keyring" >&2
     return 1
   }
+  if [[ -e "$REFERENCE_PATH" ]]; then
+    chown "$(stat -c %u "$REFERENCE_PATH")":"$(stat -c %g "$REFERENCE_PATH")" "$destination_dir" "$temporary"
+  fi
+  mv -f "$temporary" "$KEYRING_DEST"
+  trap - EXIT
   echo "  ok   keyring copied into ./backups/keyring (back this directory up as one unit)"
-}
+)
+
+# Rotation only needs the keyring copy. Do not connect to PostgreSQL or load credentials.
+if [[ "${1:-}" == --copy-keyring ]]; then
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic ]]; then
+    echo "Use the encrypted backup service to copy the keyring." >&2
+    exit 1
+  fi
+  copy_keyring --copy-keyring
+  exit 0
+fi
+
+source "$(dirname "${BASH_SOURCE[0]}")/init-tde.sh"
+# The database passwords arrive as files from secrets-init. init-tde.sh inherits the exported variable.
+if [[ -n "${CHRONICLE_SECRETS_DIR:-}" ]]; then
+  source "$(dirname "${BASH_SOURCE[0]}")/secret-files.sh"
+  load_secret_files "$CHRONICLE_SECRETS_DIR" POSTGRES_PASSWORD:postgres-password POSTGRES_APP_PASSWORD:postgres-app-password
+fi
 
 # Hazelcast's empty-map fallback writes all 65,536 ID partitions through MapStore one row at
 # a time. On encrypted or modest disks that turns first boot into tens of thousands of durable
@@ -92,15 +115,11 @@ copy_keyring() {
 # one database transaction before the backend starts; its eager MapStore load then performs only
 # reads. Never repair a partial set by resetting missing ranges to zero, because those ranges may
 # already have issued IDs and doing so could create duplicates.
-psql_run() {
-  PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}" psql \
-    -h "${POSTGRES_HOST:-postgres}" -p "${POSTGRES_PORT:-5432}" \
-    -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" \
-    -v ON_ERROR_STOP=1 "$@"
-}
-
 bootstrap_id_generation_ranges() {
-  psql_run >/dev/null <<'SQL'
+  psql_run -f - >/dev/null <<'SQL'
+-- The PG19 storage installer owns the empty database and its initial ranges.
+SELECT current_setting('server_version_num')::int < 190000 AS legacy_schema \gset
+\if :legacy_schema
 CREATE TABLE IF NOT EXISTS public.id_gen (
   partition_index bigint PRIMARY KEY,
   msb bigint NOT NULL,
@@ -129,29 +148,39 @@ BEGIN
   END IF;
 END
 $$;
+\endif
 SQL
-  echo "  ok   ID generation ranges ready (65,536 partitions)"
+
 }
 
-prepare_backups_dir
+if [[ "${CHRONICLE_RESTORE_TARGET+x}" ]]; then
+  psql_run -Atc 'SELECT 1' >/dev/null
+fi
+# Storage setup creates custom restic destinations as the operator. Root on
+# the database host may have no write access to a root-squashed NFS share.
+if [[ "${CHRONICLE_BACKUP_ENGINE:-}" != restic || -z "${CHRONICLE_BACKUP_DIR:-}" ]]; then
+  prepare_backups_dir
+fi
 
 if [[ "${ENABLE_ENCRYPTION:-true}" == true ]]; then
   /selfhost/init-tde.sh
 else
-  uses_tde="$(psql_run -Atc "SELECT current_setting('default_table_access_method') LIKE 'tde%' OR EXISTS (
+  requires_tde="$(psql_run -Atc "SELECT current_setting('server_version_num')::int >= 190000 OR current_setting('default_table_access_method') LIKE 'tde%' OR EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE a.amname LIKE 'tde%');")"
-  [[ "$uses_tde" == f ]] || {
-    echo 'ERROR: ENABLE_ENCRYPTION=false requires a plain database; the existing database still uses TDE. Follow the TDE-to-plain database migration in docs/BACKUP-RESTORE.md#tde-to-plain-database-migration; keep ENABLE_ENCRYPTION=true until then.' >&2
+  [[ "$requires_tde" == f ]] || {
+    echo 'ERROR: PostgreSQL 19 and existing encrypted databases require ENABLE_ENCRYPTION=true.' >&2
     exit 1
   }
   echo "  --   encryption at rest is OFF (ENABLE_ENCRYPTION=false)"
 fi
 
 bootstrap_id_generation_ranges
-psql_run -q -f /selfhost/database-app-role.sql
+psql_run -f /selfhost/database-app-role.sql
 
 if [[ "${ENABLE_ENCRYPTION:-true}" != true ]]; then
   exit 0
 fi
 
-copy_keyring
+if [[ "${CHRONICLE_BACKUP_ENGINE:-}" != restic ]]; then
+  copy_keyring
+fi

@@ -1,0 +1,27 @@
+# Added only after chronicle passwords setup registers both keys.
+services:
+  secrets-init:
+    environment:
+      CHRONICLE_BACKUP_ENGINE: restic
+    volumes:
+      - type: bind
+        source: "${CHRONICLE_STATE_DIR:-.}/.chronicle-passwords"
+        target: /backup-source
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - backup_password:/out/backup
+  db-init:
+    environment:
+      CHRONICLE_BACKUP_ENGINE: restic
+  db-backup:
+    environment:
+      CHRONICLE_BACKUP_ENGINE: restic
+      TZ: UTC
+      RESTIC_REPOSITORY: /backups/restic
+      RESTIC_PASSWORD_FILE: /run/chronicle-passwords/backup-password-1
+    volumes:
+      - backup_password:/run/chronicle-passwords:ro
+volumes:
+  backup_password:

@@ -245,16 +245,21 @@ collect() {
 
   [[ "$COMPOSE_FILE_SELECTION" == *overlays/backups.yml* ]] && backups_expected=1
   local latest_verified_at=""
-  if [[ -f "/backups/last/$POSTGRES_DB-verified.json" ]]; then
+  if [[ "${CHRONICLE_BACKUP_ENGINE:-gzip}" == restic || -f "/backups/last/$POSTGRES_DB-verified.json" ]]; then
     latest_verified_at="$(python3 - "$POSTGRES_DB" <<'PY_BACKUP'
 from chronicle_ops.dump import BACKUP_VERIFICATION_CACHE, cached_verified_backup
 from pathlib import Path
 import os
 import sys
 try:
-    backup = cached_verified_backup('/backups', sys.argv[1], Path('/metrics') / BACKUP_VERIFICATION_CACHE,
-                                    os.environ.get('BACKUP_SCHEDULE', ''))
-    print(backup.marker['verified_at'])
+    engine = os.environ.get('CHRONICLE_BACKUP_ENGINE', 'gzip')
+    schedule = os.environ.get('BACKUP_SCHEDULE', '')
+    if engine == 'restic':
+        from chronicle_ops.backup_setup import local_restic_backup_time
+        print(local_restic_backup_time('/backups', sys.argv[1], schedule))
+    elif engine == 'gzip':
+        backup = cached_verified_backup('/backups', sys.argv[1], Path('/metrics') / BACKUP_VERIFICATION_CACHE, schedule)
+        print(backup.marker['verified_at'])
 except (OSError, ValueError, KeyError, TypeError):
     sys.exit(0)  # Empty output becomes backup_valid=0 in the emitted metrics.
 PY_BACKUP
@@ -328,7 +333,7 @@ chronicle_tde_healthy $tde_healthy
 # HELP chronicle_tde_expected Whether encryption at rest is enabled for this deployment.
 # TYPE chronicle_tde_expected gauge
 chronicle_tde_expected $tde_expected
-# HELP chronicle_backup_latest_success_timestamp_seconds Time of the latest successful backup verification.
+# HELP chronicle_backup_latest_success_timestamp_seconds Verification time for gzip or scheduled time of the verified restic backup.
 # TYPE chronicle_backup_latest_success_timestamp_seconds gauge
 chronicle_backup_latest_success_timestamp_seconds $backup_epoch
 # HELP chronicle_backup_max_age_seconds Age at which the newest verified backup is overdue under BACKUP_SCHEDULE.
@@ -340,7 +345,7 @@ chronicle_disk_low_free_ratio $low_free_ratio
 # HELP chronicle_backups_expected Whether the selected deployment declares scheduled backups.
 # TYPE chronicle_backups_expected gauge
 chronicle_backups_expected $backups_expected
-# HELP chronicle_backup_latest_verified Latest local backup matches its verified marker and file identity.
+# HELP chronicle_backup_latest_verified A current verification receipt matches the database and local backup files or repository config.
 # TYPE chronicle_backup_latest_verified gauge
 chronicle_backup_latest_verified $backup_valid
 # HELP chronicle_backup_storage_bytes Local backup storage currently used.

@@ -21,6 +21,8 @@ keystore:
 truststore:
   path: backend.p12
   password: ""
+# Caddy owns response compression. Jetty would issue "--gzip" ETags
+# instead of the "-gzip" variant accepted by dashboard edits.
 gzip:
-  enabled: true
+  enabled: false
 security-enabled: true

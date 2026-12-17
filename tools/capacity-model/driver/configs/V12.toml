@@ -1,0 +1,36 @@
+# validation, made as the strict holdout of the model at fa905549 (after every change of the night of 8 Dec, Sol's
+# re-audit included; nothing is fitted on it). Its first read is kept as read in validation/V12-frozen.md (23 of 31);
+# the model and the driver were changed after reading it (db279ed1, 90d6ef01 and later), so it is a replay since:
+# accelerometer, gyroscope,
+# magnetometer and linear acceleration from the tablet's own recordings (the driver has no five-value rotation-vector
+# recording, so the first attempt stopped before loading) at 50 Hz in 30 s bursts, light on change, the event tables, wal_compression lz4, a CHECKPOINT every 40 of the first session's uploads,
+# 10 devices x 2 days, 3 h/day, 3 sessions, a pgBackRest full backup
+[study]
+android_devices = 10
+collection_days = 2.0
+screen_on_hours = 3.0
+[[sensors]]
+name = "accelerometer"
+data_profile = "tablet_acc"
+[[sensors]]
+name = "gyroscope"
+data_profile = "tablet_gyro"
+[[sensors]]
+name = "magnetometer"
+data_profile = "tablet_mag"
+[[sensors]]
+name = "linear_acceleration"
+data_profile = "tablet_linacc"
+[[sensors]]
+name = "light"
+values = 1
+mode = "on_change"
+readings_per_day = 5979.0
+bursts_per_day = 288.0
+[postgres]
+wal_compression = "lz4"
+[backup]
+engine = "pgbackrest"
+[run]
+clients = 3
+forced_checkpoint_every = 40

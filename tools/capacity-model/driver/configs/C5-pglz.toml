@@ -1,0 +1,16 @@
+# calibration: full-page image size with wal_compression = pglz (CHECKPOINT every 40 uploads)
+[study]
+android_devices = 6
+collection_days = 1.0
+screen_on_hours = 1.0
+[[sensors]]
+name = "accelerometer"
+hz = 50.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_acc"
+[postgres]
+wal_compression = "pglz"
+[run]
+clients = 1
+forced_checkpoint_every = 40

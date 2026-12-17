@@ -15,7 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "selfhost"))
 from chronicle_ops.common import application_services
 from chronicle_ops.dump import EXIT_REJECTED_BEFORE_MUTATION, RESTORE_MUTATION_MARKER, safe_dump
-from chronicle_ops.restore import EXIT_RESTORE_TRANSACTION_ROLLED_BACK, Interrupted, Restore, RestoreError, resolve_host_path
+from chronicle_ops.restore import EXIT_RESTORE_TRANSACTION_ROLLED_BACK, Interrupted, Restore, RestoreError, RestoreOutcome, resolve_host_path
 
 
 DUMP = (b"-- PostgreSQL database dump\n\\restrict fixture\nSET statement_timeout = 0;\n"
@@ -40,11 +40,13 @@ class MemoryFiles:
         self.fault("mkdir", path)
         key = str(path)
         if self.exists(key):
+            if kwargs.get("exist_ok") and key in self.dirs:
+                return
             raise FileExistsError(key)
         self.dirs.add(key)
         self.history.append(("mkdir", key, kwargs.get("mode")))
 
-    def publish(self, path, files):
+    def publish(self, path, files, *, dump=None, digest=None, approved=None, backups=None):
         """publish_journal: the marker appears only together with its complete metadata."""
         self.fault("publish", path)
         key = str(path)
@@ -79,6 +81,14 @@ class MemoryFiles:
         self.fault("replace", target)
         self.files[str(target)] = self.files.pop(str(source))
         self.history.append(("replace", str(target), self.files[str(target)]))
+
+    def retire(self, source, target):
+        self.fault("retire", source)
+        self.dirs.remove(str(source))
+        self.dirs.add(str(target))
+        for key in list(self.files):
+            if Path(key).parent == source:
+                self.files[str(target / Path(key).name)] = self.files.pop(key)
 
     def unlink(self, path, missing_ok=False):
         self.fault("unlink", path)
@@ -121,15 +131,23 @@ class MemoryFiles:
             patch.object(Path, "is_dir", lambda path: str(path) in self.dirs),
             patch.object(Path, "is_file", lambda path: str(path) in self.files),
             patch.object(Path, "is_symlink", lambda path: str(path) in self.links),
+            patch.object(Path, "iterdir", lambda path: (Path(key) for key in [*self.files, *self.links]
+                                                       if Path(key).parent == path)),
             patch.object(Path, "stat", lambda path: self.stat(path)),
             patch.object(Path, "chmod", lambda path, mode: self.chmod(path, mode)),
             patch.object(Path, "write_text", lambda path, value, **kw: self.write_text(path, value)),
             patch.object(Path, "unlink", lambda path, missing_ok=False: self.unlink(path, missing_ok)),
             patch.object(Path, "rmdir", lambda path: self.rmdir(path)),
             patch("chronicle_ops.restore.os.replace", self.replace),
+            patch("chronicle_ops.receipts.durable_replace", self.retire),
+            patch("chronicle_ops.receipts.write_json", lambda path, data: self.write_text(path, json.dumps(data))),
+            patch("chronicle_ops.database_identity.sync_directory"),
+            patch("chronicle_ops.database_identity.read_identity", lambda path: self.files[str(path)].decode().strip()
+                  if str(path) in self.files else None),
             patch("chronicle_ops.restore.publish_journal", self.publish),
             patch("chronicle_ops.restore.os.path.lexists", self.exists),
-            patch.object(Path, "open", lambda path, mode: io.BytesIO(self.files[str(path)])),
+            patch.object(Path, "open", lambda path, mode, **kw: io.BytesIO(self.files[str(path)])
+                         if 'b' in mode else io.StringIO(self.files[str(path)].decode())),
             patch("chronicle_ops.dump.gzip.open", self.open_gzip),
             patch("chronicle_ops.restore.private_copy", self.private_copy),
             patch("chronicle_ops.restore.os.statvfs", self.statvfs),
@@ -160,7 +178,7 @@ class FakeRunner:
         number = len(self.calls)
         if self.hook:
             self.hook(number, args)
-        if "run" in args and self.fail_at.get(number) != EXIT_REJECTED_BEFORE_MUTATION:
+        if "run" in args and "restore" in args and self.fail_at.get(number) != EXIT_REJECTED_BEFORE_MUTATION:
             self.fs.files["/deployment/backups/" + RESTORE_MUTATION_MARKER] = b"mutation started\n"
         if number in self.fail_at:
             failure = self.fail_at[number]
@@ -188,6 +206,16 @@ class RestoreTests(unittest.TestCase):
         self.runner = FakeRunner(self.fs)
         self.out, self.err = io.StringIO(), io.StringIO()
         for item in self.fs.patches() + [patch("sys.stdout", self.out), patch("sys.stderr", self.err),
+                                       patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'),
+                                       patch("chronicle_ops.restore.require_restore_runtime"),
+                                       patch("chronicle_ops.database_identity.restore_preflight",
+                                             side_effect=lambda state, expected, replace, **kw: (expected or '123', False)),
+                                       patch("chronicle_ops.database_identity.record_init_keyring"),
+                                       patch("chronicle_ops.database_identity.restore_target", return_value='123'),
+                                       patch("chronicle_ops.database_identity.postgres_container", return_value='container-1'),
+                                       patch("chronicle_ops.database_identity.recorded", return_value='123'),
+                                       patch("chronicle_ops.database_identity.config_json", return_value={}),
+                                       patch("chronicle_ops.database_identity.running_cluster", return_value='123'),
                                        patch("chronicle_ops.restore.compose", self.runner.compose),
                                        patch("chronicle_ops.restore.acquire_operation_lock", return_value=None),
                                        patch("chronicle_ops.restore.release_operation_lock"),
@@ -209,7 +237,7 @@ class RestoreTests(unittest.TestCase):
         return [row[0] for row in self.runner.calls]
 
     def recovery(self):
-        return [args for args in self.args() if "--no-deps" in args and args[1] == "up"]
+        return [args for args in self.args() if "--no-deps" in args and "--force-recreate" not in args and args[1] == "up"]
 
     def test_success_order_permissions_and_profile(self):
         self.assertEqual(self.operation.execute(), 0)
@@ -217,17 +245,25 @@ class RestoreTests(unittest.TestCase):
                                         "database-restored", "starting-services", "verified"])
         self.assertNotIn(self.lock, self.fs.dirs)
         self.assertEqual(self.args()[2], ["dc", "stop", *application_services(self.runner.services.splitlines())])
-        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "-e",
-                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e",
+        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "--no-deps", "-e",
+                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "CHRONICLE_RESTORE_TARGET=123", "-e",
                                          "CHRONICLE_RESTORE_TRUSTED_SHA256=" + self.digest(),
                                          "-e", "RESTORE_FILE=/backups/.reviewed-restore.fixture.sql.gz", "restore"])
-        self.assertEqual(self.args()[6], ["dc", "up", "-d", "--wait", "--wait-timeout", "17",
-                                         "--remove-orphans", "--force-recreate", "--renew-anon-volumes", "postgres", "backend", "web", "db-init",
-                                         "db-backup"])
-        self.assertEqual(self.args()[7], ["dc", "run", "--rm", "--no-deps", "ca-export"])
+        self.assertEqual(self.args()[6], ["dc", "up", "--no-start",
+                                         "--remove-orphans", "--force-recreate", "--renew-anon-volumes", "postgres"])
+        self.assertEqual(self.args()[7], ["dc", "up", "--no-deps", "--force-recreate", "--renew-anon-volumes",
+                                         "--exit-code-from", "db-init", "db-init"])
+        wait = ["dc", "up", "-d", "--wait", "--wait-timeout", "17", "--no-deps",
+                "--force-recreate", "--renew-anon-volumes"]
+        self.assertEqual(self.args()[8:10], [wait + ["backend", "web"], wait + ["db-backup"]])
+        self.assertEqual(self.args()[10], ["dc", "run", "--rm", "--no-deps", "ca-export"])
         self.assertEqual(self.recovery(), [])
-        self.assertIn(("publish", self.lock, {"owner-pid": "123\n", "restore-file": "/backups/last/chronicle-latest.sql.gz\n",
-                                               "phase": "prepared\n"}), self.fs.history)
+        fields, = [row[2] for row in self.fs.history if row[:2] == ('publish', self.lock)]
+        self.assertEqual({'project': 'fixture', 'target': '123', 'digest': self.digest(),
+                          'mode': 'in-place', 'initialize': False, 'keyring_sha256': None, 'abandon': False},
+                         json.loads(fields.pop('restore-review')))
+        self.assertEqual({"owner-pid": "123\n", "restore-file": "/backups/last/chronicle-latest.sql.gz\n",
+                          "phase": "prepared\n", "database-id": "123\n"}, fields)
         self.assertIn(("chmod", self.lock + "/.phase.123", 0o600), self.fs.history)
 
     def test_a_bundle_install_tells_the_restore_container_its_release(self):
@@ -241,8 +277,8 @@ class RestoreTests(unittest.TestCase):
              patch.object(Path, "read_text", lambda path, **kw: self.fs.files[str(path)].decode()
                           if str(path) in self.fs.files else read_text(path, **kw)):
             self.assertEqual(self.operation.execute(), 0, self.err.getvalue())
-        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "-e",
-                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "RELEASE_VERSION=2026.10.31", "-e",
+        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "--no-deps", "-e",
+                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "CHRONICLE_RESTORE_TARGET=123", "-e", "RELEASE_VERSION=2026.10.31", "-e",
                                          "CHRONICLE_RESTORE_TRUSTED_SHA256=" + self.digest(),
                                          "-e", "RESTORE_FILE=/backups/.reviewed-restore.fixture.sql.gz", "restore"])
 
@@ -250,17 +286,19 @@ class RestoreTests(unittest.TestCase):
         self.operation.no_start = True
         self.assertEqual(self.operation.execute(), 0)
         # Same-release --no-start runs the ordinary restore; only Rollback asks for the rollback continuity proof.
-        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "-e",
-                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e",
+        self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "--no-deps", "-e",
+                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "CHRONICLE_RESTORE_TARGET=123", "-e",
                                          "CHRONICLE_RESTORE_TRUSTED_SHA256=" + self.digest(),
                                          "-e", "RESTORE_FILE=/backups/.reviewed-restore.fixture.sql.gz", "restore"])
         self.assertFalse(any(args[:2] == ["dc", "up"] for args in self.args()))
         self.assertIn("/deployment/.chronicle-stopped", self.fs.files)
         self.assertEqual(self.phases()[-1], "database-restored")
-        self.assertIn("application services remain stopped because --no-start", self.out.getvalue())
+        self.assertIn("The restore is complete. Chronicle stays stopped", self.out.getvalue())
+        self.assertIn("chronicle up", self.out.getvalue())
 
     def test_rollback_continuity_rejection_preserves_destructive_phase(self):
         self.operation.no_start = self.operation.rollback = True
+        self.operation.expected_target = '123'
         self.runner.fail_at[5] = 45
         self.assertEqual(self.operation.execute(), 1)
         self.assertIn("CHRONICLE_RESTORE_ROLLBACK=true", self.args()[4])
@@ -272,31 +310,49 @@ class RestoreTests(unittest.TestCase):
         self.operation.no_start = True
         self.runner.fail_at[5] = EXIT_RESTORE_TRANSACTION_ROLLED_BACK
         self.assertEqual(self.operation.execute(), 1)
-        self.assertEqual(self.recovery(), [["dc", "up", "-d", "--wait", "--wait-timeout", "17",
-                                           "--no-deps", "backend", "web", "db-backup"]])
+        self.assertEqual(self.recovery(), self.expected_restart())
         self.assertNotIn(self.lock, self.fs.dirs)
         self.assertIn("live database was preserved", self.err.getvalue())
+        self.assertIn("The parts that were running before the restore are running again.", self.err.getvalue())
 
     def test_optional_services(self):
         self.runner.services = "postgres\nbackend\nweb\nrestore"
-        self.runner.startup = "postgres\nbackend\n\nweb"
+        remaining = ["secrets-init", "config-guard", "cert-init", "caddy-storage-init", "db-init",
+                     "migrate", "backend", "web", "db-backup"]
+        self.runner.startup = "\n".join(["postgres", "", *remaining])
         self.assertEqual(self.operation.execute(), 0)
         self.assertEqual(self.args()[2], ["dc", "stop", *application_services(self.runner.services.splitlines())])
+        self.assertEqual([args[-1] for args in self.args()[7:] if "--exit-code-from" in args], remaining[:6])
+        self.assertEqual(self.args()[-2][-2:], ['backend', 'web'])
+        self.assertEqual(self.args()[-1][-1], 'db-backup')
+        for command in self.args()[7:]:
+            self.assertIn("--no-deps", command)
+            self.assertNotIn("postgres", command)
         self.assertFalse(any(args[-1] == "ca-export" for args in self.args()))
 
+    def expected_restart(self):
+        wait = ["dc", "up", "-d", "--wait", "--wait-timeout", "17", "--no-deps"]
+        return [wait + ["backend", "web"], wait + ["db-backup"]]
+
     def test_each_command_failure_and_exact_recovery(self):
-        messages = ["configuration is invalid",
-                    "inspect running", "stop every", "verify that", "deliberately left stopped",
-                    "post-restore Compose", "did not return healthy", "could not publish its local CA"]
-        for step in range(1, 9):
+        messages = [
+            "config --services exited with status 42",
+            "ps --status running --services exited with status 42",
+            "Chronicle could not stop every part that writes data",
+            "ps --status running --services exited with status 42",
+            "Do not start Chronicle until the interrupted restore is settled",
+            "Chronicle could not read the list of Chronicle's parts",
+            *(["The study's data is restored, but Chronicle did not become ready"] * 4),
+            "The study's data is restored, but Chronicle could not export the trial certificate authority",
+        ]
+        for step in range(1, len(messages) + 1):
             with self.subTest(step=step):
                 self.setUp()
                 self.runner.fail_at[step] = 42
                 self.assertEqual(self.operation.execute(), 1)
                 self.assertIn(messages[step - 1], self.err.getvalue())
                 if step in (3, 4):
-                    self.assertEqual(self.recovery(), [["dc", "up", "-d", "--wait", "--wait-timeout", "17",
-                                                       "--no-deps", "backend", "web", "db-backup"]])
+                    self.assertEqual(self.recovery(), self.expected_restart())
                 else:
                     self.assertEqual(self.recovery(), [])
                 self.assertEqual(self.lock in self.fs.dirs, step >= 5)
@@ -309,20 +365,63 @@ class RestoreTests(unittest.TestCase):
                     self.assertEqual(self.runner.calls[-1], (stops[-1], False, True))
                 self.doCleanups()
 
+    def test_exit_1_after_mutation_keeps_lock_and_services_stopped(self):
+        self.runner.fail_at[5] = 1
+        self.assertEqual(1, self.operation.execute())
+        self.assertTrue(self.operation.mutation_marker.exists())
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertEqual(b"restoring\n", self.fs.files[self.lock + "/phase"])
+        self.assertFalse(any("up" in args for args in self.args()))
+
     def test_exit_46_releases_lock_and_recovers_previous_services(self):
         self.runner.fail_at[5] = EXIT_REJECTED_BEFORE_MUTATION
         self.assertEqual(self.operation.execute(), 1)
-        self.assertEqual(self.recovery(), [["dc", "up", "-d", "--wait", "--wait-timeout", "17",
-                                           "--no-deps", "backend", "web", "db-backup"]])
+        self.assertEqual(self.recovery(), self.expected_restart())
         self.assertNotIn(self.lock, self.fs.dirs)
         self.assertIn("failed before database mutation", self.err.getvalue())
+        self.assertIn("The parts that were running before the restore are running again.", self.err.getvalue())
 
-    def test_recovery_restart_failure_still_releases_lock(self):
+    def test_recovery_restart_failure_keeps_lock(self):
         self.runner.fail_at = {3: 42, 4: 43}
         self.assertEqual(self.operation.execute(), 1)
-        self.assertNotIn(self.lock, self.fs.dirs)
-        self.assertIn("could not all be restarted", self.err.getvalue())
-        self.assertIn("Diagnose Docker Compose, then run ./chronicle up.", self.err.getvalue())
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertIn("Chronicle could not confirm that every part started again", self.err.getvalue())
+        self.assertIn("Do not start Chronicle until the interrupted restore is settled", self.err.getvalue())
+        self.assertNotIn("Chronicle started the parts again", self.err.getvalue())
+        self.assertNotIn("are running again.", self.err.getvalue())
+
+    def test_recovery_reports_unverified_monitoring_without_claiming_every_part_restarted(self):
+        self.runner.fail_at[3] = 42
+        with patch("chronicle_ops.restore.start_split", return_value=[("grafana", "unknown")]):
+            self.assertEqual(self.operation.execute(), 1)
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertIn("Chronicle could not confirm that every part started again", self.err.getvalue())
+        self.assertNotIn("are running again.", self.err.getvalue())
+
+    def test_compensation_never_restarts_backups_without_a_verified_live_cluster(self):
+        for step, error in ((3, 42), (5, EXIT_REJECTED_BEFORE_MUTATION), (5, EXIT_RESTORE_TRANSACTION_ROLLED_BACK)):
+            with self.subTest(step=step, error=error):
+                self.setUp()
+                self.runner.fail_at[step] = error
+                with patch('chronicle_ops.database_identity.running_cluster', side_effect=ValueError('not running')):
+                    self.assertEqual(self.operation.execute(), 1)
+                self.assertEqual([], self.recovery())
+                self.assertIn(self.lock, self.fs.dirs)
+                self.doCleanups()
+
+    def test_wrong_recreated_database_blocks_writers_and_backup(self):
+        with patch('chronicle_ops.database_identity.running_cluster', side_effect=['123', ValueError('wrong cluster')]):
+            self.assertEqual(self.operation.execute(), 1)
+        self.assertEqual(['postgres'], [args[-1] for args in self.args() if args[1] == 'up'])
+        self.assertIn(self.lock, self.fs.dirs)
+
+    def test_pinned_target_passed_before_startup_and_checked_before_restore(self):
+        self.operation.expected_target = '456'
+        with patch('chronicle_ops.database_identity.restore_target', return_value='123') as target:
+            self.assertEqual(1, self.operation.execute())
+        target.assert_called_once_with(expected='456', timeout='17', verified=self.operation.pin_container)
+        self.assertFalse(any('run' in args or 'up' in args for args in self.args()))
+        self.assertIn(self.lock, self.fs.dirs)
 
     def test_no_previously_running_services(self):
         self.runner.before = "postgres"
@@ -331,11 +430,404 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(self.recovery(), [])
         self.assertNotIn(self.lock, self.fs.dirs)
 
+    def test_only_fresh_setup_authorizes_creation_and_checks_db_init_before_replay(self):
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)), \
+                patch('chronicle_ops.database_identity.restore_target', side_effect=['123', '456']) as probe:
+            self.assertEqual(self.operation.execute(), 1)
+        self.assertEqual({'expected': None, 'state': self.operation.root, 'fresh': True, 'replace': False, 'timeout': '17',
+                          'verified': self.operation.pin_container}, probe.call_args_list[0].kwargs)
+        self.assertEqual({'expected': '123', 'timeout': '17', 'verified': self.operation.pin_container}, probe.call_args_list[1].kwargs)
+        self.assertEqual([['dc', 'run', '--rm', '--no-deps', '-e', 'CHRONICLE_RESTORE_TARGET=123', 'db-init']],
+                         [args for args in self.args() if 'run' in args])
+        self.assertIn(self.lock, self.fs.dirs)
+
+    def test_unverified_storage_never_starts_dependencies(self):
+        with patch('chronicle_ops.database_identity.restore_preflight', side_effect=ValueError('storage mismatch')) as probe:
+            self.assertEqual(1, self.operation.execute())
+        probe.assert_called_once_with(self.operation.root, expected=None, replace=False)
+        self.assertFalse(any('run' in args or 'up' in args or 'stop' in args for args in self.args()))
+        self.assertNotIn(self.lock, self.fs.dirs)
+
+    def test_replacement_requires_exact_project_destination_and_empty_abandonment(self):
+        for project, target, abandon, keyring in (
+                (None, None, False, None), ('another', '123', False, None), ('fixture', None, False, None),
+                ('fixture', '456', False, None), ('fixture', '0123', False, None), ('fixture', '123', True, None),
+                ('fixture', 'empty', False, None), ('fixture', 'empty', True, 'a' * 64)):
+            with self.subTest(project=project, target=target, abandon=abandon):
+                operation = Restore('/deployment', self.operation.backups, '', self.digest(), '17', True, True,
+                                    replace_database=True, target_project=project, target_system_id=target,
+                                    abandon_reservation=abandon, target_keyring_sha256=keyring)
+                self.assertEqual(1, operation.execute())
+                self.assertFalse(any('stop' in args or 'run' in args or 'up' in args for args in self.args()))
+                self.assertNotIn(self.lock, self.fs.dirs)
+
+    def test_abandonment_requires_an_empty_pair_and_is_rechecked_after_quiescing(self):
+        self.operation.replace_database = self.operation.abandon_reservation = self.operation.no_start = True
+        self.operation.target_project, self.operation.target_system_id = 'fixture', 'empty'
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)) as prepare, \
+                patch('chronicle_ops.database_identity.restore_target', side_effect=ValueError('keyring changed')) as probe:
+            self.assertEqual(1, self.operation.execute())
+        self.assertTrue(prepare.call_args.kwargs['abandon'])
+        self.assertTrue(probe.call_args.kwargs['abandon'])
+        self.assertTrue(probe.call_args.kwargs['fresh'])
+        self.assertFalse(any('up' in args or 'run' in args for args in self.args()))
+        self.assertTrue(json.loads(self.fs.files[self.lock + '/restore-review'])['abandon'])
+
+    def test_fence_survives_recovery_after_kill_before_reservation_or_fence_creation(self):
+        from chronicle_ops.database_identity import require_no_restore, restore_fence
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)), \
+                patch.object(self.operation, 'pin_input', side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(128 + signal.SIGHUP, self.operation.execute())
+        self.assertNotIn(self.lock + '/database-id', self.fs.files)
+        self.assertIsNone(restore_fence(self.operation.root))
+        self.assertFalse(any('stop' in args for args in self.args()))
+        def recover():
+            return Restore(self.operation.root, self.operation.backups, '', '', '17', True, True).execute(recover=True)
+        with patch.dict(os.environ, CHRONICLE_OPS_PROJECT='other'):
+            self.assertEqual(1, recover())
+        self.assertFalse(any('stop' in args for args in self.args()))
+        self.assertEqual(0, recover(), self.err.getvalue())
+        self.assertNotIn(self.lock, self.fs.dirs)
+        self.assertEqual({"project": 'fixture', "target": 'empty', "digest": self.digest()}, restore_fence(self.operation.root))
+        with self.assertRaisesRegex(ValueError, 'unfinished restore'):
+            require_no_restore(self.operation.root)
+
+    def test_unrelated_retry_cannot_replace_a_fence_or_stop_writers(self):
+        from chronicle_ops.database_identity import fence_restore, restore_fence
+        fence_restore(self.operation.root, project='fixture', target='empty', digest='a' * 64)
+        for target, fresh in ((None, True), ('123', False)):
+            with self.subTest(target=target), patch('chronicle_ops.database_identity.restore_preflight', return_value=(target, fresh)):
+                self.assertEqual(1, self.operation.execute())
+        self.assertFalse(any('stop' in args for args in self.args()))
+        self.assertNotIn(self.lock, self.fs.dirs)
+        self.assertEqual('a' * 64, restore_fence(self.operation.root)['digest'])
+
+    def test_interrupted_abandonment_releases_only_prepared_lock_and_keeps_original_dump_fenced(self):
+        from chronicle_ops.database_identity import fence_restore, restore_fence
+        old = {"project": 'fixture', "target": 'empty', "digest": self.digest()}
+        fence_restore(self.operation.root, **old)
+        self.operation.replace_database = self.operation.abandon_reservation = True
+        self.operation.target_project, self.operation.target_system_id = 'fixture', 'empty'
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)), \
+                patch.object(self.operation, 'pin_input', side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(128 + signal.SIGHUP, self.operation.execute())
+        self.assertEqual(self.digest(), json.loads(self.fs.files[self.lock + '/restore-review'])['digest'])
+        self.assertEqual(old, restore_fence(self.operation.root))
+        def recover(no_start):
+            return Restore(self.operation.root, self.operation.backups, '', '', '17', no_start, True).execute(recover=True)
+        self.assertEqual(1, recover(False))
+        self.assertIn(self.lock, self.fs.dirs)
+        with patch('chronicle_ops.database_identity.fence_restore') as update:
+            self.assertEqual(0, recover(True), self.err.getvalue())
+        update.assert_not_called()
+        self.assertNotIn(self.lock, self.fs.dirs)
+        self.assertEqual(old, restore_fence(self.operation.root))
+        self.assertFalse(any('up' in args or 'run' in args for args in self.args()))
+
+    def replacement(self, *, supersede=None, project='fixture', target='123', abandon=False):
+        return Restore(self.operation.root, self.operation.backups, '', self.digest(), '17', True, True,
+                       replace_database=True, target_project=project, target_system_id=target,
+                       abandon_reservation=abandon, supersede_sha256=supersede)
+
+    def recover_no_start(self):
+        return Restore(self.operation.root, self.operation.backups, '', '', '17', True, True).execute(recover=True)
+
+    def reject_and_recover(self, *, empty=False, status=EXIT_RESTORE_TRANSACTION_ROLLED_BACK):
+        from chronicle_ops.database_identity import require_no_restore, restore_fence
+        digest = self.digest()
+        target = 'empty' if empty else '123'
+        self.runner.fail_at[6 if empty else 5] = status
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None if empty else target, empty)):
+            self.assertEqual(1, self.replacement(target=target).execute())
+        self.assertEqual(0, self.recover_no_start(), self.err.getvalue())
+        self.assertEqual({'project': 'fixture', 'target': target, 'digest': digest, 'rejected_target': '123'},
+                         restore_fence(self.operation.root))
+        with self.assertRaisesRegex(ValueError, 'unfinished restore'):
+            require_no_restore(self.operation.root)
+        self.runner.calls.clear()
+        self.runner.fail_at.clear()
+        self.fs.files[self.dump_path] = gzip.compress(DUMP, mtime=1)
+        self.assertNotEqual(self.digest(), digest)
+        return digest
+
+    def test_confirmed_rollback_accepts_explicit_new_digest_only_for_original_project_and_destination(self):
+        from chronicle_ops.database_identity import restore_fence
+        rejected = self.reject_and_recover()
+        for project, target, prior in (('fixture', '123', None), ('fixture', '123', 'b' * 64),
+                                       ('other', '123', rejected), ('fixture', '456', rejected)):
+            with self.subTest(project=project, target=target, prior=prior), \
+                    patch.dict(os.environ, CHRONICLE_OPS_PROJECT=project), \
+                    patch('chronicle_ops.database_identity.restore_preflight', return_value=(target, False)):
+                self.assertEqual(1, self.replacement(supersede=prior, project=project, target=target).execute())
+                self.assertNotIn(self.lock, self.fs.dirs)
+                self.assertEqual(rejected, restore_fence(self.operation.root)['digest'])
+        self.assertFalse(any('stop' in args or 'run' in args for args in self.args()))
+        def before_stop(number, args):
+            if 'stop' in args:
+                self.assertEqual({'project': 'fixture', 'target': '123', 'digest': self.digest()},
+                                 restore_fence(self.operation.root))
+                review = json.loads(self.fs.files[self.lock + '/restore-review'])
+                self.assertEqual((rejected, self.digest()), (review['supersede'], review['digest']))
+        self.runner.hook = before_stop
+        self.assertEqual(0, self.replacement(supersede=rejected).execute(), self.err.getvalue())
+        self.assertIsNone(restore_fence(self.operation.root))
+        self.assertTrue(any('CHRONICLE_RESTORE_TRUSTED_SHA256=' + self.digest() in args for args in self.args()))
+
+    def test_approved_empty_retry_requires_the_same_initialized_system_id(self):
+        rejected = self.reject_and_recover(empty=True, status=EXIT_REJECTED_BEFORE_MUTATION)
+        with patch('chronicle_ops.database_identity.restore_reservation', return_value='pending'), \
+                patch('chronicle_ops.database_identity.restore_preflight', side_effect=[('456', True), ('123', True)]):
+            self.assertEqual(1, self.replacement(supersede=rejected, target='empty').execute())
+            self.assertFalse(any('stop' in args or 'run' in args for args in self.args()))
+            self.assertEqual(0, self.replacement(supersede=rejected, target='empty').execute(), self.err.getvalue())
+
+    def test_missing_mutation_marker_without_confirmed_rejection_never_authorizes_another_digest(self):
+        from chronicle_ops.database_identity import restore_fence
+        rejected = self.digest()
+        self.runner.fail_at[5] = 1
+        self.assertEqual(1, self.replacement().execute())
+        self.assertEqual(1, self.recover_no_start())
+        self.assertIn(self.lock, self.fs.dirs)
+        self.fs.files.pop('/deployment/backups/' + RESTORE_MUTATION_MARKER)
+        self.assertEqual(0, self.recover_no_start())
+        self.assertNotIn('rejected_target', restore_fence(self.operation.root))
+        self.fs.files[self.dump_path] = gzip.compress(DUMP, mtime=1)
+        self.runner.calls.clear()
+        self.assertEqual(1, self.replacement(supersede=rejected).execute())
+        self.assertFalse(any('stop' in args or 'run' in args for args in self.args()))
+
+    def test_crash_before_new_approval_keeps_rejection_proof_for_retry(self):
+        from chronicle_ops.database_identity import restore_fence
+        rejected = self.reject_and_recover()
+        old = restore_fence(self.operation.root)
+        with patch('chronicle_ops.receipts.write_json', side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(128 + signal.SIGHUP, self.replacement(supersede=rejected).execute())
+        self.assertEqual(old, restore_fence(self.operation.root))
+        self.assertEqual(0, self.recover_no_start(), self.err.getvalue())
+        self.assertEqual(old, restore_fence(self.operation.root))
+        self.assertEqual(0, self.replacement(supersede=rejected).execute(), self.err.getvalue())
+
+    def test_crash_before_recording_rejection_allows_only_the_original_dump(self):
+        from chronicle_ops.database_identity import restore_fence
+        original = self.fs.files[self.dump_path]
+        prior = self.digest()
+        self.runner.fail_at[5] = EXIT_RESTORE_TRANSACTION_ROLLED_BACK
+        with patch('chronicle_ops.database_identity.record_rejected_restore', side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(128 + signal.SIGHUP, self.replacement().execute())
+        self.assertEqual(0, self.recover_no_start(), self.err.getvalue())
+        self.assertEqual({'project': 'fixture', 'target': '123', 'digest': prior}, restore_fence(self.operation.root))
+        self.fs.files[self.dump_path] = gzip.compress(DUMP, mtime=1)
+        self.assertEqual(1, self.replacement(supersede=prior).execute())
+        self.fs.files[self.dump_path] = original
+        self.assertEqual(0, self.replacement().execute(), self.err.getvalue())
+
+    def test_crash_after_new_approval_consumes_old_proof_without_lifting_startup_block(self):
+        from chronicle_ops.database_identity import restore_fence
+        rejected = self.reject_and_recover()
+        retry = self.replacement(supersede=rejected)
+        with patch.object(retry, 'stop_services', side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(128 + signal.SIGHUP, retry.execute())
+        self.assertEqual(0, self.recover_no_start(), self.err.getvalue())
+        self.assertEqual({'project': 'fixture', 'target': '123', 'digest': self.digest()},
+                         restore_fence(self.operation.root))
+        self.assertEqual(1, self.replacement(supersede=rejected).execute())
+        self.assertEqual(0, self.replacement().execute(), self.err.getvalue())
+
+    def test_abandonment_cannot_publish_a_new_approval_against_the_old_reservation(self):
+        from chronicle_ops.database_identity import fence_restore, restore_fence
+        original = {'project': 'fixture', 'target': 'empty', 'digest': 'a' * 64}
+        fence_restore(self.operation.root, **original)
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)), \
+                patch('chronicle_ops.database_identity.restore_reservation', return_value='pending'), \
+                patch('chronicle_ops.receipts.write_json') as publish:
+            self.assertEqual(1, self.replacement(target='empty', abandon=True).execute())
+            self.assertEqual(1, self.replacement(target='empty', abandon=True, supersede='a' * 64).execute())
+            with self.assertRaisesRegex(ValueError, 'original reviewed dump'):
+                fence_restore(self.operation.root, project='fixture', target='empty', digest=self.digest(), abandon=True)
+            publish.assert_not_called()
+        self.assertNotIn(self.lock, self.fs.dirs)
+        self.assertFalse(any('stop' in args or 'run' in args for args in self.args()))
+        self.assertEqual(original, restore_fence(self.operation.root))
+
+    def test_fence_disappearing_before_enrollment_keeps_restore_locked(self):
+        from chronicle_ops.database_identity import clear_restore_fence
+        self.operation.replace_database = True
+        self.operation.target_project, self.operation.target_system_id = 'fixture', '123'
+        complete = self.operation.complete
+        def unfenced():
+            clear_restore_fence(self.operation.root, project='fixture', target='123', digest=self.digest())
+            complete()
+        with patch.object(self.operation, 'complete', side_effect=unfenced), \
+                patch('chronicle_ops.database_identity.running_cluster') as bind:
+            self.assertEqual(1, self.operation.execute())
+        bind.assert_not_called()
+        self.assertEqual('database-restored', self.phases()[-1])
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertFalse(any('up' in args for args in self.args()))
+
+    def test_retry_after_initdb_preserves_original_empty_authorization_until_verified_replay(self):
+        from chronicle_ops.database_identity import fence_restore, restore_fence
+        self.operation.replace_database = self.operation.no_start = True
+        self.operation.target_project, self.operation.target_system_id = 'fixture', 'empty'
+        fence_restore(self.operation.root, project='fixture', target='empty', digest=self.digest())
+        def bind(*args, target, pin):
+            self.assertEqual('123', target)
+            self.assertEqual('database-restored', self.phases()[-1])
+            self.assertEqual('empty', restore_fence(self.operation.root)['target'])
+            return target
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=('123', True)), \
+                patch('chronicle_ops.database_identity.restore_reservation', return_value='pending'), \
+                patch('chronicle_ops.database_identity.record_init_keyring') as proof, \
+                patch('chronicle_ops.database_identity.running_cluster', side_effect=bind):
+            self.assertEqual(0, self.operation.execute(), self.err.getvalue())
+        proof.assert_called_once()
+        self.assertIsNone(restore_fence(self.operation.root))
+        journal, = [row[2] for row in self.fs.history if row[:2] == ('publish', self.lock)]
+        self.assertEqual('empty', json.loads(journal['restore-review'])['target'])
+        self.assertEqual('123\n', journal['database-id'])
+
+    def test_journal_changes_cannot_rebind_replacement_or_bypass_review(self):
+        self.operation.replace_database = self.operation.no_start = True
+        self.operation.target_project, self.operation.target_system_id = 'fixture', '123'
+        self.operation.target_keyring_sha256 = 'c' * 64
+        self.runner.fail_at[5] = EXIT_REJECTED_BEFORE_MUTATION
+        self.assertEqual(1, self.operation.execute())
+        path = self.lock + '/restore-review'
+        review = json.loads(self.fs.files[path])
+        self.assertEqual('c' * 64, review['keyring_sha256'])
+        self.runner.calls.clear()
+        for changes in (None, {"project": 'other'}, {"target": '456'}, {"digest": 'a' * 64},
+                        {"mode": 'in-place'}, {"keyring_sha256": 'bad'}, {"abandon": True}):
+            with self.subTest(changes=changes):
+                if changes is None:
+                    del self.fs.files[path]
+                else:
+                    self.fs.files[path] = json.dumps(dict(review, **changes)).encode()
+                recovery = Restore('/deployment', self.operation.backups, '', '', '17', True, True)
+                self.assertEqual(1, recovery.execute(recover=True))
+                self.assertTrue(self.fs.exists(self.lock))
+        self.assertEqual([], self.args())
+
+    def test_job_timeout_identifies_the_failed_stage_without_starting_writers(self):
+        self.runner.fail_at[8] = subprocess.TimeoutExpired(['docker', 'compose', 'up'], 17)
+        self.assertEqual(1, self.operation.execute())
+        self.assertIn('startup timed out during db-init after', self.err.getvalue())
+        self.assertIn('limit 17s', self.err.getvalue())
+        self.assertFalse(any('backend' in args for args in self.args() if 'up' in args))
+        self.assertIn(self.lock, self.fs.dirs)
+
+    def test_new_target_failure_never_enrolls_or_starts_an_unrestored_database(self):
+        for replacing, fresh in ((False, True), (True, True), (True, False)):
+            with self.subTest(replacing=replacing, fresh=fresh):
+                self.setUp()
+                self.operation.replace_database = replacing
+                target = None if fresh else '123'
+                if replacing:
+                    self.operation.target_project = 'fixture'
+                    self.operation.target_system_id = target or 'empty'
+                intent = b'replace\n' if replacing else b'fresh\n'
+                def before_stop(number, args):
+                    if 'stop' in args:
+                        self.assertEqual(intent, self.fs.files[self.lock + '/database-intent'])
+                        if target:
+                            self.assertEqual(b'123\n', self.fs.files[self.lock + '/database-id'])
+                self.runner.hook = before_stop
+                self.runner.fail_at[6 if fresh else 5] = EXIT_REJECTED_BEFORE_MUTATION
+                with patch('chronicle_ops.database_identity.restore_preflight', return_value=(target, fresh)) as check, \
+                        patch('chronicle_ops.database_identity.restore_target', return_value='123') as probe, \
+                        patch('chronicle_ops.database_identity.running_cluster') as enroll:
+                    self.assertEqual(1, self.operation.execute())
+                    check.assert_called_once_with(self.operation.root, expected=None, replace=replacing,
+                                                  **self.operation.replacement_options())
+                    self.assertEqual(replacing, probe.call_args_list[0].kwargs['replace'])
+                    self.assertEqual(target, probe.call_args_list[0].kwargs['expected'])
+                    self.assertEqual(intent, self.fs.files[self.lock + '/database-intent'])
+                    self.assertEqual(b'123\n', self.fs.files[self.lock + '/database-id'])
+                    def recover(no_start):
+                        return Restore(self.operation.root, self.operation.backups, '', '', '17',
+                                       no_start, True).execute(recover=True)
+                    self.assertEqual(1, recover(False))
+                    self.assertIn('--recover --no-start', self.err.getvalue())
+                    self.assertIn(self.lock, self.fs.dirs)
+                    self.assertEqual(0, recover(True), self.err.getvalue())
+                    enroll.assert_not_called()
+                    self.assertFalse(any('up' in args for args in self.args()))
+                    self.assertNotIn(self.lock, self.fs.dirs)
+                    self.assertIn('/deployment/.chronicle-stopped', self.fs.files)
+                    from chronicle_ops.database_identity import restore_fence
+                    self.assertEqual({"project": 'fixture', "target": target or 'empty', "digest": self.digest(),
+                                      "rejected_target": '123'},
+                                     restore_fence(self.operation.root))
+                self.doCleanups()
+
+    def test_kill_before_new_cluster_id_is_known_cannot_start_empty_database(self):
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=(None, True)), \
+             patch('chronicle_ops.database_identity.restore_target', side_effect=Interrupted(signal.SIGTERM)), \
+             patch('chronicle_ops.database_identity.running_cluster') as enroll:
+            self.assertEqual(128 + signal.SIGTERM, self.operation.execute())
+            self.assertNotIn(self.lock + '/database-id', self.fs.files)
+            self.assertEqual(b'fresh\n', self.fs.files[self.lock + '/database-intent'])
+            recovery = Restore(self.operation.root, self.operation.backups, '', '', '17', False, True)
+            self.assertEqual(1, recovery.execute(recover=True))
+            self.assertIn(self.lock, self.fs.dirs)
+            enroll.assert_not_called()
+            self.assertFalse(any('up' in args for args in self.args()))
+
+    def test_successful_replacement_enrolls_only_after_replay(self):
+        self.operation.replace_database = self.operation.no_start = True
+        self.operation.target_project = 'fixture'
+        self.operation.target_system_id = '456'
+        def bind(root, config, *, target, pin):
+            self.assertEqual('456', target)
+            self.assertEqual('database-restored', self.phases()[-1])
+            self.assertIn('CHRONICLE_RESTORE_TARGET=456', self.args()[-1])
+            return target
+        with patch('chronicle_ops.database_identity.restore_preflight', return_value=('456', False)), \
+             patch('chronicle_ops.database_identity.restore_target', return_value='456'), \
+             patch('chronicle_ops.database_identity.running_cluster', side_effect=bind) as enroll:
+            self.assertEqual(0, self.operation.execute(), self.err.getvalue())
+            enroll.assert_called_once()
+        self.assertNotIn(self.lock, self.fs.dirs)
+
+    def test_restore_runtime_checked_before_stopping_writers(self):
+        with patch('chronicle_ops.restore.require_restore_runtime', side_effect=ValueError('missing restore runtime')):
+            self.assertEqual(1, self.operation.execute())
+        self.assertFalse(any('stop' in args for args in self.args()))
+        self.assertNotIn(self.lock, self.fs.dirs)
+
+    def test_changed_container_after_db_init_blocks_writers_and_retains_lock(self):
+        def probe(*, expected, timeout, verified):
+            verified('container-1')
+            return expected
+        def checked(*args, pin, **kwargs):
+            self.assertEqual('container-1', pin)
+            if self.args()[-1][-1] == 'db-init':
+                raise ValueError('container changed')
+            return '123'
+        with patch('chronicle_ops.database_identity.restore_target', side_effect=probe), \
+                patch('chronicle_ops.database_identity.running_cluster', side_effect=checked):
+            self.assertEqual(1, self.operation.execute())
+        self.assertEqual(['postgres', 'db-init'], [args[-1] for args in self.args() if args[1] == 'up'])
+        self.assertIn(self.lock, self.fs.dirs)
+
+    def test_changed_database_after_restarting_writers_stops_them_before_backups(self):
+        self.runner.fail_at[5] = EXIT_REJECTED_BEFORE_MUTATION
+        def checked(*args, **kwargs):
+            if self.args()[-1][-1] == 'web':
+                raise ValueError('database changed')
+            return '123'
+        with patch('chronicle_ops.database_identity.running_cluster', side_effect=checked):
+            self.assertEqual(1, self.operation.execute())
+        self.assertEqual(['web'], [args[-1] for args in self.args() if args[1] == 'up'])
+        self.assertEqual('stop', self.args()[-1][1])
+        self.assertIn('backend', self.args()[-1])
+        self.assertIn(self.lock, self.fs.dirs)
+
     def test_startup_and_ca_failure_stop_warning(self):
         """The stop that follows a failed start says why it failed too: Compose's own error line
         when it wrote one, else its exit status. Its output was discarded."""
         daemon = " Container fixture-backend-1 Stopping \nCannot connect to the Docker daemon at unix:///var/run/docker.sock\n"
-        for step, message in ((7, "startup failure"), (8, "CA export failure")):
+        for step, message in ((7, "startup failure"), (8, "startup failure"), (11, "CA export failure")):
             for errors, cause in ((None, "docker compose stop exited with status 43"),
                                   (daemon, "Cannot connect to the Docker daemon at unix:///var/run/docker.sock")):
                 with self.subTest(step=step, cause=cause):
@@ -343,8 +835,8 @@ class RestoreTests(unittest.TestCase):
                     self.runner.fail_at = {step: 42, step + 1: 43}
                     self.runner.errors = {step + 1: errors}
                     self.assertEqual(self.operation.execute(), 1)
-                    self.assertIn("could not confirm every application service stopped after " + message + ": " + cause + "\n",
-                                  self.err.getvalue())
+                    self.assertIn("Chronicle could not confirm that every part stopped.", self.err.getvalue())
+                    self.assertIn("Details: after the " + message + ": " + cause + "\n", self.err.getvalue())
                     self.assertNotIn("Stopping", self.err.getvalue())
                     self.assertIn(self.lock, self.fs.dirs)
                     self.doCleanups()
@@ -420,27 +912,55 @@ class RestoreTests(unittest.TestCase):
     def test_missing_or_empty_dump(self):
         self.operation.container_path = "/backups/no.sql.gz"
         self.assertEqual(self.operation.execute(), 1)
-        self.assertIn("dump is unavailable or unsafe", self.err.getvalue())
+        self.assertIn("Chronicle cannot use the backup file /backups/no.sql.gz", self.err.getvalue())
         self.operation.container_path = "/backups/last/chronicle-latest.sql.gz"
         self.fs.files[self.dump_path] = b""
         self.assertEqual(self.operation.execute(), 1)
-        self.assertIn("restore dump is empty", self.err.getvalue())
+        self.assertIn("The backup file /backups/last/chronicle-latest.sql.gz is empty", self.err.getvalue())
 
     def test_confirmation(self):
         self.operation.assume_yes = False
         self.assertEqual(self.operation.execute(), 1)
         self.assertIn("confirmation requires a terminal", self.err.getvalue())
         self.operation.terminal = True
-        with patch("builtins.input", return_value="n"):
+        with patch("builtins.input", return_value=""):
             self.assertEqual(self.operation.execute(), 1)
-        self.assertIn("restore cancelled", self.err.getvalue())
+        self.assertIn("The restore was cancelled. Chronicle changed nothing.", self.err.getvalue())
+        self.assertFalse(any("stop" in args or "run" in args for args in self.args()))
 
     def test_confirmation_acceptance(self):
         self.operation.assume_yes = False
         self.operation.terminal = True
         with patch("builtins.input", return_value="Y") as confirm:
             self.assertEqual(self.operation.execute(), 0)
-        confirm.assert_called_once_with("Stop Chronicle and replace its database with this dump? [y/N] ")
+        confirm.assert_called_once_with("Answer [y/N]: ")
+        shown = self.out.getvalue()
+        self.assertIn("Replace the study's data with the backup file?", shown)
+        self.assertLess(shown.index("1) Stop the parts"), shown.index("2) Save the study's current data"))
+
+    def test_replacement_confirmation_names_project_target_and_both_digests(self):
+        self.operation.assume_yes = False
+        self.operation.terminal = self.operation.replace_database = True
+        self.operation.target_project, self.operation.target_system_id = "fixture", "123"
+        self.operation.supersede_sha256 = "b" * 64
+        with patch("builtins.input", return_value="y"):
+            self.operation.confirm()
+        shown = self.out.getvalue()
+        self.assertIn("data store 123", shown)
+        self.assertIn("project fixture", shown)
+        self.assertIn(self.operation.supersede_sha256, shown)
+        self.assertIn(self.operation.digest, shown)
+
+    def test_recovery_confirmation_explains_that_no_start_leaves_services_stopped(self):
+        self.operation.assume_yes = False
+        self.operation.terminal = self.operation.no_start = True
+        with patch("builtins.input", return_value="y"):
+            for outcome in (RestoreOutcome.RESTORED, RestoreOutcome.UNCHANGED):
+                with self.subTest(outcome=outcome):
+                    self.out.seek(0)
+                    self.out.truncate()
+                    self.operation.confirm(recovering=outcome)
+                    self.assertIn("stay stopped", self.out.getvalue())
 
     def test_a_dump_changed_during_confirmation_is_refused_before_any_service_stops(self):
         replaced = gzip.compress(DUMP.replace(b"statement_timeout = 0", b"statement_timeout = 1"), mtime=0)
@@ -457,8 +977,9 @@ class RestoreTests(unittest.TestCase):
         def remove():  # retention or the operator removed the dump while the prompt waited
             del self.fs.files[self.dump_path]
 
-        for change, message in ((overwrite, "digest mismatch"), (repoint_alias, "digest mismatch"),
-                                (remove, "restore dump is unavailable or unsafe: /backups/last/chronicle-latest.sql.gz")):
+        no_match = "The backup file does not match the SHA-256 code you gave"
+        for change, message in ((overwrite, no_match), (repoint_alias, no_match),
+                                (remove, "Chronicle cannot use the backup file /backups/last/chronicle-latest.sql.gz")):
             with self.subTest(change=change.__name__):
                 self.setUp()
                 def change_while_confirming(question):
@@ -477,7 +998,9 @@ class RestoreTests(unittest.TestCase):
         # A killed restore left restore.sh's marker; its lock was removed by hand.
         self.fs.files["/deployment/backups/" + RESTORE_MUTATION_MARKER] = b"mutation started\n"
         self.assertEqual(self.operation.execute(), 1)
-        self.assertIn("an unresolved restore mutation marker exists; follow the restore recovery runbook", self.err.getvalue())
+        self.assertIn("An earlier restore did not finish", self.err.getvalue())
+        self.assertIn("Interrupted restore recovery", self.err.getvalue())
+        self.assertIn(RESTORE_MUTATION_MARKER, self.err.getvalue())
         self.assertEqual([], [args for args in self.args() if "stop" in args or "run" in args or "up" in args])
         self.assertIn("/deployment/backups/" + RESTORE_MUTATION_MARKER, self.fs.files)
 
@@ -506,7 +1029,7 @@ class RestoreTests(unittest.TestCase):
                 if failure:
                     self.fs.faults[("copy", self.dump_path)] = failure
                 self.assertEqual(self.operation.execute(), 1)
-                self.assertIn("pinning the confirmed dump needs {} bytes free in /deployment/backups".format(size),
+                self.assertIn("To restore, you need {} bytes free in /deployment/backups".format(size),
                               self.err.getvalue())
                 self.assertNotIn("Errno", self.err.getvalue())
                 self.assertFalse([args for args in self.args() if "stop" in args or "run" in args])
@@ -574,13 +1097,13 @@ class RestoreTests(unittest.TestCase):
         for name in (".chronicle-upgrade.lock", ".chronicle-secret-rotation"):
             with self.subTest(name=name):
                 self.setUp()
-                original = self.fs.publish
-                def raced(path, files):
-                    original(path, files)
+                def raced(path, files, *, dump, digest, approved, backups, name=name):
+                    self.fs.publish(path, files, dump=dump)
                     self.fs.dirs.add("/deployment/" + name)
                 with patch("chronicle_ops.restore.publish_journal", raced):
                     self.assertEqual(self.operation.execute(), 1)
-                self.assertIn("started while the restore lock was being acquired", self.err.getvalue())
+                self.assertIn("started while the restore was getting ready", self.err.getvalue())
+                self.assertIn("/deployment/" + name, self.err.getvalue())
                 self.assertNotIn(self.lock, self.fs.dirs)
                 self.assertEqual(self.recovery(), [])
                 self.doCleanups()
@@ -590,8 +1113,10 @@ class RestoreTests(unittest.TestCase):
         marker = '/deployment/.chronicle-upgrade.lock'
         self.fs.dirs.add(marker)
         self.fs.files[marker + '/' + RECOVERY_FILE] = json.dumps({
-            'owner': '/new/selfhost', 'phase': RECOVERY_PHASE}).encode()
+            'owner': '/new/selfhost', 'phase': RECOVERY_PHASE,
+            'dump': self.operation.container_path, 'sha256': self.operation.digest}).encode()
         self.operation.recovery_owner = '/new/selfhost'
+        self.operation.expected_target = '123'
         self.operation.no_start = self.operation.rollback = True
         with patch.object(Path, 'read_text', lambda path: self.fs.files[str(path)].decode()):
             self.assertEqual(self.operation.execute(), 0)
@@ -600,6 +1125,7 @@ class RestoreTests(unittest.TestCase):
     def test_existing_restore_lock(self):
         self.fs.dirs.add(self.lock)
         self.assertEqual(self.operation.execute(), 1)
+        self.assertIn("Another restore is running or did not finish", self.err.getvalue())
         self.assertIn("another restore is active or incomplete", self.err.getvalue())
         self.assertIn(self.lock, self.fs.dirs)
 
@@ -615,9 +1141,10 @@ class RestoreTests(unittest.TestCase):
                 self.setUp()
                 self.fs.faults[('publish', self.lock)] = error
                 self.assertEqual(self.operation.execute(), 1)
-                self.assertIn('Could not create the operation lock: ' + str(error), self.err.getvalue())
-                self.assertIn('Check state-directory permissions and free space.', self.err.getvalue())
-                self.assertNotIn('another restore is active', self.err.getvalue())
+                self.assertIn('Chronicle could not write the record', self.err.getvalue())
+                self.assertIn(str(error), self.err.getvalue())
+                self.assertIn('you need free space and write access in the state folder /deployment', self.err.getvalue())
+                self.assertNotIn('Another restore is running', self.err.getvalue())
                 self.assertNotIn(self.lock, self.fs.dirs)
                 self.assertFalse(any(args[:2] == ['dc', 'stop'] for args in self.args()))
                 self.doCleanups()
@@ -651,19 +1178,35 @@ class RestoreTests(unittest.TestCase):
                 self.doCleanups()
 
     def test_lock_release_failure_after_success_preserves_lock(self):
-        self.fs.faults[("rmdir", self.lock)] = OSError("fixture")
+        self.fs.faults[("retire", self.lock)] = OSError("fixture")
         self.assertEqual(self.operation.execute(), 1)
         self.assertIn(self.lock, self.fs.dirs)
-        self.assertIn("operation lock could not be released", self.err.getvalue())
-        self.assertIn("do not start Chronicle", self.err.getvalue())
+        self.assertEqual(b"verified\n", self.fs.files[self.lock + "/phase"])
+        self.assertEqual(b"123\n", self.fs.files[self.lock + "/database-id"])
+        self.assertIn("The restore finished, but Chronicle could not remove the record", self.err.getvalue())
+        self.assertIn("Do not start Chronicle until the interrupted restore is settled", self.err.getvalue())
 
     def test_lock_release_failure_before_mutation_warns(self):
-        self.fs.faults[("rmdir", self.lock)] = OSError("fixture")
+        self.fs.faults[("retire", self.lock)] = OSError("fixture")
         self.runner.fail_at[3] = 42
         self.assertEqual(self.operation.execute(), 1)
-        self.assertIn("could not release restore lock", self.err.getvalue())
+        self.assertIn("Chronicle could not remove the record of the restore", self.err.getvalue())
+        self.assertIn(self.lock, self.err.getvalue())
 
-    def test_release_missing_symlink_and_unlink_failure(self):
+    def test_failed_directory_sync_reports_where_retired_lock_was_moved(self):
+        def retire_then_fail(source, destination):
+            self.fs.retire(source, destination)
+            raise OSError("directory fsync failed")
+        with patch('chronicle_ops.receipts.durable_replace', side_effect=retire_then_fail):
+            self.assertEqual(1, self.operation.execute())
+        self.assertNotIn(self.lock, self.fs.dirs)
+        retired, = [name for name in self.fs.dirs if name.startswith(self.lock + '.completed-')]
+        self.assertIn(retired, self.err.getvalue())
+        self.assertIn('could not be synchronized', self.err.getvalue())
+        self.assertNotIn('Restore state is preserved at', self.err.getvalue())
+        self.assertEqual(b'123\n', self.fs.files[retired + '/database-id'])
+
+    def test_release_missing_symlink_and_retirement_failure(self):
         self.assertTrue(self.operation.release())
         self.operation.held = True
         self.assertFalse(self.operation.release())
@@ -672,7 +1215,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(self.operation.release())
         self.fs.links.clear()
         self.fs.files[self.lock + "/phase"] = b"prepared\n"
-        self.fs.faults[("unlink", self.lock + "/phase")] = OSError("fixture")
+        self.fs.faults[("retire", self.lock)] = OSError("fixture")
         self.assertFalse(self.operation.release())
 
     def test_invalid_metadata_field(self):
@@ -732,7 +1275,7 @@ class RestoreTests(unittest.TestCase):
 
     def test_decompression_failure_is_rejected_before_stopping(self):
         self.fs.faults[("gzip", self.dump_path)] = EOFError()
-        with self.assertRaisesRegex(RestoreError, "trust verification failed"):
+        with self.assertRaisesRegex(RestoreError, "The backup file failed the completeness check"):
             self.operation.trust_dump(Path(self.dump_path))
         self.assertEqual(self.args(), [])
 
@@ -747,7 +1290,142 @@ class RestoreTests(unittest.TestCase):
                 self.doCleanups()
 
 
+class RestoreArgumentsTests(unittest.TestCase):
+    def test_destructive_flags_do_not_accept_abbreviations(self):
+        from chronicle_ops.__main__ import argument_parser
+        parser = argument_parser()
+        for option in ('--replace-databas', '--ye', '--abandon-reservatio', '--supersede-sha=' + 'b' * 64,
+                       '--target-proj=fixture', '--target-system=123', '--target-keyring=' + 'a' * 64):
+            with self.subTest(option=option), patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(['restore', option])
+
+    def test_replacement_confirmation_arguments_are_mandatory_and_reach_the_operation(self):
+        from chronicle_ops.__main__ import main
+        reviewed = '--trusted-sha256=' + 'a' * 64
+        base = ['restore', '--yes', reviewed]
+        with patch('chronicle_ops.__main__.Restore') as operation, patch('signal.signal'), \
+                patch.dict(os.environ, CHRONICLE_OPS_STATE='/state', CHRONICLE_OPS_BACKUPS='/state/backups'):
+            for flags in (['--replace-database'], ['--replace-database', '--target-project=fixture'],
+                          ['--replace-database', '--target-system-id=123'], ['--abandon-reservation'],
+                          ['--target-project=fixture'], ['--target-keyring-sha256=' + 'b' * 64],
+                          ['--supersede-sha256=' + 'b' * 64],
+                          ['--replace-database', '--target-project=fixture', '--target-system-id=empty',
+                           '--abandon-reservation', '--supersede-sha256=' + 'b' * 64]):
+                with self.subTest(flags=flags), self.assertRaises(ValueError):
+                    main([*base, *flags])
+            operation.assert_not_called()
+            main([*base, '--replace-database', '--target-project=fixture', '--target-system-id=123',
+                  '--target-keyring-sha256=' + 'b' * 64, '--supersede-sha256=' + 'c' * 64])
+            self.assertEqual('fixture', operation.call_args.kwargs['target_project'])
+            self.assertEqual('123', operation.call_args.kwargs['target_system_id'])
+            self.assertEqual('b' * 64, operation.call_args.kwargs['target_keyring_sha256'])
+            self.assertEqual('c' * 64, operation.call_args.kwargs['supersede_sha256'])
+
+
 class RollbackRestoreTests(unittest.TestCase):
+    def test_interruption_during_cleanup_leaves_no_partial_active_lock(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            backups = Path(folder) / 'backups'
+            backups.mkdir()
+            (backups / 'reviewed.sql.gz').write_bytes(b'synthetic')
+            operation = Restore(folder, backups, '/backups/reviewed.sql.gz', 'a' * 64, '17', True, True)
+            operation.acquire_restore_lock((backups / 'reviewed.sql.gz').stat())
+            (operation.lock / 'database-id').write_text('123\n')
+            (operation.lock / 'phase').write_text('database-restored\n')
+            with patch('chronicle_ops.receipts.remove_dump_hold', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                operation.release()
+            self.assertFalse(operation.lock.exists())
+            retired, = Path(folder).glob(operation.lock.name + '.completed-*')
+            from chronicle_ops import common, receipts
+            hold = receipts.dump_hold(operation.lock)
+            self.assertTrue(hold.is_file())
+            descriptor = common.acquire_operation_lock(folder)
+            common.release_operation_lock(descriptor)
+            self.assertFalse(hold.exists())
+            self.assertEqual('database-restored\n', (retired / 'phase').read_text())
+            self.assertEqual('123\n', (retired / 'database-id').read_text())
+
+    def test_rollback_preserves_and_reports_candidate_database_volumes(self):
+        from chronicle_ops.restore import Rollback
+        rollback = Rollback.__new__(Rollback)
+        rollback.current_settings = {}
+        rollback.record = dict(candidate_database_volumes=['postgres_data_18', 'postgres_tde_keyring_18'],
+                               created_volumes=['candidate_secrets'])
+        with patch('chronicle_ops.restore.compose') as dc, patch('chronicle_ops.common.run') as run, \
+                patch('sys.stderr', io.StringIO()) as warning:
+            rollback.stop_candidate()
+        dc.assert_called_once_with('down', '--remove-orphans', check=True)
+        run.assert_not_called()
+        self.assertIn('postgres_data_18', warning.getvalue())
+
+    def test_lock_release_removes_only_recognized_temporary_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            backups = Path(folder) / 'backups'
+            backups.mkdir()
+            (backups / 'reviewed.sql.gz').write_bytes(b'synthetic')
+            operation = Restore(folder, backups, '/backups/reviewed.sql.gz', 'a' * 64, '17', True, True)
+            operation.acquire_restore_lock((backups / 'reviewed.sql.gz').stat())
+            with tempfile.NamedTemporaryFile(dir=operation.lock, prefix='.database-id-', delete=False):
+                pass
+            unsafe = operation.lock / '.database-id-abcdefgh'
+            external = Path(folder) / 'preserve'
+            external.touch()
+            unsafe.symlink_to(external)
+            self.assertFalse(operation.release())
+            self.assertTrue((operation.lock / 'phase').exists())
+            self.assertTrue(unsafe.is_symlink())
+            unsafe.unlink()
+            self.assertTrue(operation.release())
+            self.assertTrue(external.exists())
+
+    def test_existing_target_is_checked_before_starting_postgres(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            operation = Restore(folder, folder, '', '', '17', True, True)
+            operation.lock.mkdir()
+            operation.pinned = Path(folder) / 'reviewed.sql.gz'
+            (operation.lock / 'database-id').write_text('456\n')
+            with patch('chronicle_ops.database_identity.restore_target', side_effect=ValueError('changed')) as probe:
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    operation.restore_database()
+            probe.assert_called_once_with(expected='456', timeout='17', verified=operation.pin_container)
+
+    def test_rollback_never_retires_an_unrelated_restore_or_replays_a_changed_target(self):
+        import tempfile
+        from chronicle_ops.restore import Rollback
+        for fresh in (False, True):
+            for name, value in (('recovery-owner', '/another'), ('sha256', 'b' * 64), ('restore-file', '/backups/other.sql.gz'),
+                                ('database-id', '456'), ('recovery-owner', None)):
+                with self.subTest(fresh=fresh, name=name, value=value), tempfile.TemporaryDirectory() as folder:
+                    state = Path(folder)
+                    rollback = Rollback.__new__(Rollback)
+                    rollback.current_settings = {}
+                    rollback.state, rollback.assume_yes, rollback.current, rollback.previous = state, True, state, state / 'old'
+                    rollback.record = dict(dump='/backups/reviewed.sql.gz', sha256='a' * 64, previous_database_id='123',
+                                           candidate_database_id='123', phase='rollback-restore', fresh_database=fresh)
+                    (state / 'backups').mkdir()
+                    (state / 'backups/reviewed.sql.gz').write_bytes(b'synthetic')
+                    operation = rollback.dump_restore()
+                    operation.acquire_restore_lock((state / 'backups/reviewed.sql.gz').stat())
+                    operation.mutation_marker.touch()
+                    (operation.lock / 'database-id').write_text('123\n')
+                    operation.write_lock('phase', 'restoring')
+                    if value is None:
+                        (operation.lock / name).unlink()
+                    else:
+                        (operation.lock / name).write_text(value + '\n')
+                    with patch('chronicle_ops.restore.compose') as dc, \
+                            patch('chronicle_ops.database_identity.restore_target') as probe, \
+                            patch.object(Restore, 'execute') as replay, self.assertRaisesRegex(ValueError, 'lock|target'):
+                        (rollback.restore_database if fresh else rollback.restore_dump)()
+                    probe.assert_not_called()
+                    dc.assert_not_called()
+                    replay.assert_not_called()
+                    self.assertTrue(operation.mutation_marker.exists())
+                    self.assertTrue((operation.lock / 'phase').exists())
+
     def test_rollback_resumes_if_the_saved_archive_name_already_exists(self):
         import tempfile
         from chronicle_ops.restore import OPERATOR_RECEIPTS_DIR, Rollback
@@ -764,6 +1442,7 @@ class RollbackRestoreTests(unittest.TestCase):
             collision = private / '.env.rollback-123'
             collision.write_bytes(b'SYNTHETIC=keep\n')
             rollback = Rollback.__new__(Rollback)
+            rollback.current_settings = {}
             rollback.state, rollback.current, rollback.previous, rollback.marker = state, current, previous, marker
             rollback.record = dict(phase='rollback-settings', settings_archive=str(collision))
             with patch('chronicle_ops.restore.time.time_ns', return_value=123):
@@ -783,13 +1462,18 @@ class RollbackRestoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
             rollback = Rollback.__new__(Rollback)
+            rollback.current_settings = {}
             rollback.state, rollback.assume_yes, rollback.current, rollback.previous = state, True, state, state / 'old'
-            rollback.record = dict(dump='/backups/reviewed.sql.gz', sha256='a' * 64)
+            rollback.marker = state / 'journal'
+            rollback.marker.mkdir()
+            rollback.record = dict(dump='/backups/reviewed.sql.gz', sha256='a' * 64, previous_database_id='123',
+                                   phase='rollback-restore')
             with patch.object(Restore, 'execute', autospec=True, side_effect=lambda operation: built.append(operation) or 0):
-                rollback.restore_database()
+                rollback.restore_dump()
         (operation,) = built
         self.assertTrue(operation.rollback)
         self.assertTrue(operation.no_start)
+        self.assertEqual('123', operation.expected_target)
         self.assertFalse(Restore(folder, folder, '', 'a' * 64, '17', True, True).rollback)
 
 
@@ -799,10 +1483,11 @@ class KeptFactsTests(unittest.TestCase):
     def rollback(self, folder, **record):
         from chronicle_ops.restore import Rollback
         rollback = Rollback.__new__(Rollback)
+        rollback.current_settings = {}
         rollback.state, rollback.current, rollback.assume_yes = Path(folder), Path(folder) / 'candidate', True
         rollback.previous = Path(folder) / 'releases/2026.12.4/selfhost'
         rollback.previous.mkdir(parents=True)
-        rollback.record = dict(dump='/backups/pre-upgrade-7.sql.gz', sha256='a' * 64, **record)
+        rollback.record = dict(dump='/backups/pre-upgrade-7.sql.gz', sha256='a' * 64, previous_database_id='123', **record)
         (rollback.state / 'backups').mkdir()
         return rollback
 
@@ -810,13 +1495,16 @@ class KeptFactsTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
             restore = Restore(folder, folder, '', 'a' * 64, '17', True, True, rollback=True,
-                              keep_file='/backups/pre-upgrade-7.kept-facts.json')
+                              keep_file='/backups/pre-upgrade-7.kept-facts.json', expected_target='123')
             restore.pinned = Path(folder) / 'pre-upgrade-7.sql.gz'
+            restore.lock.mkdir()
             calls = []
-            with patch.object(Restore, 'enter'), \
+            with patch('chronicle_ops.database_identity.restore_target', return_value='123'), \
+                 patch.object(Restore, 'enter'), \
                  patch.object(Restore, 'dc', autospec=True, side_effect=lambda _self, *args: calls.append(args) or (0, '')):
                 restore.restore_database()
         (args,) = calls
+        self.assertIn('CHRONICLE_RESTORE_TARGET=123', args)
         self.assertIn('CHRONICLE_RESTORE_KEEP_FILE=/backups/pre-upgrade-7.kept-facts.json', args)
         self.assertIn('CHRONICLE_RESTORE_ROLLBACK=true', args)
 
@@ -842,13 +1530,14 @@ class KeptFactsTests(unittest.TestCase):
             (moved,) = [path for path in kept if path != earlier]
             self.assertEqual(facts, json.loads(moved.read_text()))
             (rollback.previous.parent / 'release-manifest.json').write_text(json.dumps(dict(release_version='2026.12.4')))
-            with patch('chronicle_ops.restore.warn') as warned:
+            with patch('sys.stderr', io.StringIO()) as warned:
                 rollback.report_kept_facts()
-        messages = [call.args[0] for call in warned.call_args_list]
-        self.assertEqual(2, len(messages))
-        self.assertTrue(any(message.startswith('3 facts (1 data_collection_settings_revisions, 2 ios_battery) recorded after '
-                                               'the update cannot be held by 2026.12.4') for message in messages), messages)
-        self.assertTrue(any(message.startswith('1 fact (1 ios_pedometer)') for message in messages), messages)
+        shown = warned.getvalue()
+        self.assertEqual(2, shown.count('Chronicle 2026.12.4 cannot store the records'))
+        self.assertIn(str(moved), shown)
+        self.assertIn(str(earlier), shown)
+        self.assertIn('3 facts (1 data_collection_settings_revisions, 2 ios_battery)', shown)
+        self.assertIn('1 fact (1 ios_pedometer)', shown)
 
     def test_the_operators_own_rollback_keeps_nothing_and_reports_nothing(self):
         import tempfile
@@ -871,12 +1560,12 @@ class KeptFactsTests(unittest.TestCase):
             unreadable = Path(folder) / 'pre-upgrade-7.kept-facts.json'
             unreadable.write_text('not json')
             rollback.record['kept_facts'] = [str(unreadable)]
-            with patch('chronicle_ops.restore.warn') as warned:
+            with patch('sys.stderr', io.StringIO()) as warned:
                 rollback.report_kept_facts()
-            (message,) = [call.args[0] for call in warned.call_args_list]
-            self.assertIn('cannot be held by the previous release', message)
-            self.assertIn(str(unreadable), message)
-            self.assertTrue(message.startswith('unreadable ('), message)
+            shown = warned.getvalue()
+            self.assertIn('the previous version cannot store the records', shown)
+            self.assertIn(str(unreadable), shown)
+            self.assertIn('Details: unreadable (', shown)
             unreadable.write_text(json.dumps(dict(facts=['not a fact'])))
             self.assertEqual('1 fact (1 ?)', describe_kept_facts(unreadable))
 
@@ -984,15 +1673,20 @@ class DumpTests(unittest.TestCase):
             self.assertEqual((0, "\n".join(dump.DUMP_EXCLUDE_OPTIONS) + "\n", ""), cli("--dump-excludes"))
             self.assertEqual((0, dump.RESTORE_EXTENSIONS_SQL + "\n", ""), cli("--restore-extensions"))
             self.assertEqual((0, "", ""), cli(str(good), digest))
-            self.assertEqual((EXIT_REJECTED_BEFORE_MUTATION, "", "FAIL restore provenance digest mismatch\n"), cli(str(good), "0" * 64))
-            self.assertEqual((EXIT_REJECTED_BEFORE_MUTATION, "", "FAIL restore failed gzip integrity verification (truncated or corrupt)\n"),
-                             cli(str(truncated)))
+            digest_failure = cli(str(good), "0" * 64)
+            self.assertEqual((EXIT_REJECTED_BEFORE_MUTATION, ""), digest_failure[:2])
+            self.assertIn("The backup file does not match the SHA-256 code you gave", digest_failure[2])
+            self.assertIn("Details: provenance digest mismatch", digest_failure[2])
+            integrity_failure = cli(str(truncated))
+            self.assertEqual((EXIT_REJECTED_BEFORE_MUTATION, ""), integrity_failure[:2])
+            self.assertIn("The backup file failed the completeness check", integrity_failure[2])
+            self.assertIn(str(truncated), integrity_failure[2])
             self.assertEqual((0, "", ""), cli("--stamp", "2026.10.31", str(good)))
             with gzip.open(good, "rb") as stream:
                 self.assertEqual(b"-- Chronicle release: 2026.10.31\n", stream.readline())
             missing = cli("--stamp-installed", str(Path(folder) / "missing.sql.gz"), str(selfhost))
             self.assertEqual((EXIT_REJECTED_BEFORE_MUTATION, ""), missing[:2])
-            self.assertTrue(missing[2].startswith("FAIL restore [Errno 2] No such file or directory"), missing[2])
+            self.assertIn("Details: [Errno 2] No such file or directory", missing[2])
             self.assertEqual((0, "", ""), cli("--stamp-installed", str(good), str(selfhost)))
             with patch.dict(os.environ):
                 os.environ.pop("RELEASE_VERSION", None)

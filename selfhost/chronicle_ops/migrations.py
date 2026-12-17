@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from .receipts import write_json
-from .release import MIGRATIONS_KEY, UPGRADE_FROM_MINIMUM, parse_version, require_migration_inventory
+from .release import MIGRATIONS_KEY, PUBLICATION_FLOOR, parse_version, require_migration_inventory
 
 MIGRATION_DIRECTORY = 'src/main/resources/db/migration'
 SERVER_DIRECTORY = 'chronicle-server'
@@ -56,8 +56,22 @@ DATABASE_VOLUME = re.compile(r'^\s*-\s*"?([A-Za-z0-9_.-]+):(?:/data/db|/var/lib/
 
 def database_layout(dockerfile, compose):
     """(PostgreSQL major, database volume names) of one release's sources."""
-    major, volumes = POSTGRES_MAJOR.search(dockerfile), set(DATABASE_VOLUME.findall(compose))
-    if not major or not volumes:
+    major = POSTGRES_MAJOR.search(dockerfile)
+    # Compose defaults to <project>_<key>. Compare that suffix with our explicit major-specific names.
+    names = {key: key for key in DATABASE_VOLUME.findall(compose)}
+    key = None
+    for line in compose.partition('\nvolumes:\n')[2].splitlines():
+        if line and not line.startswith((' ', '#')):
+            break
+        if match := re.fullmatch(r'  ([A-Za-z0-9_.-]+):\s*', line):
+            key = match[1]
+        elif key in names and line.startswith('    name:'):
+            match = re.fullmatch(r"""    name:\s*["']?\$\{COMPOSE_PROJECT_NAME\}_([A-Za-z0-9_.-]+)["']?\s*""", line)
+            if not match:
+                raise ValueError(f'could not verify project-scoped volume name for {key}')
+            names[key] = match[1]
+    volumes = set(names.values())
+    if not major or len(volumes) != 2:
         raise ValueError('could not read the PostgreSQL major and database volumes from the release sources')
     return int(major[1]), volumes
 
@@ -118,13 +132,12 @@ def ledger_with(root, manifest):
 
 
 def unrecorded_publications(root, releases):
-    """The tags of the published releases at or above the upgrade floor that the ledger has no entry
+    """The tags of the published releases at or above the publication floor that the ledger has no entry
     for. `releases` are the rows of GitHub's release list for the public repository; a draft is not
     a publication, and a tag that is no release version is not one of ours. The ledger freezes
     migrations only for the releases recorded in it, so scripts/publish-images.sh cuts and publishes
-    nothing while this is not empty. Releases below the floor cannot update to a new release and
-    were never recorded."""
-    floor = parse_version(UPGRADE_FROM_MINIMUM, 'upgrade floor')
+    nothing while this is not empty. A storage reset must not exempt earlier publications from the ledger."""
+    floor = parse_version(PUBLICATION_FLOOR, 'publication floor')
     ledger = published_migrations(root)
     missing = []
     for row in releases:

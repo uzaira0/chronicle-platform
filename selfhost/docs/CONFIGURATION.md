@@ -197,12 +197,10 @@ operator sequence.
 
 ## Installing another release
 
-Post-reset releases upgrade in place with `./chronicle update`; `./chronicle update --check`
-reports availability. `./chronicle update <version>` selects a published version and can
-repair the current version. The updater preserves configuration and state and automatically
-rolls back failed verification. Only pre-reset releases (2026.10.9 and earlier) require fresh
-volumes. A reviewed backup restores into the same or a newer post-reset release; a newer
-backup cannot restore into an older release. See [upgrade and rollback](UPGRADE-ROLLBACK.md).
+Use a new, empty PostgreSQL 19 project for this private candidate. Preserve
+the original server and its backups. Do not reuse its state directory, database
+or keyring volumes. See [upgrade and rollback](UPGRADE-ROLLBACK.md) and
+[encrypted backup and recovery](BACKUP-RESTORE.md).
 
 ## Verify the public mobile path
 

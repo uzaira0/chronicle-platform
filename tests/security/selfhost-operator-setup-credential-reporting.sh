@@ -34,7 +34,7 @@ run_setup "${RUN_DIR}/first-setup.log" false || {
   cat "${RUN_DIR}/first-setup.log" >&2
   fail 'initial synthetic setup failed'
 }
-grep -Fq 'secrets generated, mode 600' "${RUN_DIR}/first-setup.log" ||
+grep -Fq 'New passwords and keys were made.' "${RUN_DIR}/first-setup.log" ||
   fail 'initial setup did not report generated credentials'
 [[ -s "${FIXTURE}/.env" ]] || fail 'initial setup did not create .env'
 chmod 0600 "${FIXTURE}/.env"
@@ -43,9 +43,9 @@ run_setup "${RUN_DIR}/rerun.log" true || {
   cat "${RUN_DIR}/rerun.log" >&2
   fail 'synthetic setup rerun failed'
 }
-grep -Fq 'existing secrets preserved, no credentials generated, mode 600' "${RUN_DIR}/rerun.log" ||
+grep -Fq 'The current passwords and keys were kept.' "${RUN_DIR}/rerun.log" ||
   fail 'rerun did not report that existing credentials were retained'
-if grep -Fq 'secrets generated, mode 600' "${RUN_DIR}/rerun.log"; then
+if grep -Fq 'New passwords and keys were made.' "${RUN_DIR}/rerun.log"; then
   fail 'rerun still claimed that credentials were generated'
 fi
 for value in "$PASSWORD" "$GENERATED" "$HASH"; do

@@ -181,7 +181,10 @@ age_days 40 "${PRUNE_DIR}/secret-rotation/pre-tde-rotation-old.sql.gz"
 : >"${PRUNE_DIR}/unrelated.sql.gz"; age_days 40 "${PRUNE_DIR}/unrelated.sql.gz"
 BACKUP_DIR="$PRUNE_DIR" PRE_OP_BACKUP_KEEP_DAYS=30 "$PRUNE_HOOK" error >/dev/null
 [[ -e "${PRUNE_DIR}/pre-upgrade-1.0.0-to-1.1.0-a.sql.gz" ]] || fail "prune hook acted on a failed backup run"
-BACKUP_DIR="$PRUNE_DIR" PRE_OP_BACKUP_KEEP_DAYS=30 "$PRUNE_HOOK" post-backup >"${RUN_DIR}/prune.log"
+BACKUP_DIR="$PRUNE_DIR" PRE_OP_BACKUP_KEEP_DAYS=30 CHRONICLE_PRUNE_TIME="$(date +%s)" "$PRUNE_HOOK" post-backup
+[[ -e "${PRUNE_DIR}/pre-upgrade-1.0.0-to-1.1.0-a.sql.gz" ]] || fail "prune hook acted without a verified run"
+BACKUP_DIR="$PRUNE_DIR" PRE_OP_BACKUP_KEEP_DAYS=30 CHRONICLE_BACKUPS_RECOVERABLE=true CHRONICLE_PRUNE_TIME="$(date +%s)" \
+  "$PRUNE_HOOK" post-backup >"${RUN_DIR}/prune.log"
 for gone in pre-adopt-20260101T000000Z-123.sql.gz pre-upgrade-1.0.0-to-1.1.0-a.sql.gz \
             pre-restore-20260101T000000Z.abc123.sql.gz \
             pre-restore-20260101T000000Z.abc123.continuity.sql.gz \

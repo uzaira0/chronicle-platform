@@ -29,12 +29,12 @@ class HostMemoryTests(unittest.TestCase):
                          patch('sys.stderr', new_callable=io.StringIO) as stderr:
                         self.assertEqual(run_cli(['host-memory', action]), 0)
                         result = subprocess.CompletedProcess([], 0, stdout.getvalue(), stderr.getvalue())
-                        expected = default if action == 'monitoring-default' else (
-                            f'{memory // 1048576} GiB of memory; below the 4 GB minimum the stack is sized for '
-                            '(README Sizing), so containers may be OOM-killed. Use a host with 4 GB or more\n'
-                            if warning else '')
+                        expected = default if action == 'monitoring-default' else ''
                         self.assertEqual(result.stdout, expected)
-                        self.assertEqual(result.stderr, '')
+                        if action == 'check' and warning:
+                            self.assertIn(f'{memory // 1048576} GiB of memory, less than the 4 GB', result.stderr)
+                        else:
+                            self.assertEqual(result.stderr, '')
 
     def test_unreadable_or_malformed_meminfo_is_unknown(self):
         from chronicle_ops.host_memory import total_memory_kib
@@ -61,7 +61,7 @@ class HostMemoryTests(unittest.TestCase):
 
     def test_logging_action_reports_the_selected_stacks_log_queue_budget(self):
         import io, json
-        from contextlib import redirect_stdout
+        from contextlib import redirect_stderr
         from chronicle_ops.host_memory import LOG_EVENT_ESTIMATE_BYTES, MEMORY_HEADROOM_BYTES, host_memory
         for events, warned in ((MEMORY_HEADROOM_BYTES // LOG_EVENT_ESTIMATE_BYTES, False), (1048576, True)):
             # Synchronous fluentd logging queues nothing in Docker, so it never counts against the headroom.
@@ -70,7 +70,7 @@ class HostMemoryTests(unittest.TestCase):
                 'web': {'logging': {'driver': 'fluentd', 'options': {'fluentd-buffer-limit': '1048576'}}}}}
             rendered = subprocess.CompletedProcess([], 0, json.dumps(config))
             with self.subTest(events=events), patch('chronicle_ops.common.compose', return_value=rendered), \
-                 redirect_stdout(io.StringIO()) as output:
+                 redirect_stderr(io.StringIO()) as output:
                 self.assertEqual(0, host_memory('logging'))
                 self.assertEqual(warned, 'Docker pending log messages need' in output.getvalue())
 
@@ -118,9 +118,9 @@ elif args[-1:] == ['config-guard']:
             meminfo.write_text(f'MemTotal: {memory} kB\n')
             result = self.check()
             self.assertEqual('below the 4 GB minimum' in result.stderr, warning)
-            self.assertLess(result.stdout.index('state, Docker data and database filesystems'),
-                            result.stdout.index('internal config contract intact'))
-            self.assertLess(result.stdout.index('internal config contract intact'),
+            self.assertLess(result.stdout.index('This computer has enough free space'),
+                            result.stdout.index('The internal settings of this release are complete'))
+            self.assertLess(result.stdout.index('The internal settings of this release are complete'),
                             result.stdout.index('config-guard fixture'))
 
     def test_check_validates_the_log_queue_budget_whenever_monitoring_is_enabled(self):
@@ -147,6 +147,6 @@ elif args[-1:] == ['config-guard']:
         meminfo = self.host.parent / 'meminfo'
         meminfo.write_text('MemTotal: 4194304 kB\n')
         self.environment['CHRONICLE_MEMINFO'] = str(meminfo)
-        self.assertIn('sized backend/Postgres limits for a 4 GB host', self.run_setup().stdout)
+        self.assertIn("setup sized Chronicle's services for", self.run_setup().stdout)
         settings = read_env(self.host / '.env')
         self.assertEqual(SMALL_HOST_LIMITS, {key: value(settings, key) for key in SMALL_HOST_LIMITS})

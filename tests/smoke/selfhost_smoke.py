@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shlex
 import signal
 import socket
@@ -24,7 +25,7 @@ WORKER_DRAIN_SECONDS = 900
 # Evidence belongs to the assertion block that proves it, including the serial base.
 DRILLS = [
     dict(name='base', function=None, state='serial', memory_mib=6400, evidence=dict.fromkeys(
-        ('source_free_archive', 'fresh_install', 'external_boundary_verify', 'upload_security'), 'pass')
+        ('source_free_archive', 'fresh_install', 'external_boundary_verify', 'android_download', 'upload_security'), 'pass')
          | {'monitoring': 'true', 'database_encoding': 'UTF8'}),
     dict(name='topology', function='drill_topology', state=FRESH_TOPOLOGY, memory_mib=7000, evidence={'selfhost_topology': 'pass'}),
     dict(name='restore', function='drill_restore', state=SNAPSHOT, memory_mib=SNAPSHOT_MEMORY_MIB, evidence=dict.fromkeys(
@@ -303,12 +304,67 @@ def run_drills(run, script):
                 signal.signal(signum, handler)
 
 
+def keyring_ops():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'selfhost'))
+    from chronicle_ops import database_identity
+    return database_identity
+
+
+def smoke_reservation(path, project):
+    db = keyring_ops()
+    if not re.fullmatch(r'chronicle-(?:release-smoke-[0-9]+-[0-9a-f]{6}-[a-z0-9-]+|topology-[0-9]+)', project):
+        raise ValueError('expected a disposable release smoke project')
+    reservation = db.read_identity(path)
+    if not re.fullmatch('[0-9a-f]{32}', reservation or ''):
+        raise ValueError('missing smoke keyring reservation')
+    db.inspect_default_keyring(project, reservation)
+    return reservation
+
+
+def reserve_clone_keyring(bundle, project, config, sources, run):
+    db = keyring_ops()
+    plan = json.loads((run / 'plan.json').read_text())
+    base, = [item['resources']['project'] for item in plan if item['name'] == 'base']
+    worker, = [item for item in plan if item['resources']['project'] == project and item['state'] == SNAPSHOT]
+    target = db.default_keyring(project)
+    if (bundle.resolve() != run.resolve() / worker['name'] / 'install/selfhost' or
+            sources[db.KEYRING_VOLUME] != db.default_keyring(base) or target in db.docker_volumes()):
+        raise ValueError('unexpected source or existing worker keyring')
+    # The directory copy still carries the base reservation. Check it against the stopped
+    # source before writing a new reservation exclusively in the worker's copied state.
+    smoke_reservation(bundle / db.KEYRING_RESERVATION, base)
+    reservation = secrets.token_hex(16)
+    db.write_text(bundle / db.KEYRING_RESERVATION, reservation + '\n')
+    created = docker('volume', 'create', '--driver', 'local',
+                     '--label', f'{db.KEYRING_PROJECT}={project}',
+                     '--label', f'{db.KEYRING_ROLE}={db.KEYRING_VOLUME}',
+                     '--label', f'{db.KEYRING_LABEL}={reservation}', target)
+    if created != target or db.check_default_keyring(bundle, config, project, fresh=True) != target:
+        raise ValueError('worker keyring reservation failed')
+
+
+def remove_keyring(bundle, project):
+    from selfhost_fixture import anonymous_volumes_removed
+    db = keyring_ops()
+    name = db.default_keyring(project)
+    if name not in db.docker_volumes():
+        return
+    reservation = smoke_reservation(bundle / db.KEYRING_RESERVATION, project)
+    with anonymous_volumes_removed(project):
+        subprocess.run(['docker', 'compose', '-p', project, 'rm', '--stop', '--force', '--volumes', 'db-init', 'postgres'],
+                       cwd=bundle, check=True, timeout=180)
+    db.inspect_default_keyring(project, reservation)
+    subprocess.run(['docker', 'volume', 'rm', name], check=True, timeout=30, stdout=subprocess.DEVNULL)
+
+
 def cleanup_projects(run):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'selfhost-py'))
     from selfhost_fixture import disposable_project_volumes
-    projects = [d['resources']['project'] for d in json.loads((run / 'plan.json').read_text()) if d['name'] != 'base']
-    for manifest in run.glob('*/owned-projects'):
-        projects += manifest.read_text().splitlines()
+    plan = json.loads((run / 'plan.json').read_text())
+    projects = [d['resources']['project'] for d in plan if d['name'] != 'base']
+    owners = {project: manifest.parent for manifest in run.glob('*/owned-projects')
+              for project in manifest.read_text().splitlines()}
+    projects.extend(owners)
     failed = []
     for project in dict.fromkeys(projects):
         try:
@@ -320,7 +376,24 @@ def cleanup_projects(run):
                 identifiers = {identifier for label in ('com.docker.compose.project', 'chronicle.sat-r1.fixture')
                                for identifier in docker(*listing, '--filter', f'label={label}={project}').split()}
                 if kind == 'volume':
-                    identifiers.update(anonymous & set(docker(*listing).split()))
+                    existing = set(docker(*listing).split())
+                    identifiers.update(anonymous & existing)
+                    # A cancelled worker may never run its normal teardown. A project
+                    # label alone cannot authorize removal of a reserved keyring.
+                    keyring = project + '_postgres_tde_keyring_19'
+                    if keyring in existing:
+                        db = keyring_ops()
+                        if project in owners and re.fullmatch('chronicle-topology-[0-9]+', project):
+                            path = owners[project] / (project + '.keyring-reservation')
+                        else:
+                            drill, = [d['name'] for d in plan if d['resources']['project'] == project]
+                            if drill == 'base':
+                                bundle, = run.glob('extracted/chronicle-selfhost-*/selfhost')
+                            else:
+                                bundle = run / drill / 'install/selfhost'
+                            path = bundle / db.KEYRING_RESERVATION
+                        smoke_reservation(path, project)
+                        identifiers.add(keyring)
                 if identifiers and subprocess.run(['docker', *removal, *sorted(identifiers)],
                                                   stdout=subprocess.DEVNULL, timeout=120).returncode:
                     failed.append(f'{project} {kind}')
@@ -328,6 +401,22 @@ def cleanup_projects(run):
             failed.append(f'{project}: {error}')
     if failed:
         raise RuntimeError(f'cleanup failed: {", ".join(failed)}')
+
+
+def clone_volumes(config, project, sources):
+    required = {'postgres_data', 'postgres_tde_keyring'}
+    if not required.issubset(sources):
+        raise ValueError('snapshot requires both PostgreSQL data and keyring')
+    external = {key for key in sources if config['volumes'][key].get('external')}
+    if external and (external != {'postgres_tde_keyring'} or
+                     config['volumes']['postgres_tde_keyring']['name'] != project + '_postgres_tde_keyring_19'):
+        raise ValueError('unexpected external snapshot volume')
+    targets = {key: config['volumes'][key]['name'] for key in sources}
+    if (len(set(targets.values())) != len(targets) or set(targets.values()).intersection(sources.values())
+            or any(not name.startswith(project + '_') for name in targets.values())):
+        raise ValueError('snapshot volumes must be isolated to the worker')
+    return ''.join(f'{key}\t{source}\t{targets[key]}' + ('\treserved' if key in external else '') + '\n'
+                   for key, source in sources.items())
 
 
 def main():
@@ -349,6 +438,14 @@ def main():
         (run / 'plan.json').write_text(json.dumps(plan, indent=2))
         for drill in plan:
             write_resources(drill, run / drill['name'])
+    elif command == 'clone-volumes':
+        bundle, project, snapshot = args
+        config = json.loads(subprocess.check_output(['docker', 'compose', 'config', '--format', 'json'], cwd=bundle, text=True))
+        sources = dict(line.split('\t') for line in Path(snapshot).read_text().splitlines())
+        rows = clone_volumes(config, project, sources)
+        if config['volumes']['postgres_tde_keyring'].get('external'):
+            reserve_clone_keyring(Path(bundle), project, config, sources, Path(snapshot).parent)
+        sys.stdout.write(rows)
     elif command == 'snapshot-volumes':
         bundle, output = Path(args[0]), Path(args[1])
         config = json.loads(subprocess.check_output(['docker', 'compose', 'config', '--format', 'json'], cwd=bundle, text=True))
@@ -377,6 +474,8 @@ def main():
                 if (network.get('ipam') or {}).get('config') or network.get('external'):
                     continue
                 create_network(network['name'], network, project, name, next(subnets))
+    elif command == 'remove-keyring':
+        remove_keyring(Path(args[0]), args[1])
     elif command == 'cleanup':
         cleanup_projects(Path(args[0]))
     elif command == 'run':

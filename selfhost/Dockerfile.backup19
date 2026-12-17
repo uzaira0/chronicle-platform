@@ -1,0 +1,104 @@
+# Private PG19 rehearsal only. Build with selfhost/ as context.
+# Keep the scheduler and hook builder pinned to Dockerfile.backup.
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
+
+# go-cron v0.0.11 and its dependencies are fixed by backup-image/go-cron/go.mod and go.sum (a module whose
+# only content is the `tool` requirement); -mod=readonly fails the build if they would change.
+COPY backup-image/go-cron/go.mod backup-image/go-cron/go.sum /src/go-cron/
+WORKDIR /src/go-cron
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly go build -trimpath \
+        -ldflags='-s -w -X main.version=v0.0.11' \
+        -o /go/bin/go-cron github.com/prodrigestivill/go-cron
+WORKDIR /
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# RHEL run-parts lacks Debian's -a, --reverse and --exit-on-error. Build the
+# same debianutils version shipped by the upstream image, statically, so its
+# glibc requirement does not depend on the builder's newer Debian release.
+# xz-utils only at an exact version older than the dependency wait (os-packages/apt-install-aged.sh).
+# The source version follows the upstream image, so renovate.json never proposes it; the age gate dates it
+# by snapshot.debian.org's first_seen of the source files. A change refreshes the sha256 with it.
+# renovate: datasource=custom.debian-source depName=debianutils
+ARG DEBIANUTILS_VERSION=5.23.2
+ARG DEBIANUTILS_SHA256=79e524b7526dba2ec5c409d0ee52ebec135815cf5b2907375d444122e0594b69
+RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/sbin/apt-install-aged.sh \
+    sh /usr/local/sbin/apt-install-aged.sh debian 20261127T000000Z \
+      --add xz-utils \
+      --pin xz-utils=5.4.1-1+deb12u2 \
+    && mkdir -p /tmp/debianutils /out \
+    && curl --fail --show-error --location --retry 4 --retry-all-errors \
+        -o /tmp/debianutils.tar.xz \
+        "https://deb.debian.org/debian/pool/main/d/debianutils/debianutils_${DEBIANUTILS_VERSION}.tar.xz" \
+    && echo "${DEBIANUTILS_SHA256}  /tmp/debianutils.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/debianutils.tar.xz -C /tmp/debianutils --strip-components=1 \
+    && gcc -O2 -static -DHAVE_GETOPT_H -DPACKAGE_VERSION="\"${DEBIANUTILS_VERSION}\"" \
+        -o /out/run-parts /tmp/debianutils/run-parts.c
+
+FROM docker.io/percona/percona-distribution-postgresql:19.0.1-3@sha256:2af146d94fab086733f5e338b8b58322ff499ec288512d3afd7c341985918b8e
+
+COPY --from=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a \
+    /usr/bin/restic /usr/local/bin/restic
+ENV CHRONICLE_BACKUP_ENGINE=restic \
+    RESTIC_REPOSITORY=/backups/restic \
+    PATH=/usr/pgsql-19/bin:${PATH} \
+    LD_LIBRARY_PATH=/usr/pgsql-19/lib
+
+USER 26:26
+RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' percona-postgresql19-server)" = '19.0.1-7.1.el9' \
+    && python3 -c 'import sys; assert sys.version_info >= (3, 9)' && command -v flock \
+    && case "$(restic version)" in 'restic 0.20.0 '*) ;; *) exit 1 ;; esac \
+    && pg_dump --version && pg_restore --version && psql --version
+COPY --from=builder /go/bin/go-cron /usr/local/bin/go-cron
+COPY --from=builder /out/run-parts /usr/local/bin/run-parts
+COPY --from=builder /tmp/debianutils/debian/copyright /usr/share/doc/debianutils/copyright
+COPY --from=builder /usr/share/common-licenses/GPL-2 /usr/share/common-licenses/GPL-2
+COPY --from=builder /go/pkg/mod/github.com/prodrigestivill/go-cron@v0.0.11/LICENSE /usr/share/doc/go-cron/LICENSE
+COPY backup-image/LICENSE /usr/share/doc/postgres-backup-local/LICENSE
+
+# "**None**" is the upstream scripts' unset marker, not a credential; real values arrive at run time as files.
+# hadolint ignore=DL3064
+ENV POSTGRES_DB="**None**" \
+    POSTGRES_DB_FILE="**None**" \
+    POSTGRES_HOST="**None**" \
+    POSTGRES_PORT=5432 \
+    POSTGRES_USER="**None**" \
+    POSTGRES_USER_FILE="**None**" \
+    POSTGRES_PASSWORD_FILE=/run/secrets/chronicle/postgres-password \
+    POSTGRES_PASSFILE_STORE="**None**" \
+    POSTGRES_EXTRA_OPTS="-Z1" \
+    POSTGRES_CLUSTER="FALSE" \
+    SCHEDULE="@daily" \
+    VALIDATE_ON_START="TRUE" \
+    BACKUP_ON_START="FALSE" \
+    BACKUP_SUCCESS_MARKER="/tmp/startup-backup-complete" \
+    BACKUP_DIR="/backups" \
+    BACKUP_SUFFIX=".sql.gz" \
+    BACKUP_LATEST_TYPE="symlink" \
+    BACKUP_KEEP_DAYS=7 \
+    BACKUP_KEEP_WEEKS=4 \
+    BACKUP_KEEP_MONTHS=6 \
+    BACKUP_KEEP_MINS=1440 \
+    HEALTHCHECK_PORT=8080 \
+    WEBHOOK_URL="**None**" \
+    WEBHOOK_ERROR_URL="**None**" \
+    WEBHOOK_PRE_BACKUP_URL="**None**" \
+    WEBHOOK_POST_BACKUP_URL="**None**" \
+    WEBHOOK_EXTRA_ARGS=""
+
+COPY backup-image/hooks /hooks
+COPY backup-image/backup.sh backup-image/env.sh backup-image/init.sh /
+COPY backup-image/selfcheck.sh backup-image/selfcheck.py backup-image/restic_set.py backup-image/consent_check.py backup-image/handoff.py backup-image/receipt_authority.py backup-image/key_head.py backup-image/key_transition.py backup-image/key_recovery.py backup-image/key_retire.py backup-image/key_job.py backup-image/key_backup.py init-tde.sh /
+COPY chronicle_ops/*.py chronicle_ops/*.sh chronicle_ops/*.properties chronicle_ops/*.json /chronicle_ops/
+COPY chronicle_ops/text/*.py /chronicle_ops/text/
+ENV PYTHONDONTWRITEBYTECODE=1
+RUN test -x /backup.sh && test -x /init.sh && test -x /selfcheck.sh \
+    && python3 -c 'import sys; sys.path.insert(0, "/"); import restic_set, handoff, key_head, key_transition, key_recovery, key_retire, key_job, key_backup'
+
+VOLUME /backups
+
+ENTRYPOINT []
+CMD ["/init.sh"]
+
+HEALTHCHECK --interval=5m --timeout=3s \
+    CMD ["/bin/sh", "-c", "python3 /selfcheck.py health && exec curl -fsS -o /dev/null \"http://127.0.0.1:${HEALTHCHECK_PORT}/\""]

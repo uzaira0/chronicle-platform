@@ -78,6 +78,7 @@ services:
       GOMAXPROCS: "2"
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/postgres-tls/postgres.crt
+      CHRONICLE_POSTGRES_ID_FILE: /run/chronicle-database/system-id
       POSTGRES_HOST: postgres
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
       POSTGRES_USER: ${POSTGRES_USER:-chronicle}
@@ -116,7 +117,14 @@ services:
       - ./backup-entrypoint.sh:/selfhost/backup-entrypoint.sh:ro,z
       # Bounds the pre-upgrade/pre-restore safety dumps that the rotation below never sees.
       - ./backup-prune-hook.sh:/hooks/50-prune-pre-operation-dumps:ro,z
-      - "${CHRONICLE_STATE_DIR:-.}/backups:/backups:z"
+      - type: bind
+        source: "${CHRONICLE_STATE_DIR:-.}/.chronicle-database"
+        target: /run/chronicle-database
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - "${CHRONICLE_BACKUP_DIR:-${CHRONICLE_STATE_DIR:-.}/backups}:/backups:z"
     depends_on:
       secrets-init: {condition: service_completed_successfully, restart: true}
       # A healthy BACKEND, not a healthy postgres. Flyway creates the schema when the backend

@@ -9,6 +9,7 @@ bursts within its own deadline before it reports that nothing was rate limited.
 """
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -34,7 +35,8 @@ class VerifyReleaseSettleTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix='settle-')
         self.sleeps = []
-        patcher = patch('chronicle_ops.upgrade.time.sleep', side_effect=self.sleeps.append)
+        # A bounded subprocess may also sleep while it waits for its child.
+        patcher = patch.object(upgrade, 'time', monotonic=upgrade.time.monotonic, sleep=self.sleeps.append)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -51,6 +53,21 @@ class VerifyReleaseSettleTests(unittest.TestCase):
             upgrade.verify_release(script, [])
         self.assertLessEqual(sum(self.sleeps), upgrade.VERIFY_SETTLE_SECONDS)
         self.assertGreater(int(counter.read_text()), 1)
+
+    def test_hung_verifier_is_bounded_and_drops_its_temporary_context(self):
+        with patch.object(upgrade, 'run', side_effect=subprocess.TimeoutExpired('verify', 4200)) as run, \
+                self.assertRaises(subprocess.TimeoutExpired):
+            upgrade.verify_release(Path(self.folder) / 'chronicle', [], first_backup='probe')
+        self.assertEqual(3600 + upgrade.PREPARATION_TIMEOUT_SECONDS, run.call_args.kwargs['timeout'])
+        self.assertNotIn(upgrade.BASELINE_ENV, os.environ)
+        self.assertNotIn(upgrade.FIRST_BACKUP_ENV, os.environ)
+
+    def test_verification_allows_the_release_dump_budget_plus_other_checks(self):
+        script = Path(self.folder) / 'chronicle'
+        script.with_name('.env').write_text('BACKUP_VERIFY_TIMEOUT_SECONDS=7200\n')
+        with patch.object(upgrade, 'run', return_value=subprocess.CompletedProcess([], 0, '')) as run:
+            upgrade.verify_release(script, [])
+        self.assertEqual(7200 + upgrade.PREPARATION_TIMEOUT_SECONDS, run.call_args.kwargs['timeout'])
 
     def test_a_failure_present_before_the_update_is_not_retried(self):
         script, counter = launcher(self.folder, [['backups is 0755']])
@@ -72,7 +89,7 @@ class RateLimitProbeTests(unittest.TestCase):
              patch('chronicle_ops.verify.time.sleep'), \
              patch('chronicle_ops.verify.RATE_LIMIT_PROBE_MAX_REQUESTS', 4):
             verify.verify_mobile_rate_limit(settings or {'RATE_LIMIT_MOBILE_ABUSE_EVENTS': '2'}, 'https://fixture',
-                                            lambda ok, message, warning=False: results.append((ok, warning, message)))
+                                            lambda ok, message, warning=False, **_: results.append((ok, warning, message)))
         return results
 
     def test_a_cold_first_burst_is_followed_by_another_within_the_deadline(self):

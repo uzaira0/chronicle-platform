@@ -22,7 +22,10 @@ curl_basic_code() {
 
 grafana_change_password() {
   local old_password="$1" new_password="$2" url="$3" code
-  escape_curl_config_value "admin:${old_password}" || return 2
+  escape_curl_config_value "admin:${old_password}" || {
+    warn rotate.grafana-unconfirmed "detail=Grafana credentials contain an unsupported control character"
+    return 2
+  }
   if code="$({
     printf '%s\0%s\0' "$old_password" "$new_password" |
       python3 /dev/fd/3 3<<'PY'
@@ -42,12 +45,12 @@ PY
       3< <(printf 'user = "%s"\n' "$CURL_CONFIG_VALUE"))"; then
     case "$code" in
       200) return 0 ;;
-      401|403) printf 'ERROR: Grafana refused password-change authentication (HTTP %s). Check the current credential and follow rotation recovery.\n' "$code" >&2 ;;
-      5??) printf 'ERROR: Grafana returned a server error during the password change (HTTP %s). The outcome is unconfirmed; follow rotation recovery.\n' "$code" >&2 ;;
-      *) printf 'ERROR: Grafana returned an unexpected password-change response (HTTP %s). Follow rotation recovery.\n' "$code" >&2 ;;
+      401|403) warn rotate.grafana-refused "code=$code" ;;
+      5??) warn rotate.grafana-server-error "code=$code" ;;
+      *) warn rotate.grafana-unexpected "code=$code" ;;
     esac
   else
-    printf 'ERROR: The password-change outcome could not be confirmed. Check Grafana connectivity and TLS, then follow rotation recovery.\n' >&2
+    warn rotate.grafana-unconfirmed
   fi
   return 1
 }
@@ -62,26 +65,26 @@ recover_grafana_rotation() {
   local current_secret old_secret
   configure_apply "$SAVED_ROTATION_KIND"
   current_secret="$(env_value_from_file .env GRAFANA_ADMIN_PASSWORD)" ||
-    fail "could not read GRAFANA_ADMIN_PASSWORD from the current .env"
+    fail rotate.env-read-failed "setting=GRAFANA_ADMIN_PASSWORD" "file=$ENV_FILE" "folder=$ROTATION_DIR"
   old_secret="$(env_value_from_file "${ROTATION_DIR}/old.env" GRAFANA_ADMIN_PASSWORD)" ||
-    fail "could not read the saved pre-rotation GRAFANA_ADMIN_PASSWORD"
-  [[ -n "$current_secret" && -n "$old_secret" ]] || fail "Grafana recovery found an empty password"
+    fail rotate.env-read-failed "setting=GRAFANA_ADMIN_PASSWORD" "file=${ROTATION_DIR}/old.env" "folder=$ROTATION_DIR"
+  [[ -n "$current_secret" && -n "$old_secret" ]] || fail rotate.env-read-failed "setting=GRAFANA_ADMIN_PASSWORD" "file=$ENV_FILE" "folder=$ROTATION_DIR" "detail=Grafana recovery found an empty password"
   GRAFANA_URL="$(grafana_base_url)"
   ensure_recovery_service_running grafana
 
   if [[ "$RECOVERY_DIRECTION" == forward ]]; then
     [[ "$current_secret" != "$old_secret" ]] ||
-      fail "the new Grafana password was never published; recover --rollback, then start a new rotation"
+      fail rotate.forward-impossible "kind=$SAVED_ROTATION_KIND"
     if grafana_can_auth "$current_secret"; then
       :
     elif grafana_can_auth "$old_secret"; then
       grafana_change_password "$old_secret" "$current_secret" "$GRAFANA_URL" ||
         return 1
     else
-      fail "neither the current nor saved Grafana password authenticates; preserve the transaction directory"
+      fail rotate.no-password-works "service=Grafana" "folder=$ROTATION_DIR"
     fi
     apply_configuration
-    grafana_can_auth "$current_secret" || fail "Grafana rejected the forward-recovered password"
+    grafana_can_auth "$current_secret" || fail rotate.recovery-rejected "service=Grafana" "command=$THIS_COMMAND" "detail=Grafana rejected the forward-recovered password"
     complete_recovery "grafana_auth=verified;published_configuration=retained"
   else
     if grafana_can_auth "$old_secret"; then
@@ -90,11 +93,11 @@ recover_grafana_rotation() {
       grafana_change_password "$current_secret" "$old_secret" "$GRAFANA_URL" ||
         return 1
     else
-      fail "neither the saved nor current Grafana password authenticates; preserve the transaction directory"
+      fail rotate.no-password-works "service=Grafana" "folder=$ROTATION_DIR"
     fi
     restore_old_env
     apply_configuration
-    grafana_can_auth "$old_secret" || fail "Grafana rejected the restored password"
+    grafana_can_auth "$old_secret" || fail rotate.recovery-rejected "service=Grafana" "command=$THIS_COMMAND" "detail=Grafana rejected the restored password"
     complete_recovery "grafana_auth=verified;previous_configuration=restored"
   fi
   current_secret=""; old_secret=""
@@ -102,16 +105,17 @@ recover_grafana_rotation() {
 
 rotate_grafana() {
   [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]] ||
-    fail "Grafana is not enabled in COMPOSE_FILE"
+    fail rotate.grafana-off
   service_running grafana
-  confirm "Rotate the Grafana administrator password?"
+  confirm rotate.confirm-grafana
   configure_apply grafana
   OLD_SECRET="${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is not set}"
   NEW_SECRET="$(openssl rand -hex 32)"
   local code
   GRAFANA_URL="$(grafana_base_url)"
-  code="$(curl_basic_code admin "$OLD_SECRET" "${GRAFANA_URL}/api/user")"
-  [[ "$code" == 200 ]] || fail "the current .env password cannot authenticate to Grafana (HTTP $code)"
+  code="$(curl_basic_code admin "$OLD_SECRET" "${GRAFANA_URL}/api/user")" ||
+    fail --status "$?" rotate.grafana-unreachable "detail=curl could not complete the Grafana sign-in check"
+  [[ "$code" == 200 ]] || fail rotate.grafana-auth "code=$code" "command=$THIS_COMMAND"
 
   begin_transaction grafana rotate
   env_update GRAFANA_ADMIN_PASSWORD "$NEW_SECRET"
@@ -124,12 +128,13 @@ rotate_grafana() {
     return 1
   write_phase grafana-updated
   apply_configuration
-  code="$(curl_basic_code admin "$NEW_SECRET" "${GRAFANA_URL}/api/user")"
-  [[ "$code" == 200 ]] || fail "Grafana rejected the rotated password after restart (HTTP $code)"
+  code="$(curl_basic_code admin "$NEW_SECRET" "${GRAFANA_URL}/api/user")" ||
+    fail --status "$?" rotate.grafana-unreachable "detail=curl could not complete the Grafana sign-in check"
+  [[ "$code" == 200 ]] || fail rotate.grafana-rejected "code=$code"
   # shellcheck disable=SC2034 # consumed by rotate-secret.sh
   RECEIPT_DETAIL="grafana_auth=verified"
   complete_transaction grafana rotate
   GRAFANA_ADMIN_PASSWORD="$NEW_SECRET"
   NEW_SECRET=""; OLD_SECRET=""
-  log "Grafana administrator password rotated and verified. The generated value remains only in .env."
+  log rotate.grafana-done "file=$ENV_FILE"
 }

@@ -38,16 +38,19 @@ RUN --mount=type=bind,source=os-packages/apt-install-aged.sh,target=/usr/local/s
         -o /out/run-parts /tmp/debianutils/run-parts.c
 
 # Must match toolchain-manifest.yaml postgres.image + postgres.index_digest.
-FROM percona/percona-distribution-postgresql:18.7.1-2@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638
+FROM percona/percona-distribution-postgresql:19.0.1-3@sha256:2af146d94fab086733f5e338b8b58322ff499ec288512d3afd7c341985918b8e
 
 # Package changes need root; the image's default user is postgres (26) below, and overlays/backups.yml
 # runs it as the operator's UID.
 USER 0
+RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' percona-postgresql19-server)" = '19.0.1-7.1.el9' && \
+    test "$(rpm -q --qf '%{VERSION}' percona-pg_tde19)" = '2.3.0' && \
+    ! rpm -q percona-telemetry-agent && ! rpm -q percona-pg-telemetry19
 WORKDIR /
 
 # Base packages the backup never runs, removed instead of waived (trivy gate in scripts/publish-images.sh): the RPM
 # build macros (go-srpm-macros CVE-2026-56860, qt5-srpm-macros CVE-2026-103653, and the macro packages that need
-# them), kernel headers, Red Hat's libpq 13 (CVE-2026-116328; pg_dump and psql load /usr/pgsql-18/lib/libpq.so.5),
+# them), kernel headers, Red Hat's libpq 13 (CVE-2026-116328; pg_dump and psql load /usr/pgsql-19/lib/libpq.so.5),
 # Patroni with its etcd client and the Python 3.12 modules only they used (dnspython CVE-2026-128089), BIND client
 # tools, make, binutils, and the compilers and Perl build modules that need those. The backup's own scripts run
 # Python 3.9 (python3).
@@ -62,32 +65,33 @@ RUN rpm -e annobin bind-libs bind-license bind-utils binutils binutils-gold font
         python3.12-ply python3.12-prettytable python3.12-psutil python3.12-psycopg2 python3.12-pycparser \
         python3.12-pyyaml python3.12-six python3.12-systemd python3.12-urllib3 python3.12-wcwidth \
         qt5-srpm-macros redhat-rpm-config
+# The separate development headers are architecture-specific and have no runtime use.
+RUN if rpm -q glibc-headers; then rpm -e glibc-headers; fi
 
-# One fixed RHEL build the pinned Percona image predates (same pin and drop condition as Dockerfile.postgres):
-# glibc 2.34-290.el9_9.2, Red Hat's fix for CVE-2026-136270 in the base's 2.34-290.el9_9, every glibc package
-# installed once glibc-devel is gone. os-packages/dnf-upgrade-aged.sh: only these builds; the base version stays
-# once they have left the repositories. Drop the call once the pinned Percona base ships that build or a newer one.
+# Pin RHEL 9 fixes for glibc, zstd, OpenSSL and Python until the Percona base ships them.
 RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
     sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
       --upgrade glibc=2.34-290.el9_9.2 glibc-common=2.34-290.el9_9.2 glibc-gconv-extra=2.34-290.el9_9.2 \
-        glibc-headers=2.34-290.el9_9.2 glibc-langpack-en=2.34-290.el9_9.2 glibc-minimal-langpack=2.34-290.el9_9.2
+        glibc-langpack-en=2.34-290.el9_9.2 glibc-minimal-langpack=2.34-290.el9_9.2 \
+        libzstd=1.5.5-1.el9_9.1 openssl=3.5.10-1.el9_9 openssl-libs=3.5.10-1.el9_9 \
+        python3=3.9.25-17.el9_9.1 python3-libs=3.9.25-17.el9_9.1
 
 # The Python 3.12 runtime (python3.12-pip-wheel CVE-2026-57585) and the package-manager libraries (json-glib
 # CVE-2026-120194; sqlite-libs CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586); no rpm,
-# microdnf or gpg after this. --nodeps because percona-postgresql18-contrib records libpython3.12 for its three
+# microdnf or gpg after this. --nodeps because percona-postgresql19-contrib records libpython3.12 for its three
 # PL/Python transform modules. The base has no PL/Python itself (no plpython3.so), so they could never load; they
 # go with the runtime, and the build fails if any other PostgreSQL program or library has lost a library (or if
 # ldd no longer resolves PostgreSQL's own libpq for any of them, which is what a listing that did not run looks like).
 # The D-Bus packages (dbus CVE-2026-143951, no fix) go too: the image has no libdbus (dbus-libs is not installed),
-# only dbus-broker and the bus configuration, which systemd requires for the unit files percona-postgresql18 and
+# only dbus-broker and the bus configuration, which systemd requires for the unit files percona-postgresql19 and
 # percona-pgbackrest ship. Nothing here runs systemd or a bus.
 RUN rpm -e --nodeps python3.12 python3.12-libs python3.12-pip-wheel json-glib librhsm sqlite-libs \
         dbus dbus-broker dbus-common && \
-    rm -rf /usr/lib/python3.12 /usr/lib64/python3.12 /usr/pgsql-18/lib/hstore_plpython3.so \
-        /usr/pgsql-18/lib/jsonb_plpython3.so /usr/pgsql-18/lib/ltree_plpython3.so && \
-    test ! -e /usr/bin/python3.12 && test ! -e /usr/pgsql-18/lib/plpython3.so && test ! -e /usr/bin/dbus-broker && \
-    for f in /usr/pgsql-18/bin/* /usr/pgsql-18/lib/*.so*; do ldd "$f" >>/tmp/ldd.out 2>/dev/null || true; done && \
-    grep -q '/usr/pgsql-18/lib/libpq\.so\.5 ' /tmp/ldd.out && \
+    rm -rf /usr/lib/python3.12 /usr/lib64/python3.12 /usr/pgsql-19/lib/hstore_plpython3.so \
+        /usr/pgsql-19/lib/jsonb_plpython3.so /usr/pgsql-19/lib/ltree_plpython3.so && \
+    test ! -e /usr/bin/python3.12 && test ! -e /usr/pgsql-19/lib/plpython3.so && test ! -e /usr/bin/dbus-broker && \
+    for f in /usr/pgsql-19/bin/* /usr/pgsql-19/lib/*.so*; do ldd "$f" >>/tmp/ldd.out 2>/dev/null || true; done && \
+    grep -q '/usr/pgsql-19/lib/libpq\.so\.5 ' /tmp/ldd.out && \
     if grep 'not found' /tmp/ldd.out; then exit 1; fi && \
     rm /tmp/ldd.out
 
@@ -107,13 +111,19 @@ RUN conf=/etc/crypto-policies/back-ends/opensslcnf.config && \
     grep -q '^Groups = \*X25519MLKEM768:\*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:' "$conf.new" && \
     rm -f "$conf" && mv "$conf.new" "$conf" && chmod 0644 "$conf"
 
+# The Percona entrypoint uses gosu only as root. Chronicle starts PostgreSQL and backups unprivileged.
 # No setuid or setgid program: the base ships su, mount, umount, newgrp, chage, gpasswd, write, utempter,
 # unix_chkpwd and pam_timestamp_check, none of which a backup run uses (scripts/check-image-policy.py).
-RUN find / -xdev -type f -perm /6000 -exec chmod a-s {} + && test -z "$(find / -xdev -type f -perm /6000)"
+RUN rm -f /usr/sbin/gosu && find / -xdev -type f -perm /6000 -exec chmod a-s {} + && test -z "$(find / -xdev -type f -perm /6000)"
 
 # The backup's scripts need the base's Python 3.9 and flock; fail the build if a base stops shipping either.
 RUN python3 -c 'import sys; assert sys.version_info >= (3, 9)' && command -v flock
 
+COPY --from=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a \
+    /usr/bin/restic /usr/local/bin/restic
+ENV PATH=/usr/pgsql-19/bin:${PATH} LD_LIBRARY_PATH=/usr/pgsql-19/lib
+RUN restic version && \
+    /usr/pgsql-19/bin/pg_dump --version && /usr/pgsql-19/bin/pg_restore --version && /usr/pgsql-19/bin/psql --version
 COPY --from=builder /go/bin/go-cron /usr/local/bin/go-cron
 COPY --from=builder /out/run-parts /usr/local/bin/run-parts
 COPY --from=builder /tmp/debianutils/debian/copyright /usr/share/doc/debianutils/copyright
@@ -154,7 +164,7 @@ ENV POSTGRES_DB="**None**" \
 
 COPY backup-image/hooks /hooks
 COPY backup-image/backup.sh backup-image/env.sh backup-image/init.sh /
-COPY backup-image/selfcheck.sh backup-image/selfcheck.py init-tde.sh /
+COPY backup-image/selfcheck.sh backup-image/selfcheck.py backup-image/restic_set.py backup-image/consent_check.py backup-image/handoff.py backup-image/receipt_authority.py backup-image/key_head.py backup-image/key_transition.py backup-image/key_recovery.py backup-image/key_retire.py backup-image/key_job.py backup-image/key_backup.py init-tde.sh /
 COPY chronicle_ops /chronicle_ops
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN chmod 0755 /selfcheck.sh /selfcheck.py

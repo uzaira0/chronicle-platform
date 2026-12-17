@@ -358,6 +358,7 @@ services:
       -c lock_timeout=30000
       -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements
       -c pg_tde.cipher=aes_256
+      -c wal_compression=zstd
       -c pg_stat_statements.track=all
       -c pgaudit.log=ddl,role,write
       -c pgaudit.log_catalog=off
@@ -497,6 +498,7 @@ services:
         -c lock_timeout=30000 \
         -c shared_preload_libraries=pg_tde,pgaudit,pg_stat_statements \
         -c pg_tde.cipher=aes_256 \
+        -c wal_compression=zstd \
         -c pg_stat_statements.track=all \
         -c pgaudit.log=ddl,role,write \
         -c pgaudit.log_catalog=off \
@@ -1357,7 +1359,7 @@ services:
   # MONITORING: VictoriaMetrics + VictoriaLogs
   # ===========================================
   victoria-metrics:
-    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+    image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
     container_name: chronicle-victoria-metrics
     restart: unless-stopped
     security_opt:

@@ -14,10 +14,11 @@ class ConfigInventoryTests(unittest.TestCase):
             (root / 'chronicle_ops').mkdir()
             (root / 'overlays').mkdir()
             (root / 'docker-compose.yml').write_text('services:\n  backend:\n    environment:\n      INTERNAL: fixed\n')
-            (root / 'chronicle').write_text('export GENERATED=local\nprintf "%s" "${SHELL_OVERRIDE:-default}"\n')
+            (root / 'chronicle').write_text('export GENERATED=local\n'
+                                            'printf "%s" "${TERM:-}" "${SHELL_OVERRIDE:-default}"\n')
             (root / 'chronicle_ops/probe.py').write_text('import os\n'
                 'NAME="NAMED_OVERRIDE"\nos.getenv("PYTHON_OVERRIDE")\nos.environ.get(NAME)\n'
-                'os.environ["INTERNAL"]\nos.environ.get("GENERATED")\n')
+                'os.environ["INTERNAL"]\nos.environ.get("GENERATED")\nos.environ.get("NO_COLOR")\n')
             expected = ['NAMED_OVERRIDE', 'PYTHON_OVERRIDE', 'SHELL_OVERRIDE']
             self.assertEqual(expected, undocumented_runtime_settings(root, []))
             self.assertEqual([], undocumented_runtime_settings(root, expected))
@@ -68,6 +69,14 @@ class ConfigInventoryTests(unittest.TestCase):
         self.assertIn('CHRONICLE_ALERT_EGRESS', COMPOSE_SUPPLIED)
         self.assertIn('CHRONICLE_CORE_PREFIX', documented)
         self.assertIn('PUBLIC_PROBE_MEM_LIMIT', documented)
+
+    def test_restore_target_is_supplied_only_by_the_launcher(self):
+        root = Path(__file__).resolve().parents[2] / 'selfhost'
+        undocumented = undocumented_runtime_settings(root, [])
+        self.assertNotIn('CHRONICLE_RESTORE_TARGET', undocumented)
+        self.assertNotIn('CHRONICLE_OPS_POSTGRES_CONTAINER', undocumented)
+        self.assertNotIn('CHRONICLE_VERIFY_FIRST_BACKUP', undocumented)
+        self.assertNotIn('CHRONICLE_RESTORE_TARGET', (root / '.env.example').read_text())
 
     def test_backup_hook_recovery_status_is_supplied_by_the_sidecar(self):
         root = Path(__file__).resolve().parents[2] / 'selfhost'

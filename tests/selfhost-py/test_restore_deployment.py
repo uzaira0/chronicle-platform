@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from chronicle_ops.dump import SESSION_STATE_TABLE, CATALOG_GATE_SQL, CATALOG_SQL, EXIT_REJECTED_BEFORE_MUTATION, RestoreSource, DUMP_EXCLUDE_OPTIONS, UNCLASSIFIED_OBJECTS, backup_marker
-from selfhost_fixture import FIXTURE_POSTGRES_PASSWORD, postgres_image, rotation_fixture
+from selfhost_fixture import FIXTURE_POSTGRES_PASSWORD, rotation_fixture
 from test_restore_schemas import PgTdeFixture, ROOT, KEY_EVIDENCE_SQL, ACTIVE_KEY_SQL
 from chronicle_ops.release import ROLLBACK_DUMP
 
@@ -230,6 +230,8 @@ def pilot_read_sql(table):
 
 
 class DeploymentCatalogTests(PgTdeFixture):
+    # This corpus restores pre-conversion Flyway dumps. PG19 refuses that layout outside offline conversion.
+    pg_image = 'percona/percona-distribution-postgresql@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638'
     database_user = "testuser"
     network_options = ("-p", "127.0.0.1::5432")
 
@@ -406,9 +408,13 @@ class DeploymentCatalogTests(PgTdeFixture):
     @classmethod
     def real_rotation_fixture(cls):
         """The rotation fixture wired to this database: its postgres exec and db-init run for real."""
+        from chronicle_ops.database_identity import store_identity
         from chronicle_ops.envfile import set_env_values
         rotation = Path(tempfile.mkdtemp(prefix="rotation-", dir=cls.work))
         fixture = rotation_fixture(rotation)
+        system_id = cls.sql('SELECT system_identifier FROM pg_catalog.pg_control_system();')
+        store_identity(fixture.host, system_id)
+        fixture.environment['SELFHOST_ROTATION_TEST_SYSTEM_ID'] = system_id
         settings = fixture.host / '.env'
         settings.write_text(set_env_values(settings.read_text(), {'POSTGRES_USER': cls.database_user},
                                            require_existing=False))
@@ -422,13 +428,13 @@ import signal
 import subprocess
 import sys
 args = sys.argv[1:]
-if 'exec' in args and 'postgres' in args:
-    command = [{real_docker!r}, 'exec', '-i', {container!r},
-               *args[args.index('postgres') + 1:]]
-elif 'run' in args and args[-1:] == ['db-init']:
+if args[0] == 'exec' and 'b' * 64 in args:
+    command = [{real_docker!r}, 'exec', '-i', '-e', 'POSTGRES_PASSWORD_FILE=/dev/null', {container!r},
+               *args[args.index('b' * 64) + 1:]]
+elif 'run' in args and args[-2:] == ['db-init', '--copy-keyring']:
     # The shipped db-init against the live keyring and this installation's ./backups.
     command = [{real_docker!r}, 'exec', '-i', '--user', '0', '-e', 'POSTGRES_HOST=127.0.0.1', {container!r}, 'bash', '-c',
-               'ln -sfn "$1" /backups && exec bash /selfhost/db-init.sh', 'db-init', {backups!r}]
+               'ln -sfn "$1" /backups && exec bash /selfhost/db-init.sh --copy-keyring', 'db-init', {backups!r}]
 else:
     os.execv(str(Path(__file__).with_name('docker-original')), [sys.argv[0], *args])
 data = sys.stdin.buffer.read()
@@ -436,7 +442,11 @@ status = subprocess.run(command, input=data).returncode
 marker = Path(__file__).with_name('kill-after')
 if status == 0 and marker.exists() and (marker.read_bytes() in data or marker.read_text() in args):
     sys.stdout.flush()
-    os.killpg(0, signal.SIGKILL)
+    # Bounded docker exec has its own process group. Target the test rotation's session instead.
+    rotation = int(Path('.chronicle-secret-rotation/owner-pid').read_text())
+    if os.getpgid(os.getppid()) != rotation or os.getsid(rotation) != rotation:
+        sys.exit('rotation process group could not be verified')
+    os.killpg(rotation, signal.SIGKILL)
 sys.exit(status)
 '''.format(real_docker=shutil.which("docker"), container=cls.container,
            backups=cls.container_work + "/" + (fixture.host / "backups").relative_to(cls.work).as_posix()))
@@ -474,7 +484,7 @@ sys.exit(status)
         fresh = self.container + "-fresh-" + uuid.uuid4().hex[:8]
         self.addCleanup(self.docker, "rm", "-fv", fresh)
         self.docker("create", "--name", fresh, "--network", "none", "--memory", "1g",
-                    postgres_image(),
+                    self.pg_image,
                     "-c", "shared_preload_libraries=pg_tde", "-c", "max_parallel_workers_per_gather=0")
         self.docker("stop", self.container)
         try:
@@ -768,7 +778,8 @@ SELECT json_agg(snapshot ORDER BY kind, identity) FROM (
         self.sql("CREATE SCHEMA unknown_producer;")
         try:
             with self.assertRaisesRegex(AssertionError, UNCLASSIFIED_OBJECTS):
-                self.docker("exec", self.container, "bash", "-ceu", ROLLBACK_DUMP)
+                self.docker("exec", self.container, "bash", "-ceu", ROLLBACK_DUMP, "chronicle-dump",
+                            self.sql("SELECT system_identifier FROM pg_control_system();"))
             with self.assertRaisesRegex(AssertionError, UNCLASSIFIED_OBJECTS):
                 self.docker("exec", "--user", "0", "-e", "PGUSER=" + self.database_user,
                             "-e", "PGHOST=127.0.0.1", self.container, "python3", "/selfhost/backup-image/selfcheck.py",

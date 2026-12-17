@@ -62,6 +62,8 @@ setup_case() {
   KEYRING_BACKUP_FILE="${SELFHOST_DIR}/backups/keyring/chronicle-keyring.per"
   /bin/mkdir -p "$SELFHOST_DIR" "$COMMAND_DIR"
   copy_selfhost_setup_fixture "$SELFHOST_DIR"
+  mkdir -m 700 "$SELFHOST_DIR/.chronicle-database"
+  write_secret_file "$SELFHOST_DIR/.chronicle-database/system-id" 123
   /bin/chmod 0755 "${SELFHOST_DIR}/rotate-secret.sh"
   cat >"${SELFHOST_DIR}/chronicle" <<'EOF'
 #!/usr/bin/env bash
@@ -74,6 +76,8 @@ printf 'verify-dashboard-password\n' >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
 EOF
   /bin/chmod 0755 "${SELFHOST_DIR}/chronicle"
   write_secret_file "$DB_PASSWORD_FILE" "$OLD_POSTGRES"
+  write_secret_file "$CASE_DIR/old-postgres-password" "$OLD_POSTGRES"
+  write_secret_file "$CASE_DIR/mounted-postgres-password" "$OLD_POSTGRES"
   write_secret_file "$GRAFANA_PASSWORD_FILE" "$OLD_GRAFANA"
   write_secret_file "$TDE_STATE_FILE" 'chronicle_key|chronicle_keyring'
   write_secret_file "$GENERATED_FILE" "$GENERATED"
@@ -111,6 +115,7 @@ EOF
   /bin/chmod 0600 "${SELFHOST_DIR}/.env"
 
   /bin/cp "${ROOT_DIR}/tests/security/fixtures/selfhost-secret-rotation/commands/"* "$COMMAND_DIR/"
+  selfhost_python -c 'import sys; from compose_shim import install_source_git; install_source_git(sys.argv[1])' "$COMMAND_DIR"
   /bin/chmod 0755 "${COMMAND_DIR}/openssl" "${COMMAND_DIR}/python3" \
     "${COMMAND_DIR}/docker" "${COMMAND_DIR}/curl"
 }
@@ -127,7 +132,8 @@ run_rotation() {
     "SELFHOST_ROTATION_TEST_GENERATED_JWT_FILE=${GENERATED_JWT_FILE}"
     "SELFHOST_ROTATION_TEST_DASHBOARD_FILE=${DASHBOARD_FILE}"
     "SELFHOST_ROTATION_TEST_BCRYPT_FILE=${BCRYPT_FILE}"
-    "SELFHOST_ROTATION_TEST_OLD_POSTGRES_FILE=${CASE_OLD_POSTGRES_FILE:-$DB_PASSWORD_FILE}"
+    "SELFHOST_ROTATION_TEST_OLD_POSTGRES_FILE=${CASE_DIR}/old-postgres-password"
+    "SELFHOST_ROTATION_TEST_MOUNTED_POSTGRES_FILE=${CASE_DIR}/mounted-postgres-password"
     "SELFHOST_ROTATION_TEST_DB_PASSWORD_FILE=${DB_PASSWORD_FILE}"
     "SELFHOST_ROTATION_TEST_GRAFANA_PASSWORD_FILE=${GRAFANA_PASSWORD_FILE}"
     "SELFHOST_ROTATION_TEST_TDE_STATE_FILE=${TDE_STATE_FILE}"
@@ -246,6 +252,10 @@ check_dashboard_transport() {
         else
           grep -Fq dashboard_auth=operator_check_required "$OUTPUT" || fail "ACL denial lacks operator guidance"
         fi
+      else
+        grep -Fq 'Chronicle could not check the dashboard with the new password' "$OUTPUT" ||
+          fail "dashboard check failure did not show the reason for rollback"
+        ! grep -Fq 'ALARM' "$OUTPUT" || fail "dashboard connection or ACL failure wrongly reported an alarm"
       fi
     done
   done
@@ -255,6 +265,8 @@ check_dashboard_transport() {
   if printf '%s\n%s\n' "$DASHBOARD_PASSWORD" "$DASHBOARD_PASSWORD" | run_rotation false dashboard; then
     fail "rotation accepted a missing HTTP module"
   fi
+  grep -Fq 'Chronicle could not load a file it needs to change secrets' "$OUTPUT" ||
+    fail "module loading failure did not show the rotation message"
   grep -Fq "$module" "$OUTPUT" || fail "module loading failure was not visible"
   ! grep -Fq compose-up: "$ARGS_LOG" || fail "module loading failure changed services"
   echo 'dashboard transport and module loading checks passed'
@@ -283,7 +295,11 @@ SH
         run_rotation false --yes jwt); then
       fail "rotation ignored a racing ${operation} lock"
     fi
-    grep -Fq "${operation} started while the secret-rotation lock was being acquired; rotation did not start" "$OUTPUT" ||
+    case "$operation" in
+      upgrade) started='An update started while this command was starting' ;;
+      *) started='A restore started while this command was starting' ;;
+    esac
+    grep -Fq "$started" "$OUTPUT" ||
       fail "rotation did not explain the racing ${operation} interlock"
     [[ -d "${SELFHOST_DIR}/.chronicle-${operation}.lock" ]] || fail "race fixture did not acquire its lock"
     [[ ! -e "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] || fail "racing ${operation} left a rotation transaction"
@@ -304,6 +320,16 @@ fi
 
 check_post_acquisition_interlocks upgrade restore
 
+setup_case dashboard-input-ended
+/bin/cp "${SELFHOST_DIR}/.env" "${CASE_DIR}/before.env"
+if run_rotation false dashboard </dev/null; then
+  fail "rotation accepted missing dashboard password input"
+fi
+grep -Fq 'Chronicle stopped waiting for the new dashboard password' "$OUTPUT" ||
+  fail "rotation omitted the missing-password diagnostic"
+cmp -s "${CASE_DIR}/before.env" "${SELFHOST_DIR}/.env" || fail "missing dashboard input changed settings"
+[[ ! -e "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] || fail "missing dashboard input started a rotation"
+
 setup_case restore-interlock
 /bin/mkdir "${SELFHOST_DIR}/.chronicle-restore.lock"
 printf 'prepared\n' >"${SELFHOST_DIR}/.chronicle-restore.lock/phase"
@@ -314,9 +340,9 @@ set -e
 [[ "$restore_interlock_status" -ne 0 ]] || fail "rotation ignored an active restore lock"
 [[ ! -e "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] ||
   fail "restore interlock left a partial rotation transaction"
-grep -Fq 'a restore is active or incomplete' "$OUTPUT" ||
+grep -Fq "A restore of the study's data is not finished" "$OUTPUT" ||
   fail "rotation did not explain the restore interlock"
-grep -Fq 'Run ./chronicle restore --recover' "$OUTPUT" ||
+grep -Fq 'chronicle restore --recover' "$OUTPUT" ||
   fail "rotation did not name the restore recovery command"
 
 setup_case recover-upgrade-interlock
@@ -328,7 +354,7 @@ run_rotation false --yes recover --rollback
 recover_interlock_status=$?
 set -e
 [[ "$recover_interlock_status" -ne 0 ]] || fail "rotation recovery ignored an incomplete update"
-grep -Fq 'Run ./chronicle update from /releases/previous/selfhost' "$OUTPUT" ||
+grep -Fq 'update from /releases/previous/selfhost' "$OUTPUT" ||
   fail "rotation recovery did not name the update recovery command"
 [[ -e "${SELFHOST_DIR}/.chronicle-secret-rotation/kind" ]] || fail "refused recovery changed the rotation journal"
 
@@ -421,7 +447,7 @@ setup_case short-dashboard
 if printf '%s\n%s\n' "$DASHBOARD_PASSWORD" "$DASHBOARD_PASSWORD" | run_rotation false dashboard; then
   fail "rotation accepted a 15-character dashboard password"
 fi
-grep -Fq 'dashboard password must be at least 16 characters' "$OUTPUT" || fail "rotation omitted the short-password diagnostic"
+grep -Fq 'The new dashboard password is shorter than 16 characters' "$OUTPUT" || fail "rotation omitted the short-password diagnostic"
 DASHBOARD_PASSWORD=1234567890123456
 setup_case boundary-dashboard
 printf '%s\n%s\n' "$DASHBOARD_PASSWORD" "$DASHBOARD_PASSWORD" | run_rotation false dashboard || fail "rotation rejected a valid 16-character password"
@@ -445,7 +471,7 @@ cutoff_line="$(grep -n -m1 -Fx 'session-cutoff' "$ARGS_LOG" | cut -d: -f1)" ||
 (( cutoff_line > recreated_line )) || fail "dashboard session cutoff ran before the new password was live"
 expected_cutoff="$(cd "${ROOT_DIR}/selfhost" && PYTHONDONTWRITEBYTECODE=1 "$REAL_PYTHON" -c \
   'from chronicle_ops.dump import SESSION_CUTOFF_SQL; print(SESSION_CUTOFF_SQL)')"
-[[ "$(<"${CASE_DIR}/session-cutoff.sql")" == "$expected_cutoff" ]] ||
+[[ "$(<"${CASE_DIR}/session-cutoff.sql")" == 'BEGIN;'*$'END $$;\n'"$expected_cutoff"$'\nCOMMIT;' ]] ||
   fail "dashboard rotation wrote a session cutoff other than the restore contract's"
 
 setup_case reviewer
@@ -478,14 +504,11 @@ assert_custody "$OUTPUT" "$ARGS_LOG"
 # restore an .env whose password the database no longer accepts.
 setup_case postgres-lost-ack
 CASE_LOSE_ALTER_ACK=true
-# The database password file changes mid-run; give the fake a stable copy of the old value.
-CASE_OLD_POSTGRES_FILE="${CASE_DIR}/old-postgres-password"
-write_secret_file "$CASE_OLD_POSTGRES_FILE" "$OLD_POSTGRES"
 set +e
 run_rotation false --yes postgres
 lost_ack_status=$?
 set -e
-unset CASE_LOSE_ALTER_ACK CASE_OLD_POSTGRES_FILE
+unset CASE_LOSE_ALTER_ACK
 [[ "$lost_ack_status" -ne 0 ]] || fail "lost ALTER acknowledgement unexpectedly succeeded"
 grep -Fqx "POSTGRES_PASSWORD='$OLD_POSTGRES'" "${SELFHOST_DIR}/.env" \
   || fail "lost-acknowledgement rollback did not restore the previous .env"
@@ -536,6 +559,37 @@ grep -Fqx "GRAFANA_ADMIN_PASSWORD='$OLD_GRAFANA'" "${SELFHOST_DIR}/.env" \
 [[ ! -e "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] \
   || fail "unreachable Grafana rollback kept a transaction although the old password still works"
 
+for fault in busy lost-ack lost-ack-busy lost-ack-copy; do
+  setup_case "tde-$fault"
+  printf 'CHRONICLE_BACKUP_ENGINE=restic\n' >>"${SELFHOST_DIR}/.env"
+  if SELFHOST_ROTATION_TEST_TDE_FAULT="$fault" run_rotation false --yes tde; then
+    fail "TDE rotation succeeded despite $fault"
+  fi
+  grep -Fxq restic-pre-rotation "$ARGS_LOG" || fail "TDE rotation skipped the encrypted backup"
+  [[ ! -d "${SELFHOST_DIR}/operator-receipts/secret-rotations" ]] || fail "TDE $fault emitted a success receipt"
+  if [[ "$fault" == busy ]]; then
+    grep -Fq 'lock timeout' "$OUTPUT" || fail "TDE rotation did not explain lock contention"
+    [[ "$(grep -Fxc tde-lock-attempt "$ARGS_LOG")" == 1 ]] || fail "TDE lock refusal retried the mutation"
+  else
+    [[ "$(grep -Fxc tde-lock-attempt "$ARGS_LOG")" == 2 ]] || fail "TDE lost acknowledgment skipped rollback"
+  fi
+  if [[ "$fault" == lost-ack-busy ]]; then
+    [[ "$(cat "$TDE_STATE_FILE")" == chronicle_key_*'|chronicle_keyring' ]] || fail "TDE fake did not commit before losing acknowledgment"
+  elif [[ "$fault" == lost-ack-copy ]]; then
+    [[ "$(cat "$TDE_STATE_FILE")" == 'chronicle_key|chronicle_keyring' ]] || fail "TDE copy failure preceded reactivation"
+  fi
+  if [[ "$fault" == lost-ack-busy || "$fault" == lost-ack-copy ]]; then
+    [[ -s "${SELFHOST_DIR}/.chronicle-secret-rotation/new-tde-key" ]] || fail "TDE failed rollback lost the recovery journal"
+    run_rotation false --yes recover --rollback || fail "TDE explicit rollback failed after $fault"
+    assert_custody "$OUTPUT" "$ARGS_LOG"
+  fi
+  if [[ "$fault" != busy ]]; then
+    grep -Fxq restic-keyring-copy "$ARGS_LOG" || fail "TDE $fault rollback skipped the encrypted keyring backup"
+  fi
+  [[ "$(cat "$TDE_STATE_FILE")" == 'chronicle_key|chronicle_keyring' ]] || fail "TDE $fault left the wrong key active"
+  [[ ! -e "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] || fail "TDE $fault left a needless recovery journal"
+done
+
 setup_case tde
 run_rotation false --yes tde
 [[ "$(cat "$TDE_STATE_FILE")" == chronicle_key_*'|chronicle_keyring' ]] \
@@ -564,6 +618,20 @@ done
 
 setup_case recover-jwt-forward
 write_transaction jwt rotate env-published
+if run_rotation false recover --forward </dev/null; then
+  fail "recovery proceeded without confirmation"
+fi
+rotation_launcher="$(python3 -B - "$SELFHOST_DIR" <<'PY'
+from pathlib import Path
+import shlex
+import sys
+
+print(shlex.quote(str(Path(sys.argv[1]).resolve() / "chronicle")))
+PY
+)"
+grep -Fxq "       $rotation_launcher rotate-secret recover --forward --yes" "$OUTPUT" ||
+  fail "recovery without a terminal did not show how to repeat the same command with confirmation skipped"
+[[ -d "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] || fail "unconfirmed recovery changed its record"
 replace_env_value JWT_SECRET "$GENERATED_JWT"
 run_rotation false --yes recover --forward
 grep -Fqx "JWT_SECRET='$GENERATED_JWT'" "${SELFHOST_DIR}/.env" \
@@ -588,7 +656,7 @@ grep -Fq 'compose-up:up -d --wait --wait-timeout 300 --no-deps --force-recreate 
   fail "dashboard forward recovery did not recreate backend and web"
 grep -Fqx 'session-cutoff' "$ARGS_LOG" ||
   fail "dashboard forward recovery left sessions issued under the old password valid"
-grep -Fq 'rerun ./chronicle verify --dashboard-password' "$OUTPUT" ||
+grep -Fq 'chronicle verify --dashboard-password' "$OUTPUT" ||
   fail "dashboard recovery did not request the lost cleartext password for operator verification"
 assert_custody "$OUTPUT" "$ARGS_LOG"
 
@@ -625,6 +693,22 @@ run_rotation false --yes recover --forward
 [[ "$(cat "$DB_PASSWORD_FILE")" == "$GENERATED" ]] \
   || fail "PostgreSQL forward recovery did not reconcile the database role"
 assert_custody "$OUTPUT" "$ARGS_LOG"
+
+# ALTER committed but secrets-init never ran. Neither recovery direction may rely
+# on the outdated password in the PostgreSQL container.
+for direction in forward rollback; do
+  setup_case "recover-postgres-stale-$direction"
+  write_transaction postgres rotate env-published
+  replace_env_value POSTGRES_PASSWORD "$GENERATED"
+  write_secret_file "$DB_PASSWORD_FILE" "$GENERATED"
+  run_rotation false --yes recover "--$direction" || fail "could not recover $direction after ALTER ROLE"
+  expected="$GENERATED"
+  if [[ "$direction" == rollback ]]; then expected="$OLD_POSTGRES"; fi
+  [[ "$(cat "$DB_PASSWORD_FILE")" == "$expected" ]] || fail "wrong recovered role password"
+  cmp -s "$DB_PASSWORD_FILE" "$CASE_DIR/mounted-postgres-password" || fail "stale mounted password after recovery"
+  grep -Fqx "POSTGRES_PASSWORD='$expected'" "$SELFHOST_DIR/.env" || fail "wrong recovered .env password"
+  assert_custody "$OUTPUT" "$ARGS_LOG"
+done
 
 setup_case recover-grafana-forward
 write_transaction grafana rotate env-published
@@ -669,7 +753,7 @@ set -e
   || fail "pre-activation TDE transaction allowed forward recovery"
 [[ -d "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] \
   || fail "rejected pre-activation TDE recovery discarded its transaction"
-grep -Fq 'only recover --rollback is safe' "$OUTPUT" \
+grep -Fq 'Only the rollback direction is possible' "$OUTPUT" \
   || fail "rejected pre-activation TDE recovery did not explain the safe direction"
 
 setup_case reject-tde-incomplete-checkpoint
@@ -684,6 +768,9 @@ set -e
   || fail "TDE recovery accepted an incomplete durable metadata checkpoint"
 [[ -d "${SELFHOST_DIR}/.chronicle-secret-rotation" ]] \
   || fail "incomplete TDE checkpoint was not preserved for diagnosis"
+grep -Fq 'Chronicle cannot read the record of the stopped change' "$OUTPUT" \
+  || fail "incomplete TDE checkpoint did not show the recovery message"
+grep -Fq 'new-tde-key' "$OUTPUT" || fail "incomplete TDE checkpoint did not name the missing file"
 
 setup_case unprepared-recovery
 /bin/mkdir "${SELFHOST_DIR}/.chronicle-secret-rotation"
@@ -738,7 +825,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   [[ "$backup_dir_status" -ne 0 ]] || fail "TDE rotation ran with a non-private backup directory"
   ! grep -Fq 'pg_dump' "$ARGS_LOG" 2>/dev/null \
     || fail "pre-rotation participant-data dump started although the backup directory could not be made 0700"
-  grep -Fq 'backup directory' "$OUTPUT" \
+  grep -Fq 'Chronicle could not make the backup folder private' "$OUTPUT" \
     || fail "non-private backup directory failure did not name the backup directory"
   [[ "$(cat "$TDE_STATE_FILE")" == 'chronicle_key|chronicle_keyring' ]] \
     || fail "TDE key changed although the pre-rotation backup was refused"

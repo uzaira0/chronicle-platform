@@ -1,6 +1,8 @@
 """Post-reset release handoff with a quiesced dump and automatic guarded rollback."""
 import json
 import os
+from functools import partial
+import sys
 from pathlib import Path
 import re
 import shutil
@@ -10,19 +12,23 @@ import uuid
 
 from .common import (FORCED_RECREATION, Interrupted, PREPARATION_TIMEOUT_SECONDS, UPDATE_PEAK_BYTES, acquire_operation_lock,
                      application_services, compose_project, release_operation_lock, require, require_storage, run, warn)
-from .envfile import read_env, value
-from .ingress import close_ingress, open_ingress
+from .envfile import backup_directory, read_env, state_directory, value
+from .ingress import close_ingress, fence_path, open_ingress
 from .env_migration import compose_names, compose_selection, merge_env, migrate_settings, running_selection
-from .receipts import OPERATOR_RECEIPTS_DIR, durable_replace, finish_operation, json_text, publish_journal, write_json, write_text
+from .receipts import (OPERATOR_RECEIPTS_DIR, durable_replace, finish_operation, json_text, protect_dump,
+                       publish_journal, remove_dump_hold, write_json, write_text)
 from .reconcile import ENABLED_ENV, RECOVERY_FILE, RECOVERY_PHASE, STOP_MARKER, UPGRADE_LOCK, check_mutations, preflight
 from .release import (ROLLBACK_DUMP, certificate_digest, compose_release, free_disk_floor, front_door_target,
                       postgres_major, postgres_sql, LOCAL_EDITS_DIR, preserve_local_edits, read_manifest, record_applied_certificates,
-                      release_command, require_current_owner, require_upgrade, rollback_dump, transfer_deployment)
+                      release_command, require_current_owner, require_rollback_layout, require_upgrade, rollback_dump,
+                      transfer_deployment)
 from .host_versions import warn_architecture, warn_outdated
 from .services import awaited_by_update, release_roles, report_unawaited, start_split
-from .startup import DEFAULT_STARTUP_TIMEOUT_SECONDS, startup_timeout
-from .verify import BASELINE_ENV, failed_checks, regressions
+from .startup import DEFAULT_STARTUP_TIMEOUT_SECONDS, StartupBudget, startup_timeout
+from .verify import BASELINE_ENV, FIRST_BACKUP_ENV, failed_checks, first_backup_context, regressions
 from .restore import RESTORED_STOP, Restore
+from . import key_readiness, ui
+from .ui import OperatorError
 
 PREPARED = 'prepared'
 COMMITTED = 'committed'
@@ -30,16 +36,38 @@ COMMITTED = 'committed'
 ROUTINE_LOG_LINE = re.compile(r'\S+ (TRACE|DEBUG|INFO) ')
 
 
-def start_release(directory, project, names, timeout):
+def start_release(directory, project, names, timeout, before_migration=None, *, budget=None):
     """Wait on the release's core services; db-backup (services.UNAWAITED_BY_UPDATE) and optional
     monitoring are started after them and only warn."""
+    from .database_identity import before_start, start_pinned
+    from .storage import startup_files
+    names = startup_files(names, directory)
     timeout = startup_timeout(timeout, 'START_WAIT_TIMEOUT_SECONDS')
-    core, monitoring = release_roles(
-        lambda selection, *args, **kwargs: compose_release(directory, project, selection, *args, **kwargs), names)
-    startup, unawaited = awaited_by_update([service for service in core if service != 'ca-export'])
-    require(startup, 'release has no services to start')
-    start_split(lambda *args, **kwargs: compose_release(directory, project, names, *args, **kwargs),
-                startup, monitoring, timeout, ('--remove-orphans', *FORCED_RECREATION), unawaited)
+
+    def dc(*args, **kwargs):
+        return compose_release(directory, project, names, *args, **kwargs)
+
+    budget = budget or StartupBudget(timeout)
+    with budget.stage('PostgreSQL'):
+        core, monitoring = release_roles(
+            lambda selection, *args, **kwargs: compose_release(directory, project, selection, *args, **kwargs), names)
+        startup, unawaited = awaited_by_update([service for service in core if service != 'ca-export'])
+        require('postgres' in startup, 'missing PostgreSQL service')
+        verify_started = before_start(directory, project, names)
+        # Explicitly prepare PostgreSQL's dependencies. Starting by container ID bypasses Compose.
+        for service in ('secrets-init', 'config-guard', 'cert-init'):
+            if service in startup:
+                dc('run', '--rm', '--no-deps', service, check=True)
+        dc('up', '--no-start', '--remove-orphans', *FORCED_RECREATION, *startup, check=True)
+        container = verify_started(prepared=True)
+        start_pinned(container, timeout)
+        verify_started()
+        if before_migration:
+            before_migration()
+    # Even --no-recreate creates missing dependencies. Never include PostgreSQL in the second up.
+    startup.remove('postgres')
+    start_split(dc, startup, [], timeout, ('--no-recreate', '--no-deps'), verify_started=verify_started, budget=budget)
+    start_split(dc, [], monitoring, timeout, FORCED_RECREATION, unawaited, budget=budget)
     if 'ca-export' in core:
         compose_release(directory, project, names, 'run', '--rm', '--no-deps', 'ca-export', check=True)
 
@@ -53,7 +81,7 @@ def report_release_readiness(directory, project, names):
                                 names)
         report_unawaited(dc, awaited_by_update(core)[1])
     except Exception as error:  # noqa: BLE001 - after the commit a report must never turn success into failure
-        warn(f'could not report the state of the release\'s services ({error}); ./chronicle doctor reports it')
+        warn("update.services-unreported", detail=str(error))
 
 
 def save_failed_service_logs(directory, project, names, state):
@@ -71,11 +99,12 @@ def save_failed_service_logs(directory, project, names, state):
                                   capture=True, timeout=PREPARATION_TIMEOUT_SECONDS).stdout
             path = folder / f'{stamp}-{service}.log'
             write_text(path, log)
-            print(f'{service} failed:', *(line for line in log.splitlines() if not ROUTINE_LOG_LINE.match(line)),
-                  f'Full {service} log: {path}', sep='\n')
+            ui.show("update.service-failed", service=service)
+            print(*(line for line in log.splitlines() if not ROUTINE_LOG_LINE.match(line)), sep='\n')
+            ui.show("update.service-log-saved", service=service, path=path)
         return failed
     except (OSError, subprocess.SubprocessError) as error:
-        warn(f'could not save the failed services\' logs: {error}')
+        warn("update.logs-unsaved", detail=str(error))
         return []
 
 
@@ -92,35 +121,45 @@ VERIFY_SETTLE_SECONDS = 180
 VERIFY_RETRY_DELAYS = (15, 30, 60)
 
 
-def verify_release(launcher, baseline, **kwargs):
+def verification_timeout(directory):
+    from .dump import backup_verify_timeout
+    path = Path(directory) / '.env'
+    key = 'BACKUP_VERIFY_TIMEOUT_SECONDS'
+    limit = value(read_env(path) if path.is_file() else {}, key, os.environ.get(key))
+    return backup_verify_timeout(limit) + PREPARATION_TIMEOUT_SECONDS
+
+
+def verify_release(launcher, baseline, *, first_backup=None, **kwargs):
     """Run a release's ./chronicle verify (an older release's knows no baseline) and fail only on
     checks the update made fail. baseline lists the FAIL messages from before the update; None
     means the pre-update verification could not run, so every failure is reported, not fatal."""
+    timeout = verification_timeout(Path(launcher).parent)
     deadline, waited, delays = time.monotonic() + VERIFY_SETTLE_SECONDS, 0, iter(VERIFY_RETRY_DELAYS)
     while True:
         os.environ[BASELINE_ENV] = json.dumps(baseline or [])
+        os.environ.pop(FIRST_BACKUP_ENV, None)
+        if first_backup:
+            os.environ[FIRST_BACKUP_ENV] = first_backup
         try:
-            result = run([str(launcher), 'verify'], capture=True, **kwargs)
+            result = run([str(launcher), 'verify'], capture=True, timeout=timeout, **kwargs)
         finally:
             os.environ.pop(BASELINE_ENV, None)
+            os.environ.pop(FIRST_BACKUP_ENV, None)
         caused = regressions(result.returncode, result.stdout or '', baseline or [])
         delay = next(delays, VERIFY_RETRY_DELAYS[-1])
         if not caused or waited + delay > VERIFY_SETTLE_SECONDS or time.monotonic() + delay > deadline:
             break
-        warn(f'verification right after the start failed ({"; ".join(caused)}); the services may still be '
-             f'settling, so it runs again in {delay} s')
+        warn("update.verify-retry", seconds=delay, detail="; ".join(caused))
         time.sleep(delay)
         waited += delay
     print(result.stdout or '', end='', flush=True)
     if caused and baseline is None:
-        warn(f'{len(caused)} verification check(s) fail after the update: ' + '; '.join(caused) + '. The pre-update '
-             'verification could not run, so they are reported and do not roll the update back; ./chronicle verify lists them')
+        warn("update.verify-unjudged", count=len(caused), detail='; '.join(caused))
         return
-    require(not caused, 'verification failed: ' + '; '.join(caused))
+    require(not caused, "update.verify-failed", detail='verification failed: ' + '; '.join(caused))
     if baseline:
         count = len(baseline)
-        warn(f'{count} check{"s" if count != 1 else ""} already failed before this update and do not roll it back; '
-             './chronicle verify lists them')
+        warn("update.verify-baseline", count=count, detail='; '.join(baseline))
 
 
 def default_core_prefix(release):
@@ -144,10 +183,40 @@ def named_volumes(config):
             if not (spec or {}).get('external')}
 
 
+def owned_volume(name, project, key):
+    """A Docker name alone does not prove that Compose provisioned the volume for this project."""
+    require(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name), 'invalid auxiliary volume name')
+    result = run(['docker', 'volume', 'inspect', '--format', '{{json .Labels}}', name],
+                 check=True, capture=True, timeout=15)
+    labels = json.loads(result.stdout) or {}
+    return (labels.get('com.docker.compose.project') == project and
+            labels.get('com.docker.compose.volume') == key)
+
+
 def caddy_hash(image, password):
     """bcrypt through the release's Caddy image, as setup does; the password travels on stdin."""
     return run(['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only', '--entrypoint', 'caddy',
                 image, 'hash-password'], input=password + '\n', capture=True, check=True).stdout.strip()
+
+
+def check_running_database(previous, project, names):
+    """Run both in the installed updater and in the signed candidate before preparation."""
+    postgres = compose_release(previous, project, names, 'ps', '-q', 'postgres',
+                               capture=True, check=True, timeout=15).stdout.strip()
+    require(postgres, "update.database-not-running", detail='previous PostgreSQL container is not running')
+    version = postgres_sql(postgres, 'SHOW server_version_num')
+    require(version.isdigit(), 'invalid PostgreSQL server_version_num')
+    major = int(version) // 10000
+    if major >= 19:
+        key_readiness.check_keys(postgres)
+    return postgres, major
+
+
+def require_supported_transition(old, new):
+    # HistoricalMigration records conversion only. StorageLayout also requires independent approval.
+    require(not old < 19 <= new,
+            f'PostgreSQL {old} to {new} is unavailable. This release has no independent cutover approval '
+            'for historical data. Keep the current installation running.')
 
 
 class Upgrade:
@@ -165,9 +234,10 @@ class Upgrade:
         self.timeout = (startup_timeout(override, 'UPGRADE_WAIT_TIMEOUT_SECONDS') if override else startup_timeout(
             value(settings, 'START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS), 'START_WAIT_TIMEOUT_SECONDS'))
         self.marker = state / UPGRADE_LOCK
-        self.recovery: dict = dict(previous=str(previous), owner=str(candidate), phase=PREPARED)
+        self.recovery: dict = {'previous': str(previous), 'owner': str(candidate), 'project': self.project, 'phase': PREPARED}
         self.failed_services = []
         self.baseline = None  # FAIL messages of the pre-update verify; None: it could not run
+        self.candidate_version = ''  # read from the candidate's manifest in prepare()
 
     def dc(self, directory, *args, **kwargs):
         names = self.previous_names if directory == self.previous else self.names
@@ -176,19 +246,30 @@ class Upgrade:
     def save(self):
         write_json(self.marker / RECOVERY_FILE, self.recovery)
 
+    def recheck_keys(self):
+        if self.recovery.get('check_encryption_keys'):
+            postgres = self.dc(self.previous, 'ps', '-q', 'postgres', capture=True, check=True).stdout.strip()
+            require(postgres == self.previous_postgres, 'PostgreSQL container changed during the upgrade')
+            key_readiness.check_keys(postgres)
+
     def prepare(self):
+        self.previous_postgres, self.previous_major = check_running_database(
+            self.previous, self.project, self.previous_names)
+        if self.previous_major >= 19:
+            self.recovery['check_encryption_keys'] = True
         # The directory the operator runs ./chronicle from; the commit step makes it forward.
         self.recovery['front_door'] = str(front_door_target(self.previous, self.state))
         leftover = self.candidate / '.env'
         if os.path.lexists(leftover):
             # upgrade() runs only without a journal, so the previous release never stopped and the
             # candidate never started: these are the settings an interrupted prepare derived.
-            warn('an earlier update attempt was interrupted while preparing; its candidate settings are derived again')
+            warn("update.prepare-repeated")
             leftover.unlink()
         # Operator edits to the installed bundle never stop an update; they are kept with a diff.
-        previous, _ = read_manifest(self.previous.parent / 'release-manifest.json', False, discovery=True, installed=True)
+        previous, previous_version = read_manifest(self.previous.parent / 'release-manifest.json', False, discovery=True, installed=True)
         self.recovery_version = previous['release_version']
         candidate, _ = read_manifest(self.candidate.parent / 'release-manifest.json', True)
+        self.candidate_version = candidate['release_version']
         require_upgrade(previous['release_version'], candidate)
         preserve_local_edits(self.previous.parent, previous, self.candidate.parent, self.state)
         from .update import show_changelog
@@ -205,24 +286,44 @@ class Upgrade:
         self.dc(self.candidate, 'config', '--quiet', check=True)
         self.pull_images()
         config = self.dc(self.candidate, 'config', '--format', 'json', capture=True, check=True).stdout
-        previous_config = json.loads(self.dc(self.previous, 'config', '--format', 'json', capture=True, check=True).stdout)
-        # Before secrets-init below creates the new release's credential volumes, so a rollback
-        # of this update knows to remove them.
-        self.record_created_volumes(previous_config, json.loads(config))
-        # secrets-init first: config-guard checks the credential files it writes from the new .env.
-        self.dc(self.candidate, 'run', '--rm', '--no-deps', 'secrets-init', check=True)
-        self.dc(self.candidate, 'run', '--rm', '--no-deps', 'config-guard', check=True)
-        postgres = self.dc(self.previous, 'ps', '-q', 'postgres', capture=True, check=True).stdout.strip()
-        require(postgres, 'previous PostgreSQL container is not running')
-        health = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', postgres],
-                     capture=True, check=True).stdout.strip()
-        require(health == 'healthy', 'previous PostgreSQL is not healthy')
-        old_major = postgres_sql(postgres, 'SHOW server_version_num')
-        require(old_major.isdigit(), 'invalid PostgreSQL server_version_num')
         image = json.loads(config)['services']['postgres']['image']
         version = run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
                        '--entrypoint', 'postgres', image, '--version'], capture=True, check=True).stdout
-        old, new = int(old_major) // 10000, postgres_major(version, image)
+        old, new = self.previous_major, postgres_major(version, image)
+        require_supported_transition(old, new)
+        if old < 19 <= new:
+            from . import backup_setup
+            # Change only the new cluster. PG18 retains its original owner for rollback.
+            if value(self.settings, 'POSTGRES_USER', 'chronicle') == 'chronicle':
+                merge_env(dict(self.settings, POSTGRES_USER='chronicle_owner'),
+                          (self.candidate / '.env.example').read_text(), self.candidate / '.env', self.state, self.names)
+            self.names = backup_setup.encrypted_files(self.settings, self.names)
+            config = self.dc(self.candidate, 'config', '--format', 'json', capture=True, check=True).stdout
+        previous_config = json.loads(self.dc(self.previous, 'config', '--format', 'json', capture=True, check=True).stdout)
+        # Before secrets-init below creates the new release's credential volumes, so a rollback
+        # of this update knows to remove them.
+        from .restore import require_restore_runtime
+        require_restore_runtime(self.candidate)
+        self.record_created_volumes(previous_config, json.loads(config))
+        postgres = self.dc(self.previous, 'ps', '-q', 'postgres', capture=True, check=True).stdout.strip()
+        require(postgres, "update.database-not-running", detail='previous PostgreSQL container is not running')
+        health = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', postgres],
+                     capture=True, check=True).stdout.strip()
+        require(health == 'healthy', "update.database-not-running", detail=f'previous PostgreSQL is {health or "not healthy"}')
+        # Enroll older releases only from their healthy, still-running database.
+        from .database_identity import bind_running
+        self.recovery['previous_database_id'] = bind_running(
+            self.state, postgres, previous_config, directory=self.previous,
+            legacy=previous_version[:3] <= (2026, 12, 12) and 'selfhost/record-init.sql' not in previous['files'])
+        require(postgres == self.previous_postgres, 'PostgreSQL container changed during upgrade preparation')
+        if old == new == 19:
+            require_rollback_layout(postgres, self.recovery['previous_database_id'])
+        if max(old, new) >= 19:
+            key_readiness.check_versions(self.state, self.recovery['previous_database_id'], postgres, image, old, new)
+        if old >= 19:
+            key_readiness.check_command(previous_config['services']['postgres'])
+        if new >= 19:
+            key_readiness.check_command(json.loads(config)['services']['postgres'])
         if old != new:
             self.prepare_new_major(postgres, old, new, previous_config, json.loads(config))
         else:
@@ -230,10 +331,23 @@ class Upgrade:
             # without it would serve another (empty) database, so this is the one refusal.
             kept, fresh = database_volumes(previous_config), database_volumes(json.loads(config))
             dropped = [name for name in self.previous_names if name not in self.names]
-            require(kept == fresh, f'the running release keeps PostgreSQL in {", ".join(sorted(kept))}'
+            require(kept == fresh, "update.database-moved", selfhost=self.previous,
+                    detail=f'the running release keeps PostgreSQL in {", ".join(sorted(kept))}'
                     f'{" (set by " + ", ".join(dropped) + ")" if dropped else ""}, but the new release would start it on '
-                    f'{", ".join(sorted(fresh))}; nothing was stopped. Move that volume selection out of the operator '
-                    'Compose file before updating (docs/UPGRADE-ROLLBACK.md)')
+                    f'{", ".join(sorted(fresh))}')
+        if old < 19 <= new:
+            backup_setup.enroll_upgrade(self.candidate, self.state, self.names, partial(self.dc, self.candidate))
+        elif old == new == 19:
+            from . import backup_setup
+            from .storage import startup_files
+            require(not value(self.settings, 'CHRONICLE_OPTIONAL_BACKUP_DIR') or 'overlays/restic-copy.yml' in self.names,
+                    'Check the second backup location configuration before updating.')
+            # Keep the saved .env intact, but never start a returning disk that missed this check.
+            self.names = startup_files(self.names, self.candidate)
+            backup_setup.check_update_repositories(self.state, self.settings, self.names, partial(self.dc, self.candidate))
+        # secrets-init first: config-guard checks the credential files it writes from the new .env.
+        self.dc(self.candidate, 'run', '--rm', '--no-deps', 'secrets-init', check=True)
+        self.dc(self.candidate, 'run', '--rm', '--no-deps', 'config-guard', check=True)
         run(['python3', str(self.candidate / 'network-subnet.py'), 'check'], input=config)  # warns only
         self.baseline = self.verify_previous()
         # Every verification of this update, including a resumed recovery's, judges against it.
@@ -250,19 +364,26 @@ class Upgrade:
             try:
                 self.dc(self.candidate, 'pull', '--policy', 'missing', *monitoring, check=True)
             except (OSError, subprocess.SubprocessError) as error:
-                warn(f'could not pull the monitoring images ({error}); the update continues, and monitoring '
-                     'starts once its images can be pulled (./chronicle doctor reports it)')
+                warn("update.monitoring-images", detail=str(error))
 
     def record_created_volumes(self, previous_config, candidate_config):
-        """The volumes the candidate will create (its secrets, a new major's database): a rollback of
-        this update removes exactly these, so a retry finds the host as the first attempt did."""
-        try:
-            existing = set(run(['docker', 'volume', 'ls', '--quiet'], capture=True, check=True).stdout.split())
-        except (OSError, subprocess.SubprocessError) as error:
-            warn(f'could not list Docker volumes ({error}); a rollback will leave the new release\'s volumes in place')
-            existing = None
-        self.recovery['created_volumes'] = ([] if existing is None else
-                                            sorted(named_volumes(candidate_config) - named_volumes(previous_config) - existing))
+        """Track new auxiliary volumes only. A name cannot authorize database deletion."""
+        existing = set(run(['docker', 'volume', 'ls', '--quiet'], capture=True, check=True,
+                           timeout=PREPARATION_TIMEOUT_SECONDS).stdout.split())
+        auxiliary = named_volumes(candidate_config) - database_volumes(candidate_config)
+        previous = named_volumes(previous_config)
+        created = {}
+        for key, spec in (candidate_config.get('volumes') or {}).items():
+            name = (spec or {}).get('name', key)
+            if name not in auxiliary:
+                continue
+            if name in existing:
+                require(owned_volume(name, self.project, key),
+                        f'Volume {name} does not belong to {self.project}/{key}. Check docker volume inspect.')
+            elif name not in previous:
+                created[name] = key
+        self.recovery['created_volumes'] = sorted(created)
+        self.recovery['created_volume_keys'] = created
 
     def prepare_new_major(self, postgres, old, new, previous_config, candidate_config):
         """A new PostgreSQL major cannot open the old data directory. The new release names new
@@ -272,24 +393,77 @@ class Upgrade:
         require(kept and fresh and not kept & fresh,
                 f'PostgreSQL {old} to {new} needs new database volumes, but the new release reuses '
                 f'{", ".join(sorted(kept & fresh)) or "unnamed volumes"}; this release cannot update this server')
+        from .database_identity import verify_keyring, volume_name
+        for config, pair in ((previous_config, kept), (candidate_config, fresh)):
+            # Different Docker names can still bind the same data or keyring directory.
+            for spec in config['volumes'].values():
+                if spec and spec.get('name') in pair:
+                    require(not spec.get('driver_opts') and spec.get('driver', 'local') == 'local',
+                            'Cannot update PostgreSQL across major versions with custom database storage. '
+                            'Preserve both database and keyring directories.')
+            volume_name(config)
+            verify_keyring(config)
+        require(fresh <= named_volumes(candidate_config), 'New PostgreSQL volumes must be managed by this release')
+        self.require_unused_volumes(fresh)
+        self.recovery['candidate_database_volumes'] = sorted(fresh)
         size = postgres_sql(postgres, 'SELECT pg_database_size(current_database())')
         require(size.isdigit(), 'could not measure the database before the PostgreSQL major update')
-        # The new volumes hold a second copy of the database next to the kept one.
-        require_storage(self.state, self.project, free_disk_floor(self.settings), UPDATE_PEAK_BYTES + int(size),
+        # PG19 keeps the restored V17 archive alongside the converted tables.
+        copies = 2 if (old, new) == (18, 19) else 1
+        require_storage(self.state, self.project, free_disk_floor(self.settings), UPDATE_PEAK_BYTES + copies * int(size),
                         image=value(self.settings, "POSTGRES_IMAGE"))
         self.recovery['fresh_database'] = True
-        warn(f'PostgreSQL {old} to {new}: the update restores its safety dump into new volumes '
-             f'({", ".join(sorted(fresh))}); the {old} volumes ({", ".join(sorted(kept))}) are kept for rollback. '
-             'Remove them with docker volume rm only after the new release has run long enough to trust it.')
+        self.recovery['major_from'] = self.recovery_version
+        self.recovery['candidate_postgres_major'] = new
+        self.recovery['previous_database_volumes'] = sorted(kept)
+        self.inventory_major()
+        warn("update.new-major", old=old, new=new,
+             detail=f'new volumes: {", ".join(sorted(fresh))}; kept PostgreSQL {old} volumes: {", ".join(sorted(kept))}')
+
+    def inventory_major(self):
+        # The update journal is retired on success and on automatic rollback. Keep the volume pairs.
+        attempt = self.recovery.setdefault('volume_attempt', uuid.uuid4().hex)
+        path = self.state / '.chronicle-database' / f'volumes-from-{self.recovery_version}-{attempt}.json'
+        inventory = {key: self.recovery.get(key) for key in (
+            'previous', 'owner', 'previous_database_volumes', 'candidate_database_volumes',
+            'previous_database_id', 'candidate_database_id', 'created_volume_keys')}
+        write_json(path, dict(inventory, project=self.project))
+
+    @staticmethod
+    def require_unused_volumes(names):
+        existing = set(run(['docker', 'volume', 'ls', '--quiet'], capture=True, check=True,
+                           timeout=PREPARATION_TIMEOUT_SECONDS).stdout.split())
+        conflict = existing.intersection(names)
+        require(not conflict, f'New PostgreSQL volumes already exist: {", ".join(sorted(conflict))}. '
+                'Preserve them and verify the Docker context and volume inventory before retrying.')
 
     def restore_into_new_major(self):
         """Start only the new PostgreSQL on its empty volumes and load the safety dump before any
         migration or application service runs against it."""
-        start_split(lambda *args, **kwargs: self.dc(self.candidate, *args, **kwargs), ['postgres'], [], self.timeout)
-        operation = Restore(self.state, str(self.state / 'backups'), '/backups/' + Path(self.recovery['backup']).name,
+        self.require_unused_volumes(self.recovery['candidate_database_volumes'])
+        from .database_identity import restore_target
+        self.recovery['candidate_database_id'] = restore_target(fresh=True, timeout=self.timeout)
+        require(self.recovery['candidate_database_id'] != self.recovery['previous_database_id'],
+                'The new PostgreSQL volume returned the original cluster identity')
+        self.save()
+        self.inventory_major()
+        operation = Restore(self.state, str(backup_directory(self.state, self.settings)), '/backups/' + Path(self.recovery['backup']).name,
                             self.recovery['sha256'], self.timeout, True, True, recovery_owner=str(self.candidate),
-                            target_version=self.recovery_version, rollback=False)
+                            target_version=self.recovery_version, rollback=False,
+                            expected_target=self.recovery['candidate_database_id'])
         require(operation.execute() == 0, 'could not restore the safety dump into the new PostgreSQL major')
+        if self.recovery['candidate_postgres_major'] >= 19:
+            # start_release recreates PostgreSQL. Verify the restored keys on the pinned server first.
+            key_readiness.check_keys(operation.container)
+        if self.previous_major == 18 and self.recovery['candidate_postgres_major'] == 19:
+            # The owner validates V17 and rejects unresolved rows. Normal migration still gates cutover.
+            for mode in ('install-v17', 'convert-v17'):
+                operation.verify_live()
+                self.dc(self.candidate, 'run', '--rm', '--no-deps', '-T',
+                        '-e', 'POSTGRES_MIGRATION_MODE=' + mode,
+                        '-e', 'CHRONICLE_RESTORE_SOURCE=' + self.recovery['previous_database_id'],
+                        '-e', 'CHRONICLE_RESTORE_TARGET=' + self.recovery['candidate_database_id'],
+                        'migrate', check=True)
         stop = self.state / STOP_MARKER
         if stop.is_file() and stop.read_text() == RESTORED_STOP:
             stop.unlink()  # the update itself starts the application next
@@ -298,19 +472,18 @@ class Upgrade:
         """The previous release's own verification while it still serves: the FAIL messages, or
         None when it could not run or failed without naming a check ("could not run" is not
         "nothing failed")."""
-        unavailable = ('; a check that fails after the update is then reported as a warning and does not '
-                       'roll it back')
         try:
-            result = run(['./chronicle', 'verify'], cwd=self.previous, capture=True, timeout=PREPARATION_TIMEOUT_SECONDS)
+            result = run(['./chronicle', 'verify'], cwd=self.previous, capture=True, timeout=verification_timeout(self.previous))
         except (OSError, subprocess.SubprocessError) as error:
-            warn(f'could not run the pre-update verification ({error})' + unavailable)
+            warn("update.verify-before-unavailable", detail=str(error))
             return None
         failed = failed_checks(result.stdout or '')
         if result.returncode and not failed:
-            warn(f'the pre-update verification exited {result.returncode} without naming a check' + unavailable)
+            warn("update.verify-before-unavailable",
+                 detail=f'the pre-update verification exited {result.returncode} without naming a check')
             return None
         if failed:
-            warn(f'{len(failed)} verification check(s) fail before the update; they will not roll it back')
+            warn("update.verify-before-failed", count=len(failed), detail='; '.join(failed))
         return failed
 
     def migrate_settings(self, version):
@@ -330,7 +503,7 @@ class Upgrade:
             else:
                 notes.append(f'COMPOSE_FILE entry {name} is not part of the release and was left out')
         for note in notes:
-            warn(f'settings migration: {note}')
+            warn("update.settings-note", detail=note)
 
     def select_core(self, subnet):
         """A free /24 for the candidate's internal core network, chosen as setup chooses one. The
@@ -342,12 +515,13 @@ class Upgrade:
             prefix = f'unavailable ({error})'
         if not re.fullmatch(r'\d{1,3}\.\d{1,3}\.\d{1,3}', prefix):
             fallback = default_core_prefix(self.candidate)
-            warn(f'could not check the host\'s networks for the internal core network ({prefix}); using {fallback}.0/24. '
-                 'If that range is in use here, set CHRONICLE_CORE_PREFIX in .env to three octets of a free private /24')
+            warn("update.core-network-default", prefix=fallback, detail=prefix)
             prefix = fallback
         return prefix
 
     def snapshot(self):
+        self.recheck_keys()
+        backup = backup_directory(self.state, self.settings) / f'pre-upgrade-{time.time_ns()}-{uuid.uuid4().hex}.sql.gz'
         publish_journal(self.marker, {RECOVERY_FILE: json_text(self.recovery)})
         from .update import HANDOFF_FILE
         (self.state / HANDOFF_FILE).unlink(missing_ok=True)
@@ -360,39 +534,56 @@ class Upgrade:
                           check=True).stdout.splitlines()
         require('postgres' in running and not set(writers).intersection(running),
                 'application writers did not stop; database dump was not started')
-        backups = self.state / 'backups'
+        backups = backup_directory(self.state, self.settings)
         require(backups.is_dir() and not backups.is_symlink(), 'unsafe or missing backups directory')
         backups.chmod(0o700)
-        backup = backups / f'pre-upgrade-{time.time_ns()}-{uuid.uuid4().hex}.sql.gz'
         partial = backup.with_suffix(backup.suffix + '.partial')
-        command, environment = release_command(self.previous, self.project, self.names)
-        environment['RELEASE_VERSION'] = json.loads(
-            (self.previous.parent / 'release-manifest.json').read_text())['release_version']
+        _, environment = release_command(self.previous, self.project, self.previous_names)
+        environment['RELEASE_VERSION'] = self.recovery_version
+
+        def check_container():
+            current = self.dc(self.previous, 'ps', '-q', 'postgres', capture=True, check=True).stdout.strip()
+            require(current == self.previous_postgres, 'PostgreSQL container changed during the upgrade backup')
+
+        check_container()
         try:
-            digest = rollback_dump([*command, 'exec', '-T', 'postgres', '/bin/bash', '-ceu', ROLLBACK_DUMP],
+            digest = rollback_dump(['docker', 'exec', self.previous_postgres, '/bin/bash', '-ceu', ROLLBACK_DUMP,
+                                    'chronicle-dump', self.recovery['previous_database_id']],
                                    partial, cwd=self.previous, env=environment)
+            check_container()
             durable_replace(partial, backup)
         finally:
             partial.unlink(missing_ok=True)
+        protect_dump(self.marker, backup, digest, backups=backups)
         self.recovery.update(backup=str(backup), sha256=digest)
         self.save()
 
     def start(self):
+        self.recheck_keys()
         self.dc(self.previous, 'stop', check=True)
-        self.recovery['phase'] = RECOVERY_PHASE
-        self.save()  # Never restart the old backend after this point without restoring.
+        # A refusal before migration must leave the previous data intact.
+        def migrating():
+            self.recovery['phase'] = RECOVERY_PHASE
+            self.save()
+        if self.recovery.get('fresh_database'):
+            migrating()  # A major update restores into separate volumes and never replays over the old data.
         self.dc(self.previous, 'down', '--remove-orphans', check=True)
         os.chdir(self.candidate)
         os.environ['COMPOSE_FILE'] = ':'.join(self.names)
+        first_backup = None
         try:
             if self.recovery.get('fresh_database'):
                 self.restore_into_new_major()
-            start_release(self.candidate, self.project, self.names, self.timeout)
+                if 'overlays/backups.yml' in self.names:
+                    database = value(self.settings, 'POSTGRES_DB', 'chronicle')
+                    first_backup = first_backup_context(backup_directory(self.state, self.settings), database, self.recovery)
+            start_release(self.candidate, self.project, self.names, self.timeout,
+                          None if self.recovery.get('fresh_database') else migrating)
         except subprocess.CalledProcessError:
             self.failed_services = save_failed_service_logs(self.candidate, self.project, self.names, self.state)
             raise
         certificates = certificate_digest(self.state)
-        verify_release('./chronicle', self.baseline)  # only a check the update made fail rolls it back
+        verify_release('./chronicle', self.baseline, first_backup=first_backup)
         record_applied_certificates(self.state, certificates)
         # Ownership and the front door belong to the transaction: written before the durable commit,
         # so a failure here rolls the update back and an interruption after the commit finds them
@@ -403,10 +594,25 @@ class Upgrade:
         install_after_transfer(self.candidate / 'chronicle', self.state, self.project)
         self.recovery['phase'] = COMMITTED
         self.save()  # After this durable commit, recovery must never restore the old dump.
+        record_major_transition(self.state, self.recovery)
         open_ingress(self.state)
         clear_recovery(self.marker)
-        print(f'Update verified. This deployment now runs from: {self.candidate}')
+        ui.show("update.verified", version=self.candidate_version, candidate=self.candidate)
         report_release_readiness(self.candidate, self.project, self.names)
+
+
+def record_major_transition(state, recovery):
+    # Failed attempts retain volume inventories for cleanup, never as rollback policy.
+    if not recovery.get('major_from') or recovery['owner'] == recovery['previous']:
+        return
+    from .release import parse_version
+    version = recovery['major_from']
+    parse_version(version, 'previous database release')
+    path = Path(state) / '.chronicle-database' / f'committed-from-{version}.json'
+    write_json(path, {'project': recovery['project'], 'previous': recovery['previous'], 'owner': recovery['owner'],
+                      'candidate_postgres_major': recovery['candidate_postgres_major'],
+                      'previous_database_id': recovery['previous_database_id'],
+                      'candidate_database_id': recovery['candidate_database_id']})
 
 
 def clear_recovery(marker):
@@ -416,6 +622,7 @@ def clear_recovery(marker):
     if retired.exists():
         shutil.rmtree(retired)
     durable_replace(marker, retired)
+    remove_dump_hold(marker)
     shutil.rmtree(retired)
 
 
@@ -429,30 +636,31 @@ def settle_failed_recovery(state):
 
     The journal stays, so `./chronicle update` resumes it. Reconciliation resumes: its `up` refuses
     the journal and logs the failure on every run instead of pausing silently. Ingress reopens,
-    as before the update, unless resuming would restore the safety dump and discard what
-    participants upload in between; then it stays closed until the recovery completes."""
+    unless a dump replay or abandoning the candidate cluster could lose new uploads."""
     state = Path(state)
     try:
-        phase = json.loads((state / UPGRADE_LOCK / RECOVERY_FILE).read_text()).get('phase')
+        record = json.loads((state / UPGRADE_LOCK / RECOVERY_FILE).read_text())
+        phase = record.get('phase')
     except (OSError, ValueError, AttributeError):
         phase = None
+    if phase in RESTORE_PENDING and not os.path.lexists(fence_path(state)):
+        return  # Replay preflight refused before closing ingress or pausing reconciliation.
     stop = state / STOP_MARKER
     try:
         if stop.is_file() and not stop.is_symlink() and stop.read_text() == ROLLBACK_STOP:
             stop.unlink()
     except OSError as error:
-        warn(f'could not resume periodic reconciliation ({error}); run ./chronicle doctor')
-    if phase is None or phase in RESTORE_PENDING:
-        warn('participant ingress stays closed (503): resuming this recovery restores the safety dump, '
-             'which would discard uploads accepted now. Resolve the failure above, then run ./chronicle update')
+        warn("update.reconcile-not-resumed", detail=str(error))
+    # rollback-restored precedes stopping the candidate. It may still serve the new cluster.
+    if phase is None or phase in RESTORE_PENDING or (phase == 'rollback-restored' and record.get('fresh_database')):
+        warn("update.ingress-closed")
         return
     try:
         open_ingress(state)
     except OSError as error:
-        warn(f'could not reopen participant ingress ({error}); run ./chronicle doctor')
+        warn("update.ingress-reopen-failed", detail=str(error))
         return
-    warn('recovery did not complete; participant ingress was reopened with the data already in place. '
-         'Resolve the failure above, then run ./chronicle update to finish it')
+    warn("update.recovery-incomplete")
 
 
 def mark_failed(state):
@@ -474,13 +682,31 @@ def recover_update(state):
     if not marker.exists():
         return False
     recovery = json.loads((marker / RECOVERY_FILE).read_text())
+    require(recovery.get('restore_into') != 'previous' and not recovery.get('previous_major_restored'),
+            'Interrupted cross-major rollback. Preserve both clusters and review current withdrawals before recovery.')
     previous, candidate = Path(recovery['previous']), Path(recovery['owner'])
-    require(Path.cwd().resolve() in (previous, candidate),
-            f'incomplete update; run update from {previous} or {candidate}')
-    settings = read_env(previous / '.env')
-    names = running_selection(settings, previous)
-    project = compose_project(settings)
-    close_ingress(state)
+    require(Path.cwd().resolve() in (previous, candidate), "update.incomplete-elsewhere", previous=previous,
+            detail=f'incomplete update; run update from {previous} or {candidate}')
+    settings = {}
+    if recovery['phase'] != COMMITTED:
+        from .restore import ROLLBACK_OPERATION
+        settings = read_env(previous / '.env')
+        require(state_directory(previous, settings) == Path(state).resolve(),
+                'previous settings no longer point to the locked recovery state directory')
+        if recovery.get('operation') == ROLLBACK_OPERATION:
+            verification_timeout(previous)
+    names = running_selection(settings, previous) if settings else []
+    project = recovery.get('project') or compose_project(settings)
+    # A failed final check must not cause automatic recovery to recreate a
+    # running PostgreSQL using cached keys. Check again on journal resumption.
+    if recovery['phase'] == PREPARED and recovery.get('check_encryption_keys'):
+        postgres = compose_release(previous, project, names, 'ps', '-q', 'postgres',
+                                   capture=True, check=True).stdout.strip()
+        if postgres:
+            key_readiness.check_keys(postgres)
+    # Rollback closes ingress itself after checking that the dump can be replayed.
+    if recovery['phase'] not in RESTORE_PENDING:
+        close_ingress(state)
     try:
         return resume_recovery(state, marker, recovery, previous, candidate, settings, names, project)
     except BaseException:
@@ -488,9 +714,19 @@ def recover_update(state):
         raise
 
 
+def start_recovered_release(state, recovery, previous, project, names, settings, *, reverting=False):
+    """Count the recovery identity check against the same deadline as starting the release."""
+    from .database_identity import verify_recovery
+    timeout = value(settings, 'START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS)
+    budget = StartupBudget(startup_timeout(timeout, 'START_WAIT_TIMEOUT_SECONDS'))
+    with budget.stage('PostgreSQL'):
+        verify_recovery(state, recovery, previous, project, names, reverting=reverting)
+    start_release(previous, project, names, timeout, budget=budget)
+
+
 def resume_recovery(state, marker, recovery, previous, candidate, settings, names, project):
     if recovery['phase'] == PREPARED:
-        start_release(previous, project, names, value(settings, 'START_WAIT_TIMEOUT_SECONDS', DEFAULT_STARTUP_TIMEOUT_SECONDS))
+        start_recovered_release(state, recovery, previous, project, names, settings)
         verify_release(previous / 'chronicle', recovery.get('baseline', []))
         recovery['phase'] = COMMITTED
         recovery['owner'] = str(previous)
@@ -502,13 +738,14 @@ def resume_recovery(state, marker, recovery, previous, candidate, settings, name
         active = Path(recovery['owner'])
         os.chdir(active)
         verify_release(active / 'chronicle', recovery.get('baseline', []))
+        record_major_transition(state, recovery)
         if recovery.get('front_door') and active.resolve() != previous.resolve():
             transfer_deployment(active, Path(recovery['front_door']), state)
         open_ingress(state)
         if recovery.get('settings_archive'):
             (Path(state) / STOP_MARKER).unlink(missing_ok=True)
         clear_recovery(marker)
-        print(f'Committed release recovered: {active}')
+        ui.show("update.committed-recovered", candidate=active)
         return active
     else:
         from .restore import ROLLBACK_OPERATION, ROLLBACK_PHASES, rollback
@@ -517,27 +754,26 @@ def resume_recovery(state, marker, recovery, previous, candidate, settings, name
         # An update's own rollback needs no operator answer; the operator's rollback asks again
         # before it replays the dump, as the operator's own `./chronicle rollback` without --yes does.
         require(rollback(previous, recovery.get('dump') or '/backups/' + Path(recovery['backup']).name,
-                         recovery['sha256'], recovery.get('operation') != ROLLBACK_OPERATION) == 0,
+                         recovery['sha256'], recovery.get('operation') != ROLLBACK_OPERATION, locked_state=state) == 0,
                 'automatic rollback failed; retain recovery state')
     os.chdir(previous)
     os.environ['CHRONICLE_OPS_VERSION'] = value(settings, 'RELEASE_VERSION', 'unknown')
-    print(f'Previous release recovered with its data: {previous}')
+    ui.show("update.previous-restored", previous=previous)
     return previous
 
 
 def upgrade(previous, candidate):
     previous, candidate = Path(previous).resolve(), Path(candidate).resolve()
     settings = read_env(previous / '.env')
-    state = (previous / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
+    state = state_directory(previous, settings)
     descriptor = acquire_operation_lock(state)
     began, status, operation = time.monotonic(), 1, None
     origin = Path.cwd()
     try:
-        require((previous / '.env').stat().st_mode & 0o777 == 0o600, 'previous .env must have mode 0600')
+        require((previous / '.env').stat().st_mode & 0o777 == 0o600, "update.env-mode", path=previous / '.env')
         settings = read_env(previous / '.env')
-        require((previous / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve() == state,
-                'state changed while acquiring the lock; retry update')
-        os.environ.update(CHRONICLE_OPS_STATE=str(state), CHRONICLE_OPS_BACKUPS=str(state / 'backups'),
+        require(state_directory(previous, settings) == state, "update.state-changed")
+        os.environ.update(CHRONICLE_OPS_STATE=str(state), CHRONICLE_OPS_BACKUPS=str(backup_directory(state, settings)),
                           CHRONICLE_OPS_PROJECT=compose_project(settings),
                           CHRONICLE_OPS_VERSION=value(settings, 'RELEASE_VERSION', 'unknown'))
         os.environ.setdefault(ENABLED_ENV, value(settings, ENABLED_ENV, 'true'))
@@ -549,7 +785,10 @@ def upgrade(previous, candidate):
         os.environ['CHRONICLE_OPS_VERSION'] = value(read_env(candidate / '.env'), 'RELEASE_VERSION', 'unknown')
         status = 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, Interrupted) as error:
-        print(f'Update failed: {error}')
+        if isinstance(error, OperatorError):
+            ui.render(error.message_id, sys.stdout, **error.fields)
+        else:
+            ui.show("update.upgrade-failed", detail=str(error) or type(error).__name__)
         status = error.status if isinstance(error, Interrupted) else 1
         if (state / UPGRADE_LOCK / RECOVERY_FILE).exists():
             try:
@@ -558,13 +797,15 @@ def upgrade(previous, candidate):
                     try:
                         mark_failed(state)
                     except (OSError, ValueError, KeyError) as mark_error:  # never in the way of the rollback
-                        warn(f'could not record the failure in the update journal ({mark_error}); '
-                             'if this rollback is interrupted, the next update retries the release')
+                        warn("update.mark-failed-unrecorded", detail=str(mark_error))
                 # A failure after the durable commit is finished forward: the candidate serves.
                 if Path(recover_update(state) or previous).resolve() == candidate:
                     status = 0
             except (OSError, ValueError, KeyError, subprocess.SubprocessError, Interrupted) as recovery_error:
-                print(f'Automatic rollback incomplete: {recovery_error}. See docs/UPGRADE-ROLLBACK.md')
+                ui.show("update.rollback-incomplete", selfhost=previous, detail=str(recovery_error))
+        else:
+            # No journal: the snapshot never published one, so the previous release was never stopped.
+            ui.show("update.nothing-stopped")
     finally:
         try:
             failed = operation.failed_services if operation else []

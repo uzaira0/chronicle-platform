@@ -1,3 +1,10 @@
+# JNI must match the Alpine runtime's CPU and libc, even on a cross-platform build.
+FROM rust:1.99-alpine3.24@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS sensor
+WORKDIR /codec
+COPY chronicle-server/sensor-codec/Cargo.toml chronicle-server/sensor-codec/Cargo.lock ./
+COPY chronicle-server/sensor-codec/src/ src/
+RUN RUSTFLAGS="-C target-feature=-crt-static" cargo build --locked --release
+
 # Backend build stage
 FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507 AS builder
 
@@ -83,9 +90,10 @@ RUN git config --global user.email "build@docker" && git config --global user.na
     git init && git add -A && git commit -m "docker build" --allow-empty && git tag -f v0.0.0
 
 # Build the application with build cache (BuildKit cache mount speeds up rebuilds)
+COPY --from=sensor /codec/target/release/libchronicle_sensor.so /app/libchronicle_sensor.so
 RUN --mount=type=cache,target=/root/.gradle/caches \
     --mount=type=cache,target=/root/.gradle/wrapper \
-    ./gradlew :chronicle-server:installDist --build-cache --no-daemon -PdevelopmentMode=true -Dorg.gradle.jvmargs="-Xmx1g -Xms256m"
+    ./gradlew -PsensorCodecLibrary=/app/libchronicle_sensor.so :chronicle-server:installDist --build-cache --no-daemon -PdevelopmentMode=true -Dorg.gradle.jvmargs="-Xmx1g -Xms256m"
 
 # Remove test JARs from the distribution (not needed at runtime)
 RUN find /app/chronicle-server/build/install/chronicle-server/lib -name '*-test*.jar' -delete 2>/dev/null; true
@@ -135,10 +143,16 @@ ARG SOURCE_REF=unknown
 
 WORKDIR /server
 
+# The JNI library uses the Rust build image's shared unwinder on musl.
+COPY --from=sensor /usr/lib/libgcc_s.so.1 /usr/lib/libgcc_s.so.1
+
 # Copy custom JRE from jlink stage
 COPY --from=jlinker /opt/jre-minimal /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
+
+# Reserve the existing volume owner before BusyBox allocates a system account for klogd.
+RUN addgroup -S -g 101 chronicle && adduser -S -u 100 -G chronicle -h /server -s /sbin/nologin chronicle
 
 # Install envsubst + su-exec (lightweight user switching); use wget (busybox) for healthchecks.
 # envsubst comes from gettext-envsubst alone. The whole gettext package is not installed: nothing here runs its
@@ -150,8 +164,8 @@ RUN --mount=type=bind,source=selfhost/os-packages/apk-install-aged.sh,target=/us
     sh /usr/local/sbin/apk-install-aged.sh v3.24 \
       --add gettext-envsubst su-exec \
       --pin gettext-envsubst=1.0-r0 libintl=1.0-r0 su-exec=0.3-r0 \
-      --upgrade libcrypto3=3.5.9-r1 libssl3=3.5.9-r1 zlib=1.4-r0 && \
-    addgroup -S chronicle && adduser -S -G chronicle -h /server -s /sbin/nologin chronicle && \
+      --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+        ssl_client=1.37.0-r32 zlib=1.4-r0 && \
     mkdir -p /var/log/chronicle /var/lib/chronicle/exports /usr/share/doc/chronicle && \
     chown -R chronicle:chronicle /var/log/chronicle /var/lib/chronicle
 
@@ -183,5 +197,8 @@ LABEL org.opencontainers.image.revision="${VCS_REF}"
 LABEL org.opencontainers.image.version="${SOURCE_REF}"
 
 USER chronicle
+
+# Verify both codecs on the target CPU, musl and minimal JRE before accepting the image.
+RUN java --enable-native-access=ALL-UNNAMED -cp '/server/lib/*' com.openlattice.chronicle.storage.SensorCodecCheck
 
 CMD ["./bin/chronicle-server", "local", "postgres", "medialocal"]

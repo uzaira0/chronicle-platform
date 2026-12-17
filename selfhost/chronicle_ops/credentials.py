@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .envfile import value
 from .receipts import OPERATOR_RECEIPTS_DIR
+from .ui import OperatorError
 
 GENERATION_DATES_KEY = 'CHRONICLE_SECRET_GENERATED_AT'
 GENERATION_TIMESTAMP = re.compile(
@@ -48,7 +49,7 @@ class SetupCredentials:
 def setup_credentials(existing, preserved: dict[str, str]):
     dates = json.loads(value(existing, GENERATION_DATES_KEY) or '{}')
     if not isinstance(dates, dict):
-        raise ValueError('secret generation dates must be a JSON object')
+        raise OperatorError('rotate.generation-dates', detail='secret generation dates must be a JSON object')
     credentials = {}
     for secret in SETUP_SECRETS:
         credential = preserved[secret.env_key]
@@ -91,15 +92,18 @@ def validate_mobile_signing_configuration(settings):
                    MOBILE_SIGNING_SECRET='', MOBILE_SIGNING_SECRET_PREVIOUS='')
     for key, disabled in retired.items():
         if value(settings, key, disabled) != disabled:
-            raise ValueError(f'{key} is unsupported; use per-device enrollment on a fresh installation')
+            raise OperatorError('rotate.mobile-signing-retired', setting=key,
+                                detail=f'{key} is unsupported; use per-device enrollment on a fresh installation')
 
 
 def validate_rotation_configuration(settings):
     if value(settings, 'ENABLE_ENCRYPTION', 'true') not in ('true', 'false'):
-        raise ValueError('ENABLE_ENCRYPTION must be exactly true or false')
+        raise OperatorError('rotate.setting-boolean', setting='ENABLE_ENCRYPTION',
+                            detail='ENABLE_ENCRYPTION must be exactly true or false')
     try:
         dates = json.loads(value(settings, GENERATION_DATES_KEY) or '{}')
     except (TypeError, ValueError):
         dates = None
     if not valid_generation_dates(dates):
-        raise ValueError('CHRONICLE_SECRET_GENERATED_AT must be a JSON object of ISO timestamps with time zones') from None
+        raise OperatorError('rotate.generation-dates', detail='CHRONICLE_SECRET_GENERATED_AT must be a JSON object '
+                            'of ISO timestamps with time zones') from None

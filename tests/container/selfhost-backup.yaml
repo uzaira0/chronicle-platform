@@ -25,10 +25,10 @@ commandTests:
     args: [-ec, 'grep "^Groups" /etc/crypto-policies/back-ends/opensslcnf.config']
     expectedOutput: ['Groups = \*X25519MLKEM768:\*X25519:SecP384r1MLKEM1024:SecP256r1MLKEM768:']
     exitCode: 0
-  - name: PostgreSQL 18 dump tool
+  - name: PostgreSQL 19 dump tool
     command: pg_dump
     args: [--version]
-    expectedOutput: ['18\.']
+    expectedOutput: ['19\.']
     exitCode: 0
   - name: health and dump validation imports
     command: python3
@@ -44,7 +44,7 @@ commandTests:
     expectedOutput: ['^16\n?$']
     exitCode: 0
   # rpm cannot run here (its sqlite-libs are removed), so check files each package owned in the pinned base
-  # (rpm -ql in percona-distribution-postgresql 18.7.1-1): ls prints any that still exist on stdout, which
+  # (rpm -ql in percona-distribution-postgresql 19.0.1-3): ls prints any that still exist on stdout, which
   # must stay empty. A base that renames one of these files needs its new name here, or the check is empty.
   - name: unused BIND, kernel-header and compiler packages are absent
     command: ls
@@ -59,15 +59,15 @@ commandTests:
   - name: Python 3.12, Patroni, RHEL libpq 13 and the PL/Python transform modules are absent
     command: ls
     args: [-d, /usr/bin/python3.12, /usr/lib64/libpython3.12.so.1.0, /usr/lib/python3.12, /usr/lib64/python3.12,
-           /usr/bin/patroni, /usr/bin/patronictl, /usr/lib64/libpq.so.5, /usr/pgsql-18/lib/hstore_plpython3.so,
-           /usr/pgsql-18/lib/jsonb_plpython3.so, /usr/pgsql-18/lib/ltree_plpython3.so,
+           /usr/bin/patroni, /usr/bin/patronictl, /usr/lib64/libpq.so.5, /usr/pgsql-19/lib/hstore_plpython3.so,
+           /usr/pgsql-19/lib/jsonb_plpython3.so, /usr/pgsql-19/lib/ltree_plpython3.so,
            /usr/lib/rpm/macros.d/macros.go-srpm]
     excludedOutput: ['.']
-    expectedError: ['/usr/bin/python3.12', '/usr/lib64/libpq.so.5', '/usr/pgsql-18/lib/hstore_plpython3.so']
+    expectedError: ['/usr/bin/python3.12', '/usr/lib64/libpq.so.5', '/usr/pgsql-19/lib/hstore_plpython3.so']
     exitCode: 2
-  # The backup's own tools use PostgreSQL 18's libpq, which stays.
-  - name: PostgreSQL 18 client library is present and psql loads it
+  # The backup's own tools use PostgreSQL 19's libpq, which stays.
+  - name: PostgreSQL 19 client library is present and psql loads it
     command: bash
-    args: [-ec, 'test -e /usr/pgsql-18/lib/libpq.so.5; psql --version']
-    expectedOutput: ['psql \(PostgreSQL\) 18\.']
+    args: [-ec, 'test -e /usr/pgsql-19/lib/libpq.so.5; psql --version']
+    expectedOutput: ['psql \(PostgreSQL\) 19\.']
     exitCode: 0

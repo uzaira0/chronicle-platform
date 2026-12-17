@@ -223,7 +223,7 @@ if write_selfhost_setup_answers 123456789012345 |
       bash "$SHORT_SELFHOST/chronicle" setup >"${RUN_DIR}/short-password.log" 2>&1; then
   fail "setup accepted a 15-character dashboard password"
 fi
-grep -Fq 'dashboard password must be at least 16 characters' "${RUN_DIR}/short-password.log" || { cat "${RUN_DIR}/short-password.log" >&2; fail "setup omitted the short-password diagnostic"; }
+grep -Fq 'The dashboard password is shorter than 16 characters' "${RUN_DIR}/short-password.log" || { cat "${RUN_DIR}/short-password.log" >&2; fail "setup omitted the short-password diagnostic"; }
 
 OUTPUT="${RUN_DIR}/setup-output.txt"
 printf 'MemTotal:        3900000 kB\n' >"${RUN_DIR}/meminfo-4g"
@@ -325,7 +325,7 @@ if not values.get("DASHBOARD_PASSWORD_HASH", "").startswith("'$2"):
     raise SystemExit("setup did not store a single-quoted bcrypt hash")
 PY
 
-grep -Fq 'Docker network range 10.253.1.0/24 is free; using that for CHRONICLE_SUBNET.' "$OUTPUT" \
+grep -Fq 'The internal network range 10.253.1.0/24 is free. Setup uses that range.' "$OUTPUT" \
   || fail "setup did not explain its selected subnet"
 bash "${FIXTURE_SELFHOST}/guard-config.sh" --validate-compose-subnet 10.253.1.0/24 10.253.1.0/24 \
   || fail "selected subnet does not satisfy the trusted-proxy contract"
@@ -379,7 +379,8 @@ assert value(settings,'DASHBOARD_BASE_URL')=='https://127.0.0.1:8082'
 PY_PRESERVE
 echo 'PASS: production re-setup preserves database, ACL, SAN, SMTP, retention and public alias'
 
-# Up checks the rendered subnet before starting config-guard or any other container.
+# Model the completed password setup required before up can check the rendered subnet.
+perl -pi -e 's/^COMPOSE_FILE=(.*)$/COMPOSE_FILE=$1:overlays\/restic.yml/' "${FIXTURE_SELFHOST}/.env"
 image_keys="$(selfhost_python -c 'from chronicle_ops.images import SOURCE_IMAGES; print("|".join(image.variable for image in SOURCE_IMAGES))')"
 perl -pi -e "s~^(${image_keys})=.*~\$1=fixture/image@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~" \
   "${FIXTURE_SELFHOST}/.env"
@@ -393,7 +394,8 @@ if env PATH="${COMMAND_DIR}:${PATH}" \
     /bin/bash "${FIXTURE_SELFHOST}/chronicle" up >"${RUN_DIR}/subnet-preflight-output.txt" 2>&1; then
   : # An overlap only warns; the fixture's later steps decide the exit status.
 fi
-if ! grep -Fq 'warning: CHRONICLE_SUBNET 172.28.0.0/16 overlaps Docker network other_default (172.28.0.0/16); set CHRONICLE_SUBNET in .env to a free private range' \
+if ! grep -Fq 'The address range of a Chronicle network is also used by other_default' \
+    "${RUN_DIR}/subnet-preflight-output.txt" || ! grep -Fq 'set CHRONICLE_SUBNET to that range' \
     "${RUN_DIR}/subnet-preflight-output.txt"; then
   cat "${RUN_DIR}/subnet-preflight-output.txt" >&2
   fail "up did not warn about the conflict and name its remedy"
@@ -417,14 +419,14 @@ echo "PASS: subnet selection, rerun preservation, and pre-start overlap warning"
 /bin/mkdir "${FIXTURE_SELFHOST}/.chronicle-secret-rotation"
 printf 'prepared\n' >"${FIXTURE_SELFHOST}/.chronicle-secret-rotation/phase"
 ! resetup_proxy "${RUN_DIR}/setup-locked-output.txt" || fail "setup ran while a secret rotation was active"
-grep -Fq 'incomplete operation at' "${RUN_DIR}/setup-locked-output.txt" \
+grep -Fq 'An earlier password change did not finish' "${RUN_DIR}/setup-locked-output.txt" \
   || fail "setup did not explain the rotation interlock"
 cmp -s "${FIXTURE_SELFHOST}/.env" "${RUN_DIR}/env-before-locked-setup" || fail "locked setup changed .env"
 /bin/rm -f "${FIXTURE_SELFHOST}/.chronicle-secret-rotation/phase"
 /bin/rmdir "${FIXTURE_SELFHOST}/.chronicle-secret-rotation"
 ! resetup_proxy "${RUN_DIR}/setup-race-output.txt" \
   SELFHOST_SETUP_TEST_MUTATE_ENV="${FIXTURE_SELFHOST}/.env" || fail "setup overwrote a concurrent .env change"
-grep -Fq '.env changed while setup was running' "${RUN_DIR}/setup-race-output.txt" \
+grep -Fq 'The settings file changed while setup was running' "${RUN_DIR}/setup-race-output.txt" \
   || fail "setup did not explain the concurrent .env change"
 grep -Fqx 'POSTGRES_PASSWORD=rotated-while-setup-waited' "${FIXTURE_SELFHOST}/.env" \
   || fail "setup discarded a value changed while it waited"
@@ -478,7 +480,7 @@ if values.get("COMPOSE_FILE") != "docker-compose.yml:overlays/mode-local-https.y
 if values.get("CHRONICLE_SUBNET") != "172.28.0.0/16":
     raise SystemExit("setup did not keep the default when Docker networks were unavailable")
 PY
-grep -Fq 'Trial HTTPS/CA ports 444 and 81 are free; using those.' "$LOCAL_OUTPUT" \
+grep -Fq 'Ports 444 and 81 are free for the trial. Setup uses those ports.' "$LOCAL_OUTPUT" \
   || fail "local setup did not explain its selected fallback ports"
 
 trial_project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "${FIXTURE_LOCAL_SELFHOST}/.env")
@@ -536,11 +538,12 @@ for alert_case in https http http-then-blank; do
   if [[ "$alert_case" == https ]]; then
     [[ "$alert_status" == 0 ]] || fail 'setup rejected the HTTPS alert destination'
     grep -Fqx "CHRONICLE_ALERT_WEBHOOK_URL=$webhook" "$alert_selfhost/.env" || fail 'setup did not save the HTTPS alert destination'
-    grep -Fq 'Alert destination saved' "$alert_output" || fail 'setup did not request a delivery test'
+    grep -Fq 'Send a test alert from the monitoring pages' "$alert_output" || fail 'setup did not request a delivery test'
     continue
   fi
-  grep -Fq 'The alert webhook must be HTTPS' "$alert_output" || fail 'setup did not say why the HTTP alert destination was refused'
-  grep -Fq 'It was not saved; enter it again, or leave it blank.' "$alert_output" ||
+  grep -Fq 'The alert address was not saved.' "$alert_output" || fail 'setup did not report that the HTTP alert destination was refused'
+  grep -Fq 'Type an address that starts with the letters https' "$alert_output" &&
+    grep -Fq 'Or press Enter to set none.' "$alert_output" ||
     fail 'setup did not ask for the alert destination again'
   if [[ "$alert_case" == http ]]; then
     # No blank answer: the answers that follow are read as further attempts and refused, so setup
@@ -551,7 +554,7 @@ for alert_case in https http http-then-blank; do
     [[ "$alert_status" == 0 ]] || { cat "$alert_output" >&2; fail 'setup stopped after a refused alert destination was left blank'; }
     grep -Fqx 'CHRONICLE_ALERT_WEBHOOK_URL=' "$alert_selfhost/.env" || fail 'a refused alert destination was saved'
     grep -Fqx 'CHRONICLE_ALERT_EGRESS=closed' "$alert_selfhost/.env" || fail 'a refused alert destination opened Grafana egress'
-    ! grep -Fq 'Alert destination saved' "$alert_output" || fail 'setup reported a refused alert destination as saved'
+    ! grep -Fq 'Alerts go to the alert address that you saved.' "$alert_output" || fail 'setup reported a refused alert destination as saved'
   fi
 done
 echo 'PASS: optional HTTPS alert destination is private and validated before publication'

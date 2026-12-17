@@ -2,7 +2,7 @@
 
 Copies one source tree's selfhost/ bundle into a run directory, writes a synthetic .env
 (generated secrets, free loopback ports, subnets chosen by network-subnet.py), and starts it
-with plain `docker compose up --wait`, the path `./chronicle up` wraps. Images come from
+with the launcher's guarded database initialization before `docker compose up --wait`. Images come from
 images(): the local first-party builds this checkout produces, built when missing.
 
     python3 egress_stack.py up RUN_DIR SOURCE_ROOT PROJECT     # prints the project name
@@ -27,7 +27,8 @@ sys.path.insert(0, str(ROOT / 'selfhost'))
 
 from chronicle_ops.envfile import set_env_values  # noqa: E402
 from chronicle_ops.images import SOURCE_IMAGES  # noqa: E402
-from selfhost_fixture import anonymous_volumes_removed, context_sources, fixture_address_conflict, fixture_image  # noqa: E402
+from selfhost_fixture import (anonymous_volumes_removed, context_sources, fixture_address_conflict,  # noqa: E402
+                              fixture_image, initialize_postgres)
 
 OVERLAYS = 'docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml:overlays/monitoring.yml'
 FIXTURE_OVERLAY = 'fixture-networks.json'
@@ -174,12 +175,17 @@ def settings(bundle, project, image_tags):
     return set_env_values((bundle / '.env.example').read_text(), values, require_existing=False)
 
 
-def compose(bundle, project, *arguments, log=None, timeout=900):
+def compose(bundle, project, *arguments, log=None, timeout=900, postgres_image=None):
     environment = {key: val for key, val in os.environ.items() if not key.startswith('COMPOSE_')}
     environment.update(CHRONICLE_HOST_UID=str(os.getuid()), CHRONICLE_HOST_GID=str(os.getgid()))
     files = [arg for name in OVERLAYS.split(':') for arg in ('-f', name)]
     if (bundle / FIXTURE_OVERLAY).is_file():
         files += ['-f', FIXTURE_OVERLAY]
+    if arguments[0] == 'up':
+        result = initialize_postgres(bundle, project, '600', files=files, environment=environment, log=log,
+                                     local_image=postgres_image)
+        if result.returncode:
+            return result
     return subprocess.run(['docker', 'compose', '-p', project, *files, *arguments], cwd=bundle, env=environment,
                           stdout=log, stderr=log, timeout=timeout)
 
@@ -187,7 +193,8 @@ def compose(bundle, project, *arguments, log=None, timeout=900):
 def up(run_dir, source_root, project, log=None):
     run_dir, source_root = Path(run_dir), Path(source_root)
     bundle = run_dir / 'selfhost'
-    shutil.copytree(source_root / 'selfhost', bundle, ignore=shutil.ignore_patterns('__pycache__', '.env', 'backups', 'tls'))
+    shutil.copytree(source_root / 'selfhost', bundle,
+                    ignore=shutil.ignore_patterns('__pycache__', '.env', '.chronicle-*', 'backups', 'tls'))
     (run_dir / 'docker').mkdir(exist_ok=True)
     shutil.copy2(source_root / 'docker/init-db-roles.sql', run_dir / 'docker/init-db-roles.sql')
     for folder in ('backups', 'tls'):
@@ -199,7 +206,8 @@ def up(run_dir, source_root, project, log=None):
         env.chmod(0o600)
         with tempfile.TemporaryFile(mode='w+') as output:
             try:
-                result = compose(bundle, project, 'up', '-d', '--wait', '--wait-timeout', '600', log=output)
+                result = compose(bundle, project, 'up', '-d', '--wait', '--no-recreate', '--wait-timeout', '600',
+                                 log=output, postgres_image=tags['POSTGRES_IMAGE'])
             finally:
                 output.seek(0)
                 diagnostic = output.read()
@@ -208,16 +216,25 @@ def up(run_dir, source_root, project, log=None):
             break
         if down(run_dir, project, log=log):
             break
+        # The disposable volume is gone. The next attempt must initialize its own cluster.
+        (bundle / '.chronicle-database/system-id').unlink(missing_ok=True)
     if result.returncode:
         compose(bundle, project, 'logs', '--tail', '40', 'config-guard', log=log, timeout=30)
     return result.returncode
 
 
 def down(run_dir, project, log=None):
+    from chronicle_ops import database_identity as db
     bundle = Path(run_dir) / 'selfhost'
     # `down -v` leaves the anonymous volumes of every container `up` recreated; this removes them too.
     with anonymous_volumes_removed(project):
-        return compose(bundle, project, 'down', '-v', '--remove-orphans', '-t', '5', log=log).returncode
+        result = compose(bundle, project, 'down', '-v', '--remove-orphans', '-t', '5', log=log).returncode
+    reservation = db.read_identity(bundle / db.KEYRING_RESERVATION)
+    name = db.default_keyring(project)
+    if not result and reservation and name in db.docker_volumes():
+        db.inspect_default_keyring(project, reservation)
+        subprocess.run(['docker', 'volume', 'rm', name], check=True, timeout=30, stdout=log, stderr=log)
+    return result
 
 
 if __name__ == '__main__':

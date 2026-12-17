@@ -1,2 +1,6 @@
-# Distributed unmodified in this directory for offline verification on Python 3.9 and newer.
+# Distributed unmodified in this directory for offline use on Python 3.9 and newer.
+# Operator screens (chronicle_ops/ui.py). The modules ui.py imports load no other package, so Rich's
+# declared requirements markdown-it-py and pygments are not distributed (tests/selfhost-py/test_operator_ui.py).
+rich==15.0.0 --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
+# Release signature verification (chronicle_ops/slh_signature.py reads the last pin in this file).
 slh-dsa==0.2.5 --hash=sha256:9d8292a4b606085089fedbe526d26c8036e9a57da43b67ac3e97f44545e6bd9d

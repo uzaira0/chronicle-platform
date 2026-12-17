@@ -1,0 +1,23 @@
+# validation, holdout (as V10, nothing fitted on it): 25 Hz accelerometer (HAPT) and gravity (tablet) in 30 s bursts
+# all day, weekly partitions, checkpoint_timeout 60 s (timed checkpoints, none forced), per-partition pg_dump,
+# 6 devices x 3 days, 4 sessions
+[study]
+android_devices = 6
+collection_days = 3.0
+screen_on_only = false
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gravity"
+hz = 25.0
+data_profile = "tablet_gravity"
+[schema]
+partition = "week"
+[postgres]
+checkpoint_timeout_s = 60.0
+[backup]
+engine = "pgdump_partitioned"
+[run]
+clients = 4

@@ -3,7 +3,7 @@ language: Python
 severity: error
 message: A harness that removes its Compose project must do it inside `with anonymous_volumes_removed(project):` (tests/selfhost-py/selfhost_fixture.py). `docker compose down --volumes` leaves the anonymous volumes of every container `up` recreated; one run of test_forward_drill left 442.
 note: |
-  Blind spots: matches the literal 'down' passed as an argument of a call that is not an assertion.
+  Blind spots: matches the literal 'down' passed as an argument of a call that is neither an assertion nor a Compose call log query.
   A Compose argv built as a list first, a command name held in a variable and `compose rm` are not
   resolved. tests/selfhost-py/test_anonymous_volumes.py is left out: it runs the operator's own
   entry points and plain Compose to measure what each leaves, and removes by name.
@@ -23,7 +23,7 @@ rule:
           not:
             has:
               field: function
-              regex: 'assert'
+              regex: 'assert|^compose_shim\.compose_calls$'
     - not:
         inside:
           stopBy: end

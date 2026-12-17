@@ -232,7 +232,7 @@ case "$url" in
   https://chronicle.example.test/chronicle/v4/study/00000000-0000-0000-0000-000000000000/participant/reviewer/enroll)
     [[ "$device_header" == true ]] || exit 109
     [[ "$request_body" == *'"@class":"com.openlattice.chronicle.sources.AndroidDevice"'* ]] || exit 110
-    [[ "$request_body" == *'"randomDeviceId":"selfhost-verifier"'* ]] || exit 111
+    [[ "$request_body" != *'"randomDeviceId"'* && "$request_body" == *'"device":"synthetic"'* ]] || exit 111
     code=401
     ;;
   https://127.0.0.1:18081/health)
@@ -389,9 +389,9 @@ fi
 [[ "$(grep -Fxc session-login "$CURL_AUTH_MARKERS")" == 1 ]] \
   || fail "backend dashboard-login did not receive the password and mint a session"
 grep -Fqx -- '--config' "$CURL_ARGS" || fail "curl config stdin was not used"
-grep -Fq 'backend issued an authenticated dashboard session' "$OUTPUT" \
+grep -Fq 'Signing in with the dashboard password works' "$OUTPUT" \
   || fail "verify did not confirm a backend-issued dashboard session"
-grep -Fq 'Verified' "$OUTPUT" || fail "verify did not reach its success postcondition"
+grep -Fq 'These checks ran from this computer' "$OUTPUT" || fail "verify did not reach its success postcondition"
 
 if grep -En 'curl[^#]*(--user|-u)[[:space:]].*DASHBOARD_PASSWORD' \
     "${ROOT_DIR}/selfhost/chronicle" >/dev/null; then
@@ -410,7 +410,8 @@ PATH="${COMMAND_DIR}:${PATH}" /bin/bash "${FIXTURE_SELFHOST}/chronicle" status \
 insecure_status=$?
 set -e
 [[ "$insecure_status" -ne 0 ]] || fail "operator CLI accepted a world-readable secret file"
-grep -Fq '.env is mode 644' "${RUN_DIR}/insecure-env.log" ||
+grep -Fq 'Other accounts on this computer could read the settings file' "${RUN_DIR}/insecure-env.log" &&
+  grep -Fq 'chmod 600' "${RUN_DIR}/insecure-env.log" ||
   fail "world-readable .env rejection was not comprehensible"
 [[ "$(wc -l <"$DOCKER_ARGS" | tr -d ' ')" == "$docker_args_before" ]] ||
   fail "operator CLI invoked Docker before rejecting an insecure .env"
@@ -424,7 +425,7 @@ PATH="${COMMAND_DIR}:${PATH}" /bin/bash "${FIXTURE_SELFHOST}/chronicle" status \
 symlink_status=$?
 set -e
 [[ "$symlink_status" -ne 0 ]] || fail "operator CLI sourced a symlinked secret file"
-grep -Fq '.env must be a regular file' "${RUN_DIR}/symlink-env.log" ||
+grep -Fq 'Chronicle reads only a real file, never a link to a file somewhere else.' "${RUN_DIR}/symlink-env.log" ||
   fail "symlinked .env rejection was not comprehensible"
 [[ "$(wc -l <"$DOCKER_ARGS" | tr -d ' ')" == "$docker_args_before" ]] ||
   fail "operator CLI invoked Docker before rejecting a symlinked .env"

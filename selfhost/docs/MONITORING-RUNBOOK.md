@@ -201,7 +201,7 @@ delivery. The system-log path above keeps working alongside it.
    hold only the alert name, labels, summary, and runbook link, never participant data.
 2. In `.env`, add `CHRONICLE_ALERT_WEBHOOK_URL=https://...`. Many webhook URLs contain a
    token, so treat the value as a secret and never paste it into chat or a command line.
-3. Apply it with `./chronicle compose up -d grafana`. For a new release, run `./chronicle update`; it carries `.env` forward. Use the guarded `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}"`
+3. Apply it with `./chronicle compose up -d grafana`. This regenerates the allowlist and recreates the egress proxy before starting Grafana. For a new release, run `./chronicle update`; it carries `.env` forward. Use the guarded `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}"`
    for compatible recovery data. Do not edit the generated `contactpoints.yml`.
 4. Send a test: in Grafana, sign in as the admin user, open Alerting > Contact points,
    select `chronicle-dashboard-only`, and choose Test. Confirm the message arrives.

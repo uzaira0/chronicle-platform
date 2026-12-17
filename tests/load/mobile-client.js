@@ -31,7 +31,7 @@ export function prepareEnrollment(study, mobile, participant, device, headers, d
   const apiKey = `ck_${random.slice(0, 8)}_${random}`;
   Object.assign(enrollHeaders, { [MOBILE_HEADERS.manifestDigest]: preview.manifestDigest,
     [MOBILE_HEADERS.enrollmentAttemptId]: newNonce(), [MOBILE_HEADERS.proposedApiKey]: apiKey });
-  const body = JSON.stringify(deviceInfo || { '@class': 'com.openlattice.chronicle.sources.AndroidDevice', randomDeviceId: device,
+  const body = JSON.stringify(deviceInfo || { '@class': 'com.openlattice.chronicle.sources.AndroidDevice',
     sdkVersion: '36', osVersion: '16', device: 'synthetic', model: 'synthetic', codename: 'synthetic', brand: 'synthetic', product: 'synthetic' });
   return { mobile, preview, enrollHeaders, body, apiKey };
 }
@@ -72,7 +72,7 @@ export function uploadAcknowledged(response, rows, usage) {
   }
 }
 
-export function generateUsageEventBatch(count, studyId, participantId) {
+export function generateUsageEventBatch(count) {
   const events = [];
   const now = Date.now();
   const packages = [
@@ -86,7 +86,7 @@ export function generateUsageEventBatch(count, studyId, participantId) {
 
   for (let i = 0; i < count; i++) {
     events.push({
-      '@class': 'com.openlattice.chronicle.android.ChronicleUsageEvent', studyId, participantId,
+      '@class': 'com.openlattice.chronicle.android.ChronicleUsageEvent',
       appPackageName: packages[i % packages.length],
       interactionType: i % 2 === 0 ? 'Activity Resumed' : 'Activity Paused',
       eventType: i % 2 === 0 ? 1 : 2,
@@ -124,10 +124,9 @@ export function generateSensorDataBatch(count) {
   return samples;
 }
 
-export function generateAndroidDevice(sourceRandomDeviceId) {
+export function generateAndroidDevice() {
   return {
     '@class': 'com.openlattice.chronicle.sources.AndroidDevice',
-    randomDeviceId: sourceRandomDeviceId,
     codename: 'panther',
     model: 'Pixel 7',
     brand: 'Google',

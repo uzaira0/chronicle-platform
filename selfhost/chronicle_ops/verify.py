@@ -6,6 +6,7 @@ from email.utils import parsedate_to_datetime
 from enum import Enum
 from gettext import gettext as _
 import getpass
+import hashlib
 from http.cookiejar import MozillaCookieJar
 import ipaddress
 import json
@@ -15,6 +16,7 @@ import plistlib
 from pathlib import Path
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -23,15 +25,18 @@ import time
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from .common import BLD, GIB, GRN, RED, RST, YEL, LOW_FREE_PERCENT, MIN_FREE_INODES, compose, compose_project, dashboard_ca, dashboard_origin, database_volume_path, run, require, storage_report
-from .mobile_canary import CANARY_FILE_SETTING
+from .common import GIB, LOW_FREE_PERCENT, MIN_FREE_INODES, compose, compose_project, dashboard_ca, dashboard_origin, database_volume_path, run, require, storage_report
+from . import backup_setup
+from .mobile_canary import CANARY_FILE_SETTING, CANARY_ROUTES
 from .credentials import parse_timestamp, secret_dates
-from .dump import BACKUP_SCRATCH_FACTOR, BACKUP_VERIFICATION_CACHE, TDE_GENERATION_SCHEMA, DumpError, cached_verified_backup, scheduled_backup_pattern, validate_dump, verified_backup
+from .dump import BACKUP_SCRATCH_FACTOR, BACKUP_VERIFICATION_CACHE, TDE_GENERATION_SCHEMA, DumpError, backup_marker, cached_verified_backup, enrolled_backup_identity, scheduled_backup_pattern, validate_backup_dump, verified_backup
 from .release import free_disk_floor, postgres_sql
 from .env_migration import DeploymentMode, deployment_mode
 from .startup import caddy_duration_nanoseconds
 from .envfile import read_env, value
 from .route_surface import PUBLIC_SURFACE
+from . import ui
+from .ui import OperatorError
 
 BACKUP_COMPRESSION_ESTIMATE = 0.20
 BACKUP_RETENTION_KEYS = ("BACKUP_KEEP_DAYS", "BACKUP_KEEP_WEEKS", "BACKUP_KEEP_MONTHS")
@@ -68,6 +73,9 @@ SELECT NOT EXISTS (
         ('table', 'chronicle_participant_token_key', 'public', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
         ('table', 'chronicle_participant_token_key', 'chronicle_app', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
         ('table', 'chronicle_participant_token_key', 'chronicle_admin', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'participant_token_keys', 'public', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'participant_token_keys', 'chronicle_app', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
+        ('table', 'participant_token_keys', 'chronicle_admin', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN', false),
         ('table', 'audit_logs', 'chronicle_app', 'UPDATE,DELETE,TRUNCATE', false),
         ('table', 'audit_logs', 'chronicle_admin', 'UPDATE,DELETE,TRUNCATE', false),
         ('table', 'audit', 'chronicle_app', 'SELECT,UPDATE,DELETE,TRUNCATE', true),
@@ -104,6 +112,44 @@ SELECT NOT EXISTS (
        OR NOT has_table_privilege(role_name, to_regclass('public.' || table_name), privilege)
 )
 """.strip()
+
+
+def line(message_id, state=None, **fields):
+    """One row of a check list on stdout: state ok (✔), action (▲) or alarm (✖) replaces the message's own.
+    A technical line a script reads keeps its label: detail_label="FAIL" (failed_checks)."""
+    message = ui.message(message_id)
+    if state is not None:
+        message = message._replace(state=state)
+    stream = sys.stdout
+    if ui.wants_plain(stream) or not ui.load_rich():
+        stream.write(ui.render_plain(message, fields))
+    else:
+        ui.render_rich(ui.console_for(stream), message, fields)
+    stream.flush()
+
+
+def technical(label, text):
+    """Only the technical line of a check whose row the line above already shows."""
+    stream = sys.stdout
+    if ui.wants_plain(stream) or not ui.load_rich():
+        stream.write(f"    {label} {text}\n")
+    else:
+        from rich.padding import Padding
+        from rich.text import Text
+        ui.console_for(stream).print(Padding(Text(f"{label} {text}", style="dim"), (0, 0, 0, 4)))
+    stream.flush()
+
+
+def host_of(origin):
+    """host[:port] of an origin, for a heading (the address without its scheme)."""
+    return urlsplit(origin).netloc or origin
+
+
+def size_text(count):
+    """A byte count in GiB with one decimal, or MiB below 1 GiB."""
+    if count >= GIB:
+        return f"{count / GIB:.1f} GiB"
+    return f"{count / 1024 ** 2:.0f} MiB"
 
 
 class CheckResult(NamedTuple):
@@ -186,7 +232,8 @@ def update_shortfalls(settings, state):
 
 
 def update_reserve():
-    """The daily update check's warning: exit 1 when an update would not fit."""
+    """The daily update check's warning: exit 1 when an update would not fit. These lines go to the update
+    log the schedule writes (reconcile.py), whose text stays as it is."""
     from .envfile import read_env
     settings = read_env(Path.cwd() / ".env") if (Path.cwd() / ".env").exists() else {}
     try:
@@ -200,10 +247,11 @@ def update_reserve():
 
 
 def capacity_checks(settings, backups):
-    command = ('df -Pk "$PGDATA"; '
-               'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -h 127.0.0.1 '
-               '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -c '
+    psql = ('PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -h 127.0.0.1 '
+            '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -c ')
+    command = ('df -Pk "$PGDATA"; ' + psql +
                "\"SELECT json_build_object('database_bytes',pg_database_size(current_database()),"
+               "'weekly_storage',to_regclass('public.chronicle_storage_history') IS NOT NULL,"
                "'wal_bytes',(SELECT coalesce(sum(size),0) FROM pg_ls_waldir()),"
                "'max_wal_bytes',pg_size_bytes(current_setting('max_wal_size')))\"")
     result = compose("exec", "-T", "postgres", "/bin/bash", "-ceu", command, capture=True, timeout=15, check=True)
@@ -213,18 +261,30 @@ def capacity_checks(settings, backups):
     used = lines[-2].split()[4].rstrip("%")
     free_percent = 100 - int(used) if used.isdigit() else None
     rows = [free_space_row("database-disk", "Database volume", free_percent, free)]
+    if data.get("weekly_storage"):
+        check = psql + '"SELECT now() >= closed_before FROM public.sensor_week_closure"'
+        clock = compose("exec", "-T", "postgres", "/bin/bash", "-ceu", check, capture=True, timeout=15)
+        if clock.returncode != 0 or clock.stdout.strip() not in ("t", "f"):
+            rows.append(("sensor-clock", "fail", "Could not verify the last closed sensor week",
+                         "Check the installed database schema and run chronicle partitions status"))
+        elif clock.stdout.strip() == "f":
+            rows.append(("sensor-clock", "fail", "The server clock is behind the last closed sensor week",
+                         "Check time synchronization and run chronicle partitions status. Keep queued sensor readings."))
     database = value(settings, "POSTGRES_DB", "chronicle")
     dump_size = int(data["database_bytes"] * BACKUP_COMPRESSION_ESTIMATE)
     uncompressed = data["database_bytes"]
     backup_valid = False
     if "overlays/backups.yml" in value(settings, "COMPOSE_FILE"):
         try:
-            backup = cached_verified_backup(backups, database, Path(backups) / BACKUP_VERIFICATION_CACHE,
-                                            value(settings, "BACKUP_SCHEDULE"))
-            dump_size = backup.path.stat().st_size
-            uncompressed = max(uncompressed, backup.uncompressed_bytes)
+            if value(settings, "CHRONICLE_BACKUP_ENGINE") == "restic":
+                backup_setup.verified_restic_backup(backups, database, value(settings, "BACKUP_SCHEDULE"))
+            else:
+                backup = cached_verified_backup(backups, database, Path(backups) / BACKUP_VERIFICATION_CACHE,
+                                                value(settings, "BACKUP_SCHEDULE"))
+                dump_size = backup.path.stat().st_size
+                uncompressed = max(uncompressed, backup.uncompressed_bytes)
             backup_valid = True
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             pass
     reserve = BACKUP_SCRATCH_FACTOR * uncompressed
     wal = ("postgres-wal", "warn" if data["wal_bytes"] > WAL_WARNING_FACTOR * data["max_wal_bytes"] else "ok",
@@ -234,6 +294,14 @@ def capacity_checks(settings, backups):
     rows.append(("backup", "ok" if backup_valid else "fail",
                  "Active database has a fresh restore-verified backup" if backup_valid else "Active database has no fresh verified backup",
                  "none" if backup_valid else "Inspect db-backup logs and available scratch capacity"))
+    optional = value(settings, "CHRONICLE_OPTIONAL_BACKUP_DIR")
+    if optional:
+        try:
+            backup_setup.verified_restic_backup(optional, database, value(settings, "BACKUP_SCHEDULE"), backup_setup.COPY)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            rows.append(("backup-copy", "warn", "Location 2 has no confirmed recent backup", "chronicle logs db-backup"))
+        else:
+            rows.append(("backup-copy", "ok", "The backup at location 2 passed the restore check", "none"))
     rows.append(("backup-reserve", "ok" if free >= reserve else "fail",
                  f"Next restore-check needs {reserve} additional bytes; database filesystem has {free}", "Add database capacity before the next backup"))
     rows.append(backup_footprint(settings, backups, dump_size))
@@ -241,15 +309,22 @@ def capacity_checks(settings, backups):
     return rows
 
 
-def backup_footprint(settings, backups, dump_size=None):
-    """Whether the backup filesystem holds the operator's chosen retention and still keeps
-    MIN_FREE_DISK_GIB free. Setup, check and doctor share this estimate; dump_size defaults
-    to the newest dump on disk."""
-    row, action = "backup-footprint", "Choose a shorter backup retention with ./chronicle setup, or add backup capacity"
+def footprint(settings, backups, dump_size=None):
+    """The backup storage estimate as (status, kind, values); backup_footprint words it for doctor and
+    show_backup_footprint for setup and check. Kinds: no-retention, no-backup, unmeasured, every (a tier
+    keeps every backup), projected."""
     keep = [value(settings, key) for key in BACKUP_RETENTION_KEYS]
     if not all(keep):
-        return (row, "warn", "Backup retention has not been chosen",
-                "Run ./chronicle setup and answer the backup retention questions")
+        return "warn", "no-retention", {}
+    if value(settings, "CHRONICLE_BACKUP_ENGINE") == "restic":
+        # Shared snapshots do not grow by the size of one SQL dump per retained day.
+        try:
+            disk = os.statvfs(backups)
+            free = disk.f_bavail * disk.f_frsize
+        except OSError as error:
+            return "warn", "unmeasured", {"error": error}
+        floor = int(free_disk_floor(settings)) * GIB
+        return ("ok" if free > floor else "warn"), "restic", {"free": free, "floor": floor}
     dumps = {}
     database = value(settings, "POSTGRES_DB", "chronicle")
     try:
@@ -265,21 +340,70 @@ def backup_footprint(settings, backups, dump_size=None):
                     dumps[info.st_dev, info.st_ino] = (info.st_mtime, info.st_size)
         if dump_size is None:
             if not dumps:
-                return (row, "ok", "No backup yet; the disk estimate appears after the first backup", "none")
+                return "ok", "no-backup", {}
             dump_size = max(dumps.values())[1]
         disk = os.statvfs(backups)
     except OSError as error:
-        return (row, "warn", f"Could not measure backup storage: {error}", "Check access to the backup directory")
+        return "warn", "unmeasured", {"error": error}
     free, floor_gib = disk.f_bavail * disk.f_frsize, int(free_disk_floor(settings))
     usable = free - floor_gib * 1024 ** 3
-    kept = f"the backup filesystem has {free} bytes free and keeps MIN_FREE_DISK_GIB={floor_gib} GiB in reserve"
+    values = {"free": free, "floor_gib": floor_gib, "dump_size": dump_size}
     if "all" in keep:
-        return (row, "ok" if usable >= dump_size else "warn",
-                f"Retention keeps every backup in at least one tier, so each dump adds about {dump_size} bytes; {kept}", action)
+        return ("ok" if usable >= dump_size else "warn"), "every", values
     count = sum(int(days) for days in keep) + 1
     additional = max(0, count * dump_size - sum(size for _, size in dumps.values()))
-    return (row, "ok" if usable >= additional else "warn",
-            f"Retention projects {count * dump_size} bytes ({count} dumps), {additional} more than on disk; {kept}", action)
+    values.update(count=count, additional=additional)
+    return ("ok" if usable >= additional else "warn"), "projected", values
+
+
+def backup_footprint(settings, backups, dump_size=None):
+    """Whether the backup filesystem holds the operator's chosen retention and still keeps
+    MIN_FREE_DISK_GIB free. Setup, check and doctor share this estimate; dump_size defaults
+    to the newest dump on disk. The row's words are doctor's JSON (likelyCause, recoveryCommand)."""
+    row, action = "backup-footprint", "Choose a shorter backup retention with ./chronicle setup, or add backup capacity"
+    status, kind, values = footprint(settings, backups, dump_size)
+    if kind == "no-retention":
+        return (row, "warn", "Backup retention has not been chosen",
+                "Run ./chronicle setup and answer the backup retention questions")
+    if kind == "no-backup":
+        return (row, "ok", "No backup yet; the disk estimate appears after the first backup", "none")
+    if kind == "unmeasured":
+        return (row, "warn", f"Could not measure backup storage: {values['error']}", "Check access to the backup directory")
+    if kind == "restic":
+        return (row, status, f"Encrypted backup storage has {values['free']} bytes free; reserve {values['floor']} bytes",
+                "none" if status == "ok" else action)
+    kept = (f"the backup filesystem has {values['free']} bytes free and keeps MIN_FREE_DISK_GIB={values['floor_gib']} "
+            "GiB in reserve")
+    if kind == "every":
+        return (row, status, f"Retention keeps every backup in at least one tier, so each dump adds about "
+                             f"{values['dump_size']} bytes; {kept}", action)
+    count, dump_size = values["count"], values["dump_size"]
+    return (row, status, f"Retention projects {count * dump_size} bytes ({count} dumps), {values['additional']} more "
+                         f"than on disk; {kept}", action)
+
+
+def show_backup_footprint(settings, backups):
+    """The backup storage estimate as one row for setup and check (python3 -m chronicle_ops backup-footprint)."""
+    status, kind, values = footprint(settings, backups)
+    if kind in ("no-retention", "no-backup"):
+        line("verify.footprint." + kind)
+        return 0
+    if kind == "unmeasured":
+        line("verify.footprint.unmeasured", detail=str(values["error"]))
+        return 0
+    if kind == "restic":
+        line("verify.footprint.restic", "ok" if status == "ok" else "action",
+             free=size_text(values["free"]), reserve=size_text(values["floor"]))
+        return 0
+    sizes = {"free": size_text(values["free"]), "reserve": f"{values['floor_gib']} GiB",
+             "each": size_text(values["dump_size"])}
+    if kind == "every":
+        line("verify.footprint.fits-each" if status == "ok" else "verify.footprint.short-each", **sizes)
+    elif status == "ok":
+        line("verify.footprint.fits", need=size_text(values["count"] * values["dump_size"]), **sizes)
+    else:
+        line("verify.footprint.short", need=size_text(values["additional"]), **sizes)
+    return 0
 
 
 def tde_key_generated_at():
@@ -350,7 +474,17 @@ def reviewed_storage_waiver(waiver):
     return bool(waiver.strip()) and "CHANGE_ME" not in waiver and not any(c in waiver for c in "\r\n")
 
 
-def verify_backup_storage(backups, waiver="", subject="backup"):
+def storage_unconfirmed(message_id, subject, report, **fields):
+    fields["env"] = str(Path.cwd() / ".env")
+    if report is None:
+        line(message_id, "action", **fields)
+    else:
+        check = "Backup storage encryption check" if subject == "backup" else "Database volume storage encryption check"
+        report(False, check, say=message_id, **fields)
+    return 1
+
+
+def verify_backup_storage(backups, waiver="", subject="backup", *, report=None):
     encrypted = False
     try:
         path = Path(backups).resolve()
@@ -388,18 +522,18 @@ def verify_backup_storage(backups, waiver="", subject="backup"):
                             encrypted = False
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         encrypted = False
+    kind = "backup" if subject == "backup" else "database"
     if encrypted:
-        print(f"  {GRN}ok{RST}   {subject} backing device is encrypted")
+        line(f"verify.{kind}-storage.encrypted", "ok")
         return 0
     if reviewed_storage_waiver(waiver):
-        print(f"  {YEL}warn{RST} {subject} encryption uses a reviewed waiver; consult BACKUP_STORAGE_ENCRYPTION_WAIVER in the controlled register")
+        line(f"verify.{kind}-storage.waiver", "action")
         return 0
-    print(f"  {YEL}warn{RST} {subject} backing-device encryption is unconfirmed; enable it or record a reviewed BACKUP_STORAGE_ENCRYPTION_WAIVER")
-    return 1
+    return storage_unconfirmed(f"verify.{kind}-storage.unconfirmed", subject, report, folder=str(backups))
 
 
-def verify_database_storage(project, waiver=""):
-    """PostgreSQL WAL and pg_tde's keyring sit on this volume in plain form; only disk encryption covers them."""
+def verify_database_storage(project, waiver="", *, report=None):
+    """Encrypted tables and WAL still require protection of the underlying storage and keyring."""
     try:
         path = database_volume_path(project)
         if path is None:
@@ -410,33 +544,42 @@ def verify_database_storage(project, waiver=""):
         path = None
     if path is None:
         if reviewed_storage_waiver(waiver):
-            print(f"  {YEL}warn{RST} database storage uses a reviewed encryption waiver")
+            line("verify.database-storage.waiver", "action")
             return 0
-        print(f"  {YEL}warn{RST} database volume was not found; its backing-device encryption is unconfirmed")
-        return 1
-    return verify_backup_storage(path, waiver, "database volume")
+        return storage_unconfirmed("verify.database-storage.not-found", "database volume", report)
+    return verify_backup_storage(path, waiver, "database volume", report=report)
 
 
-def verify_backup(backups, database=None, schedule=None):
+def verify_backup(backups, database=None, schedule=None, *, report=None, restic=False):
     if database is not None:
+        failure = None
         try:
-            verified_backup(backups, database, schedule)
-            print(f"  {GRN}ok{RST}   active database has a fresh restore-verified dump")
-            return 0
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print(f"  {RED}FAIL{RST} verified backup unavailable: {error}")
-            return 1
+            if restic:
+                backup_setup.verified_restic_backup(backups, database, schedule)
+            else:
+                verified_backup(backups, database, schedule, expected_system_identifier=enrolled_backup_identity(backups))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            failure = f"verified backup unavailable: {error}"
+        if report is not None:
+            say = "verify.backup.tested.fail" if failure else "verify.backup.tested.ok"
+            report(failure is None, "Backup restore verification", say=say, technical_detail=failure)
+        elif failure:
+            line("verify.backup.tested.fail", "alarm", detail=failure, detail_label="FAIL")
+        else:
+            line("verify.backup.tested.ok", "ok")
+        return int(failure is not None)
     candidates = sorted((Path(backups) / "last").glob("*.sql.gz"))
     if not candidates:
-        print(f"  {RED}FAIL{RST} no SQL dump yet — nothing recoverable if the keyring is lost")
+        line("verify.backup.none", "alarm", detail="no SQL dump yet — nothing recoverable if the keyring is lost",
+             detail_label="FAIL")
         return 1
     for path in candidates:
         try:
-            validate_dump(path)
+            validate_backup_dump(path)
         except (OSError, DumpError) as error:
-            print(f"  {RED}FAIL{RST} SQL dump {error}: {path}")
+            line("verify.backup.bad-file", "alarm", file=str(path), detail=f"SQL dump {error}: {path}", detail_label="FAIL")
             return 1
-    print(f"  {GRN}ok{RST}   a key-free SQL dump exists; recover with ./chronicle restore")
+    line("verify.backup.exists", "ok")
     return 0
 
 
@@ -514,7 +657,8 @@ def rerun_action(retry_after):
     return "wait for the rate-limit window to pass, then rerun ./chronicle verify"
 
 
-def report_refusal(report, subject, code, retry_after, refused, refused_text, accepted_text):
+def report_refusal(report, subject, code, retry_after, refused, refused_text, accepted_text, *, say, confirmed=None):
+    """Use the exposure screen for a success response or a confirmed dashboard session."""
     status = probe_status(code, refused)
     text = {ProbeStatus.REFUSED: refused_text,
             ProbeStatus.FORBIDDEN: "was refused by the source allowlist before the app session check",
@@ -522,10 +666,15 @@ def report_refusal(report, subject, code, retry_after, refused, refused_text, ac
             ProbeStatus.SERVER_ERROR: "returned a server error",
             ProbeStatus.UNREACHABLE: "did not answer",
             ProbeStatus.ACCEPTED: accepted_text}[status]
-    report(status is ProbeStatus.REFUSED, f"{subject} {text} ({code})")
+    rejected = status is ProbeStatus.REFUSED
+    exposed = status is ProbeStatus.ACCEPTED and (code.startswith("2") if confirmed is None else confirmed)
+    outcome = ".ok" if rejected else ".exposed" if exposed else ".unproven"
+    report(rejected, f"{subject} {text} ({code})", say=say + outcome, exposure=exposed)
 
 
 def verify_public_origin(origin):
+    """Public HTTPS acceptance for up and doctor. The message is doctor's likelyCause in doctor --json,
+    whose text stays as it is; up shows its own screen after a failure."""
     if urlsplit(origin).scheme != "https":
         print("public acceptance requires an HTTPS origin", file=sys.stderr)
         return 1
@@ -583,17 +732,26 @@ def verification_password(args):
     dashboard_password = os.environ.pop("DASHBOARD_PASSWORD", "")
     if args:
         if dashboard_password:
-            raise ValueError("use either --dashboard-password or DASHBOARD_PASSWORD, not both")
+            raise OperatorError("verify.password.both")
         if sys.stdin.isatty():
             dashboard_password = getpass.getpass("Dashboard password: ")
         else:
             line = sys.stdin.readline()
             if not line:
-                raise ValueError("--dashboard-password expected one password line on stdin")
+                raise OperatorError("verify.password.missing")
             dashboard_password = line.rstrip("\n")
         if not dashboard_password:
-            raise ValueError("dashboard password must not be empty")
+            raise OperatorError("verify.password.empty")
     return dashboard_password
+
+
+# The row each probe label shows (chronicle_ops/text/verify.py); "" is a dashboard address on the public origin.
+ROUTE_MESSAGES = {"ready": "verify.route.ready", "dashboard": "verify.route.page",
+                  "dashboard assets": "verify.route.page-files", "participant form": "verify.route.survey",
+                  "retired API blocked": "verify.route.retired", "direct backend route blocked": "verify.route.backend",
+                  "private deployment file blocked": "verify.route.private-file", "": "verify.route.dashboard-hidden",
+                  "public HTTPS through the LB (strict certificate validation)": "verify.route.lb-health",
+                  "public HTTPS assets through the LB": "verify.route.lb-page"}
 
 
 def surface_probe(pub, retry_sleep, report):
@@ -616,42 +774,50 @@ def surface_probe(pub, retry_sleep, report):
                                 if probe_status(code, expected) is ProbeStatus.RATE_LIMITED else
                                 f"served {size or '0'} bytes (expected 200 and a page) "
                                 if served else f"(expected {wanted}) ")
-        report(ok, f"{code:<3} {path} " + detail + label)
-
+        base = ROUTE_MESSAGES.get(label, "verify.route.other")
+        unproven = not ok and probe_status(code, expected) is ProbeStatus.RATE_LIMITED
+        say = "verify.route.unproven" if unproven else base + (".ok" if ok else ".fail")
+        # An unexpected error still fails. Only a success response confirms an exposure.
+        exposure = expected == ("404",) and code.startswith("2")
+        report(ok, f"{code:<3} {path} " + detail + label, say=say, exposure=exposure, path=path)
 
     return probe
 
 
 def verify_public_surface(pub, probe):
-    print(f"{BLD}Public surface{RST} ({pub})")
+    ui.show("verify.heading.public", public_host=host_of(pub))
     for route in PUBLIC_SURFACE:
         probe(route.path, route.statuses, route.label, served=route.served)
 
 
 def verify_internal_surface(settings, dashboard_password, report, probe):
-    print(f"\n{BLD}Public surface must NOT expose the dashboard{RST}")
+    ui.show("verify.heading.dashboard-hidden")
     for path in ("/chronicle/v3/auth/testing-login", "/chronicle/v3/auth/session", "/chronicle/v3/auth/oidc/login",
                  "/chronicle/api/web/study", "/chronicle/v3/time-use-diary/S/data", "/chronicle/v3/survey/S/questionnaire/Q/responses"):
         probe(path, ("404",))
     internal = dashboard_origin({key: value(settings, key) for key in ("DASHBOARD_BASE_URL", "INTERNAL_BIND", "INTERNAL_PORT")})
-    print(f"\n{BLD}Internal surface{RST} ({internal})")
+    ui.show("verify.heading.internal", internal_host=host_of(internal))
     status, _ = curl(internal + "/health", "-o", "/dev/null")
-    report(status == 0, "internal listener is HTTPS (credentials are not sent in clear)" if not status else "internal listener did not answer over HTTPS")
+    report(status == 0, "internal listener is HTTPS (credentials are not sent in clear)" if not status else "internal listener did not answer over HTTPS",
+           say="verify.internal.https.ok" if not status else "verify.internal.https.fail")
     code, retry_after = anonymous_request(internal + "/chronicle/api/web/study")
     loopback_management = ipaddress.ip_address(value(settings, "INTERNAL_BIND", "127.0.0.1").strip("[]")).is_loopback
     source_rejected = probe_status(code, ("401",)) is ProbeStatus.FORBIDDEN and not loopback_management
     if source_rejected:
-        print(f"  {YEL}--{RST} host is outside the researcher ACL; remote researcher acceptance is required")
-        report(True, f"dashboard API requires an app session ({code})")
+        line("verify.internal.outside-allowlist")
+        report(True, f"dashboard API requires an app session ({code})", say="verify.internal.allowlist.ok")
     else:
         report_refusal(report, "dashboard API", code, retry_after, ("401",),
-                       "requires an app session", "answered without an app session")
+                       "requires an app session", "answered without an app session", say="verify.internal.session")
         authenticated, code = dashboard_session(internal,
                                                 "not-the-" + secrets.token_hex(4) + "-password")
         report_refusal(report, "wrong dashboard password", "200" if authenticated else code, None, ("401",),
-                       "is rejected", "was not rejected")
+                       "is rejected", "was not rejected", say="verify.internal.wrong-password", confirmed=authenticated)
     cors = compose("exec", "-T", "backend", "grep", "-qF", '"' + internal + '"', "/server/rendered-config/cors.yaml", quiet=True)
-    report(cors.returncode == 0, "the dashboard origin is on the API allowlist" if not cors.returncode else f"the dashboard origin {internal} is not on the API allowlist — sign-in cannot complete.\n       Add it to DASHBOARD_ORIGINS in .env and run ./chronicle up again.")
+    report(cors.returncode == 0, "the dashboard origin is on the API allowlist" if not cors.returncode else
+           f"the dashboard origin {internal} is not on the API allowlist — sign-in cannot complete.",
+           say="verify.internal.sign-in-address." + ("ok" if not cors.returncode else "fail"),
+           internal_host=host_of(internal), env=str(Path.cwd() / ".env"))
     if dashboard_password and not source_rejected:
         deadline = time.monotonic() + 75
         while True:
@@ -659,13 +825,14 @@ def verify_internal_surface(settings, dashboard_password, report, probe):
             if code != "429" or time.monotonic() >= deadline:
                 break
             time.sleep(15)
-        report(authenticated, "backend issued an authenticated dashboard session and accepted its cookie" if authenticated else f"dashboard session contract failed ({code})")
+        report(authenticated, "backend issued an authenticated dashboard session and accepted its cookie" if authenticated else f"dashboard session contract failed ({code})",
+               say="verify.internal.sign-in." + ("ok" if authenticated else "fail"))
     else:
-        print(f"  {YEL}--{RST}   rerun with --dashboard-password to also check the correct password")
+        line("verify.internal.password-not-checked")
 
 
 def verify_mobile_bootstrap(settings, pub, report):
-    print(f"\n{BLD}Public mobile bootstrap{RST}")
+    ui.show("verify.heading.mobile")
     # A device reads its platform's collection settings without a credential (MobileApiSignatureFilter
     # PUBLIC_SETTINGS_PATHS); settings/type/DataCollection is the researcher's route and needs a session.
     settings_paths = {label: f"/chronicle/v3/study/00000000-0000-0000-0000-000000000000/settings/collection/{platform}"
@@ -674,7 +841,7 @@ def verify_mobile_bootstrap(settings, pub, report):
     reviewer_path = "/chronicle/v4/mobile/reviewer-enrollment"
     settings_probes = {label: anonymous_request(pub + path) for label, path in settings_paths.items()}
     device = {"@class": "com.openlattice.chronicle.sources.AndroidDevice",
-              **dict.fromkeys(("device", "model", "codename", "brand", "product", "randomDeviceId"), "selfhost-verifier"),
+              **dict.fromkeys(("device", "model", "codename", "brand", "product"), "synthetic"),
               "osVersion": "1", "sdkVersion": "1"}
     enrollment_code, enrollment_retry = anonymous_request(
         pub + enrollment_path, "-X", "POST", "-H", "Content-Type: application/json",
@@ -683,7 +850,8 @@ def verify_mobile_bootstrap(settings, pub, report):
     _, page = curl(pub + "/reviewer", "-L", "-o", "/dev/null", "-w", "%{http_code}|%{url_effective}|%{size_download}")
     parts = page.split("|")
     page_ok = len(parts) == 3 and parts[:2] == ["200", pub + "/chronicle/reviewer"] and parts[2].isdigit() and int(parts[2]) > 0
-    report(page_ok, f"/reviewer reaches the anonymous Chronicle page ({pub}/chronicle/reviewer)" if page_ok else f"/reviewer did not reach a nonempty anonymous Chronicle page ({page})")
+    report(page_ok, f"/reviewer reaches the anonymous Chronicle page ({pub}/chronicle/reviewer)" if page_ok else f"/reviewer did not reach a nonempty anonymous Chronicle page ({page})",
+           say="verify.mobile.reviewer-page." + ("ok" if page_ok else "fail"))
     for label, (settings_code, settings_retry) in settings_probes.items():
         subject = f"public {label} collection settings"
         reachable = settings_code.startswith("2") or settings_code in ("400", "404", "409", "422")
@@ -695,25 +863,39 @@ def verify_mobile_bootstrap(settings, pub, report):
             reason = f"{subject} were rate limited, so reachability is unproven; " + rerun_action(settings_retry)
         else:
             reason = f"{subject} are reachable" if reachable else f"{subject} returned an unexpected status"
-        report(reachable, f"{reason} ({settings_code})")
+        report(reachable, f"{reason} ({settings_code})", say="verify.mobile.settings." + ("ok" if reachable else "fail"),
+               platform=label)
     report_refusal(report, "enrollment without a one-time code", enrollment_code, enrollment_retry, ("401", "403"),
-                   "is refused", "was not refused")
+                   "is refused", "was not refused", say="verify.mobile.join")
     report_refusal(report, "exact reviewer route", reviewer_code, reviewer_retry, ("401", "403", "404"),
-                   "refuses requests without its credential", "accepted an unauthenticated request")
+                   "refuses requests without its credential", "accepted an unauthenticated request",
+                   say="verify.mobile.reviewer")
 
     recipe = value(settings, CANARY_FILE_SETTING, os.environ.get(CANARY_FILE_SETTING, ""))
     state = "configured for release smoke only" if recipe else "not configured"
-    print(f"  {YEL}--{RST}   mobile canary {state}; enrollment and upload probes run in the disposable release smoke")
+    line("verify.mobile.canary", detail=f"mobile canary {state}; enrollment and upload probes run in the disposable release smoke")
 
 
 def send_canary(request):
     config = ''.join(curl_config('header', key + ': ' + val) for key, val in request.headers.items())
     config += curl_config('data-binary', json.dumps(request.body))
-    status, response = curl(request.url, '-X', 'POST', '-H', 'Content-Type: application/json',
-                            '-w', '\n%{http_code}', config=config)
-    body, _, code = response.rpartition('\n')
-    if status or not code.startswith('2'):
-        raise ValueError('synthetic mobile POST failed')
+    # Only replay the identical acknowledgment during the receipt authority's advertised pause.
+    acknowledgment = urlsplit(request.url).path.endswith(CANARY_ROUTES['collection_ack'])
+    options = ('-D', '-') if acknowledgment else ()
+    for attempt in range(13):
+        status, response = curl(request.url, '-X', 'POST', '-H', 'Content-Type: application/json',
+                                *options, '-w', '\n%{http_code}', config=config)
+        body, separator, code = response.rpartition('\n')
+        # A transport failure can leave an incomplete response containing the device credential.
+        http = code if separator and re.fullmatch('[0-9]{3}', code) else 'unavailable'
+        if not acknowledgment or status:
+            break
+        headers, _, body = body.replace('\r\n', '\n').partition('\n\n')
+        if http != '503' or attempt == 12 or not re.search(r'(?im)^retry-after:[ \t]*5[ \t]*$', headers):
+            break
+        time.sleep(5)
+    if status or not http.startswith('2'):
+        raise ValueError(f'synthetic mobile POST failed (curl {status}, HTTP {http})')
     return json.loads(body) if body else None
 
 
@@ -741,7 +923,7 @@ def send_burst(url, count, workers):
 
 
 def verify_mobile_rate_limit(settings, pub, report):
-    print(f"\n{BLD}Rate limiting{RST}")
+    ui.show("verify.heading.rate-limit")
     events = int(value(settings, "RATE_LIMIT_MOBILE_ABUSE_EVENTS", "200"))
     require(events > 0, "RATE_LIMIT_MOBILE_ABUSE_EVENTS must be positive")
     window_text = value(settings, "RATE_LIMIT_MOBILE_WINDOW", "1s")
@@ -764,14 +946,15 @@ def verify_mobile_rate_limit(settings, pub, report):
         if window and answered > events * max(1, math.ceil(elapsed * 1e9 / window)):
             overflowed = True
     if limited:
-        report(True, "mobile enrollment abuse is rate limited by the edge")
+        report(True, "mobile enrollment abuse is rate limited by the edge", say="verify.rate.ok")
     elif overflowed:
-        report(False, f"{sent} requests to mobile enrollment were never rate limited")
+        report(False, f"{sent} requests to mobile enrollment were never rate limited", say="verify.rate.never-refused",
+               count=sent)
     else:
         # The host never sent fast enough to exceed the limit: a missing 429 proves nothing either way.
         report(False, f"mobile enrollment rate limiting is unproven: this host sent at most {fastest:.0f} "
                f"requests/s, too few to exceed {events} per {window_text}; rerun ./chronicle verify when "
-               "the host is less busy", warning=True)
+               "the host is less busy", warning=True, say="verify.rate.unproven")
 
 
 def mode_if_present(path):
@@ -781,30 +964,112 @@ def mode_if_present(path):
         return 0
 
 
-def verify_configured_backups(settings, report) -> None:
+FIRST_BACKUP_ENV = "CHRONICLE_VERIFY_FIRST_BACKUP"
+
+
+def first_backup_context(backups, database, recovery):
+    """Bind a major update's acceptance to the exact marker left by the previous release.
+
+    Older releases have no system_identifier. Neither kind of marker is evidence of a
+    verified backup on the replacement cluster.
+    """
+    from .database_identity import SYSTEM_ID
+    try:
+        candidate, previous = recovery["candidate_database_id"], recovery["previous_database_id"]
+        if (recovery.get("fresh_database") is not True or candidate == previous
+                or not all(re.fullmatch(SYSTEM_ID, ident) for ident in (candidate, previous))):
+            return None
+        marker = backup_marker(backups, database)
+        if not stat.S_ISREG(marker.lstat().st_mode):
+            return None
+        raw = marker.read_bytes()
+        data = json.loads(raw)
+        if (not isinstance(data, dict) or data.get("database") != database
+                or data.get("system_identifier", previous) != previous):
+            return None
+        return f"{candidate}:{previous}:{hashlib.sha256(raw).hexdigest()}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def first_backup_running(backups, database, *, restic=False):
+    context = os.environ.get(FIRST_BACKUP_ENV)
+    if not context or BASELINE_ENV not in os.environ:
+        return False
+    from .database_identity import require_no_restore
+    from .reconcile import RECOVERY_FILE, RECOVERY_PHASE, UPGRADE_LOCK
+    from .services import inspected
+    try:
+        state = Path(os.environ["CHRONICLE_OPS_STATE"])
+        recovery = json.loads((state / UPGRADE_LOCK / RECOVERY_FILE).read_text())
+        if (not isinstance(recovery, dict) or recovery.get("phase") != RECOVERY_PHASE
+                or recovery.get("owner") != str(Path.cwd())
+                or context != first_backup_context(backups, database, recovery)):
+            return False
+        require_no_restore(state)
+        candidate = recovery["candidate_database_id"]
+        if enrolled_backup_identity(backups) != candidate:
+            return False
+        rows, _ = inspected(compose, ["db-backup"])
+        # A long first dump may outlast Docker's health start_period. Neither
+        # health state proves progress without the live publisher check below.
+        if rows not in (["db-backup\trunning\tstarting\t0"], ["db-backup\trunning\tunhealthy\t0"]):
+            return False
+        postgres = compose("ps", "-q", "postgres", capture=True, check=True, timeout=15).stdout.strip()
+        if not postgres or postgres_sql(postgres, "SELECT system_identifier FROM pg_control_system()") != candidate:
+            return False
+        # Docker can report "starting" after the startup job has already failed.
+        check = "first-restic-running" if restic else "first-running"
+        probe = compose("exec", "-T", "db-backup", "python3", "/selfcheck.py", check,
+                        database, candidate, capture=True, timeout=15)
+        return probe.returncode == 0 and context == first_backup_context(backups, database, recovery)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return False
+
+
+def verify_configured_backups(settings, report) -> bool:
+    """Return True only when major-update verification deferred a live first backup."""
     backups = Path(os.environ["CHRONICLE_OPS_BACKUPS"])
     if "overlays/backups.yml" not in value(settings, "COMPOSE_FILE"):
-        return
-    report(verify_backup_storage(backups, value(settings, STORAGE_ENCRYPTION_WAIVER)) == 0,
-           "Backup storage encryption check")
+        return False
+    verify_backup_storage(backups, value(settings, STORAGE_ENCRYPTION_WAIVER), report=report)
     try:
         mode = mode_if_present(backups)
         if stat.S_ISDIR(mode):
-            print(f"\n{BLD}Database dumps{RST}")
+            ui.show("verify.heading.backups", folder=str(backups))
             mode_bits = stat.S_IMODE(mode)
-            report(mode_bits == 0o700, f"{backups} is 0700 — dumps are not readable by other local accounts" if mode_bits == 0o700 else f"{backups} is {mode_bits:o} — every local account can read the full database (want 0700)")
+            report(mode_bits == 0o700, f"{backups} is 0700 — dumps are not readable by other local accounts" if mode_bits == 0o700 else f"{backups} is {mode_bits:o} — every local account can read the full database (want 0700)",
+                   say="verify.backups.private." + ("ok" if mode_bits == 0o700 else "fail"), folder=str(backups),
+                   folder_command=shlex.quote(str(backups)))
             unwritable = sum(not os.access(directory, os.W_OK) for directory in [backups, *backups.iterdir()] if stat.S_ISDIR(mode_if_present(directory)))
-            report(unwritable == 0, "dumps belong to this account — they can be pruned and copied without sudo" if not unwritable else f"{unwritable} director(y/ies) under {backups} are not writable by this account — backups cannot be pruned without sudo")
+            report(unwritable == 0, "dumps belong to this account — they can be pruned and copied without sudo" if not unwritable else f"{unwritable} director(y/ies) under {backups} are not writable by this account — backups cannot be pruned without sudo",
+                   say="verify.backups.changeable." + ("ok" if not unwritable else "fail"), count=unwritable,
+                   folder=str(backups))
     except OSError as error:
-        report(False, f"Could not inspect backup directory permissions: {error}")
-    report(verify_backup(backups, value(settings, "POSTGRES_DB", "chronicle"), value(settings, "BACKUP_SCHEDULE")) == 0,
-           "Backup restore verification")
+        report(False, f"Could not inspect backup directory permissions: {error}", say="verify.backups.unreadable",
+               folder=str(backups))
+    database = value(settings, "POSTGRES_DB", "chronicle")
+    restic = value(settings, "CHRONICLE_BACKUP_ENGINE") == "restic"
+    if first_backup_running(backups, database, restic=restic):
+        report(False, "The new PostgreSQL cluster's first backup is still running. Keep the safety dump "
+               "and run ./chronicle doctor to confirm restore verification.", warning=True)
+        return True
+    verify_backup(backups, database, value(settings, "BACKUP_SCHEDULE"), report=report, restic=restic)
+    optional = value(settings, "CHRONICLE_OPTIONAL_BACKUP_DIR")
+    if optional:
+        try:
+            backup_setup.verified_restic_backup(optional, database, value(settings, "BACKUP_SCHEDULE"), backup_setup.COPY)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            report(False, "Location 2 has no confirmed recent backup", warning=True, say="doctor.restic.copy-unchecked")
+        else:
+            report(True, "The backup at location 2 passed the restore check", say="doctor.restic.copy-checked")
+    return False
 
 
-def verify_encryption(settings, report):
+def verify_encryption(settings, report, *, first_pending=False):
     backups = Path(os.environ["CHRONICLE_OPS_BACKUPS"])
     if value(settings, "ENABLE_ENCRYPTION", "true") == "true":
-        print(f"\n{BLD}Encryption at rest{RST}")
+        ui.show("verify.heading.encryption")
         counts = []
         for operator in ("=", "<>"):
             sql = "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_am a ON a.oid=c.relam WHERE n.nspname='public' AND c.relkind='r' AND a.amname" + operator + "'tde_heap';"
@@ -820,18 +1085,47 @@ def verify_encryption(settings, report):
                 break
             counts.append(int(count))
         if len(counts) != 2:
-            report(False, "Could not verify table encryption. Check the PostgreSQL query failure.")
+            report(False, "Could not verify table encryption. Check the PostgreSQL query failure.",
+                   say="verify.encryption.unchecked")
         else:
             enc, plain = counts
             report(plain == 0 and enc > 0, f"all {enc} tables are encrypted (tde_heap)" if plain == 0 and enc > 0 else
-                   f"{plain} table(s) still on plain heap" if plain else "No encrypted public tables were found. Check database initialization.")
+                   f"{plain} table(s) still on plain heap" if plain else "No encrypted public tables were found. Check database initialization.",
+                   say="verify.encryption." + ("all" if plain == 0 and enc > 0 else "plain" if plain else "none-found"),
+                   count=enc if plain == 0 else plain)
+        if value(settings, "CHRONICLE_BACKUP_ENGINE") == "restic":
+            # keyring-check requires the lock held by the scheduled publisher. Recheck the
+            # original publisher after the table queries. If it exited, require both proofs.
+            database = value(settings, "POSTGRES_DB", "chronicle")
+            pending = first_pending and first_backup_running(backups, database, restic=True)
+            if first_pending and not pending:
+                verify_backup(backups, database, value(settings, "BACKUP_SCHEDULE"), report=report, restic=True)
+            for number, repo in enumerate((backup_setup.REPOSITORY, backup_setup.COPY), 1):
+                if number == 1 and pending:
+                    report(False, "The first encrypted backup is still running. Its keyring copy is unconfirmed.",
+                           say="verify.restic.key-unchecked", warning=True, number=number)
+                    continue
+                if number == 2 and not value(settings, "CHRONICLE_OPTIONAL_BACKUP_DIR"):
+                    break
+                status = backup_setup.keyring_status(repo)
+                if status == "mismatch":
+                    report(False, f"No matching copy of the active keyring at location {number}.",
+                           say="verify.restic.key-mismatch", number=number)
+                elif status == "unchecked":
+                    report(False, f"Could not confirm an encrypted copy of the active keyring at location {number}.",
+                           say="verify.restic.key-unchecked", warning=number == 2, number=number)
+                else:
+                    report(True, f"Encrypted copy at location {number} matches the active keyring.",
+                           say="verify.restic.key-checked", number=number)
+            return
         keyring = backups / "keyring" / "chronicle-keyring.per"
         try:
             has_keyring = keyring.is_file() and keyring.stat().st_size > 0
         except OSError:
             has_keyring = False
         report(has_keyring,
-               f"keyring copied into {backups}/keyring" if has_keyring else "The backup keyring copy is missing or empty. Check keyring backup creation before relying on these backups.")
+               f"keyring copied into {backups}/keyring" if has_keyring else "The backup keyring copy is missing or empty. Check keyring backup creation before relying on these backups.",
+               say="verify.encryption.key-copy." + ("ok" if has_keyring else "fail"))
 
 
 
@@ -864,7 +1158,7 @@ def verify_core_network(settings, report):
     from .common import network_subnet
     prefix = value(settings, "CHRONICLE_CORE_PREFIX")
     if not prefix:
-        report(False, "CHRONICLE_CORE_PREFIX is not set; run ./chronicle setup or update")
+        report(False, "CHRONICLE_CORE_PREFIX is not set; run ./chronicle setup or update", say="verify.network.no-setting")
         return
     layout = network_subnet().core_layout(prefix)
     project = os.environ.get("CHRONICLE_OPS_PROJECT", compose_project(settings))
@@ -875,7 +1169,8 @@ def verify_core_network(settings, report):
         networks = json.loads(run(["docker", "network", "inspect", *[f"{project}_{name}" for name in names]],
                                   capture=True, check=True, timeout=30).stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
-        report(False, f"could not inspect the networks {', '.join(f'{project}_{name}' for name in names)}; run ./chronicle up")
+        report(False, f"could not inspect the networks {', '.join(f'{project}_{name}' for name in names)}; run ./chronicle up",
+               say="verify.network.unreadable")
         return
     live = {}
     for network in networks:
@@ -889,7 +1184,8 @@ def verify_core_network(settings, report):
     held = ", ".join(f"{service} {address} on {network}" for service, (network, address) in layout["addresses"].items())
     report(not problems, "; ".join(problems) or
            f"the core and ingress networks are {', '.join(n['subnet'] for n in layout['networks'].values())}, "
-           f"and {held}, the addresses the trust rules name")
+           f"and {held}, the addresses the trust rules name",
+           say="verify.network." + ("fail" if problems else "ok"))
 
 
 def verify_proxy_surface(settings, mode, external, probe, report):
@@ -901,10 +1197,11 @@ def verify_proxy_surface(settings, mode, external, probe, report):
         host = urlsplit(external).hostname
         http_authority = f"[{host}]" if host and ":" in host else host or ""
         http = "http://" + http_authority
-        print(f"\n{BLD}External HTTP redirect{RST} ({http}/health)")
+        ui.show("verify.heading.redirect", public_host=http_authority)
         code = check_proxy_http_redirect(http + "/health", external + "/health") if http_authority else None
         ok = code is not None
-        report(ok, f"{code} redirects to the canonical HTTPS health URL ({external}/health)" if ok else f"HTTP /health must redirect with 301, 302, 307 or 308 to exactly {external}/health")
+        report(ok, f"{code} redirects to the canonical HTTPS health URL ({external}/health)" if ok else f"HTTP /health must redirect with 301, 302, 307 or 308 to exactly {external}/health",
+               say="verify.redirect." + ("ok" if ok else "fail"))
 
 
 # JSON list of the FAIL messages of the pre-update verification (set by the update).
@@ -972,20 +1269,37 @@ def regressions(returncode, output, baseline):
 
 
 def reporter(baseline=()):
-    """verify's report function and a failed() query. A check in the baseline failed before the
-    update too; it is reported as a warning so only a regression the update caused fails."""
-    failed = False
+    """Return the report callback and queries for failed and exposed checks.
 
-    def report(ok, message, *, warning=False):
-        nonlocal failed
+    A check in the baseline is a warning so only a regression fails the update.
+    """
+    failed = exposed = False
+
+    def report(ok, message, *, warning=False, say=None, exposure=False, technical_detail=None, **fields):
+        """message is the check's technical text, which identifies the check across releases; say is the
+        row the operator reads (chronicle_ops/text/verify.py), filled from fields. A failure's technical line
+        is "FAIL <message>", which failed_checks reads; without say only that line is shown, under the row
+        the check printed itself."""
+        nonlocal failed, exposed
+        already = False
         if not ok and not warning and baseline and not regressed(message, baseline):
-            warning, message = True, message + " (already failing before this update)"
-        status = "ok" if ok else "warn" if warning else "FAIL"
-        color = GRN if ok else YEL if warning else RED
-        print(f"  {color}{status}{RST}   {message}")
+            warning, message, already = True, message + " (already failing before this update)", True
         failed |= not ok and not warning
+        exposed |= exposure and not ok and not warning
+        label = "FAIL" if not ok and not warning else "Details:"
+        if say is None:
+            if not ok:
+                technical(label, message)
+        elif ok:
+            line(say, "ok", **fields)
+        else:
+            line(say, "action" if warning else "alarm", detail=technical_detail or message, detail_label=label, **fields)
+            if technical_detail:
+                technical(label, message)
+        if already:
+            line("verify.already-failing")
 
-    return report, lambda: failed
+    return report, lambda: failed, lambda: exposed
 
 
 def verify(args):
@@ -996,9 +1310,9 @@ def verify(args):
     if "CHRONICLE_OPS_STATE" in os.environ:
         require((Path.cwd() / (setting("CHRONICLE_STATE_DIR") or ".")).resolve() ==
                 Path(os.environ["CHRONICLE_OPS_STATE"]).resolve(),
-                "state directory changed while acquiring the lock; retry verification")
+                "verify.settings-changed", detail="state directory changed while acquiring the lock")
         require(compose_project(settings) == os.environ["CHRONICLE_OPS_PROJECT"],
-                "Compose project changed while acquiring the lock; retry verification")
+                "verify.settings-changed", detail="Compose project changed while acquiring the lock")
     os.environ["COMPOSE_FILE"] = setting("COMPOSE_FILE")
     dashboard_password = value(settings, "DASHBOARD_PASSWORD") or dashboard_password
     mode = deployment_mode(setting("COMPOSE_FILE"))
@@ -1006,7 +1320,7 @@ def verify(args):
     external = setting("CHRONICLE_PUBLIC_BASE_URL") or "https://" + setting("DOMAIN")
     pub = external
     retry_sleep = float(setting("RATE_LIMIT_RETRY_SLEEP", "1.2"))
-    report, failed = reporter(json.loads(os.environ.get(BASELINE_ENV) or "[]"))
+    report, failed, exposed = reporter(json.loads(os.environ.get(BASELINE_ENV) or "[]"))
 
     probe = surface_probe(pub, retry_sleep, report)
     verify_public_surface(pub, probe)
@@ -1016,21 +1330,19 @@ def verify(args):
     verify_mobile_rate_limit(settings, pub, report)
     time.sleep(retry_sleep)
     privileges_status, privileges_message = verify_database_privileges()
-    report(privileges_status == 0, privileges_message)
-    verify_configured_backups(settings, report)
-    verify_encryption(settings, report)
-    report(verify_database_storage(compose_project(settings),
-                                   setting(STORAGE_ENCRYPTION_WAIVER)) == 0,
-           "Database volume storage encryption check")
+    report(privileges_status == 0, privileges_message,
+           say={0: "verify.privileges.ok", DATABASE_PRIVILEGES_VIOLATION: "verify.privileges.violation"}.get(
+               privileges_status, "verify.privileges.unavailable"))
+    first_pending = verify_configured_backups(settings, report)
+    verify_encryption(settings, report, first_pending=first_pending)
+    verify_database_storage(compose_project(settings), setting(STORAGE_ENCRYPTION_WAIVER), report=report)
     verify_proxy_surface(settings, mode, external, probe, report)
     verify_core_network(settings, report)
     print()
     if failed():
-        print(f"{RED}Verification failed.{RST} Resolve the failed checks listed above.")
+        ui.show("verify.failed.exposure" if exposed() else "verify.failed")
         return 1
-    print(f"{GRN}Verified{RST} — exposure matches DASHBOARD_EXPOSURE={exposure}")
-    if mode is DeploymentMode.BEHIND_PROXY:
-        print("Public HTTPS passed from this host. Confirm phone enrollment and dashboard sign-in from their intended networks.")
+    ui.show("verify.passed.behind-proxy" if mode is DeploymentMode.BEHIND_PROXY else "verify.passed")
     return 0
 
 

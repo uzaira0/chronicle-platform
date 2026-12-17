@@ -1,11 +1,12 @@
 """Exercise the domain guard's real web checks against isolated current sources."""
-from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "tests/security/domain-contract-guardrails.sh"
@@ -23,6 +24,19 @@ INPUTS = (
     Path("chronicle-server/settings.gradle"),
     Path("chronicle-server/build.gradle"),
 )
+
+
+class EndpointCoverageTest(unittest.TestCase):
+    def test_full_scan_timeout_fails_closed_without_retrying_or_dropping_sources(self):
+        guard = GUARD.with_name("endpoint-consumer-coverage.py")
+        main = runpy.run_path(str(guard))["main"]
+        with patch.object(sys, "argv", [str(guard)]), patch(
+            "subprocess.run", side_effect=subprocess.TimeoutExpired("bun", 180)
+        ) as run, self.assertRaisesRegex(SystemExit, "endpoint.*180"):
+            main()
+        run.assert_called_once()
+        self.assertEqual(180, run.call_args.kwargs["timeout"])
+        self.assertIn(str(ROOT / OPERATIONS), run.call_args.args[0])
 
 
 class DomainContractGuardrailsTest(unittest.TestCase):

@@ -86,6 +86,8 @@ services:
       - -c
       - pg_tde.cipher=aes_256
       - -c
+      - wal_compression=zstd
+      - -c
       - default_table_access_method=tde_heap
       - -c
       - pgaudit.log=ddl,role,write

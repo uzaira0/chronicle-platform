@@ -2,7 +2,7 @@
 """Verify the hashed requirements for each Python environment.
 
 Generated contracts and gate results depend on their package versions. The host uses
-requirements-dev.txt and the Android replay probe runs in a separate environment. This check fails when:
+requirements-dev.txt. Android replay and capacity tooling have isolated locks. This check fails when:
 
 - an entry in requirements-dev.txt is not `name==version` with at least one --hash;
 - the python3 that runs the gate has a different version installed, or none;
@@ -28,7 +28,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_FILE = 'requirements-dev.txt'
-ISOLATED_LOCKS = {'tests/research/replay_android_download.py': 'tests/research/android-replay-requirements.txt'}
+DRIVER = 'tools/capacity-model/driver/'
+ISOLATED_LOCKS = {
+    'tests/research/replay_android_download.py': 'tests/research/android-replay-requirements.txt',
+    'tools/capacity-model/page/check_page.py': 'tools/capacity-model/page/capacity-requirements.txt',
+    **{DRIVER + name: DRIVER + 'capacity-requirements.txt' for name in (
+        'capdrive.py', 'calib_payload.py', 'cap-mq98/cap_mq98_byrel.py', 'diag/codec_spread.py',
+        'diag/payload_fixtures.py', 'diag/payload_tail.py', 'diag/btree_fill.py')},
+}
+# Local source trees added to sys.path by these callers, outside the platform checkout.
+SOURCE_MODULES = {
+    'tests/deployment/storage-preprocessing.py': {'models', 'preprocessors'},
+    DRIVER + 'capdrive.py': {'bench_lib'},
+    DRIVER + 'calib_payload.py': {'bench_lib'},
+    DRIVER + 'diag/codec_spread.py': {'bench_lib'},
+    DRIVER + 'cap-mq98/cap_mq98_byrel.py': {'bench_lib', 'mq2_retry', 'run_item14_cap', 'run_scale'},
+}
 INSTALL_HINT = ('uv pip install --system --break-system-packages --python "$(command -v python3)" '
                 '--require-hashes -r requirements-dev.txt')
 # Import name -> distribution name where they differ.
@@ -65,7 +80,8 @@ def parse_lock(text: str, label: str = LOCK_FILE) -> dict[str, tuple[str, int]]:
         if not match:
             raise ValueError(f'{label}: {requirement} is not an exact name==version pin')
         current = normalize(match.group(1))
-        entries[current] = (match.group(2), 0)
+        inline = re.findall(r'(?:^|\s)--hash=sha256:[0-9a-f]{64}(?=\s|$)', requirement.partition('#')[0])
+        entries[current] = (match.group(2), len(inline))
     unhashed = sorted(name for name, (_, hashes) in entries.items() if hashes == 0)
     if unhashed:
         raise ValueError(f'{label}: {", ".join(unhashed)} has no --hash; regenerate with --generate-hashes')
@@ -124,7 +140,12 @@ def unpinned_imports(root: Path, files: list[str], pinned: set[str]) -> dict[str
         file_pins = pinned
         if lock := ISOLATED_LOCKS.get(name):
             file_pins = set(parse_lock((root / lock).read_text(encoding='utf-8'), lock))
+        if name in {'selfhost/chronicle_ops/ui.py', 'selfhost/chronicle_ops/verify.py'}:
+            vendor = 'selfhost/chronicle_ops/vendor/requirements.txt'
+            file_pins = file_pins | set(parse_lock((root / vendor).read_text(encoding='utf-8'), vendor))
         for module in _imports((root / name).read_text(encoding='utf-8')):
+            if module in SOURCE_MODULES.get(name, ()):
+                continue
             if module in stdlib or module in local or module in MACHINE_MODULES:
                 continue
             if normalize(IMPORT_DISTRIBUTION.get(module, module)) not in file_pins:

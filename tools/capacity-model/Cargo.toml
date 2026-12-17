@@ -1,0 +1,41 @@
+[package]
+name = "chronicle-capacity-model"
+version = "0.1.0"
+edition = "2024"
+description = "Capacity and performance model for Chronicle's PostgreSQL 19 + pg_tde server: disk, RAM, CPU, throughput, latency, maintenance, network"
+license = "Apache-2.0"
+publish = false
+autobins = false
+
+[[bin]]
+name = "capacity-model"
+path = "src/bin/capacity-model.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "capacity-probe"
+path = "src/bin/capacity-probe.rs"
+required-features = ["probe"]
+
+[features]
+default = ["cli"]
+cli = []
+probe = ["dep:pco", "dep:postgres", "dep:flate2", "dep:uuid", "dep:zstd"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+pco = { version = "=1.1.0", optional = true }
+uuid = { version = "1", features = ["v5"], optional = true }
+postgres = { version = "0.19", optional = true }
+flate2 = { version = "1", optional = true }
+zstd = { version = "0.13", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[workspace]

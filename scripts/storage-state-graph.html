@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storage state graph · Chronicle</title>
+<style>
+:root{--navy:#0b203b;--ink:#122d4a;--blue:#1157bd;--mint:#5ce1c6;--border:#d6e0e9;--muted:#516882;--amber:#9a4a00}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fa;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--navy);color:white;border-top:4px solid var(--mint)}
+.wrap{width:min(1140px,92%);margin:auto}
+header .wrap{padding:24px 0 32px}
+.row,nav,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.row{justify-content:space-between}
+.brand,b,small{font:700 12px/1.5 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase}
+.brand{display:flex;align-items:center;gap:10px;color:var(--mint)}
+a{color:var(--blue);text-underline-offset:4px;overflow-wrap:anywhere}
+header a{color:#deecff;font-size:14px}
+h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.044em;line-height:1.1;margin:28px 0 14px}
+#stats{color:#d0e1f7}
+#stats strong{color:white}
+#stats span+span:before{content:' · ';color:var(--mint);margin:0 6px}
+form{margin-top:20px}
+form label{font-weight:600;font-size:15px}
+.search{display:flex;gap:8px;margin-top:6px}
+.search input{flex:1;min-width:0}
+#matches{color:var(--muted);font-size:14px}
+#matches:not(:empty){margin:10px 0}
+#results{max-height:min(40vh,320px);overflow:auto;scroll-padding:5px}
+#results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+#results button+button{margin-top:4px}
+#results span{display:block;color:var(--muted);font-weight:400;font-size:14px}
+#results button:focus-visible{outline-offset:-3px}
+nav{gap:6px;padding:20px 0}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--border);border-radius:9px;background:white;padding:10px 15px}
+button{cursor:pointer;font-size:15px;font-weight:600}
+button:hover{background:#ecf5ff;border-color:#6c9dd1}
+:focus-visible{outline:3px solid #198b80;outline-offset:3px}
+button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:white}
+#blocked{color:var(--amber);margin-left:auto;border-color:#dfbc91;background:#fff6e8}
+#blocked[aria-pressed=true]{background:var(--amber);color:white}
+.panel{background:white;border:1px solid var(--border);border-radius:15px;box-shadow:0 3px 9px #16365406}
+.chart{background:radial-gradient(circle,#dee7f0 .9px,transparent 1px) 0 0 / 17px 17px,#fff}
+.chart .row{padding:16px 22px 0}
+.stepper{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--border);background:#f6faff;border-radius:0 0 15px 15px;text-align:center}
+.stepper button{font-size:20px;min-width:44px;padding:6px}
+.stepper strong{font-size:15px;line-height:1.3}
+#hint{display:none}
+.chart span,footer,.note{font-size:14px;color:var(--muted)}
+#viewport{overflow-x:auto;padding:10px}
+svg{display:block;margin:auto}
+#map{max-height:400px}
+#map text{font:600 14px system-ui;fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+#map .number{fill:white;font:700 12px ui-monospace,monospace}
+#map g[data-index]{cursor:pointer}
+#map g[data-index]:hover circle{stroke:#0b203b;stroke-width:3}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;margin-top:18px}
+section,article{padding:22px;min-width:0}
+h2{font-size:20px;letter-spacing:-.025em;margin:0}
+#list{display:grid;gap:5px;margin-top:14px}
+#list button{display:flex;align-items:center;text-align:left;gap:12px;font-weight:500;border-color:transparent;padding:10px}
+#list button[aria-pressed=true]{color:#0d489a;background:#ebf3ff;border-color:#b2d0ff}
+#list small{letter-spacing:0;color:var(--muted)}
+#list button[data-gap=true] small,.gap{color:var(--amber)}
+#list button[data-gap=true][aria-pressed=true]{background:#fff6e8;color:var(--amber);border-color:#e6b77c}
+article h2{font-size:24px;margin:10px 0;overflow-wrap:anywhere}
+article p{margin:8px 0 18px}
+article b{color:#086a61}
+.gap{background:#fff4e0;padding:10px 14px;border-radius:8px}
+#evidence{border-top:1px solid var(--border);padding-top:16px;display:grid;gap:12px}
+#evidence small{display:block;color:var(--muted)}
+code{display:block;font-size:13px;overflow-wrap:anywhere;color:#425d79;margin-top:3px}
+footer{padding:26px 0 40px}
+details{margin-top:18px;padding:16px}
+summary{font-size:18px;font-weight:650;cursor:pointer}
+#rollup{font-size:14px;font-weight:500;color:var(--muted);display:block;margin-top:4px}
+#filters{display:flex;flex-wrap:wrap;gap:8px}
+#filters>*{min-width:0;max-width:100%;flex:1 0 155px}
+#filters input{flex-grow:3}
+#checks{overflow:auto;max-height:52vh;scroll-padding:6px}
+#checks>div{display:grid;grid-template-columns:155px 1fr 90px;gap:12px;padding:14px 6px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+#checks small{display:block;letter-spacing:.025em}
+#checks [data-state=failed]{color:#a52d1a}
+#checks [data-state=passed]{color:#086a61}
+#checks [data-state=open]{color:var(--amber)}
+@media(max-width:640px){#checks>div{grid-template-columns:1fr;gap:5px}#checks small{display:inline;margin-left:10px}}
+@media(max-width:760px){
+.columns{display:flex;flex-direction:column;align-items:stretch}
+article{order:-1;scroll-margin-top:16px}
+section,article{padding:16px}
+nav button{flex:1;padding:9px 11px}
+#blocked{margin-left:0;white-space:nowrap}
+header .wrap{padding:18px 0 24px}
+#stats{font-size:14px}
+.chart .row{padding:12px 14px 0;gap:4px}
+.chart span{font-size:13px}
+#hint{display:block;color:var(--muted);font-size:13px;margin:6px 14px 0}
+#map{max-height:350px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="row"><div class="brand"><svg width="32" height="24" viewBox="0 0 32 24" aria-hidden="true"><path d="M1 13h7l4-10 7 18 4-8h8" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>Chronicle</div>
+<a href="../handoff/fresh-pg19-evidence.md">Fresh PG19 results ↗</a></div>
+<h1>Storage state graph</h1>
+<div id="stats"></div>
+</div></header>
+<main class="wrap">
+<noscript><a href="storage-state-graph.md">Read the complete graph and evidence as Markdown</a></noscript>
+<form role="search">
+<label for="query">Find a transition</label>
+<div class="search">
+<input type="search" id="query" placeholder="State, condition, effect, source or check" autocomplete="off" aria-controls="results">
+<button type="reset" hidden>Clear</button>
+</div>
+<div id="matches" role="status"></div>
+<div id="results"></div>
+</form>
+<nav aria-label="Storage stage"></nav>
+<div class="chart panel">
+<div class="row"><b id="stage"></b><span>Choose a path by number. Dashed lines mark blocked transitions.</span></div>
+<p id="hint">Swipe across the diagram to see more states.</p>
+<div id="viewport" tabindex="0" role="region" aria-label="State diagram. Scroll to view the full path."><svg id="map" aria-hidden="true"></svg></div>
+<div class="stepper">
+<button id="previous" aria-label="Previous transition">←</button>
+<strong id="condition" tabindex="-1"></strong>
+<button id="next" aria-label="Next transition">→</button>
+</div>
+</div>
+<div class="columns">
+<section class="panel"><h2>Transitions</h2><div id="list"></div></section>
+<article class="panel" aria-labelledby="title" aria-live="polite" aria-atomic="true">
+<b id="status"></b><h2 id="title"></h2><p id="effect"></p><div id="evidence"></div>
+</article>
+</div>
+<details class="panel" id="inventory">
+<summary>Acceptance inventory <span id="rollup"></span></summary>
+<p class="note">These counts include earlier upgrade and conversion experiments. See <a href="../handoff/fresh-pg19-evidence.md">fresh PG19 results</a> for the checks that apply to this installation. Open checks may have partial evidence.</p>
+<div id="filters">
+<input type="search" id="findCheck" aria-label="Find an acceptance check" placeholder="ID, subject or test">
+<select id="groupFilter" aria-label="Area"><option value="">All areas</option></select>
+<select id="stateFilter" aria-label="Outcome"><option value="">All outcomes</option></select>
+</div>
+<p id="checkCount" class="note" role="status"></p>
+<div id="checks" tabindex="0" role="region" aria-label="Matching acceptance checks"></div>
+</details>
+<footer><span>Links identify code and checks. Run results are recorded separately.</span>
+<a href="storage-state-graph.md#delivery-paths">Upload families</a><a href="../handoff/storage-acceptance.tsv">Acceptance inventory</a>
+<a href="../handoff/storage-modernization.md">Plan</a><a href="../handoff/storage-resume-2026-12-13.md">Full verification record</a></footer>
+</main>
+<script type="application/json" id="ledger"><!-- ACCEPTANCE --></script>
+<script type="application/json" id="catalog"><!-- TRANSITIONS --></script>
+<script>
+"use strict";
+const get=id=>document.getElementById(id);
+const edges=JSON.parse(get("catalog").textContent);
+const gaps=edges.filter(e=>e.gap);
+const stages=[...new Set(edges.map(e=>e.section))];
+const label=s=>s.replace(/([a-z])([A-Z])/g,"$1 $2");
+function add(parent,tag,text){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  parent.append(el);
+  return el;
+}
+for(const text of [edges.length+" transitions",(edges.length-gaps.length)+" linked checks",gaps.length+" open gaps"])
+  add(get("stats"),"span",text);
+{
+  const ledger=JSON.parse(get("ledger").textContent);
+  const areas={parity:"App parity",measurement:"Measurements",hazard:"Hazards",reference:"History",
+    model:"Protocol models",disk:"Storage drills",key:"Key recovery",rank:"Storage pressure",android:"Android",ios:"iOS"};
+  const area=get("groupFilter"), state=get("stateFilter"), filter=get("findCheck"), view=get("checks");
+  for(const [key,text] of Object.entries(areas))add(area,"option",text).value=key;
+  const totals=[];
+  for(const key of ["failed","open","passed","excluded","reference"]){
+    const count=ledger.filter(row=>row[4]===key).length;
+    totals.push(count+" "+(key==="reference"?"historical":key));
+    add(state,"option",key[0].toUpperCase()+key.slice(1)+" ("+count+")").value=key;
+  }
+  get("rollup").textContent=totals.join("  ·  ");
+  function renderChecks(){
+    const term=filter.value.trim().toLowerCase();
+    const rows=ledger.filter(row=>(!area.value||row[0]===area.value)&&(!state.value||row[4]===state.value)
+      &&row.join(" ").toLowerCase().includes(term));
+    get("checkCount").textContent=rows.length+" of "+ledger.length+" entries";
+    view.replaceChildren();
+    view.scrollTop=0;
+    const fragment=document.createDocumentFragment();
+    for(const [group,id,subject,method,outcome,file] of rows){
+      const line=add(fragment,"div","");
+      const name=add(line,"div",areas[group]+" · "+id);
+      add(name,"small",outcome).dataset.state=outcome;
+      const description=add(line,"div",subject);
+      add(description,"div",method).className="note";
+      if(file!=="-"){
+        const link=add(line,"a",outcome==="excluded"?"Scope":outcome==="open"?"Partial":"Evidence");
+        link.setAttribute("aria-label",link.textContent+" for "+areas[group]+" "+id);
+        link.href="../../"+file;
+      }
+    }
+    view.append(fragment);
+  }
+  get("inventory").addEventListener("toggle",()=>{if(get("inventory").open)renderChecks()});
+  get("filters").addEventListener("input",renderChecks);
+}
+const nav=document.querySelector("nav");
+const number=e=>String(edges.indexOf(e)+1).padStart(2,"0");
+function select(edge,blocked=false){
+  location.hash=(blocked?"gaps-":"path-")+number(edge);
+}
+for(const stage of stages){
+  const button=add(nav,"button",stage);
+  button.onclick=()=>select(edges.find(e=>e.section===stage));
+}
+const blockedButton=add(nav,"button","Open gaps · "+gaps.length);
+blockedButton.id="blocked";
+blockedButton.disabled=!gaps.length;
+blockedButton.onclick=()=>select(gaps[0],true);
+const query=get("query"), results=get("results"), clear=query.form.querySelector("button");
+function search(){
+  results.replaceChildren();
+  const term=query.value.trim().toLowerCase();
+  clear.hidden=!query.value;
+  get("matches").textContent="";
+  if(!term)return;
+  for(const edge of edges){
+    const title=number(edge)+" · "+edge.section+" · "+label(edge.from)+" → "+label(edge.to);
+    const fields=[title,edge.when,edge.from,edge.to,edge.effect,edge.gap,
+      edge.file,edge.anchor,edge.check?.file,edge.check?.anchor];
+    const match=fields.find(value=>value?.toLowerCase().includes(term));
+    if(!match)continue;
+    const button=add(results,"button",title);
+    button.type="button";
+    add(button,"span",edge.when);
+    if(!fields.slice(0,4).includes(match))add(button,"span",match);
+    button.onclick=()=>{
+      query.form.reset();
+      select(edge);
+      get("condition").focus();
+    };
+  }
+  const count=results.childElementCount;
+  get("matches").textContent=count?
+    count+(count===1?" match":" matches")+" · Press Enter to open the first result.":
+    "No matching transitions. Try a shorter phrase or clear the search.";
+}
+query.oninput=search;
+query.form.onreset=()=>{
+  query.value="";
+  search();
+  query.focus();
+};
+query.form.onsubmit=event=>{
+  event.preventDefault();
+  results.firstElementChild?.click();
+};
+query.form.onkeydown=event=>{
+  const target=event.target;
+  if(event.key==="Escape")query.form.reset();
+  else if(event.key==="ArrowDown"){
+    if(target===query)results.firstElementChild?.focus();
+    else if(results.contains(target))target.nextElementSibling?.focus();
+  }else if(event.key==="ArrowUp"&&results.contains(target)){
+    (target.previousElementSibling||query).focus();
+  }else return;
+  event.preventDefault();
+};
+function diagram(group,chosen,blocked){
+  const svg=get("map");
+  svg.replaceChildren();
+  function draw(parent,name,attrs,text=""){
+    const el=document.createElementNS("http://www.w3.org/2000/svg",name);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  const levels=new Map();
+  for(const e of group){
+    if(!levels.has(e.from)) levels.set(e.from,0);
+    if(!levels.has(e.to)) levels.set(e.to,levels.get(e.from)+1);
+  }
+  const columns=Array.from({length:Math.max(...levels.values())+1},()=>[]);
+  for(const [key,n] of levels)columns[n].push(key);
+  // Keep sibling paths together when a later catalog entry extends an earlier branch.
+  for(let i=1;i<columns.length;i++){
+    const parent=key=>columns[i-1].indexOf(group.find(e=>e.to===key&&levels.get(e.from)===i-1).from);
+    columns[i].sort((a,b)=>parent(a)-parent(b));
+  }
+  const sideLane=group.some(e=>levels.get(e.from)===columns.length-1&&levels.get(e.to)===columns.length-1);
+  const width=columns.length*196-40+(sideLane?40:0);
+  const height=Math.max(2,...columns.map(c=>c.length))*72+20;
+  svg.setAttribute("viewBox","0 0 "+width+" "+height);
+  svg.style.width="min(100%,"+width+"px)";
+  svg.style.minWidth=Math.round(width*.87)+"px";
+  const pos=new Map();
+  columns.forEach((col,i)=>col.forEach((key,j)=>pos.set(key,[78+i*196,height/2+(j-(col.length-1)/2)*72])));
+  const defs=draw(svg,"defs",{});
+  for(const [name,color] of Object.entries({normal:"#688199",active:"#1157bd",gap:"#ac5603"})){
+    const marker=draw(defs,"marker",{id:name,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"});
+    draw(marker,"path",{d:"M0 0 L10 5 L0 10Z",fill:color});
+  }
+  const badges=[];
+  for(const e of group){
+    const [x,y]=pos.get(e.from), [u,v]=pos.get(e.to);
+    const siblings=group.filter(t=>t.from===e.from&&t.to===e.to);
+    const bend=(siblings.indexOf(e)-(siblings.length-1)/2)*34;
+    const back=u<x;
+    const sameColumn=u===x;
+    const mid=sameColumn?x+98:(x+u)/2, ideal=back?14:(y+v)/2+bend+(siblings.length>1?(v-y)/2:0);
+    // Crossing paths may share a midpoint. Bend the path through the nearest free badge position.
+    const occupied=badges.filter(b=>b.mid===mid).map(b=>b.cy);
+    const nodes=[...pos.values()].filter(([cx])=>cx===mid).map(([,cy])=>cy);
+    const candidates=[Math.max(14,Math.min(height-14,ideal)),...occupied.flatMap(y=>[y-28,y+28]),
+      ...nodes.flatMap(y=>[y-36,y+36])].sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
+    const cy=candidates.find(y=>y>=14&&y<=height-14&&occupied.every(other=>Math.abs(y-other)>=28)
+      &&nodes.every(other=>Math.abs(y-other)>=36));
+    badges.push({mid,cy});
+    const line=sameColumn?`M${x+67} ${y} H${mid} V${v} H${u+67}`:
+      back?"M"+x+" "+(y-20)+" C"+x+" -6 "+u+" -6 "+u+" "+(v-20):
+      "M"+(x+67)+" "+y+" Q"+mid+" "+(cy*2-(y+v)/2)+" "+(u-67)+" "+v;
+    const style=e.gap?"gap":e===chosen?"active":"normal";
+    const color=defs.querySelector("#"+style+" path").getAttribute("fill");
+    const g=draw(svg,"g",{"data-index":number(e)});
+    draw(g,"title",{},e.when);
+    draw(g,"path",{d:line,stroke:color,"stroke-width":e===chosen?3:1.7,fill:"none","stroke-dasharray":e.gap?"5 4":"none","marker-end":"url(#"+style+")"});
+    draw(g,"circle",{cx:mid,cy,r:12,fill:color,stroke:"white","stroke-width":2});
+    draw(g,"text",{x:mid,y:cy,class:"number"},number(e));
+    g.onclick=()=>select(e,blocked);
+  }
+  for(const [key,[x,y]] of pos){
+    const on=key===chosen.from||key===chosen.to;
+    draw(svg,"rect",{x:x-66,y:y-20,width:132,height:40,rx:9,fill:on?chosen.gap?"#fff2dd":"#e2efff":"#fff",stroke:on?chosen.gap?"#ac5603":"#1157bd":"#b0c3d4","stroke-width":on?2:1});
+    draw(svg,"text",{x,y},label(key));
+  }
+  const viewport=get("viewport");
+  viewport.setAttribute("aria-label",svg.clientWidth>viewport.clientWidth?
+    "Scrollable state diagram. Use the arrow keys to pan.":"State diagram");
+  const center=(pos.get(chosen.from)[0]+pos.get(chosen.to)[0])/2;
+  viewport.scrollLeft=center*svg.clientWidth/width-viewport.clientWidth/2;
+}
+let showEvidence=false;
+function render(){
+  const blocked=location.hash.startsWith("#gaps-")&&gaps.length>0;
+  const edge=edges[Number(location.hash.split("-")[1])-1];
+  const selected=blocked?(gaps.includes(edge)?edge:gaps[0]):edge||edges[0];
+  const group=blocked?gaps:edges.filter(e=>e.section===selected.section);
+  const focused=document.activeElement.closest("#list button");
+  for(const button of nav.children)
+    button.setAttribute("aria-pressed",blocked?button===blockedButton:button.textContent===selected.section);
+  get("stage").textContent=blocked?"Open gaps":selected.section+" · "+group.length+" transitions";
+  diagram(group,selected,blocked);
+  get("condition").textContent=number(selected)+" · "+selected.when;
+  const index=group.indexOf(selected);
+  get("previous").onclick=()=>select(group[(index+group.length-1)%group.length],blocked);
+  get("next").onclick=()=>select(group[(index+1)%group.length],blocked);
+  get("list").replaceChildren();
+  for(const e of group){
+    const button=add(get("list"),"button","");
+    button.dataset.gap=!!e.gap;
+    add(button,"small",number(e));
+    add(button,"span",(blocked?e.section+" · ":"")+e.when);
+    button.setAttribute("aria-pressed",e===selected);
+    button.setAttribute("aria-label",number(e)+" "+e.when+", "+label(e.from)+" to "+label(e.to)+(e.gap?", blocked":""));
+    button.onclick=event=>{
+      // In the stacked layout the evidence sits above the entire list.
+      showEvidence=event.detail>0 && matchMedia("(max-width:760px)").matches;
+      if(e===selected)render();
+      else select(e,blocked);
+    };
+    if(focused&&e===selected)button.focus({preventScroll:true});
+  }
+  get("status").textContent=number(selected)+" / "+selected.section+" · "+(selected.gap?"Blocked":"Check linked");
+  get("status").className=selected.gap?"gap":"";
+  get("title").textContent=label(selected.from)+" → "+label(selected.to);
+  get("effect").textContent=selected.effect;
+  const evidence=get("evidence");
+  evidence.replaceChildren();
+  for(const [kind,site] of [["Source",selected],["Check",selected.check]]){
+    if(!site){add(evidence,"div",selected.gap).className="gap";continue;}
+    const row=add(evidence,"div","");
+    add(row,"small",kind);
+    const link=add(row,"a",site.file.split("/").pop()+" · L"+site.line);
+    link.href="../../"+site.file+"#L"+site.line;
+    link.title=site.file;
+    add(row,"code",site.anchor);
+  }
+  if(showEvidence)document.querySelector("article").scrollIntoView({block:"start"});
+  showEvidence=false;
+}
+addEventListener("hashchange",render);
+render();
+</script>
+</body>
+</html>

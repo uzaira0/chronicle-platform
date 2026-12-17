@@ -10,6 +10,35 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
+## [2026.12.17]
+
+**Fresh installations only.** Start with an empty project,
+database and keyring. Leave existing servers and their backups untouched.
+
+- The database and backup images both use Percona PostgreSQL 19. PostgreSQL
+  compresses full-page WAL images with zstd. Chronicle stores sensor samples
+  in compressed bursts and keeps Android usage text inline.
+- Setup reserves the external encryption key store with Chronicle ownership
+  labels. Compose volume removal leaves it intact. Never use volume removal
+  on an earlier private build, which can lose both the database and its keys.
+- Startup verifies the PostgreSQL cluster before starting application services
+  or automated backups. If the volume is missing, empty or belongs to another
+  cluster, check the Docker context, project and original volume. Keep
+  `.chronicle-database/system-id` with the deployment state.
+- Encrypted recovery verifies the restored data against the backup and
+  independent consent history. A recovered database remains isolated until
+  outstanding consent and withdrawal decisions can be reconciled.
+- If study webhooks are enabled, scheduling study deletion now records the
+  event locally without queuing a webhook that quarantine would reject.
+  Cancelling deletion still queues a status update for subscribed endpoints.
+  Manual and automatic archiving now skip quarantined studies even if recovery
+  restored their earlier lifecycle status. Automatic archiving records Chronicle
+  as the actor so expired studies can be archived without a signed-in user.
+- Participants can download Play-signed Android build 103 from `/download-app`
+  on their study server. The page includes a QR code, English and Spanish
+  installation instructions, and a Play link for enrolled testers. Build 103
+  requests row receipts for backup confirmation.
+
 ## [2026.12.12]
 
 Self-host bundle and server: post-quantum key exchange on every TLS listener Chronicle

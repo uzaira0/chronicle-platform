@@ -2,6 +2,7 @@ import io
 from contextlib import suppress
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import site
@@ -183,7 +184,8 @@ time.sleep(60)
                  patch("chronicle_ops.receipts.compose", side_effect=[subprocess.CompletedProcess([], 0, "operational-probe\n"), failure]), \
                  patch("sys.stderr", new_callable=io.StringIO) as output:
                 record_operation("restore", "failure", "restore_failed")
-                self.assertIn("its monitoring event could not be recorded: " + cause + "\n", output.getvalue())
+                self.assertIn("▲ The command finished, but the monitoring could not record the command.", output.getvalue())
+                self.assertIn("Details: " + cause + "\n", output.getvalue())
                 self.assertNotIn("Running", output.getvalue())
 
     def test_monitoring_success_is_quiet_and_bounded(self):
@@ -237,6 +239,12 @@ class OperatorCliTests(unittest.TestCase):
             status = run_cli(list(args))
         return status, output.getvalue(), errors.getvalue()
 
+    def assert_refused(self, reason, *args, status=1):
+        result, output, errors = self.cli(*args)
+        self.assertEqual((status, ""), (result, output), errors)
+        self.assertIn(reason, errors)
+        return errors
+
     def write_env(self, text, mode=0o600, directory=None):
         path = (directory or self.state) / ".env"
         path.write_text(text)
@@ -283,15 +291,15 @@ class OperatorCliTests(unittest.TestCase):
         refused = patch("chronicle_ops.__main__.os.execvp", side_effect=AssertionError("ran without a private .env"))
         refused.start()
         self.addCleanup(refused.stop)
-        self.assertEqual((1, "", "error: .env must be a regular file\n"), self.cli("operation-lock", "--", "true"))
+        self.assert_refused(".env must be a regular file", "operation-lock", "--", "true")
         (self.state / "shared.env").write_text(f"CHRONICLE_STATE_DIR={deployment}\n")
         (self.state / ".env").symlink_to(self.state / "shared.env")
-        self.assertEqual((1, "", "error: .env must be a regular file\n"), self.cli("operation-lock", "--", "true"))
+        self.assert_refused(".env must be a regular file", "operation-lock", "--", "true")
         (self.state / ".env").unlink()
         self.write_env(f"CHRONICLE_STATE_DIR={deployment}\n", mode=0o644)
-        self.assertEqual((1, "", "error: .env must have mode 0600\n"), self.cli("operation-lock", "--", "true"))
+        self.assert_refused(".env must have mode 0600", "operation-lock", "--", "true")
         self.write_env(f"CHRONICLE_STATE_DIR={deployment}\n")
-        self.assertEqual((1, "", "error: operation-lock requires a command\n"), self.cli("operation-lock", "--"))
+        self.assert_refused("operation-lock requires a command", "operation-lock", "--")
         refused.stop()
         with patch("chronicle_ops.__main__.os.execvp") as execute:
             self.cli("operation-lock", "--", "./rotate-secret.sh")
@@ -404,9 +412,9 @@ class OperatorCliTests(unittest.TestCase):
         full = SimpleNamespace(f_bavail=1, f_frsize=GIB, f_files=10 ** 6, f_favail=10 ** 5)
         no_inodes = SimpleNamespace(f_bavail=50, f_frsize=GIB, f_files=10 ** 6, f_favail=12)
         for state_disk, docker_disk, floor, expected in (
-                (roomy, full, None, f"error: docker-data: {GIB} bytes and {10 ** 5} inodes free; require {5 * GIB} bytes "
+                (roomy, full, None, f"Details: docker-data: {GIB} bytes and {10 ** 5} inodes free; require {5 * GIB} bytes "
                                     f"and {MIN_FREE_INODES} inodes before mutation\n"),
-                (no_inodes, roomy, None, f"error: state: {50 * GIB} bytes and 12 inodes free; require {5 * GIB} bytes "
+                (no_inodes, roomy, None, f"Details: state: {50 * GIB} bytes and 12 inodes free; require {5 * GIB} bytes "
                                          f"and {MIN_FREE_INODES} inodes before mutation\n"),
                 (roomy, full, "1", ""),
                 (roomy, roomy, None, "")):
@@ -416,7 +424,10 @@ class OperatorCliTests(unittest.TestCase):
                  patch.dict(os.environ, {"MIN_FREE_DISK_GIB": floor} if floor else {}), \
                  patch("chronicle_ops.common.run", side_effect=inventory), \
                  patch("chronicle_ops.common.os.statvfs", side_effect=lambda path: disks[str(path)]):
-                self.assertEqual((1 if expected else 0, "", expected), self.cli("storage-check"))
+                if expected:
+                    self.assert_refused(expected, "storage-check")
+                else:
+                    self.assertEqual((0, "", ""), self.cli("storage-check"))
 
     def test_storage_encryption_checks_accept_only_a_reviewed_waiver(self):
         import subprocess
@@ -428,25 +439,26 @@ class OperatorCliTests(unittest.TestCase):
             with self.subTest(waiver=waiver), patch("chronicle_ops.verify.run", return_value=unconfirmed):
                 status, output, _ = self.cli("backup-storage")
                 self.assertEqual(expected, status)
-                self.assertIn("encryption uses a reviewed waiver" if expected == 0 else "encryption is unconfirmed", output)
+                self.assertIn("The backup folder is on storage that your institution approved without encryption"
+                              if expected == 0 else f"could not confirm that the backup folder {self.state / 'backups'}", output)
             with self.subTest(waiver=waiver, storage="database"), \
                  patch("chronicle_ops.verify.database_volume_path", side_effect=subprocess.CalledProcessError(1, "docker")):
                 status, output, _ = self.cli("database-storage")
                 self.assertEqual(expected, status)
-                self.assertIn("database storage uses a reviewed encryption waiver" if expected == 0 else
-                              "database volume was not found; its backing-device encryption is unconfirmed", output)
+                self.assertIn("The study's data is on storage that your institution approved without encryption"
+                              if expected == 0 else "could not find where the study's data is stored", output)
 
     def test_setup_shows_the_backup_disk_estimate_or_asks_for_retention(self):
         (self.state / "backups").mkdir()
         self.write_env("POSTGRES_DB=chronicle\n")
         status, output, _ = self.cli("backup-footprint")
         self.assertEqual(0, status)
-        self.assertIn("WARNING", output)
-        self.assertIn("backup disk: Backup retention has not been chosen\n"
-                      "  Run ./chronicle setup and answer the backup retention questions", output)
+        self.assertIn("▲ How long to keep backups is not chosen yet", output)
+        self.assertIn(f"       {shlex.quote(str(self.state / 'chronicle'))} setup\n", output)
         self.write_env("POSTGRES_DB=chronicle\nBACKUP_KEEP_DAYS=all\nBACKUP_KEEP_WEEKS=all\nBACKUP_KEEP_MONTHS=all\n")
-        self.assertEqual((0, "Backup disk: No backup yet; the disk estimate appears after the first backup\n", ""),
-                         self.cli("backup-footprint"))
+        status, output, errors = self.cli("backup-footprint")
+        self.assertEqual((0, ""), (status, errors))
+        self.assertIn("No backup exists yet, so the space that backups need is not known yet", output)
 
     def test_public_check_probes_the_configured_public_origin(self):
         probed = []
@@ -470,8 +482,8 @@ class OperatorCliTests(unittest.TestCase):
         from chronicle_ops.release import OWNER_FILE
         (self.state / OWNER_FILE).write_text("/srv/chronicle-selfhost-2026.10.30/selfhost\n")
         with patch("chronicle_ops.release.compose_projects", return_value=[]):
-            self.assertEqual((1, "", "error: this release was superseded; use the active selfhost directory: "
-                                     "/srv/chronicle-selfhost-2026.10.30/selfhost\n"), self.cli("owner-check"))
+            errors = self.assert_refused("This folder holds an earlier", "owner-check")
+            self.assertIn("/srv/chronicle-selfhost-2026.10.30/selfhost", errors)
             (self.state / OWNER_FILE).write_text(f"{self.state}\n")
             self.assertEqual((0, "", ""), self.cli("owner-check"))
 
@@ -490,12 +502,14 @@ class OperatorCliTests(unittest.TestCase):
         with patch("chronicle_ops.release.compose_projects", return_value=[]), patch("chronicle_ops.release.run"):
             status, preview, _ = self.cli("cleanup", "--releases-dir", str(releases))
             self.assertEqual(0, status)
-            self.assertEqual([f"Would remove {bundle} and its archive/checksum/signature" for bundle in bundles[1::-1]],
-                             preview.splitlines())
+            self.assertEqual([f"  • Would remove {bundle} and the downloaded files of that version." for bundle in bundles[1::-1]],
+                             [line for line in preview.splitlines() if line.startswith("  • Would remove")])
+            self.assertIn("Nothing was removed yet", preview)
             self.assertTrue(all(bundle.exists() for bundle in bundles))
             status, applied, _ = self.cli("cleanup", "--releases-dir", str(releases), "--apply")
         self.assertEqual(0, status)
-        self.assertEqual(preview.replace("Would remove", "Removing"), applied)
+        self.assertEqual([f"  • Removing {bundle} and the downloaded files of that version." for bundle in bundles[1::-1]],
+                         applied.splitlines())
         self.assertEqual([False, False] + [True] * RELEASE_KEEP_COUNT, [bundle.exists() for bundle in bundles])
         self.assertNotIn(LOCK_FD_ENV, os.environ)
 
@@ -503,27 +517,27 @@ class OperatorCliTests(unittest.TestCase):
         with patch("chronicle_ops.__main__.Restore", side_effect=AssertionError("restore started")):
             for extra in (["/backups/daily/chronicle-20261030.sql.gz"], ["--trusted-sha256=" + "a" * 64]):
                 with self.subTest(extra=extra):
-                    self.assertEqual((1, "", "error: restore --recover resumes the committed database; "
-                                             "do not supply a dump or digest\n"), self.cli("restore", "--recover", *extra))
+                    self.assert_refused("restore --recover resumes the committed database; do not supply a dump or digest",
+                                        "restore", "--recover", *extra)
 
     def test_rollback_refuses_the_active_release_as_its_source(self):
-        self.assertEqual((1, "", "error: rollback --from must name the previous release\n"),
-                         self.cli("rollback", "--from", str(self.state), "--trusted-sha256", "a" * 64,
-                                  "/backups/pre-upgrade-1.sql.gz"))
+        self.assert_refused(f"--from {self.state}", "rollback", "--from", str(self.state), "--trusted-sha256", "a" * 64,
+                            "/backups/pre-upgrade-1.sql.gz")
 
     def test_interrupted_command_exits_with_the_signal_status(self):
         with patch("chronicle_ops.restore.rollback", side_effect=Interrupted(signal.SIGINT)):
-            self.assertEqual((130, "", "error: interrupted by signal 2\n"),
-                             self.cli("rollback", "--from", "/srv/previous", "--trusted-sha256", "a" * 64,
-                                      "/backups/pre-upgrade-1.sql.gz"))
+            self.assert_refused("interrupted by signal 2", "rollback", "--from", "/srv/previous",
+                                "--trusted-sha256", "a" * 64, "/backups/pre-upgrade-1.sql.gz", status=130)
 
     def test_standalone_verify_reports_a_pending_update_recovery(self):
         from chronicle_ops.reconcile import UPGRADE_LOCK
         (self.state / UPGRADE_LOCK).mkdir()
         (self.state / UPGRADE_LOCK / "recovery.json").write_text("{}")
         with patch("chronicle_ops.verify.verify", return_value=0), patch("chronicle_ops.__main__.finish_operation"):
-            self.assertEqual((0, "Update recovery is pending; run ./chronicle update from the recorded release.\n", ""),
-                             self.cli("verify"))
+            status, output, errors = self.cli("verify")
+            self.assertEqual((0, ""), (status, errors))
+            self.assertIn("▲ An update is still waiting to be finished", output)
+            self.assertIn(f"       {shlex.quote(str(self.state / 'chronicle'))} update\n", output)
             with patch("chronicle_ops.common.acquire_operation_lock", return_value=None):
                 self.assertEqual((0, "", ""), self.cli("verify"))
 
@@ -536,5 +550,4 @@ class OperatorCliTests(unittest.TestCase):
         data = json.loads(receipts[0].read_text())
         self.assertEqual(("backup", "failure", "backup_failed", 42),
                          (data["operation"], data["outcome"], data["failureCategory"], data["durationSeconds"]))
-        self.assertEqual((1, "", "error: invalid operation receipt\n"),
-                         self.cli("write-operation-receipt", "backup", "partial"))
+        self.assert_refused("invalid operation receipt", "write-operation-receipt", "backup", "partial")

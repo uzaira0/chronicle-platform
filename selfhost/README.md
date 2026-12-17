@@ -1,5 +1,9 @@
 # Chronicle self-hosting guide
 
+**Private PostgreSQL 19 candidate for new installations only.** Use a new project,
+empty data and keyring volumes, and a separate state directory. Leave any existing
+installation running. Keep its data, configuration, keyring and backups intact.
+
 Chronicle is a research data-collection platform: participants install a mobile app
 (Android/iOS) that uploads sensor and app-usage data to a server you control, and
 researchers manage studies and export data from a web dashboard.
@@ -107,25 +111,37 @@ verification instructions shipped with that specific version.
   tar -xzpf "$archive"
   cd "chronicle-selfhost-${version}/selfhost"
 
-  # 2. Configure interactively. Secrets are generated and never printed.
+  # 2. Use a private terminal. Save both backup passwords in separate, safe places.
   ./chronicle setup
-
-  # 3. Validate the host, pull the digest-pinned images, and start.
-  ./chronicle up
-
-  # 4. Check that public routes work and the dashboard API stays private.
-  ./chronicle verify
-
-  # 5. Check backup age and service health; follow any reported recovery command.
-  ./chronicle doctor
+  ./chronicle passwords setup
 )
 ```
 
-For subsequent commands, enter the installed bundle:
+Accept the setup prompt to install `/usr/local/bin/chronicle`. From the same
+system account, run these commands from any directory after setup confirms the
+command is installed.
 
 ```bash
-cd chronicle-selfhost-<version>/selfhost
+(
+  set -euo pipefail
+  # 3. Validate the host, pull the digest-pinned images, and start.
+  chronicle up
+
+  # 4. Check that public routes work and the dashboard API stays private.
+  chronicle verify
+
+  # 5. Check backup age and service health; follow any reported recovery command.
+  chronicle doctor
+)
 ```
+
+The command follows the active release through updates and rollbacks. If you skip
+the prompt or the install cannot finish, run the launcher in the `selfhost` directory as
+`./chronicle up`, `./chronicle verify`, or `./chronicle doctor`. To add the command
+later, run `./chronicle install-command` from that directory. If another program
+or installation already uses `/usr/local/bin/chronicle`, use this release's launcher.
+If Chronicle reports an older command for this installation, have an administrator
+check and move the old file before running `./chronicle install-command` again.
 
 ### From a source checkout
 
@@ -137,29 +153,60 @@ cd chronicle-selfhost-<version>/selfhost
   git clone https://github.com/uzaira0/chronicle-platform.git chronicle
   cd chronicle/selfhost
 
-  # 2. Configure interactively. Secrets are generated and never printed.
+  # 2. Use a private terminal. Save both backup passwords in separate, safe places.
   ./chronicle setup
-
-  # 3. Validate the host, pull, and start. This is the whole deployment.
-  ./chronicle up
-
-  # 4. Check that public routes work and the dashboard API stays private.
-  ./chronicle verify
-
-  # 5. Check backup age and service health; follow any reported recovery command.
-  ./chronicle doctor
-  ./chronicle monitoring status    # when monitoring was selected during setup
+  ./chronicle passwords setup
 )
 ```
 
-For subsequent commands, enter `chronicle/selfhost` from the directory where you ran the block.
+Once setup confirms that it installed the command, you can start and check the
+deployment from any directory.
+
+```bash
+(
+  set -euo pipefail
+  chronicle up
+  chronicle verify
+  chronicle doctor
+  chronicle monitoring status    # when monitoring was selected during setup
+)
+```
+
+If you skipped installing the command, run the launcher in `chronicle/selfhost`.
 
 On a source checkout the first `up` builds the images from source, so it takes longer than
 a restart.
 
 To update a source checkout, first confirm that local work is committed on an appropriate
-branch and that the current deployment has a recent verified backup. Then update by exact
-gitlinks and let the operator command build the new revision:
+branch and that the current deployment has a recent verified backup.
+
+For a source deployment that predates database identity tracking, save the original
+cluster ID **before pulling**, while the known-good server is healthy. Confirm its
+volume and study data first. Run from the old `selfhost` directory. Replace
+`/absolute/state/directory` with the resolved `CHRONICLE_STATE_DIR` from that
+installation. Stop if the identity or migration directory already exists.
+
+```bash
+(
+  set -euo pipefail
+  state=/absolute/state/directory
+  test -d "$state" && test ! -e "$state/.chronicle-database" || exit 1
+  identifier="$(./chronicle compose exec -T postgres bash -ceu 'export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" && psql -XAt -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -c "SELECT system_identifier FROM pg_control_system()"')"
+  [[ "$identifier" =~ ^[1-9][0-9]{0,19}$ ]]
+  umask 077
+  mkdir "$state/.chronicle-legacy-source"
+  printf '%s\n' "$identifier" > "$state/.chronicle-legacy-source/original-id"
+  printf 'After pulling, run ./chronicle enroll-database %s\n' "$identifier"
+)
+```
+
+After pulling, run the printed command from `selfhost` before `up`. It compares
+the saved ID with the running server and disk and retires the enrollment file.
+Keep both state directories. If an identity was lost or the server changed,
+preserve the backups and follow the [restore runbook](docs/BACKUP-RESTORE.md).
+Release bundles enroll during `./chronicle update`.
+
+Update by exact gitlinks and let the operator command build the new revision:
 
 ```bash
 (
@@ -174,18 +221,24 @@ gitlinks and let the operator command build the new revision:
 )
 ```
 
-Post-reset installations upgrade in place with `./chronicle update`, run from the directory you
-installed; after an update, its `./chronicle` forwards to the new release, so that directory stays
-the one place you run commands. Pre-reset releases (2026.10.9 and earlier) require a fresh
-installation; see [upgrade and rollback](docs/UPGRADE-ROLLBACK.md).
+Do not run this candidate over an existing installation. See
+[upgrade and rollback](docs/UPGRADE-ROLLBACK.md) for the database boundary.
 
-`./chronicle setup` is the recommended path for a first-time operator. Copying
-`.env.example` manually remains available for automation.
-It generates deployment secrets directly into a mode-`0600` `.env`, asks you to choose the
+Run `./chronicle setup` on every new installation, including automated installs.
+It records the pending first database start and generates deployment secrets directly into a mode-`0600` `.env`, asks you to choose the
 dashboard password without echoing it, and sends that password to Caddy over stdin to
 create a **bcrypt hash**. It never prints a generated secret or cleartext password. It also
 writes the `COMPOSE_FILE` line that matches your answers, which is what makes step 3 need no
 `-f` arguments.
+
+If setup detects another Chronicle project, resume it with `./chronicle up` in its
+original directory. To create an independent installation or an empty replacement
+on the same Docker host, use a new directory and confirm the new name for this command only.
+Do not export the confirmation or save it in `.env`.
+
+```sh
+COMPOSE_PROJECT_NAME=new-study CHRONICLE_SEPARATE_PROJECT=new-study ./chronicle setup
+```
 
 Nothing starts until the configuration passes. `config-guard` runs first, and every other
 service waits for it: placeholder secrets, a secret that is too short, a production mode
@@ -212,11 +265,9 @@ extra root for that server only, with hostname checks unchanged. The phone's bro
 read the link's CA. It warns when it opens the invitation page, and even after you continue
 past the warning, Chrome on Android can refuse the page's own request to the server, so the
 page shows "Invitation unavailable" and never reaches the app hand-off. On a trial phone that
-opens the invitation in its browser, install the CA first (below). Android accepts a link CA for LAN IP addresses,
-`localhost`, and `.local` names only when the connected peer also has a LAN address. iOS
-accepts CA-bearing `chronicle://enroll` links for LAN IP addresses and `localhost`; use the
-server's LAN IP instead of a `.local` name on iOS. URLSession does not expose the connected
-peer during trust evaluation, so iOS cannot safely accept a name that might resolve publicly.
+opens the invitation in its browser, install the CA first (below). For invitations that include a CA,
+use the server's LAN IP address on Android and iOS. Both apps also accept
+`localhost` for local testing. A `.local` hostname is ineligible for an invited CA.
 On an iPhone or iPad, the dashboard's invitation page shows an "Open Chronicle for iPhone or
 iPad" button; the iOS app must already be installed, from the installation link the study team provides.
 
@@ -241,9 +292,8 @@ pointed at the existing data directory. Then run `./chronicle check` and `./chro
 ```bash
 (
   set -euo pipefail
-  cp .env.example .env
-  chmod 600 .env
-  ${EDITOR:-vi} .env          # DOMAIN, deployment secrets, and DASHBOARD_PASSWORD_HASH
+  ./chronicle setup          # Record the first installation and choose backup retention.
+  ${EDITOR:-vi} .env          # Adjust the generated settings before the first start.
   ./chronicle up
 )
 ```
@@ -276,8 +326,13 @@ It exits non-zero if the deployment does not match `.env`.
 Run `./chronicle check` before the first start on a new host. It repeats the configuration
 checks and adds three that need the host itself:
 whether the bind address is one this host has, whether the port is already taken,
-and whether another Compose project of the same name would be adopted. On the
-`./chronicle compose up -d` path, Docker's own bind error is the fallback for the first two.
+and whether another Compose project of the same name would be adopted.
+Use `./chronicle up` for startup. The shorthand `./chronicle compose up -d` runs the same checks.
+The launcher records the PostgreSQL system identifier in `.chronicle-database/system-id`
+in the state directory. Keep this directory with the deployment. If startup refuses a missing
+or different cluster, check the Docker context and inspect the original volume with
+`docker volume inspect VOLUME`. Preserve the backups and follow [the restore runbook](docs/BACKUP-RESTORE.md).
+Never reset the identity to get past a refusal.
 
 Then browse to the dashboard on the internal listener: `https://<INTERNAL_BIND>:8081/chronicle`
 (e.g. `https://127.0.0.1:8081/chronicle`, reachable over an SSH tunnel). The dashboard API is
@@ -289,14 +344,12 @@ Other `./chronicle` subcommands: `up` (check, then start every service), `restor
 restore a verified dump, and restart only after health passes), `rotate-secret` (one guarded
 credential change or interrupted-operation recovery), `deletion-status`, `status`, `logs`,
 `doctor` (actionable checks, or machine-readable `--json`), `monitoring` (status and private
-Viewer accounts), `compose`, `down`. Use `./chronicle up` for normal operation. For any other
-Compose command, use `./chronicle compose ARGS...`: it runs Docker Compose with ARGS, this
-deployment's project name and `CHRONICLE_HOST_UID`/`CHRONICLE_HOST_GID`, the account the
-backup, restore and monitoring services run as. Docker Compose run directly stops with a
-missing-variable error for them. `./chronicle compose` is an automation-level interface only after
-`.env`, submodules, and images are prepared; it skips host-address, port-collision, and
-deployment-ownership checks. Use the guarded restore
-for recovery into the same or a newer post-reset release; use `./chronicle update` for new releases.
+Viewer accounts), `compose`, `down`. Use `./chronicle up` for normal operation. Use
+`./chronicle compose` for inspection and the documented maintenance commands. Bare
+`compose up`, `compose up -d`, `compose up --wait` and `compose start` run guarded startup.
+Use `./chronicle backup` for a manual backup. Alternate projects, configuration overrides,
+scaling and arbitrary service starts are refused. For recovery of this installation, follow the
+[encrypted recovery procedure](docs/BACKUP-RESTORE.md).
 
 ## Required configuration
 
@@ -494,10 +547,16 @@ and writes the overlay, private bind, and retention values without manual Compos
 
 The backup sidecar waits for both PostgreSQL and the migrated backend before taking its
 startup dump. That readiness check runs inside the container as well as through Compose,
-so a host or Docker daemon restart cannot race the dump against database startup. Tune
-`BACKUP_STARTUP_TIMEOUT_SECONDS` when a deliberately slow migration needs longer. It defaults
-to 3600 seconds and accepts any positive integer without a one-hour maximum. Restore and
-update startup waits use the same validation; see [backup and restore](docs/BACKUP-RESTORE.md).
+so a host or Docker daemon restart cannot race the dump against database startup.
+`BACKUP_STARTUP_TIMEOUT_SECONDS` controls only that internal readiness check.
+
+For a slow migration, increase `START_WAIT_TIMEOUT_SECONDS` (default 3600). During
+`./chronicle up`, PostgreSQL startup, initialization jobs, migration, application health
+checks and backup startup share this budget. Set `UPGRADE_WAIT_TIMEOUT_SECONDS` for an
+update or `RESTORE_START_WAIT_TIMEOUT_SECONDS` for post-restore startup. Each override
+defaults to the general budget when unset. Updates start backups without waiting for
+the first dump. The restore budget starts after database replay. Use positive whole
+seconds. See [backup and restore](docs/BACKUP-RESTORE.md).
 
 Monitoring binds Grafana to `127.0.0.1:3000` by default. Use `GRAFANA_PORT` to avoid a
 local collision or `GRAFANA_BIND` for one reviewed private interface; startup refuses a
@@ -751,13 +810,28 @@ product data or removing an installation; those are deliberately different opera
 
 ## Mobile apps
 
+**Build 102 can remove accepted records before the server backs them up.**
+If your study requires phones to keep a copy until backup confirmation,
+update to build 103 and verify backup confirmation before enrollment. See
+[server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions).
+
 Participants need a Chronicle app pointed at *your* server. The `open` build, which Google
 Play ships and which you can also sideload, accepts any valid public-HTTPS Chronicle server:
 
-- Android from Google Play: open the one-time enrollment link issued by your dashboard.
+- Android from Google Play (enrolled internal testers only): open the one-time enrollment link issued by your dashboard.
   The link supplies your server URL, which remains visible on the enrollment screen for the
   participant to verify before continuing.
-- Android sideload: build the `open` product flavor from the `chronicle/` submodule. A
+- Android from your server: share `https://your-server/download-app`. Anyone with the
+  link can open the page. A fresh release bundle serves the Play-signed
+  APK automatically. The QR code carries no invitation. Tap **Download APK**,
+  open the downloaded file, follow the install prompts, then
+  return to the original invitation and tap **Open Chronicle for Android**. If an
+  update fails, keep the current app and contact the study team to protect unsent data.
+  If you run a reverse proxy, forward `/download-app`, `/download-app/*` and
+  `/chronicle/*` to the public listener over HTTPS. Allow GET and HEAD. Releases
+  include build 103 for direct download. Existing Play installations of build 101 remain
+  supported. No Play credentials belong on the server.
+- Android developer sideload: build the `open` product flavor from the `chronicle/` submodule. A
   release build needs `app/signing.properties` and a non-debug keystore first (copy
   `app/signing.properties.example` and point it at your keystore), then
   `cd chronicle && ./gradlew :app:assembleOpenRelease` and
@@ -884,8 +958,8 @@ the credential, so it mints no invitation and leaves the outstanding reviewer co
   enabled; check `crontab -l` and test a daemon restart before enrolling participants.
 - Backups & restore: [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md)
 - Security incident: [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md)
-- Release availability: `./chronicle update --check` selects the highest published stable version.
-  Apply it with `./chronicle update`, or select a published version with `./chronicle update <version>`.
+- `chronicle update --check` selects the highest published stable version.
+  Apply it with `chronicle update`, or select a published version with `chronicle update <version>`.
   See [upgrade and rollback](docs/UPGRADE-ROLLBACK.md) for the pre-reset fresh-install boundary.
 - Secret rotation and crash recovery:
   [docs/SECRET-ROTATION.md](docs/SECRET-ROTATION.md); guarded dashboard, JWT, internal,
@@ -942,11 +1016,22 @@ Run `chronyc tracking` and `chronyc sources -v` on the host to confirm synchroni
 
 ## At-rest encryption
 
-On by default (`ENABLE_ENCRYPTION=true`), using Percona `pg_tde`, which is already in
-the pinned Postgres image; nothing extra to install and no extra deployment step. The key
-is generated on first start, by the `db-init` service, and kept on its own Docker volume,
-separate from the data. This encrypts table storage; WAL remains plaintext in the
-pinned image until server-key setup and restore/rotation recovery are validated.
+A new PostgreSQL 19 installation requires scheduled encrypted backups. Before
+the first start, run `./chronicle passwords setup` in a private terminal and
+store the two recovery passwords separately. Keep one off the server. Either
+password opens the repository. Treat each password as confidential.
+Use `./chronicle verify` to check the latest restore result. Registering the
+passwords alone does not prove recovery.
+
+**Private rehearsal limit.** The restore check rebuilds the data in a temporary
+database. This build cannot yet promote an encrypted backup to a replacement
+installation after host loss. Keep the original installation, its recovery
+material and the separate consent history. Do not migrate a study to this build.
+
+Keep `ENABLE_ENCRYPTION=true`. The PostgreSQL 19 image initializes a
+dedicated WAL key before the first restart. The database job creates a
+separate table key in the same keyring. The two keys must travel together
+when moving a volume. PostgreSQL uses zstd for full-page WAL images.
 Use encrypted host storage for the database volume and backups.
 
 What it protects: encrypted table files copied without their keyring.
@@ -955,9 +1040,15 @@ design; that is the trade for not having a passphrase you could lose.
 
 ### Recovering without the key
 
-Losing the keyring makes encrypted table storage permanently unreadable. The backups cover this:
+Losing the keyring makes the encrypted volume unreadable. PostgreSQL 19
+stores the keyring inside the encrypted backup repository. Keep the
+repository and both password records available. Do not pass the repository
+to the SQL restore command.
 
-- **The dumps in `./backups` need no key.** They are plain SQL, and the guarded restore
+### Legacy SQL backups and upgrade safety dumps
+
+- Use the matching PostgreSQL 18 release to restore legacy V17 SQL dumps.
+  **These dumps need no key.** They are plain SQL, and the guarded restore
   loads them onto fresh volumes with a new keyring
   ([recover onto a fresh host](docs/BACKUP-RESTORE.md#recover-onto-a-fresh-host)).
 
@@ -970,13 +1061,9 @@ Losing the keyring makes encrypted table storage permanently unreadable. The bac
   dropping the schema. A `.sha256` sidecar shipped beside the dump is not independent
   provenance. See
   [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md).
-- Startup refuses `ENABLE_ENCRYPTION=true` without `overlays/backups.yml`, because that
-  combination would create encrypted data with no key-free copy of it. `config-guard` fails
-  and nothing else starts.
-- A copy of the keyring is placed in `./backups/keyring` so the backup set is
-  self-contained and the volume itself can be remounted, not just rebuilt from SQL.
-- `./chronicle verify` checks all three: every table encrypted, a keyring copy present,
-  and a key-free dump present.
+- V17 can also keep a keyring copy in `./backups/keyring`. Protect this directory
+  as carefully as the original database. PG19 encrypted backups keep the
+  keyring inside the repository instead.
 - Online key rotation is guarded. `./chronicle rotate-secret tde` takes a verified
   pre-rotation SQL dump, activates a new principal key, proves the table/key state, refreshes
   the keyring copy atomically, and leaves restart-safe recovery metadata until completion.
@@ -991,14 +1078,8 @@ Also:
   the backend and sets the database default access method to `tde_heap`, so the tables
   Flyway creates on that first boot and on later migrations are born encrypted.
 - Query parallelism is disabled cluster-wide (`max_parallel_workers_per_gather=0`). A
-  parallel scan over an encrypted table crashes Postgres. After migrating to a plain
-  database with `ENABLE_ENCRYPTION=false`, you can raise it again.
-
-For a fresh plain database, set `ENABLE_ENCRYPTION=false` and use full-disk/volume
-encryption at the OS level (LUKS, or your cloud provider's disk encryption).
-On an existing encrypted installation, changing the flag does not decrypt tables or
-reset the database's `tde_heap` default; startup refuses that mismatch. Keep it `true`
-until completing the [TDE-to-plain database migration](docs/BACKUP-RESTORE.md#tde-to-plain-database-migration).
+  parallel scan over an encrypted table crashes Postgres. Keep this setting even
+  when the host also encrypts the disk. PostgreSQL 19 requires TDE in every mode.
 
 ## Security updates
 
@@ -1011,7 +1092,7 @@ until completing the [TDE-to-plain database migration](docs/BACKUP-RESTORE.md#td
   `3` when a newer release exists, and any other status indicates a check failure.
   It refuses a superseded bundle. If reconciliation is disabled, schedule the check
   from the active bundle and alert on both `3` and failure statuses.
-- Applying a fix: run `./chronicle update` from the directory you installed. It verifies the
+- To apply a fix, run `chronicle update`. It verifies the
   signed release, preserves data, and automatically rolls back failed verification. Apply critical fixes within 48 hours of publication, high-severity fixes within
   7 days, medium-severity fixes within 30 days, and low-severity fixes within 90 days.
   Record the advisory, deadline, installed version and verification evidence in the
@@ -1023,13 +1104,9 @@ until completing the [TDE-to-plain database migration](docs/BACKUP-RESTORE.md#td
 
 ## Support
 
-Only the latest post-reset release receives security and bug fixes. Update older post-reset
-installations in place with `./chronicle update`; pre-reset installations require a fresh install.
+Use this candidate only for an isolated fresh-install rehearsal. Continue to follow
+the published support instructions for existing installations.
 
-- Install the reset baseline fresh with a new database and app install. Pre-reset releases
-  and backups cannot cross this reset. Starting with this release, updates preserve all data in place.
-  Restore backups into the same or a newer post-reset release. Security fixes ship in new releases; check with
-  `./chronicle update --check`.
 - Bugs: open an issue on the public repository's GitHub issue tracker. Include
   `./chronicle doctor --json` output; it contains no secrets.
 - Vulnerabilities: report privately as described in `SECURITY.md` at the bundle root.
@@ -1038,14 +1115,14 @@ installations in place with `./chronicle update`; pre-reset installations requir
 
 ## FAQ
 
-Which database? Use the pinned Percona PostgreSQL 18 image from `.env.example`. The
-Compose service preloads `pg_tde` in every mode, including when `ENABLE_ENCRYPTION=false`;
-stock `postgres:18` is not a supported replacement.
+Which database? Use the pinned Percona PostgreSQL 19 image. Keep the
+offline owner separate from `chronicle_app` and the historical `chronicle`
+role. The defaults use `chronicle_owner` for the offline owner.
 
-I already run an older release. For a post-reset release, run `./chronicle update`; configuration,
-volumes and data stay in place. For 2026.10.9 and earlier, install fresh with fresh volumes.
-See [upgrade and rollback](docs/UPGRADE-ROLLBACK.md). Guarded restore accepts a reviewed backup
-from the same or an older post-reset release and refuses newer-release or pre-reset backups.
+Already running PostgreSQL 18? Preserve the original volume and keyring.
+This candidate does not upgrade that installation or import its backups.
+Follow [upgrade and rollback](docs/UPGRADE-ROLLBACK.md). Never point a
+PostgreSQL 19 container at the original data directory.
 
 Which languages does the Time Use Diary support? English, Spanish, German, Swedish and
 Hebrew. The diary is fully translated; every string the diary asks for exists in each of
@@ -1087,7 +1164,11 @@ and image pulls separately when preparing a fresh installation. PostgreSQL `max_
 `pg_wal` exceeds twice the configured WAL target.
 
 Backup verification needs additional scratch space equal to twice the larger of the live
-database size and uncompressed dump size. Setup, check and doctor project retention from the
+database size and total backup component size. A database move reserves that space
+on the destination in addition to the copy, free space floor and WAL allowance.
+An empty replacement needs three times the larger size before restore because
+it keeps the recovered database during the first verification.
+Setup, check and doctor project retention from the
 newest dump size and the daily/weekly/monthly counts chosen at setup, including the latest
 copy, and warn when that would not fit above `MIN_FREE_DISK_GIB`. Each retained copy costs
 about one compressed dump. Compression varies; size from measured dumps and ingestion growth.
@@ -1124,7 +1205,7 @@ Two defaults assume SSD/NVMe; `POSTGRES_RANDOM_PAGE_COST=1.1` and
 planner will pick index scans that cost more than a sequential read.
 
 Query parallelism is off (`max_parallel_workers_per_gather=0`) because a parallel scan over
-an encrypted table crashes Postgres. Leave it off unless `ENABLE_ENCRYPTION=false`.
+an encrypted table crashes Postgres. Leave it off for all PostgreSQL 19 deployments.
 
 Container logs are capped at `LOG_MAX_SIZE=10m` × `LOG_MAX_FILES=5` per service. Docker
 does not rotate logs by default, so removing these lets a chatty service fill the disk.

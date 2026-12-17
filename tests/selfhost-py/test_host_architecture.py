@@ -149,7 +149,7 @@ class SetupArchitectureTests(SelfhostSetupFixture):
         self.assertEqual(0, self.setup_on('x86_64').returncode)
         result = self.setup_on('aarch64', rerun=True, amd64='exec-format')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn('warning:', result.stderr)
+        self.assertIn('▲ Chronicle could not run a test program', result.stderr)
         self.assertIn('aarch64', result.stderr)
 
 
@@ -174,7 +174,8 @@ class CheckArchitectureTests(SelfhostSetupFixture):
     def test_check_fails_on_a_daemon_that_cannot_run_amd64_and_names_it(self):
         result = self.check_on('aarch64', amd64='exec-format')
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r'FAIL.*aarch64.*cannot run linux/amd64')
+        self.assertIn("✖ This computer cannot run Chronicle's programs", result.stdout)
+        self.assertRegex(result.stdout, r'Details: .*aarch64.*cannot run linux/amd64')
 
     def test_check_passes_with_a_warning_on_an_emulating_daemon(self):
         result = self.check_on('aarch64')
@@ -200,7 +201,7 @@ class UpArchitectureTests(unittest.TestCase):
                                     env=dict(os.environ, PATH=f'{tools}{os.pathsep}{os.environ["PATH"]}', CADDY_IMAGE=PROBE_IMAGE),
                                     check=False)
         self.assertIn('status=0 failed=0', result.stdout, result.stderr)
-        self.assertIn('warning:', result.stderr)
+        self.assertIn('▲ Chronicle could not run a test program', result.stderr)
         self.assertIn('aarch64', result.stderr)
 
 

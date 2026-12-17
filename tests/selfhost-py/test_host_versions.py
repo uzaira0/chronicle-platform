@@ -46,13 +46,13 @@ class RuntimeVersionTests(unittest.TestCase):
     def test_current_runtime_and_kernel_pass_without_a_warning(self):
         failed, output = self.preflight()
         self.assertFalse(failed, output)
-        self.assertIn('Docker Engine 29.8.2', output)
-        self.assertNotIn('warning', output)
+        self.assertIn('✔ Docker Engine 29.8.2 has the security fixes Chronicle needs', output)
+        self.assertNotIn('▲', output)
 
     def test_newer_series_pass(self):
         failed, output = self.preflight(engine='30.0.1', containerd='2.5.0', runc='1.5.1', kernel='7.2.0')
         self.assertFalse(failed, output)
-        self.assertNotIn('warning', output)
+        self.assertNotIn('▲', output)
 
     def test_each_runtime_component_below_its_minimum_warns_and_never_fails(self):
         for changes, named, cve in (({'engine': '29.8.1'}, 'Docker Engine 29.8.1', 'CVE-2026-92543'),
@@ -65,9 +65,9 @@ class RuntimeVersionTests(unittest.TestCase):
             with self.subTest(**changes):
                 failed, output = self.preflight(**changes)
                 self.assertFalse(failed, output)
-                self.assertIn('warning: ' + named, output)
+                self.assertIn('▲ ' + named + ' needs an update', output)
                 self.assertIn(cve, output)
-                self.assertIn('package manager', output)
+                self.assertIn("vendor's own package source", output)
 
     def test_containerd_message_says_the_old_line_has_no_fix(self):
         _, output = self.preflight(containerd='1.7.28')
@@ -77,15 +77,14 @@ class RuntimeVersionTests(unittest.TestCase):
     def test_unreadable_runtime_versions_warn(self):
         failed, output = self.preflight(engine=None)
         self.assertFalse(failed, output)
-        self.assertIn('could not read the Docker Engine version', output)
+        self.assertIn('▲ Chronicle could not read the Docker Engine version', output)
 
     def test_kernel_without_an_upstream_fix_warns_and_names_the_cves(self):
         for kernel in ('6.8.0-49-generic', '6.12.94', '6.1.176-1-cloud-amd64', '7.1.2'):
             with self.subTest(kernel=kernel):
                 failed, output = self.preflight(kernel=kernel)
                 self.assertFalse(failed, output)
-                self.assertIn('warning', output)
-                self.assertIn(kernel, output)
+                self.assertIn(f'▲ The system kernel {kernel} may need an update', output)
                 self.assertIn('CVE-2026-31431', output)
                 self.assertIn('CVE-2026-53362', output)
                 self.assertIn('backport', output)
@@ -95,7 +94,7 @@ class RuntimeVersionTests(unittest.TestCase):
             with self.subTest(kernel=kernel):
                 failed, output = self.preflight(kernel=kernel)
                 self.assertFalse(failed, output)
-                self.assertNotIn('warning', output)
+                self.assertNotIn('▲', output)
 
 
 if __name__ == '__main__':
@@ -135,7 +134,7 @@ class DoctorKernelTests(unittest.TestCase):
     """`chronicle doctor` reports the kernel CVEs as a warn row, never a failure (the check path is
     RuntimeVersionTests above; doctor had no test of its own until 2026-11-08)."""
 
-    def doctor(self, kernel):
+    def doctor(self, kernel, *, human=False):
         from test_monitoring_startup import LauncherTests
         launcher = LauncherTests()
         with tempfile.TemporaryDirectory() as folder:
@@ -143,8 +142,10 @@ class DoctorKernelTests(unittest.TestCase):
             selfhost, environment = launcher.install(root, [])
             versions = {KERNEL: kernel, SERVER: server(CURRENT['engine'], CURRENT['containerd'], CURRENT['runc'])}
             environment.update(compose_shim.install(root / 'bin', versions=versions))
-            result = launcher.harness(selfhost, environment, 'doctor_host_versions', 'true')
+            result = launcher.harness(selfhost, environment, 'doctor_host_versions', 'false' if human else 'true')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        if human:
+            return result.stdout
         report = json.loads(result.stdout.strip().splitlines()[-1])
         return report, [row for row in report['checks'] if row['check'] == 'host-versions']
 
@@ -163,3 +164,9 @@ class DoctorKernelTests(unittest.TestCase):
         report, rows = self.doctor('6.12.95')
         self.assertEqual('ok', report['overall'])
         self.assertEqual(['ok'], [row['status'] for row in rows if 'kernel' in row['likelyCause']])
+
+    def test_operator_screen_shows_the_warning_and_joins_passed_version_checks(self):
+        output = self.doctor('6.12.94', human=True)
+        self.assertIn('▲ A program that runs Chronicle needs an update', output)
+        self.assertIn('kernel 6.12.94', output)
+        self.assertEqual(1, output.count('✔ The programs that run Chronicle are recent enough'))

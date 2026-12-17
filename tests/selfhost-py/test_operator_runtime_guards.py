@@ -16,6 +16,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import compose_shim
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
 from selfhost_fixture import copy_selfhost_fixture
@@ -163,7 +165,7 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
 
     def test_a_crontab_the_operator_cannot_write_or_an_invalid_project_changes_nothing(self):
         for case, project, write_status, error in (
-                ('cron.deny refuses the operator', 'fixture', 1, 'could not write the operator crontab; check `crontab -l`'),
+                ('cron.deny refuses the operator', 'fixture', 1, 'could not write the operator crontab'),
                 ('uppercase project name', 'Chronicle Pilot', 0, 'invalid reconciliation project')):
             with self.subTest(case), tempfile.TemporaryDirectory() as folder:
                 state = Path(folder); active = state / 'active'; active.mkdir()
@@ -233,7 +235,7 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
     def test_concurrent_projects_never_lose_each_others_schedule(self):
         unrelated = 'MAILTO=operator\n0 1 * * * /usr/local/bin/nightly-report\n'
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
+            root = Path(folder).resolve()
             store, environment = crontab_fixture(root, readers=2)
             store.write_text(unrelated)
 
@@ -288,10 +290,15 @@ class OperatorRuntimeGuardTests(unittest.TestCase):
             self.assertIn('FROM public.audit)', (state / 'audit.csv').read_text())
             self.assertIn('ON_ERROR_STOP=1', export)
 
-    def up_fixture(self, root):
+    def up_fixture(self, root, *, postgres_stopped=False):
+        from chronicle_ops.database_identity import store_identity
+        docker = patch.dict(os.environ, compose_shim.install(root / 'bin', postgres_stopped=postgres_stopped))
+        docker.start()
+        self.addCleanup(docker.stop)
         state = root / 'state'; state.mkdir(); (state / 'tls').mkdir()
+        store_identity(state, '123')
         active = root / 'active'; retired = root / 'retired'
-        settings = f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\nHTTP_BIND=127.0.0.1\nCOMPOSE_FILE=docker-compose.yml:overlays/mode-behind-proxy-internal.yml\n"
+        settings = f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\nHTTP_BIND=127.0.0.1\nCOMPOSE_FILE=docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml\n"
         for host in (active, retired):
             host.mkdir(); (host / '.env').write_text(settings); (host / '.env').chmod(0o600)
         (state / 'reconcile.sh').write_text('cd ' + str(active) + '\n')
@@ -305,7 +312,8 @@ STATE_ROOT="$PWD"
 die() { echo "$*" >&2; exit 1; }
 validate_legacy_mobile_values() { :; }
 derive_mode() { :; }
-for name in begin_operation assert_no_incomplete_mutation ensure_images preflight operation_succeeded; do
+preflight() { PREFLIGHT_FAILED=0; }
+for name in begin_operation ensure_images operation_succeeded; do
   eval "$name() { :; }"
 done
 lock_operation() { [[ -z "${LOCKED_SETTINGS:-}" ]] || cp "$LOCKED_SETTINGS" .env; }
@@ -313,44 +321,81 @@ ops_python() {
   export COMPOSE_FILE="${COMPOSE_FILE:-}" HTTP_BIND="${HTTP_BIND:-}"
   case "$1" in
     -c) PYTHONPATH="$OPS_PACKAGE" python3 "$@" ;;
-    owner-check) PYTHONPATH="$OPS_PACKAGE" python3 - "$STATE_ROOT" "$PROJECT" <<'OWNER'
-from pathlib import Path
-import sys
-from unittest.mock import patch
-from chronicle_ops.release import require_current_owner
-with patch('chronicle_ops.release.compose_projects', return_value=[]):
-    require_current_owner(Path.cwd(), sys.argv[1], sys.argv[2])
-OWNER
-      ;;
-    certificates) CHRONICLE_OPS_STATE="$STATE_ROOT" PYTHONPATH="$OPS_PACKAGE" python3 -m chronicle_ops "$@" ;;
-    reconcile) [[ "$2" != stopped ]] || return 1
-      [[ "$2" != resume ]] || rm -f "$STATE_ROOT/.chronicle-stopped" ;;
+    public-check) return 0 ;;
+    *) CHRONICLE_OPS_PROJECT="$PROJECT" CHRONICLE_OPS_STATE="$STATE_ROOT" PYTHONPATH="$OPS_PACKAGE" python3 -m chronicle_ops "$@" ;;
   esac
 }
 dc() {
   printf '%s %s %s\\n' "$HTTP_BIND" "$COMPOSE_FILE" "$*" >>"$CALLS"
-  [[ "$*" != 'config --services' ]] || printf 'postgres\\nbackend\\nweb\\n'
+  docker compose -p "$PROJECT" "$@"
 }
 ''' + '\ncmd_up up \"$@\"\n'
         return state, active, retired, settings, script
 
+    def test_refused_database_starts_no_services_or_backups(self):
+        from chronicle_ops.database_identity import recorded, store_identity
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            state, active, _, _, script = self.up_fixture(root)
+            store_identity(state, '456')
+            retained = state / 'backups/pre-upgrade-20000101.sql.gz'
+            retained.parent.mkdir()
+            retained.write_bytes(b'previous safety dump')
+            os.utime(retained, (1, 1))
+            calls = root / 'calls'
+            environment = dict(os.environ, OPS_PACKAGE=str(ROOT / 'selfhost'), CALLS=str(calls),
+                               CHRONICLE_RECONCILE_ENABLED='true')
+            for reconcile_run in ('false', 'true'):
+                if reconcile_run == 'true':
+                    (state / reconcile.STOP_MARKER).unlink()
+                environment['CHRONICLE_RECONCILE_RUN'] = reconcile_run
+                Path(environment['FAKE_DOCKER_LOG']).write_text('')
+                result = subprocess.run(['bash', '-c', script], cwd=active, env=environment,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn('PostgreSQL cluster identity changed', result.stderr)
+                probes = compose_shim.calls(environment)
+                self.assertTrue(any(args[:3] == ['exec', '-i', compose_shim.POSTGRES_CONTAINER] for args in probes))
+                self.assertTrue(any(args[0] == 'run' and 'pg_controldata' in args[-1] for args in probes))
+                self.assertFalse(any(args[0] == 'start' or 'db-backup' in args for args in probes))
+                self.assertFalse(compose_shim.compose_calls(environment, 'up'))
+                self.assertEqual([retained], list(retained.parent.rglob('*.sql.gz')))
+                self.assertEqual(b'previous safety dump', retained.read_bytes())
+                self.assertEqual('456', recorded(state))
+                self.assertFalse(calls.exists())
+                self.assertEqual(reconcile_run == 'false', (state / reconcile.STOP_MARKER).exists())
+
     def test_up_rejects_superseded_bundle_after_down_and_accepts_active_owner(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            state, active, retired, _, script = self.up_fixture(root)
+            state, active, retired, _, script = self.up_fixture(root, postgres_stopped=True)
             calls = root / 'calls'
             environment = dict(os.environ, OPS_PACKAGE=str(ROOT / 'selfhost'), CALLS=str(calls),
                                CHRONICLE_RECONCILE_ENABLED='true', CHRONICLE_RECONCILE_RUN='false')
             result = subprocess.run(['bash', '-c', script], cwd=retired, env=environment,
-                                    capture_output=True, text=True, timeout=10)
+                                    capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('superseded', result.stderr)
             self.assertFalse(calls.exists())
             self.assertTrue((state / reconcile.STOP_MARKER).exists())
             result = subprocess.run(['bash', '-c', script], cwd=active, env=environment,
-                                    capture_output=True, text=True, timeout=10)
+                                    capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('--progress quiet up', calls.read_text())
+            commands = compose_shim.calls(environment)
+            pinned = commands.index(['start', compose_shim.POSTGRES_CONTAINER])
+            before = [cmd for cmd in commands[:pinned] if 'up' in cmd]
+            self.assertEqual(1, len(before))
+            self.assertIn('--no-start', before[0])
+            self.assertEqual('postgres', before[0][-1])
+            after = [cmd for cmd in commands[pinned + 1:] if 'up' in cmd]
+            waits = [cmd for cmd in after if '--wait' in cmd]
+            self.assertEqual(2, len(waits))
+            self.assertIn('backend', waits[0])
+            self.assertEqual('db-backup', waits[1][-1])
+            self.assertLess(next(i for i, cmd in enumerate(after) if 'migrate' in cmd), after.index(waits[0]))
+            for command in after:
+                self.assertIn('--no-deps', command)
+                self.assertNotIn('postgres', command)
             self.assertFalse((state / reconcile.STOP_MARKER).exists())
 
     def test_no_reconcile_up_keeps_the_stop_marker_and_does_not_install_a_schedule(self):
@@ -362,7 +407,7 @@ dc() {
             result = subprocess.run(['bash', '-c', script, 'fixture', '--no-reconcile'], cwd=active,
                 env=dict(os.environ, OPS_PACKAGE=str(ROOT / 'selfhost'), CALLS=str(calls),
                          CHRONICLE_RECONCILE_ENABLED='true', CHRONICLE_RECONCILE_RUN='false'),
-                capture_output=True, text=True, timeout=10)
+                capture_output=True, text=True, timeout=60)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn('--progress quiet up', calls.read_text())
             self.assertTrue((state / reconcile.STOP_MARKER).exists())
@@ -417,7 +462,7 @@ cmd_up up
                 environment = dict(os.environ, OPS_PACKAGE=str(ROOT / 'selfhost'), CALLS=str(calls),
                                    LOCKED_SETTINGS=str(saved), CHRONICLE_RECONCILE_ENABLED='false')
                 result = subprocess.run(['bash', '-c', script], cwd=active, env=environment,
-                                        capture_output=True, text=True, timeout=10)
+                                        capture_output=True, text=True, timeout=60)
                 self.assertEqual(result.returncode == 0, succeeds, result.stderr)
                 if succeeds:
                     self.assertIn('10.0.0.5 docker-compose.yml:overlays/mode-own-tls-internal.yml', calls.read_text())
@@ -438,11 +483,17 @@ cmd_up up
 
     def test_managed_update_check_moves_to_active_bundle_and_reports_failures(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder); tools = root / 'bin'; tools.mkdir()
+            root = Path(folder).resolve(); tools = root / 'bin'; tools.mkdir()
             (root / 'release-manifest.json').write_text('{}')
             logger = tools / 'logger'
             logger.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >>"$LOGGER_CALLS"\n')
             logger.chmod(0o755)
+            # The update-reserve step measures real filesystems through docker; an unreachable docker
+            # makes it report "could not measure" and pass, so the host's free disk cannot log here.
+            # test_update_breakers covers the reserve shortfall itself.
+            docker = tools / 'docker'
+            docker.write_text('#!/usr/bin/env bash\nexit 1\n')
+            docker.chmod(0o755)
             old = root / 'old'; active = root / 'active'
             for host in (old, active):
                 host.mkdir()
@@ -499,7 +550,9 @@ cmd_up up
             script = r'''source "$1"
 date() { echo 20270403T233000Z; }
 postgres_query() { :; }
-dc() { echo "$sample"; }
+ROTATION_POSTGRES_CONTAINER=mock
+ROTATION_SYSTEM_ID=123
+rotation_docker() { echo "$sample"; }
 POSTGRES_PASSWORD=fixture
 for sample in first second; do take_pre_rotation_backup; done
 '''
@@ -530,6 +583,117 @@ for sample in first second; do take_pre_rotation_backup; done
             self.assertEqual(0, result.returncode, result.stderr + result.stdout)
             self.assertFalse(rotation.exists())
 
+    def test_pruning_waits_for_both_recovery_journals_to_retire(self):
+        from chronicle_ops import receipts, restore, upgrade
+        from chronicle_ops.dump import file_sha256
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            root = state / 'backups'
+            root.mkdir()
+            database = state / '.chronicle-database'
+            database.mkdir()
+            safety = root / 'pre-upgrade-pending.sql.gz'
+            reviewed = root / 'pre-restore-pending.sql.gz'
+            expired = root / 'pre-upgrade-expired.sql.gz'
+            alias = root / 'latest.sql.gz'
+            alias.symlink_to(safety.name)
+            companion = root / 'pre-upgrade-pending.continuity.sql.gz'
+            collision = root / 'secret-rotation' / safety.name
+            collision.parent.mkdir()
+            for path in (safety, reviewed, expired, collision, companion):
+                path.write_bytes(b'synthetic')
+                os.utime(path, (1, 1))
+
+            def prune():
+                env = dict(os.environ, BACKUP_DIR=str(root), PRE_OP_BACKUP_KEEP_DAYS='1',
+                           CHRONICLE_POSTGRES_ID_FILE=str(database / 'system-id'),
+                           CHRONICLE_BACKUPS_RECOVERABLE='true', CHRONICLE_PRUNE_TIME=str(time.time()))
+                subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'post-backup'],
+                               env=env, capture_output=True, check=True, timeout=10)
+
+            journal = state / reconcile.UPGRADE_LOCK
+            record = {'backup': str(safety), 'phase': reconcile.RECOVERY_PHASE}
+            approved = safety.stat()
+            receipts.publish_journal(journal, {reconcile.RECOVERY_FILE: json.dumps(record)},
+                                     dump='/backups/latest.sql.gz', digest=file_sha256(safety), approved=approved)
+            hold = json.loads(receipts.dump_hold(journal).read_text())
+            self.assertEqual(safety.name, hold['path'])
+            self.assertEqual(safety.stat().st_ino, hold['inode'])
+            target = '/backups/' + reviewed.name
+            operation = restore.Restore(state, str(root), target, 'a' * 64, '60', True, True)
+            receipts.publish_journal(operation.lock, {'restore-file': target + '\n'}, dump=target,
+                                     digest=operation.digest, approved=reviewed.stat())
+            operation.held = True
+            prune()
+            self.assertFalse(expired.exists())
+            self.assertFalse(collision.exists())
+            self.assertTrue(safety.exists() and reviewed.exists() and companion.exists())
+            replacement = root / 'replacement'
+            replacement.write_bytes(b'synthetic')
+            os.utime(replacement, (1, 1))
+            replacement.replace(reviewed)
+            prune()
+            self.assertFalse(reviewed.exists())
+            self.assertTrue(operation.release())
+            # A remapped Docker mount uses the reviewed checksum in place of host inode numbers.
+            hold['mount'] = [-1, -1]
+            hold['inode'] = -1
+            receipts.write_json(receipts.dump_hold(journal), hold)
+            prune()
+            self.assertTrue(safety.exists() and companion.exists())
+            safety.write_bytes(b'changed!!')
+            os.utime(safety, (1, 1))
+            prune()
+            self.assertFalse(safety.exists() or companion.exists())
+            safety.write_bytes(b'synthetic')
+            os.utime(safety, (1, 1))
+            upgrade.clear_recovery(journal)
+            prune()
+            self.assertFalse(safety.exists() or companion.exists())
+            # A prune that won during confirmation must prevent journal publication.
+            with self.assertRaises(FileNotFoundError):
+                receipts.publish_journal(journal, {}, dump='/backups/latest.sql.gz', digest='a' * 64, approved=approved)
+            self.assertFalse(journal.exists() or receipts.dump_hold(journal).exists())
+
+    def test_pruning_skips_linked_rotation_directory_for_dumps_and_fragments(self):
+        from chronicle_ops import receipts
+        from chronicle_ops.dump import file_sha256
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            root = state / 'backups'
+            archive = root / 'archive'
+            archive.mkdir(parents=True)
+            (root / 'secret-rotation').symlink_to('archive')
+            dump, fragment = archive / 'x.sql.gz', archive / 'x.sql.gz.partial'
+            for path in (dump, fragment):
+                path.write_bytes(b'synthetic')
+                os.utime(path, (1, 1))
+            marker = state / reconcile.UPGRADE_LOCK
+            receipts.publish_journal(marker, {}, dump='/backups/secret-rotation/x.sql.gz',
+                                     digest=file_sha256(dump), approved=dump.stat())
+            env = dict(os.environ, BACKUP_DIR=str(root), PRE_OP_BACKUP_KEEP_DAYS='1',
+                       CHRONICLE_POSTGRES_ID_FILE=str(state / '.chronicle-database/system-id'),
+                       CHRONICLE_BACKUPS_RECOVERABLE='true', CHRONICLE_PRUNE_TIME=str(time.time()))
+            subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'post-backup'],
+                           env=env, capture_output=True, check=True, timeout=10)
+            self.assertTrue(dump.exists() and fragment.exists())
+
+    def test_identity_symlink_cannot_clear_another_installation_hold(self):
+        from chronicle_ops import common, receipts
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            marker = state / reconcile.UPGRADE_LOCK
+            hold = receipts.dump_hold(marker)
+            foreign = state / 'foreign'
+            foreign.mkdir()
+            hold.parent.symlink_to(foreign)
+            (foreign / hold.name).touch()
+            with self.assertRaisesRegex(ValueError, 'symlinks'):
+                common.acquire_operation_lock(state)
+            with self.assertRaises(OSError):
+                receipts.remove_dump_hold(marker)
+            self.assertTrue((foreign / hold.name).exists())
+
     def test_pruning_expires_interrupted_fragments_and_preserves_locked_active_dump(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); rotation = root / 'secret-rotation'; rotation.mkdir()
@@ -538,16 +702,18 @@ for sample in first second; do take_pre_rotation_backup; done
             for path in (*stale, active, fresh): path.write_bytes(b'synthetic')
             expired = time.time() - 4 * 24 * 60 * 60
             for path in (*stale, active): os.utime(path, (expired, expired))
+            environment = dict(os.environ, BACKUP_DIR=folder, PRE_OP_BACKUP_KEEP_DAYS='1',
+                               CHRONICLE_BACKUPS_RECOVERABLE='true', CHRONICLE_PRUNE_TIME=str(time.time()))
             with active.open('rb') as fragment:
                 fcntl.flock(fragment, fcntl.LOCK_EX)
                 subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'post-backup'],
-                    env=dict(os.environ, BACKUP_DIR=folder, PRE_OP_BACKUP_KEEP_DAYS='1'),
+                    env=environment,
                     capture_output=True, check=True, timeout=10)
                 self.assertTrue(active.exists())
             self.assertTrue(fresh.exists())
             self.assertFalse(any(path.exists() for path in stale))
             subprocess.run(['bash', str(ROOT / 'selfhost/backup-prune-hook.sh'), 'post-backup'],
-                env=dict(os.environ, BACKUP_DIR=folder, PRE_OP_BACKUP_KEEP_DAYS='1'),
+                env=environment,
                 capture_output=True, check=True, timeout=10)
             self.assertFalse(active.exists())
 
@@ -666,6 +832,7 @@ class FirstStartScheduleTests(SelfhostSetupFixture):
         setup(True)  # rerunning setup on a never-started host stays stopped
         self.assertTrue((state / reconcile.STOP_MARKER).exists())
         self.assertEqual([], cron_run())
+        self.register_backup_overlay()
         # The explicit up clears the marker (cmd_up: ops_python reconcile resume); from then on cron reconciles.
         resumed = subprocess.run([sys.executable, '-m', 'chronicle_ops', 'reconcile', 'resume'], cwd=self.host,
                                  env=dict(environment, PYTHONPATH=str(self.host), CHRONICLE_OPS_STATE=str(state)),

@@ -2,6 +2,8 @@
 
 import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -12,22 +14,86 @@ from chronicle_ops.setup_env import SETUP_FIELDS, parse_setup_fields
 
 
 class SetupEnvironmentTests(unittest.TestCase):
+    def test_down_rejects_volume_flags_before_touching_the_project(self):
+        launcher = (Path(__file__).resolve().parents[2] / 'selfhost/chronicle').read_text()
+        guards = 'die() { exit 81; }\ncommand_usage_error() { exit 81; }\nneed_env() { exit 82; }\n'
+        for function in ('cmd_down', 'cmd_compose', 'validate_command_arguments'):
+            start = launcher.index('\n' + function + '()')
+            guards += launcher[start:launcher.index('\n}', start) + 2] + '\n'
+        for entry in ('validate_command_arguments down', 'cmd_down down', 'cmd_compose compose down'):
+            for flags in ('-v', '--volumes', '--remove-orphans -v'):
+                with self.subTest(entry=entry, flags=flags):
+                    result = subprocess.run(['bash', '-eu', '-c', guards + entry + ' ' + flags],
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 81, result.stderr)
+
+    def test_settings_repair_commands_quote_the_full_path(self):
+        source = Path(__file__).resolve().parents[2] / 'selfhost'
+        with tempfile.TemporaryDirectory() as folder:
+            installation = Path(folder).resolve() / 'Chronicle installation'
+            installation.mkdir()
+            launcher = shutil.copy2(source / 'chronicle', installation)
+            (installation / 'chronicle_ops').symlink_to(source / 'chronicle_ops')
+            result = subprocess.run(['bash', launcher, 'status'], capture_output=True, text=True,
+                                    timeout=30, check=False)
+            self.assertEqual(1, result.returncode)
+            command = next(line.strip() for line in result.stderr.splitlines()
+                           if line.strip().endswith('chronicle setup'))
+            self.assertEqual([str(installation / 'chronicle'), 'setup'], shlex.split(command))
+            settings = installation / '.env'
+            settings.touch()
+            settings.chmod(0o644)
+            result = subprocess.run(['bash', launcher, 'status'], capture_output=True, text=True,
+                                    timeout=30, check=False)
+            self.assertEqual(1, result.returncode)
+            command = next(line.strip() for line in result.stderr.splitlines() if 'chmod 600 ' in line)
+            self.assertEqual(['chmod', '600', str(settings)], shlex.split(command))
+
     def test_setup_refreshes_the_selected_project_before_storage_checks(self):
         launcher = Path(__file__).resolve().parents[2] / 'selfhost/chronicle'
         script = f'''source "{launcher}"
-setup_existing_settings() {{ setup_outcome=new; }}
+setup_existing_settings() {{ setup_outcome=write; env_snapshot="$snapshot"; }}
 for phase in setup_mode_and_domain setup_network_policy setup_dashboard_access setup_monitoring \
   setup_backup_retention setup_project setup_network_and_credentials setup_ports setup_lock_settings \
   setup_guidance; do eval "$phase() {{ :; }}"; done
 setup_write_environment() {{ :; }}
+uname() {{ echo Linux; }}
 need_env() {{ export CHRONICLE_OPS_PROJECT=chronicle-selfhost-2; }}
-ops_python() {{ [[ "$CHRONICLE_OPS_PROJECT" == chronicle-selfhost-2 ]]; }}
+ops_python() {{
+  [[ "$1" != host-architecture ]] || return 0
+  echo "$*"
+  if [[ "$*" == "database-identity setup" ]]; then [[ -z "$snapshot" ]]
+  else [[ "$CHRONICLE_OPS_PROJECT" == chronicle-selfhost-2 ]]; fi
+}}
 chmod() {{ :; }}
 export CHRONICLE_OPS_PROJECT=chronicle-selfhost
 cmd_setup setup
 '''
-        result = subprocess.run(['bash', '-eu', '-c', script], capture_output=True, text=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for snapshot in ('', '.env.backup'):
+            with self.subTest(snapshot=snapshot):
+                result = subprocess.run(['bash', '-eu', '-c', script], env=dict(os.environ, snapshot=snapshot),
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = ['setup-storage', 'database-identity setup-keyring', 'backup-footprint']
+                if not snapshot:
+                    expected.insert(0, 'database-identity setup')
+                self.assertEqual(result.stdout.splitlines(), expected)
+                with tempfile.TemporaryDirectory() as directory:
+                    script_path = Path(directory) / 'fixture.sh'
+                    script_path.write_text(script)
+                    master, slave = os.openpty()
+                    try:
+                        terminal = subprocess.run(['bash', '-eu', script_path], env=dict(os.environ, snapshot=snapshot),
+                                                  stdin=slave, stdout=slave, stderr=slave, timeout=30, check=False)
+                        os.set_blocking(master, False)
+                        lines = os.read(master, 4096).decode().splitlines()
+                    finally:
+                        os.close(master)
+                        os.close(slave)
+                    self.assertEqual(terminal.returncode, 0, lines)
+                    if not snapshot:
+                        expected.insert(1, 'storage setup')
+                    self.assertEqual(lines, expected)
 
     def test_setup_publication_is_private_atomic_and_preserves_existing_file_on_failure(self):
         from chronicle_ops.setup_env import write_setup_environment
@@ -91,14 +157,17 @@ cmd_setup setup
             with self.subTest(message=message):
                 with self.assertRaises(ValueError) as failure:
                     operation()
-                self.assertEqual(str(failure.exception), message)
+                self.assertIn(message, str(failure.exception))
 
     def test_setup_cli_preserves_the_validation_message_and_exit_status(self):
         values = dict.fromkeys(SETUP_FIELDS, '')
         values['CHRONICLE_ALERT_WEBHOOK_URL'] = 'http://private-sentinel'
         records = ''.join(f'{key}={value}\0' for key, value in values.items())
-        self.assertEqual(self.cli(['setup-env'], stdin=records),
-                         (1, '', 'error: alert webhook must be an HTTPS URL without credentials, quotes or line breaks\n'))
+        status, output, error = self.cli(['setup-env'], stdin=records)
+        self.assertEqual((1, ''), (status, output))
+        self.assertIn('The alert address is not an address Chronicle can use', error)
+        self.assertIn('HTTPS URL without credentials, quotes or line breaks', error)
+        self.assertNotIn('private-sentinel', error)
         # The launcher's `setup` reads the answers' exit status: success writes the private settings file.
         values.update(CHRONICLE_ALERT_WEBHOOK_URL='', COMPOSE_FILE='docker-compose.yml', CHRONICLE_STATE_DIR='.')
         records = ''.join(f'{key}={value}\0' for key, value in values.items())
@@ -109,6 +178,12 @@ cmd_setup setup
             settings = Path(folder) / '.env'
             self.assertEqual(0o600, settings.stat().st_mode & 0o777)
             self.assertIn('COMPOSE_FILE=docker-compose.yml', settings.read_text().splitlines())
+            self.assertNotIn('CHRONICLE_BACKUP_ENGINE=restic', settings.read_text().splitlines())
+            settings.unlink()
+            shutil.copy(Path(__file__).resolve().parents[2] / 'selfhost/docker-compose.yml', folder)
+            self.assertEqual((0, '', ''), self.cli(['setup-env'], cwd=folder, stdin=records))
+            self.assertIn('CHRONICLE_BACKUP_ENGINE=restic', settings.read_text().splitlines())
+            self.assertNotIn('overlays/restic.yml', settings.read_text())
 
     def cli(self, args, cwd=None, stdin=''):
         import io
@@ -144,8 +219,7 @@ cmd_setup setup
                 meminfo.write_text('MemTotal: 4026500 kB\n')
                 with redirect_stdout(io.StringIO()) as output:
                     sized = apply_setup_memory(shipped, {}, core)
-                self.assertEqual('Host has 3932 MiB of memory; sized backend/Postgres limits for a 4 GB host (see README Sizing).\n',
-                                 output.getvalue())
+                self.assertIn('This computer has 3932 MiB of memory', output.getvalue())
                 self.assertEqual(SMALL_HOST_LIMITS, {key: value(parse_env_text(sized), key) for key in SMALL_HOST_LIMITS})
                 with self.assertRaisesRegex(ValueError, 'selected service ceilings plus host headroom need .* MiB; host has 3932'):
                     apply_setup_memory(shipped, {'DOMAIN': 'estudio.example.cl'}, core)
@@ -153,6 +227,17 @@ cmd_setup setup
                 self.assertEqual(shipped, apply_setup_memory(shipped, {}, core + ':overlays/monitoring.yml'))
                 meminfo.unlink()
                 self.assertEqual(shipped, apply_setup_memory(shipped, {}, core + ':overlays/monitoring.yml'))
+
+    def test_setup_checks_the_chosen_data_folder_before_the_named_volume_exists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            selected = str(Path(folder) / 'study/chronicle/postgres')
+            (Path(folder) / '.env').write_text(f'CHRONICLE_DATA_DIR={selected}\n')
+            with patch('chronicle_ops.verify.verify_database_storage', return_value=0) as default, \
+                    patch('chronicle_ops.verify.verify_backup_storage', side_effect=lambda path, *_: int(path == selected)) as check:
+                status, output, error = self.cli(['setup-storage'], folder)
+            default.assert_called_once()
+            self.assertIn(selected, [call.args[0] for call in check.call_args_list])
+            self.assertEqual(1, status, output + error)
 
     def test_setup_storage_skips_the_waiver_prompt_on_encrypted_disks(self):
         import json
@@ -172,8 +257,8 @@ cmd_setup setup
                  patch('builtins.input', side_effect=AssertionError('prompted for a waiver')):
                 status, output, _ = self.cli(['setup-storage'], folder)
             self.assertEqual(0, status)
-            self.assertIn('database volume backing device is encrypted', output)
-            self.assertIn('backup backing device is encrypted', output)
+            self.assertIn("The study's data is on encrypted storage", output)
+            self.assertIn('The backup folder is on encrypted storage', output)
             self.assertEqual('COMPOSE_PROJECT_NAME=fixture\n', (Path(folder) / '.env').read_text())
             self.assertEqual(['lsblk', '--inverse', '--tree', '--json', '--output', 'TYPE', '/dev/mapper/luks-data'],
                              probe.call_args_list[1].args[0])
@@ -203,7 +288,9 @@ cmd_setup setup
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             incomplete = original.split('\n', 1)[1]
             path.write_text(incomplete)
-            self.assertEqual(self.cli(command, folder), (1, '', 'error: missing environment keys: BACKEND_IMAGE\n'))
+            status, output, error = self.cli(command, folder)
+            self.assertEqual((1, ''), (status, output))
+            self.assertIn('missing environment keys: BACKEND_IMAGE', error)
             self.assertEqual(path.read_text(), incomplete)
 
     def test_named_fields_are_order_independent_and_preserve_empty_and_equals(self):
@@ -240,7 +327,6 @@ class SetupPromptAnswerTests(unittest.TestCase):
 
     SCRIPT = '''set -eu
 source "$OPS_PACKAGE/chronicle"
-die() { echo "$*" >&2; exit 1; }
 ops_python() { [[ "$1 $2" == "host-memory monitoring-default" ]] && echo Y; }
 ask_bind_addr() { echo 127.0.0.1; }
 tls_mode=behind-proxy exposure=internal env_snapshot="" internal_bind=127.0.0.1 keep_alert_webhook=""
@@ -273,4 +359,4 @@ printf '%s %s\\n' "$monitoring_enabled" "$compose_file"
             with self.subTest(answer=answer):
                 result = self.setup_monitoring(answer + '\n')
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn('answer yes or no', result.stderr)
+                self.assertIn('Setup needs yes or no', result.stderr)

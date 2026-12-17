@@ -16,6 +16,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "ontology" / "chronicle.linkml.yaml"
+STORAGE_TRANSITIONS = ROOT / "ontology/storage-transitions.json"
+PROBLEM_TYPES = ROOT / "ontology/problem-types.json"
+STORAGE_RECORD_VALUES = ROOT / "ontology/storage-record-values.json"
+STORAGE_ACCEPTANCE = ROOT / "docs/handoff/storage-acceptance.tsv"
+STORAGE_GRAPH_TEMPLATE = ROOT / "scripts/storage-state-graph.html"
+STORAGE_SERVER = ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle"
+STORAGE_HANDLERS = tuple(path for directory in ("services/upload", "services/enrollment", "storage")
+                         for path in sorted((STORAGE_SERVER / directory).glob("*.kt")))
 OPENAPI_PATH = ROOT / "chronicle-api" / "chronicle.yaml"
 # Each Android flavour with a registry file gets it written from the ontology; research ships no allowlist.
 ANDROID_FLAVOUR_REGISTRIES = {flavour: ROOT / f"chronicle/app/src/{flavour}/assets/approved-module-registry.json"
@@ -24,7 +32,12 @@ ANDROID_REGISTRY_KEYS = ("fields", "permissions", "retention", "destinations", "
 SOURCE_ID_RULE = ROOT / "tests/security/ast-grep/collection-source-id-no-raw-string.yml"
 COLLECTION_PLATFORMS = {"android": "AndroidCollectionSource", "ios": "IosCollectionSource"}
 # Upload paths under /participant/{participantId}/<platform>/ that belong to no single source.
-NON_SOURCE_DEVICE_PATHS = {"/collection-ack"}
+OPERATIONAL_UPLOADS = {
+    "ios-upload-diagnostics": ("ios/upload-diagnostics", "IosUploadDiagnostics", "ios_upload_diagnostics", "upload_diagnostics"),
+    "android-release-diagnostics": ("android/release-diagnostics", "AndroidReleaseDiagnostics",
+                                    "android_upload_diagnostics", "release_spans"),
+}
+MOBILE_ROUTE = "/chronicle/v4/study/{studyId}/participant/{participantId}/"
 FORM_WINDOW_FIXTURE = ROOT / "ontology" / "participant-form-windows.json"
 PAYLOAD_FIXTURE_REGISTRY = ROOT / "chronicle-models/fixtures/payloads/registry.json"
 WEB_BACKEND_GOLDENS = tuple(sorted((ROOT / "chronicle-web/src/modern/test/golden").glob("backend-*.json")))
@@ -68,7 +81,7 @@ RHIZOME_TEMPLATE = ROOT / "selfhost/config/rhizome.yaml.template"
 JETTY_TEMPLATE = ROOT / "selfhost/config/jetty.yaml.template"
 INPUTS = (SCHEMA_PATH, RHIZOME_TEMPLATE, JETTY_TEMPLATE, OPENAPI_PATH, FORM_WINDOW_FIXTURE, PAYLOAD_FIXTURE_REGISTRY, WEB_DAY_FIXTURE, STRING_LENGTH_CASES, *WEB_BACKEND_GOLDENS,
           *RESTORE_CHECKPOINT_TEMPLATES, *RESTORE_CHECKPOINT_PARTS.values(), *UPLOAD_LIMIT_ADAPTERS, FRESH_SCHEMA_PATH,
-          COLLECTION_REWRITE_MIGRATION)
+          COLLECTION_REWRITE_MIGRATION, STORAGE_TRANSITIONS, STORAGE_RECORD_VALUES, PROBLEM_TYPES, STORAGE_GRAPH_TEMPLATE, STORAGE_ACCEPTANCE, *STORAGE_HANDLERS)
 
 
 TS_EXPORT_NAMES = {
@@ -113,12 +126,21 @@ def upload_limit_bytes(schema: dict) -> int:
     return limit
 
 
+def problem_type(code: str) -> str:
+    uri = json.loads(PROBLEM_TYPES.read_text())[code]
+    if not re.fullmatch(r"tag:[a-z0-9.-]+,[0-9]{4}:" + re.escape(code), uri):
+        raise ValueError(f"Expected a {code} tag URI")
+    return uri
+
+
 def render_kotlin_constants(schema: dict) -> str:
     return "\n".join(generated_header("//") + [
         "", "package com.openlattice.chronicle.generated", "",
         "public object UploadLimits {",
         f"    public const val {UPLOAD_LIMIT_FIELD}: Long = {upload_limit_bytes(schema)}L",
         f"    public const val {UPLOAD_HEADROOM_FIELD}: Int = {schema['constants'][UPLOAD_HEADROOM_FIELD]['value']}",
+        *(f"    public const val {code}_TYPE: String = {json.dumps(problem_type(code))}"
+          for code in sorted(json.loads(PROBLEM_TYPES.read_text()))),
         f"    public const val UPLOAD_ROW_REJECTED_CODE: String = \"{schema['constants']['UPLOAD_ROW_REJECTED_CODE']['value']}\"",
         "}", "",
     ])
@@ -215,6 +237,39 @@ def header_fields(schema: dict) -> dict[str, str]:
     return fields
 
 
+def researcher_transitions(schema: dict, *, include_api_only: bool) -> dict[str, list[str]]:
+    rows = dict(enum_value_bodies(schema, "ParticipationStatus"))
+    table = {}
+    for status, body in rows.items():
+        visible = annotation(body, "researcherTargets")
+        extra = annotation(body, "researcherApiOnlyTargets")
+        if visible is None or extra is None:
+            raise ValueError(f"Missing researcher transitions for {status}")
+        targets = visible.split(",") if visible else []
+        combined = targets + (extra.split(",") if extra else [])
+        if len(set(combined)) != len(combined) or status in combined or set(combined) - rows.keys():
+            raise ValueError(f"Invalid researcher transitions for {status}")
+        for blocked in ("UNKNOWN", "ERASED"):
+            if (status == blocked and combined) or blocked in combined:
+                raise ValueError(f"Researcher transitions cannot involve {blocked}")
+        table[status] = combined if include_api_only else targets
+    return table
+
+
+def researcher_enrollment_contract(schema: dict) -> str:
+    lines = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
+        "import com.openlattice.chronicle.data.ParticipationStatus", "",
+        "internal object ResearcherEnrollmentContracts {",
+        f"    const val PARTICIPANT_WITHDRAWN_CODE: String = {kotlin_string(schema['constants']['PARTICIPANT_WITHDRAWN_CODE']['value'])}",
+        "    val transitions: Map<String, Set<ParticipationStatus>> = mapOf("]
+    for status, targets in researcher_transitions(schema, include_api_only=True).items():
+        if targets:
+            lines.append(f"        ParticipationStatus.{status}.name to setOf(")
+            lines.extend(f"            ParticipationStatus.{target}," for target in targets)
+            lines.append("        ),")
+    return "\n".join(lines + ["    )", "}", ""])
+
+
 def web_policy_outputs(schema: dict) -> dict[Path, str]:
     values = schema["constants"]
     api = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))
@@ -238,7 +293,9 @@ def web_policy_outputs(schema: dict) -> dict[Path, str]:
         f"    public const val PARTICIPANT_ID_PATTERN: String = {json.dumps(values['PARTICIPANT_ID_PATTERN']['value'])}",
         f"    public const val PARTICIPANT_ALREADY_REGISTERED_CODE: String = {json.dumps(values['PARTICIPANT_ALREADY_REGISTERED_CODE']['value'])}",
         f"    public const val PARTICIPANT_SUBMISSION_CONFLICT_CODE: String = {json.dumps(values['PARTICIPANT_SUBMISSION_CONFLICT_CODE']['value'])}", "}", ""]
-    return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/SynchronousExportBounds.kt": "\n".join(lines),
+    return {ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/generated/ResearcherEnrollmentContracts.kt":
+                researcher_enrollment_contract(schema),
+            ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/SynchronousExportBounds.kt": "\n".join(lines),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/BrowserDownloadContracts.kt": "\n".join(browser),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/BrowserErrorContracts.kt": "\n".join(errors),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ParticipantProcessingContracts.kt": "\n".join(processing)}
@@ -524,6 +581,11 @@ def render_typescript(schema: dict) -> str:
     lines = ["", f"export const {UPLOAD_LIMIT_FIELD} = {upload_limit_bytes(schema)} as const;", "",
              *render_typescript_enums(schema), *render_typescript_sources(contract),
              *render_typescript_sensors(contract), *render_typescript_subsets(contract)]
+    lines.append("export const RESEARCHER_ENROLLMENT_TRANSITIONS = {")
+    for status, targets in researcher_transitions(schema, include_api_only=False).items():
+        lines.append(f"  {status}: {ts_value(targets)},")
+    lines.append("} as const satisfies Record<ParticipationStatus, readonly ParticipationStatus[]>;")
+    lines.append(f"export const PARTICIPANT_WITHDRAWN_CODE = {ts_string(schema['constants']['PARTICIPANT_WITHDRAWN_CODE']['value'])} as const;")
     for name in synchronous_export_limits(schema):
         lines.append(f"export const {name} = {schema['constants'][name]['value']} as const;")
     lines.extend(f"export const {name} = {ts_string(value)} as const;" for name, value in browser_download_fields(schema).items())
@@ -793,11 +855,12 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
     source_exports = {source["exportType"] for source in sources if source["exportType"]}
     for data_type in sorted(data_types - source_exports - {"AppUsageSurvey"}):
         problems.append(f"ParticipantDataType {data_type} has no collection source")
-    # The device upload paths are exactly the sources' paths plus the consent acknowledgment.
+    # Consent and delivery diagnostics are operational, never selectable study modules.
     source_paths = {source["uploadPath"] for source in sources if source["uploadPath"]}
     for path, operations in api["paths"].items():
         match = re.fullmatch(r"/chronicle/v4/study/\{studyId\}/participant/\{participantId\}/(android|ios)(/.*)?", path)
-        if match and "post" in operations and path not in source_paths and (match.group(2) or "") not in NON_SOURCE_DEVICE_PATHS:
+        if (match and "post" in operations and path not in source_paths
+                and match.group(2) != "/collection-ack" and path not in {MOBILE_ROUTE + x[0] for x in OPERATIONAL_UPLOADS.values()}):
             problems.append(f"POST {path} is a device upload no collection source owns")
     schemas = api["components"]["schemas"]
     for enum_name in ("AndroidCollectionSource", "IosCollectionSource", "ParticipantDataType", "CollectionPlatform",
@@ -869,6 +932,8 @@ def domain_contract(schema: dict) -> dict[str, Any]:
         "contracts": {
             "synchronousExportLimits": synchronous_export_limits(schema),
             "enrollmentLockedSettings": list(enrollment_locked_fields(schema)),
+            "decisionUnknownType": problem_type("DECISION_UNKNOWN"),
+            "requestTooLargeType": problem_type("REQUEST_TOO_LARGE"),
             "participantDeviceAlreadyEnrolledCode": schema["constants"]["PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE"]["value"],
             "collectionPlatforms": [value for value, _ in enum_values(schema, "CollectionPlatform")],
             **platform_contract(sources, "android", schema),
@@ -877,6 +942,7 @@ def domain_contract(schema: dict) -> dict[str, Any]:
                                         for value, body in enum_value_bodies(schema, "CollectionSourceOption")},
             "iosHealthKitQuantityTypes": [value for value, _ in enum_values(schema, "IosHealthKitQuantityType")],
             "privacyClasses": privacy_classes(schema),
+            "sourceDeviceTypes": [value for value, _ in enum_values(schema, "SourceDeviceType")],
             "androidSensorTypes": [value for value, _ in enum_values(schema, "AndroidSensorType")],
             "androidSensorMappings": android_sensor_mappings(sources),
             "studyFeatures": [value for value, _ in enum_values(schema, "StudyFeature")],
@@ -1193,6 +1259,190 @@ def render_simple_enum(schema: dict, enum_name: str, package: str, *, wire_prope
     return "\n".join(lines)
 
 
+STORAGE_MIGRATIONS = ROOT / "chronicle-server/src/main/resources/db/storage"
+STORAGE_CODE_LISTS = ("UploadFamily", "SensorBurstCodec", "UsageZoneProvenance", "ReceiptProvenance")
+
+
+def storage_entries(schema: dict, enums: tuple[str, ...]) -> list[tuple[int, str, dict]]:
+    # Codes are persisted in backups. Declaration order must never define their meaning.
+    entries = {}
+    for enum in enums:
+        for name, body in enum_value_bodies(schema, enum):
+            code = annotation_int(body, "storageCode")
+            if code is None or not 1 <= code <= 32767 or code in entries:
+                raise ValueError(f"{enum}.{name} needs a unique positive smallint storageCode, got {code}")
+            if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+                raise ValueError(f"Invalid storage identifier {name!r}")
+            entries[code] = (name, body)
+    return [(code, *entries[code]) for code in sorted(entries)]
+
+
+def ios_battery_contract(schema: dict) -> str:
+    source = schema["enums"]["IosCollectionSource"]["permissible_values"]["ios_battery"]
+    if annotation(source, "requestSchema") != "IosBatteryEvent":
+        raise ValueError("Battery wire schema must match the iOS battery request")
+    values = json.loads(STORAGE_RECORD_VALUES.read_text())
+    states = [f"    BATTERY_STATE_{name.upper()} = {code};"
+              for family, code, name in values if family == "ios_battery.state"]
+    return "\n".join(generated_header("//")) + """
+syntax = "proto3";
+package com.openlattice.chronicle.ios;
+option java_multiple_files = true;
+option swift_prefix = "CH";
+
+message IosBatteryUpload {
+  repeated IosBatteryRecord records = 1;
+  optional string producer_version = 2;
+  optional string distribution = 3;
+  optional string build_number = 4;
+}
+
+message IosBatteryRecord {
+  enum BatteryState {
+    BATTERY_STATE_UNSPECIFIED = 0;
+""" + "\n".join(states) + """
+  }
+  enum Observation {
+    OBSERVATION_UNSPECIFIED = 0;
+    OBSERVATION_NOTIFICATION = 1;
+    OBSERVATION_LAUNCH_SNAPSHOT = 2;
+  }
+  optional bytes record_id = 1;
+  optional sint64 recorded_at_seconds = 2;
+  optional int32 recorded_at_nanos = 3;
+  optional sint32 offset_seconds = 4;
+  optional string timezone = 5;
+  reserved 6;
+  optional double level = 7; // Missing means unknown. Zero is a measurement.
+  optional BatteryState state = 8;
+  optional bool low_power_mode = 9;
+  optional Observation observed_by = 10;
+  optional bytes erasure_operation_id = 11;
+  reserved 12, 13;
+}
+"""
+
+
+def burst_contract(schema: dict) -> str:
+    sources = [
+        f"  {name.upper()} = {code};"
+        for code, name, body in storage_entries(schema, ("AndroidCollectionSource",))
+        if annotation(body, "androidSensorType") is not None
+    ]
+    # Protocol numbers are stable across releases. Keep presence even for legal zero values.
+    return "\n".join(generated_header("//")) + """
+syntax = "proto3";
+package com.openlattice.chronicle.sensor;
+option java_multiple_files = true;
+
+enum SensorSource {
+  SENSOR_SOURCE_UNSPECIFIED = 0;
+""" + "\n".join(sources) + """
+}
+
+message SensorTime {
+  optional sint64 seconds = 1;
+  optional int32 nanos = 2;
+}
+
+message SensorBuild {
+  optional string distribution = 1;
+  optional string version = 2;
+  optional string build_number = 3;
+}
+
+message SensorBurst {
+  optional SensorSource source = 1;
+  optional int64 capture_seq = 2;
+  SensorTime burst_start = 3;
+  optional string timezone = 4;
+  optional sint32 offset_seconds = 5;
+  SensorBuild build = 6;
+  repeated sint64 delta_ns = 7 [packed = true];
+  optional uint32 value_count = 8;
+  repeated fixed32 values = 9 [packed = true]; // axis-major raw IEEE 754 bits
+  repeated sint32 accuracy = 10 [packed = true]; // -128 indicates unavailable accuracy
+  optional bytes erasure_operation_id = 11;
+}
+
+message SensorUpload {
+  repeated SensorBurst bursts = 1;
+}
+"""
+
+
+def record_codes(rows: list) -> list[str]:
+    """Append explicit codes only. Historical spellings remain distinct within each V17 column."""
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Expected nonempty storage record values")
+    names, codes = set(), {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 3:
+            raise ValueError(f"Expected [table.column, code, name], got {row!r}")
+        column, code, name = row
+        if (not isinstance(column, str) or not re.fullmatch(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", column)
+                or type(code) is not int or not 1 <= code <= 32767
+                or not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)):
+            raise ValueError(f"Invalid storage record value {row!r}")
+        if (column, code) in codes or (column, name) in names:
+            raise ValueError(f"Duplicate storage record code or name {row!r}")
+        codes[column, code] = name
+        names.add((column, name))
+    return [f"    ('{column}', {code}, '{name}')" for (column, code), name in sorted(codes.items())]
+
+
+def storage_code_sql(source: Path, codes: list[str]) -> str:
+    # Skip exact matches. A reassignment must hit a unique constraint, never rewrite history.
+    return "\n".join(generated_header("--", source)) + """
+
+INSERT INTO public.code_values (code_list, code, name)
+SELECT code_list, code, name FROM (VALUES
+""" + ",\n".join(codes) + """
+) AS incoming(code_list, code, name)
+EXCEPT SELECT code_list, code, name FROM public.code_values;
+"""
+
+
+def storage_outputs(schema: dict) -> dict[Path, str]:
+    codes, families = [], set()
+    for enum in STORAGE_CODE_LISTS:
+        for code, name, _ in storage_entries(schema, (enum,)):
+            codes.append(f"    ('{enum}', {code}, '{name}')")
+            if enum == "UploadFamily":
+                families.add(name)
+    registry = json.loads(PAYLOAD_FIXTURE_REGISTRY.read_text())
+    missing = {entry["family"] for entry in registry["families"]} - families
+    if missing:
+        raise ValueError(f"Missing upload family storage codes for {sorted(missing)}")
+
+    sources = []
+    for code, name, body in storage_entries(schema, tuple(COLLECTION_PLATFORMS.values())):
+        active = str(annotation_bool(body, "active")).lower()
+        sensor = str(annotation(body, "androidSensorType") is not None).lower()
+        sources.append(f"    ({code}, '{name}', {active}, {sensor})")
+    # Operational stream only. It is never offered as a selectable study source.
+    sources.append("    (110, 'ios_upload_diagnostics', true, false)")
+    header = "\n".join(generated_header("--")) + "\n\n"
+    records = record_codes(json.loads(STORAGE_RECORD_VALUES.read_text()))
+    return {
+        ROOT / "chronicle-server/src/main/proto/sensor_upload.proto": burst_contract(schema),
+        ROOT / "chronicle-server/src/main/proto/ios_battery_upload.proto": ios_battery_contract(schema),
+        ROOT / "chronicle/app/src/main/proto/sensor_upload.proto": burst_contract(schema),
+        STORAGE_MIGRATIONS / "R__code_values.sql": storage_code_sql(SCHEMA_PATH, codes),
+        STORAGE_MIGRATIONS / "R__record_codes.sql": storage_code_sql(STORAGE_RECORD_VALUES, records),
+        STORAGE_MIGRATIONS / "R__sources.sql": header + """MERGE INTO public.sources AS existing
+USING (VALUES
+""" + ",\n".join(sources) + """
+) AS incoming(source_id, name, is_active, is_sensor)
+ON existing.source_id = incoming.source_id AND existing.name = incoming.name
+    AND existing.is_sensor = incoming.is_sensor
+WHEN MATCHED AND existing.is_active <> incoming.is_active THEN UPDATE SET is_active = incoming.is_active
+WHEN NOT MATCHED THEN INSERT (source_id, name, is_active, is_sensor)
+    VALUES (incoming.source_id, incoming.name, incoming.is_active, incoming.is_sensor);
+""",
+    }
+
+
 def collection_source_outputs(schema: dict) -> dict[Path, str]:
     sources = all_collection_sources(schema)
     collection = MODELS_KOTLIN / "collection"
@@ -1350,6 +1600,15 @@ def api_constraint_outputs(schema: dict) -> dict[Path, str]:
             {"$ref": "#/components/schemas/BatterySample/properties/producerVersion"}
         ]:
             raise ValueError(f"{record}.producerVersion must reuse BatterySample's constraint")
+    zone_limit = schemas["AndroidSensorSample"]["properties"]["timezone"]["x-maxLengthUtf16"]
+    for name, model in schemas.items():
+        for key, field in model.get("properties", {}).items():
+            if key in ("timezone", "zone", "timezoneIdentifier") and (
+                field.get("maxLength") != zone_limit or field.get("x-maxLengthUtf16") != zone_limit
+            ):
+                raise ValueError(f"{name}.{key} must use the shared captured time zone limit")
+    zone = generated_header("//", OPENAPI_PATH) + ["", "package com.openlattice.chronicle.generated", "",
+        f"public const val MAX_CAPTURED_ZONE_LENGTH: Int = {zone_limit}", ""]
     app_version = {name: schemas[name]["properties"]["appVersion"]["x-maxLengthUtf16"]
                    for name in ("AndroidCollectionAcknowledgment", "IosCollectionAcknowledgment")}
     if len(set(app_version.values())) != 1:
@@ -1368,9 +1627,112 @@ def api_constraint_outputs(schema: dict) -> dict[Path, str]:
         "public object CollectionAcknowledgmentConstraints {",
         f"    public const val MAX_APP_VERSION_UTF16_LENGTH: Int = {app_version['AndroidCollectionAcknowledgment']}",
         "}", ""]
-    return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ProducerVersionConstraints.kt": "\n".join(lines),
+    return {ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/CapturedZoneConstraints.kt": "\n".join(zone),
+            ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/ProducerVersionConstraints.kt": "\n".join(lines),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/UploadDiagnosticConstraints.kt": "\n".join(diagnostic),
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/CollectionAcknowledgmentConstraints.kt": "\n".join(acknowledgment)}
+
+
+def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
+    """Keep the upload inventory separate from the reviewed behavior of a running build."""
+    models = json.loads(PAYLOAD_FIXTURE_REGISTRY.read_text())["families"]
+    families = {entry["family"]: entry for entry in models}
+    if len(families) != len(models):
+        raise ValueError("Duplicate fixture family")
+    sources = all_collection_sources(schema)
+    codes = storage_entries(schema, ("UploadFamily",))
+    owners = {}
+    for path in STORAGE_HANDLERS:
+        for match in re.finditer(r"^(?:public |internal |open )*class (\w+)\b", path.read_text(), re.M):
+            owners.setdefault(match[1], []).append(path)
+    lines = ["# Chronicle storage state graph", "",
+             "Generated by `scripts/generate-chronicle-contracts.py`. Edit the [transition catalog](../../ontology/storage-transitions.json) and the [ontology](../../ontology/chronicle.linkml.yaml).",
+             "The graph describes code paths. A listed handler or fixture does not establish a successful device upload.", "",
+             "[Explore the interactive state graph](storage-state-graph.html) · [Acceptance inventory](../handoff/storage-acceptance.tsv)", ""]
+    catalog = json.loads(STORAGE_TRANSITIONS.read_text())
+    if not catalog:
+        raise ValueError("Empty storage transition catalog")
+    identifiers = set()
+    for edge in catalog:
+        key = edge["from"], edge["to"], edge["when"]
+        if key in identifiers or not all(key) or not edge["effect"]:
+            raise ValueError(f"Missing or duplicate transition {key}")
+        identifiers.add(key)
+        if not edge.get("section"):
+            raise ValueError(f"Missing transition section {key}")
+    for section in dict.fromkeys(edge["section"] for edge in catalog):
+        lines += [f"## {section}", "", "```mermaid", "stateDiagram-v2"]
+        for edge in catalog:
+            if edge["section"] == section:
+                prefix = "BLOCKED - " if edge.get("gap") else ""
+                lines.append(f"    {edge['from']} --> {edge['to']} : {prefix}{edge['when']}")
+        lines += ["```", ""]
+    lines += ["## Transition evidence", "",
+              "The checks link to test cases. See the [fresh PG19 verification record](../handoff/fresh-pg19-evidence.md) for run results and remaining work.", "",
+              "| Transition | State change and recovery | Source | Check or gap |", "|---|---|---|---|"]
+
+    def link(site):
+        path = site["file"]
+        needle = site["anchor"]
+        matches = [i for i, line in enumerate((ROOT / path).read_text().splitlines(), 1) if needle in line]
+        if not needle.strip() or len(matches) != 1:
+            raise ValueError(f"Transition anchor must be unique: {path} {needle}")
+        site["line"] = matches[0]
+        return f"[{Path(path).name}](../../{path}#L{matches[0]})"
+
+    for edge in catalog:
+        if bool(edge.get("check")) == bool(edge.get("gap")):
+            raise ValueError("Each transition needs a check or an explicit gap")
+        evidence = edge.get("gap") or link(edge["check"])
+        lines.append(f"| {edge['from']} → {edge['to']} | {edge['effect']} | {link(edge)} | {evidence} |")
+    lines += ["", "## Delivery paths", "",
+              "For physical columns, see the [decision inventory](../../chronicle-server/src/test/docker/storage/proposed-columns.tsv) and [PostgreSQL checks](../../chronicle-server/src/test/docker/storage/compare-columns.sql).", "",
+              f"{len(sources)} source definitions · {len(codes)} family codes · {len(models)} families with registered fixtures.",
+              "A shared table can have multiple contributing sources. Enrollment has its own device record. The sensor receipt path below is the JSON route. The graph above tracks the alternate burst route.",
+              "", "| Code and family | Collection sources | API operation | Server owner | Table | Export | Fixtures |",
+              "|---|---|---|---|---|---|---|"]
+    covered = set()
+    for code, family, _ in codes:
+        fixture = families.get(family)
+        if not fixture or not fixture["fixtureFiles"]:
+            raise ValueError(f"Unmapped upload family {family}")
+        table, handler = fixture["backendTable"], fixture["backendHandler"]
+        for name in fixture["fixtureFiles"]:
+            if not (ROOT / "chronicle-models" / name).is_file():
+                raise ValueError(f"Missing fixture {name}")
+        if len(owners.get(handler, [])) != 1:
+            raise ValueError(f"Missing or ambiguous upload handler {handler}")
+        if family in OPERATIONAL_UPLOADS:
+            endpoint, schema, source, expected_table = OPERATIONAL_UPLOADS[family]
+            operation = paths[MOBILE_ROUTE + endpoint]["post"]
+            payload = operation["requestBody"]["content"]["application/json"]["schema"]
+            if (fixture["collectionSource"] is not None or table != expected_table
+                    or payload.get("$ref") != "#/components/schemas/" + schema):
+                raise ValueError(f"{family} diagnostic route or storage mismatch")
+            names, operations, exports = [source], [operation["operationId"]], []
+        else:
+            by_table = [x for x in sources if x["table"] == table]
+            names = sorted(x["id"] for x in by_table)
+            if (not names and family != "ios-device") or (fixture["collectionSource"] and fixture["collectionSource"] not in names):
+                raise ValueError(f"Upload source/table mismatch for {family}")
+            covered.update(names)
+            operations = sorted({paths[x["uploadPath"]]["post"]["operationId"] for x in by_table})
+            exports = sorted({x["exportType"] for x in by_table})
+        count = len(fixture["fixtureFiles"])
+        lines.append(f"| {code} {family} | {', '.join(names) or 'Device enrollment'} | {', '.join(operations) or 'Enrollment'} "
+                     f"| [{handler}](../../{owners[handler][0].relative_to(ROOT)}) | {table} | {', '.join(exports) or '—'} | {count} |")
+    unmapped = [x["id"] for x in sources if x["uploadPath"] and x["id"] not in covered]
+    if unmapped:
+        raise ValueError(f"Upload sources without a storage path: {unmapped}")
+    lines += ["", "## Sources without an upload route", ""]
+    lines += [f"- {x['id']} ({'active' if x['active'] else 'inactive'})" for x in sources if not x["uploadPath"]]
+    data = json.dumps(catalog, ensure_ascii=False, indent=2).replace("<", "\\u003c")
+    page = STORAGE_GRAPH_TEMPLATE.read_text().replace("<!-- TRANSITIONS -->", data)
+    ledger = STORAGE_ACCEPTANCE.read_text().splitlines()
+    checks = [line.split("\t") for line in ledger[1:]]
+    page = page.replace("<!-- ACCEPTANCE -->", json.dumps(checks, ensure_ascii=False).replace("<", "\\u003c"))
+    return {ROOT / "docs/generated/storage-state-graph.md": "\n".join(lines) + "\n",
+            ROOT / "docs/generated/storage-state-graph.html": page}
 
 
 def all_outputs(schema: dict) -> dict[Path, str]:
@@ -1394,7 +1756,7 @@ def all_outputs(schema: dict) -> dict[Path, str]:
         "chronicle-server/src/test/resources/participant-form-windows.json",
         "chronicle-web/src/modern/generated/participant-form-windows.json",
     )}
-    return expected_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_source_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs(schema) | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs() | research_export_outputs(schema) | time_use_diary_export_outputs(schema)
+    return storage_graph(schema, api_document["paths"]) | expected_outputs(schema) | storage_outputs(schema) | upload_limit_outputs(schema) | study_enum_outputs(schema) | web_policy_outputs(schema) | consent_policy_outputs(schema) | collection_source_outputs(schema) | collection_default_outputs(schema) | api_constraint_outputs(schema) | form_windows | pool_output | web_goldens | api_schemas | day_fixture | restore_checkpoint_outputs() | research_export_outputs(schema) | time_use_diary_export_outputs(schema)
 
 
 def check_outputs(outputs: dict[Path, str]) -> int:
@@ -1426,7 +1788,7 @@ def write_outputs(outputs: dict[Path, str]) -> None:
 def fresh_schema_output(schema: dict) -> str:
     """Rewrite only schema-owned CHECK constraints in the hand-owned migration."""
     lines = FRESH_SCHEMA_PATH.read_text().splitlines(keepends=True)
-    version = RESTORE_CHECKPOINT_PARTS["RESTORE_CONTINUITY_CONTRACT_VERSION"].read_text().strip()
+    version = 8  # V1 is published. Only the PG19 schema accepts newer reconciliation receipts.
     pattern = "^" + schema["constants"]["PARTICIPANT_ID_PATTERN"]["value"] + "$"
     quoted_pattern = pattern.replace("'", "''")
     producer = yaml.safe_load(OPENAPI_PATH.read_text())["components"]["schemas"]["BatterySample"]["properties"]["producerVersion"]

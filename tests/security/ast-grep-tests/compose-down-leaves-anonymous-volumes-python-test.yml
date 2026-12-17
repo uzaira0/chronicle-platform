@@ -12,7 +12,11 @@ valid:
 
   '
 - "if action == 'down':\n    sys.exit(down(*rest))\n"
+- 'self.assertEqual([], compose_shim.compose_calls(env, ''down''))
+
+  '
 invalid:
+- "self.assertEqual(0, compose(project, 'down', '--volumes').returncode)\n"
 - 'cls.addClassCleanup(cls.dc_fixture, cls.bootstrap, ''down'', ''--volumes'', ''--remove-orphans'')
 
   '

@@ -21,7 +21,7 @@
 set -eu
 
 usage() { echo 'usage: dnf-upgrade-aged.sh RELEASE --upgrade NAME=VERSION-RELEASE...' >&2; exit 2; }
-[ $# -ge 2 ] && [ "$2" = --upgrade ] || usage
+[ "${2:-}" = --upgrade ] || usage
 release=$1
 shift 2
 command -v microdnf >/dev/null 2>&1 || { echo 'dnf-upgrade-aged: microdnf is not in the base image' >&2; exit 1; }
@@ -46,12 +46,14 @@ for pin in "$@"; do
   name=${pin%%=*}
   pins="$pins $pin"
   grep -q "^$name=" "$work/before" || { echo "dnf-upgrade-aged: $name is not installed in the base image" >&2; exit 1; }
-  grep -qx "$pin" "$work/before" && continue
-  microdnf repoquery --available "$name-${pin#*=}" > "$work/query" ||
+  grep -qxF "$pin" "$work/before" && continue
+  build="$name-${pin#*=}"
+  microdnf repoquery --available "$build" > "$work/query" ||
     { echo "dnf-upgrade-aged: the repository query for $pin failed" >&2; exit 2; }
-  # One line per build and architecture, NAME-VERSION-RELEASE.ARCH; anything else microdnf printed is not a build.
-  if grep -qF "$name-${pin#*=}." "$work/query"; then
-    upgrade="$upgrade $name-${pin#*=}"
+  # repoquery prints NAME-[EPOCH:]VERSION-RELEASE.ARCH. Pins omit the epoch and architecture.
+  sed -En 's/-([0-9]+:)?([^-:]+-[^-:]+)\.[[:alnum:]_]+$/-\2/p' "$work/query" > "$work/builds"
+  if grep -qxF "$build" "$work/builds"; then
+    upgrade="$upgrade $build"
   else
     echo "dnf-upgrade-aged: $pin is no longer in the repositories; keeping the base image's" \
       "$(grep "^$name=" "$work/before")" >&2
@@ -65,7 +67,7 @@ microdnf clean all
 
 unexpected=''
 for line in $(installed); do
-  grep -qx "$line" "$work/before" && continue
+  grep -qxF "$line" "$work/before" && continue
   case " $pins " in *" $line "*) continue ;; esac
   unexpected="$unexpected $line"
 done

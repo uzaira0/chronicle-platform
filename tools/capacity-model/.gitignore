@@ -1,0 +1,2 @@
+# the repository ignores bin/ (build output); this crate keeps its binaries' sources there
+!src/bin/

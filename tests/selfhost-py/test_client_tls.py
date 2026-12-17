@@ -47,7 +47,8 @@ class ClientTlsTests(unittest.TestCase):
                     cert = (tls / 'cert.pem').read_bytes()
                     result = run_cert_init(tls, TLS_MODE='own-tls', DASHBOARD_EXPOSURE='public')
                     self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual(warning, 'check the host clock' in result.stderr.lower())
+                    self.assertEqual(warning, "Check this computer's clock and the certificate dates" in result.stderr,
+                                     result.stderr)
                     self.assertEqual(cert, (tls / 'cert.pem').read_bytes())
 
     def verify_before_issuance(self, tls, pattern):
@@ -84,7 +85,7 @@ exec "{binary}" "$@"
             wrapper = self.verify_before_issuance(tls, '*.crt|internal-cert.pem|dashboard-cert.pem')
             result = run_cert_init(tls, **services)
             self.assertEqual(0, result.returncode, result.stderr)
-            self.assertIn('check the host clock', result.stderr)
+            self.assertIn("Check this computer's clock", result.stderr)
             self.assertTrue(all(path.read_bytes() == value for path, value in dashboard.items()))
             for certificate, original in certificates.items():
                 self.assertNotEqual(original, certificate.read_bytes(), certificate)
@@ -104,7 +105,8 @@ exec "{binary}" "$@"
             self.verify_before_issuance(tls, 'dashboard-cert.pem')
             result = run_cert_init(tls)
             self.assertEqual(0, result.returncode, result.stderr)
-            self.assertIn('signing is unavailable', result.stderr)
+            self.assertIn('▲ Chronicle kept the current dashboard certificate.', result.stderr)
+            self.assertIn('the signing key before trying to renew the certificate', result.stderr)
             self.assertTrue(all(path.read_bytes() == value for path, value in dashboard.items()))
 
     def test_bad_dashboard_ca_without_matching_leaf_leaves_service_pairs_in_place(self):
@@ -118,7 +120,8 @@ exec "{binary}" "$@"
             self.verify_before_issuance(tls, '*.crt|internal-cert.pem|dashboard-cert.pem')
             result = run_cert_init(tls, BACKEND_TLS_DIR=backend, INTERNAL_BIND='192.0.2.8')
             self.assertNotEqual(0, result.returncode)
-            self.assertIn('CA validity', result.stderr)
+            self.assertIn("Check this computer's clock, the certificate authority dates, and the signing key.",
+                          result.stderr)
             self.assertTrue(all(path.read_bytes() == value for path, value in before.items()))
 
     def test_fresh_dashboard_chain_passes_strict_validation(self):
@@ -235,7 +238,7 @@ class DashboardCaNameConstraintTests(unittest.TestCase):
             # The CA the load balancer trusts is kept, and warned about for its RSA-2048 key; the RSA-2048
             # leaf it signed is reissued as P-384 under it, so the load balancer needs no change.
             self.assertEqual(before, {name: (tls / name).read_bytes() for name in balancer})
-            self.assertIn('has a key below RSA-3072/P-384', result.stderr)
+            self.assertIn('internal-ca.crt uses a key below RSA-3072/P-384', result.stderr)
             self.assertNotEqual(leaf, (tls / 'internal-cert.pem').read_bytes())
             self.assertIn('ASN1 OID: secp384r1', openssl('x509', '-noout', '-text', '-in', tls / 'internal-cert.pem').stdout)
             self.assertIn('X509v3 Name Constraints: critical',

@@ -79,7 +79,8 @@ backend using about 1.2 of its 4 CPUs while all 50 request threads were runnable
 backend jars in a 50-task burst (JWT verify, indexed Hazelcast query, Jackson list serialization)
 took 4.2-4.5 s cold and 0.3-1.2 s warm per wave on the release image's amd64 JRE under emulation,
 against 0.66-0.72 s cold and 2-20 ms warm on a native arm64 JRE, both with a 4-CPU quota. A latency
-budget is qualified only by a run on the images' own architecture.
+budget is qualified only by a run on the images' own architecture. Promotion requires
+`k6_latency_budgets=gated`. An emulated run still records its functional results.
 
 ## Performance ingestion fixtures
 

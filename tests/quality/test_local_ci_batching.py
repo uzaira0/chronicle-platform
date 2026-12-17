@@ -90,6 +90,16 @@ raise SystemExit(bool(failed))
         summary = result.stderr.split("iac-scan: ", 1)[1]
         self.assertEqual(summary, f"1 target(s) failed:\n  {bad}\n")
 
+    def test_fresh_pg19_runs_the_gradle_gate_and_propagates_failure(self):
+        result = self.shell("""
+require_jdk21() { :; }
+gradle() { echo "$*"; return 42; }
+run_job fresh-pg19
+""")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertIn(f"--no-parallel --init-script {self.root}/scripts/fresh-pg19.init.gradle "
+                      ":chronicle-server:freshDownloads", result.stdout)
+
     def test_jvm_smoke_batches_tasks_and_does_not_start_pit_after_failure(self):
         script = """
 require_jdk21() { :; }

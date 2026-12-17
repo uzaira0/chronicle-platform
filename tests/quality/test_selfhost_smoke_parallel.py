@@ -17,6 +17,7 @@ import signal
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
+from contextlib import nullcontext
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('selfhost_smoke', ROOT / 'tests/smoke/selfhost_smoke.py')
@@ -24,11 +25,161 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 
 
+class ExternalKeyringTests(unittest.TestCase):
+    def setUp(self):
+        base = tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'))
+        self.addCleanup(base.cleanup)
+        self.run_dir = Path(base.name).resolve()
+        self.db = smoke.keyring_ops()
+        self.base = 'chronicle-release-smoke-91-a123bc-base'
+        self.worker = 'chronicle-release-smoke-91-a123bc-restore'
+        self.bundle = self.run_dir / 'restore/install/selfhost'
+        self.marker = self.bundle / self.db.KEYRING_RESERVATION
+        self.marker.parent.mkdir(mode=0o700, parents=True)
+        self.db.write_text(self.marker, '1' * 32 + '\n')
+        self.source = self.db.default_keyring(self.base)
+        self.target = self.db.default_keyring(self.worker)
+        self.sources = dict(postgres_tde_keyring=self.source, postgres_data=self.base + '_postgres_data_19')
+        data = dict(type='volume', target='/data/db', source='postgres_data')
+        key = dict(type='volume', target=self.db.KEYRING, source='postgres_tde_keyring')
+        self.config = dict(volumes=dict(postgres_tde_keyring=dict(name=self.target, external=True),
+                                        postgres_data=dict(name=self.worker + '_postgres_data_19')),
+                           services={'postgres': dict(volumes=[data, key]), 'db-init': dict(volumes=[key])})
+        (self.run_dir / 'plan.json').write_text(json.dumps([
+            dict(name='base', state='serial', resources=dict(project=self.base)),
+            dict(name='restore', state=smoke.SNAPSHOT, resources=dict(project=self.worker))]))
+        self.labels = {self.source: {self.db.KEYRING_PROJECT: self.base,
+                                     self.db.KEYRING_ROLE: self.db.KEYRING_VOLUME,
+                                     self.db.KEYRING_LABEL: '1' * 32}}
+        helper = SimpleNamespace(anonymous_volumes_removed=lambda _: nullcontext(), disposable_project_volumes=lambda _: [])
+        for ctx in (patch.dict(sys.modules, selfhost_fixture=helper), patch.object(self.db, 'run', side_effect=self.inspect),
+                    patch.object(smoke, 'docker', side_effect=self.docker)):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def inspect(self, command, **kwargs):
+        self.assertEqual(command[:2], ['docker', 'volume'])
+        if command[2] == 'ls':
+            output = '\n'.join(self.labels)
+        else:
+            self.assertEqual(command[2], 'inspect')
+            output = json.dumps(dict(driver='local', options=None, labels=self.labels[command[-1]]))
+        return subprocess.CompletedProcess(command, 0, output)
+
+    def docker(self, *args):
+        if args[:2] == ('volume', 'create'):
+            self.assertNotIn(args[-1], self.labels)
+            self.labels[args[-1]] = dict(args[i + 1].split('=', 1) for i, arg in enumerate(args) if arg == '--label')
+            return args[-1]
+        if args[:2] == ('volume', 'inspect'):
+            return json.dumps(self.labels[args[-1]])
+        if args[:2] == ('volume', 'ls'):
+            return '\n'.join(name for name, labels in self.labels.items() if '--filter' not in args or
+                              args[-1] in {f'label={k}={v}' for k, v in labels.items()})
+        return ''
+
+    def test_clone_reserves_a_distinct_keyring_and_detaches_only_its_users(self):
+        self.assertIn(self.target + '\treserved\n', smoke.clone_volumes(self.config, self.worker, self.sources))
+        smoke.reserve_clone_keyring(self.bundle, self.worker, self.config, self.sources, self.run_dir)
+        self.assertNotEqual(self.db.read_identity(self.marker), '1' * 32)
+        self.assertEqual(self.labels[self.source][self.db.KEYRING_LABEL], '1' * 32)
+        with patch.object(smoke.subprocess, 'run') as calls:
+            smoke.remove_keyring(self.bundle, self.worker)
+        detach, delete = [call.args[0] for call in calls.call_args_list]
+        self.assertEqual(detach[:5], ['docker', 'compose', '-p', self.worker, 'rm'])
+        self.assertEqual(detach[-2:], ['db-init', 'postgres'])
+        self.assertEqual(delete, ['docker', 'volume', 'rm', self.target])
+        with self.assertRaisesRegex(ValueError, 'existing worker'):
+            smoke.reserve_clone_keyring(self.bundle, self.worker, self.config, self.sources, self.run_dir)
+
+    def test_source_mismatch_and_cancellation_never_delete_a_foreign_reservation(self):
+        self.db.write_text(self.marker, '2' * 32)
+        with self.assertRaisesRegex(ValueError, 'Wrong PostgreSQL'):
+            smoke.reserve_clone_keyring(self.bundle, self.worker, self.config, self.sources, self.run_dir)
+        self.assertNotIn(self.target, self.labels)
+        self.labels[self.target] = dict(self.labels[self.source])
+        with patch.object(smoke.subprocess, 'run') as calls:
+            with self.assertRaisesRegex(ValueError, 'Wrong PostgreSQL'):
+                smoke.remove_keyring(self.bundle, self.worker)
+            self.labels[self.target][self.db.KEYRING_PROJECT] = self.worker
+            self.labels[self.worker + '_postgres_data_19'] = {'com.docker.compose.project': self.worker}
+            with self.assertRaisesRegex(RuntimeError, 'Wrong PostgreSQL'):
+                smoke.cleanup_projects(self.run_dir)
+            self.labels[self.target][self.db.KEYRING_LABEL] = '2' * 32
+            self.labels[self.target]['com.docker.compose.project'] = self.worker
+            with self.assertRaisesRegex(RuntimeError, 'Wrong PostgreSQL'):
+                smoke.cleanup_projects(self.run_dir)
+            calls.assert_not_called()  # An ambiguous installation keeps its data and keys together.
+
+    def test_topology_owner_can_finish_cleanup_without_the_temporary_stack(self):
+        project = 'chronicle-topology-3857'
+        folder = self.run_dir / 'topology'
+        folder.mkdir(mode=0o700)
+        (folder / 'owned-projects').write_text(project + '\n')
+        keyring = self.db.default_keyring(project)
+        self.labels[keyring] = {**self.labels[self.source], self.db.KEYRING_PROJECT: project}
+        with patch.object(smoke.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as calls:
+            with self.assertRaisesRegex(RuntimeError, 'missing smoke keyring'):
+                smoke.cleanup_projects(self.run_dir)
+            calls.assert_not_called()
+            self.db.write_text(folder / (project + '.keyring-reservation'), '1' * 32)
+            smoke.cleanup_projects(self.run_dir)
+            self.assertEqual(calls.call_args.args[0], ['docker', 'volume', 'rm', keyring])
+
+
 class DrillContractTests(unittest.TestCase):
+    def test_install_snapshot_preserves_root_only_files_in_the_offline_copy_container(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as folder:
+            run = Path(folder).resolve()
+            shell = r"""
+source "$1"
+PROJECT=fixture-worker
+postgres_image=verified-postgres
+RUN_DIR=$PWD
+BASE_INSTALL="$PWD/base install"
+cp() { exit 91; }
+docker() { printf '%s\n' "$@"; }
+configure_resources() {
+  [[ "$BUNDLE" == "$RUN_DIR/install/selfhost" && -d "$RUN_DIR/install" ]] || exit 92
+  exit 0
+}
+clone_snapshot
+"""
+            command = ['bash', '-c', shell, 'fixture', str(ROOT / 'tests/smoke/selfhost-release-smoke.sh')]
+            result = subprocess.run(command, cwd=run, check=True, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.stdout.splitlines(), [
+                'run', '--rm', '--name', 'fixture-worker-clone-install',
+                '--label', 'com.docker.compose.project=fixture-worker', '--user', '0', '--read-only',
+                '--network', 'none', '--memory', '256m', '--entrypoint', '/bin/cp',
+                '--mount', f'type=bind,source={run}/base install,target=/from,readonly',
+                '--mount', f'type=bind,source={run}/install,target=/to',
+                'verified-postgres', '-a', '/from/.', '/to/'])
+            # An interrupted worker's existing destination must not be merged into a new copy.
+            retry = subprocess.run(command, cwd=run, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(retry.returncode, 0)
+            self.assertEqual(retry.stdout, '')
+
+    def test_clone_uses_rendered_database_and_keyring_volumes(self):
+        sources = {'postgres_data': 'base_data_19', 'postgres_tde_keyring': 'base_keys_19'}
+        volumes = {key: {'name': 'worker_' + key + '_19'} for key in sources}
+        config = {'volumes': volumes}
+        self.assertEqual(smoke.clone_volumes(config, 'worker', sources),
+                         'postgres_data\tbase_data_19\tworker_postgres_data_19\n'
+                         'postgres_tde_keyring\tbase_keys_19\tworker_postgres_tde_keyring_19\n')
+        for key in sources:
+            with self.assertRaisesRegex(ValueError, 'requires both'):
+                smoke.clone_volumes(config, 'worker', {key: sources[key]})
+        volumes['postgres_data']['name'] = sources['postgres_data']
+        with self.assertRaisesRegex(ValueError, 'isolated'):
+            smoke.clone_volumes(config, 'worker', sources)
+
     def test_every_required_key_has_one_owner_and_resources_are_disjoint(self):
         constants = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         plan = smoke.allocate(smoke.DRILLS, 'chronicle-release-smoke-test', [])
         smoke.validate_plan(plan, constants['SMOKE_REQUIRED_EVIDENCE'])
+        mandatory = {key: value for drill in smoke.DRILLS if not drill.get('optional')
+                     for key, value in drill['evidence'].items()}
+        self.assertEqual(mandatory, constants['SMOKE_REQUIRED_EVIDENCE'])
         duplicate = json.loads(json.dumps(plan))
         duplicate[2]['resources']['ports'][0] = duplicate[1]['resources']['ports'][0]
         with self.assertRaisesRegex(ValueError, 'resource'):
@@ -71,7 +222,7 @@ class DrillContractTests(unittest.TestCase):
                     self.assertEqual(probes == 'true', 'upload_security' in plan[0]['evidence'])
                     if extra:
                         plan_file.write_text(json.dumps([*plan, {'name': 'topology-extra'}]))
-                    (run / 'merged-evidence.json').write_text(json.dumps(release['SMOKE_REQUIRED_EVIDENCE']))
+                    (run / 'merged-evidence.json').write_text(json.dumps(release['PROMOTION_REQUIRED_EVIDENCE']))
                     result = subprocess.run([*command, 'result', folder, 'revision', 'version',
                                              release['SMOKE_ARCHIVE_HASH_FIELD'], release['sha256'](archive)],
                                             capture_output=True, text=True)
@@ -481,6 +632,46 @@ wait
                 if status == cleanup_status == 0:
                     self.assertEqual({'proof': 'pass'}, smoke.merge_evidence([drill], run))
 
+    def test_encrypted_backup_needs_a_new_matching_primary_receipt_and_completed_health_check(self):
+        shell = f'source {shlex.quote(str(ROOT / "tests/smoke/selfhost-release-smoke.sh"))}\n' + r"""
+BUNDLE=$PWD
+docker() {
+    case "$1" in
+        inspect) echo just-started ;;
+        logs) [[ "$*" == 'logs --since just-started backup' ]] || exit 71
+              echo "$OUTPUT" ;;
+        exec) [[ "$*" == *BACKUP_SUCCESS_MARKER* && "$*" == *'/selfcheck.py health'* && "$HEALTH" == ok ]] ;;
+        *) exit 72 ;;
+    esac
+}
+sleep() { exit 73; }
+wait_encrypted_backup backup
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            backups = Path(folder) / 'backups'
+            backups.mkdir()
+            manifest = 'a' * 64
+            (backups / '.chronicle-restic-verified.json').write_text(json.dumps({'manifest_id': manifest}))
+            verified = f'Verified encrypted backup {manifest} at /backups/restic'
+            scheduled = f'2026/12/15 06:47:59 34: {verified}'
+            for output, health, expected in (
+                    (verified, 'ok', 0),
+                    (scheduled, 'ok', 0),
+                    (scheduled, 'pending', 73),
+                    (scheduled.replace(manifest, 'b' * 64), 'ok', 73),
+                    (scheduled + '-other', 'ok', 73),
+                    ('unverified: ' + verified, 'ok', 73),
+                    (verified, 'pending', 73),
+                    (verified.replace(manifest, 'b' * 64), 'ok', 73),
+                    (verified.replace('/backups/', '/copy/'), 'ok', 73),
+                    ('Restore self-check OK', 'ok', 73),
+                    ('Encrypted backup check failed: fixture', 'ok', 1)):
+                with self.subTest(output=output, health=health):
+                    result = subprocess.run(['bash', '-c', shell], cwd=folder, text=True, timeout=10,
+                                            env=dict(os.environ, OUTPUT=output, HEALTH=health),
+                                            capture_output=True, check=False)
+                    self.assertEqual(expected, result.returncode, result.stderr)
+
     def test_guard_and_monitoring_share_a_drill_and_monitoring_failure_is_fatal(self):
         guard = next(drill for drill in smoke.DRILLS if 'internal_guard_rate_limit' in drill['evidence'])
         self.assertTrue({'monitoring_data_path', 'dashboard_headers'} <= guard['evidence'].keys())
@@ -565,11 +756,13 @@ drill_monitoring() { echo reached >monitoring-called; return 9; }
                     'sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "selfhost"))\n'
                     'import chronicle_ops\ndef postgres_image(): return "unused"\n'
                     'class FreshVolumeRestoreTests(unittest.TestCase):\n    network_options = ()\n' + decorator +
-                    '    def test_proof(self): self.assertEqual("bundle", chronicle_ops.ORIGIN)\n')
+                    '    def test_proof(self): self.assertEqual("bundle", chronicle_ops.ORIGIN)\n'
+                    'class FreshSensorRestoreTests(FreshVolumeRestoreTests): pass\n')
                 env = dict(os.environ, PYTHONPATH=str(suites), PYTHONDONTWRITEBYTECODE='1')
                 result = subprocess.run([sys.executable, '-s', str(wrapper), 'fixture-project', 'fixture-image'],
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(1 if skipped else 0, result.returncode, result.stdout + result.stderr)
+                self.assertIn('Ran 2 tests', result.stderr)
                 self.assertEqual(skipped, 'Required operator checks were skipped' in result.stderr)
 
     def test_nightly_propagates_a_budget_failure_and_keeps_the_log(self):

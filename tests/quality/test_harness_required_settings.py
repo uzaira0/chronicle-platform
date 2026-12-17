@@ -17,9 +17,15 @@ HARNESSES = ('tests/deployment/selfhost-topology.sh', 'tests/security/selfhost-r
              'tests/security/selfhost-combination-matrix.sh')
 
 
-def setup_chosen_settings():
+# These overlays introduce required values only when a fixture selects them.
+OPTIONAL = {'restic-consent.yml', 'restic-copy.yml', 'storage.yml', 'storage-move.yml'}
+
+
+def setup_chosen_settings(source=''):
     required = set()
     for compose in [SELFHOST / 'docker-compose.yml', *sorted((SELFHOST / 'overlays').glob('*.yml'))]:
+        if compose.name in OPTIONAL and 'overlays/' + compose.name not in source:
+            continue
         required |= set(re.findall(r'\$\{([A-Z_][A-Z0-9_]*):\?', compose.read_text()))
     template = dict(re.findall(r'(?m)^([A-Z_][A-Z0-9_]*)=(.*)$', (SELFHOST / '.env.example').read_text()))
     return sorted(name for name in required if not template.get(name))
@@ -29,11 +35,21 @@ class HarnessRequiredSettingTests(unittest.TestCase):
     def test_the_template_leaves_the_core_prefix_to_setup(self):
         self.assertIn('CHRONICLE_CORE_PREFIX', setup_chosen_settings())
 
+    def test_only_selected_storage_overlays_require_their_paths(self):
+        for overlay, setting in (('storage.yml', 'CHRONICLE_DATA_DIR'),
+                                 ('storage-move.yml', 'CHRONICLE_KEYRING_DIR'),
+                                 ('restic-copy.yml', 'CHRONICLE_OPTIONAL_BACKUP_DIR'),
+                                 ('restic-consent.yml', 'CHRONICLE_CONSENT_AUTHORITY_DIR')):
+            self.assertNotIn(setting, setup_chosen_settings())
+            self.assertIn(setting, setup_chosen_settings('overlays/' + overlay))
+
     def test_every_harness_that_writes_env_supplies_each_setup_chosen_setting(self):
-        settings = setup_chosen_settings()
-        missing = {name: [setting for setting in settings if setting not in (ROOT / name).read_text()]
-                   for name in HARNESSES}
-        self.assertEqual({}, {name: names for name, names in missing.items() if names})
+        for name in HARNESSES:
+            with self.subTest(harness=name):
+                source = (ROOT / name).read_text()
+                if 'register_fixture_backups(' in source or '--register-fixture-backups' in source:
+                    source += (SELFHOST / 'chronicle_ops/backup_setup.py').read_text()
+                self.assertEqual([], [key for key in setup_chosen_settings(source) if key not in source])
 
 
 if __name__ == '__main__':

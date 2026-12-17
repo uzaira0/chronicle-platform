@@ -1,0 +1,146 @@
+{
+  "forecast_commit": "22bd81d214f5b45f5ad49975567355749e162569",
+  "platform": "c1e42985d7a9baa9890aee090702772e0a0b085c",
+  "server": "33dca7b19404152c25f32e46528bedab4f4ba5a0",
+  "migration_image_checked_before_and_after": "sha256:66413637ec4ed730b3cd5f48026c267a691a215151d7e9d3f5eabca67be4598e",
+  "date_utc": "2026-12-15",
+  "fixture": "frozen159",
+  "command": "cap -m 3G bash driver/usage_backup_40x30.sh ../../.work/pg19-release/frozen159",
+  "exit_code": 0,
+  "verified_server_files_before_run": 184,
+  "log": "holdout187.log",
+  "log_sha256": "26551e6fb8532c239ef3aa5483cb03c7458415533400c546d55ae347be641c93",
+  "source_sha256": {
+    "driver/usage_backup.sh": "e9c545fa1fa85e4432361fa48e5110e48455cbd40f2c64d1ecc7a76df4819e57",
+    "frozen159/SHA256SUMS": "ef8a683f39fe607e62e3cdaefe19ca2989b2c1bcacd4e1199b8110ed03f680bb",
+    "driver/usage_holdout.sql": "9ef5d176d648af21a713c7008463bb33b53161d88a03e978b3156b7d6753a641",
+    "driver/fresh_usage.sql": "59f8367fbf77236eb18161f91386306b63145a6464f3f705a0e284b1c9caab89",
+    "frozen159/tests/security/storage-postgres19.sh": "0ff0c238f7c7a483943bd1ec85cd7a03fbf1fd99c26f7e0d913085a1c18c9806",
+    "frozen159/tests/security/storage-backup19.sh": "5c6c166394717a215d785298191e1b5f868f89b553d84fd99c03d7d1dcf7449c",
+    "driver/usage_backup_40x30.sh": "f7939d4aec647eca6f4ce960ffe72a405636502bf0216d010b8476e96229aee5",
+    "studies/usage-40x30.json": "3f25f6f689ac329714ed694a419a45799b2b27df989c6a3e26b092edbdafd298",
+    "validation/usage-pairs.md": "b9f09f54e28d011461f7df5d304c46ad712b03a73702f98782c638e3d8de38d8",
+    "validation/usage_pairs.py": "c6bfb0d6f17da8d25abe04ff3949ffe77de4aded2f9819eede0ab12359bf25e9",
+    "inputs/bench/logs/usage-10x30-backup.json": "7ec52dd7a65178dd616d6ec73a0544ed09923f9649d9d4f57d18ed27cf769b36"
+  },
+  "postgres": "PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit|zstd|on|aes_256|pg19-1",
+  "usage": {
+    "rows": 230400,
+    "image": "sha256:8720fe421536fb8881acd728a73ae6d3b45e7ed21562ebc680b7c224aa307c83",
+    "profile": {
+      "days": 30,
+      "devices": 40,
+      "pattern": [
+        [
+          22,
+          45,
+          9
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          17,
+          null,
+          7
+        ],
+        [
+          35,
+          62,
+          15
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          23,
+          67,
+          18
+        ],
+        [
+          28,
+          null,
+          12
+        ],
+        [
+          26,
+          55,
+          24
+        ],
+        [
+          19,
+          27,
+          6
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          24,
+          66,
+          15
+        ],
+        [
+          38,
+          null,
+          42
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          34,
+          85,
+          29
+        ],
+        [
+          23,
+          51,
+          9
+        ],
+        [
+          19,
+          27,
+          6
+        ]
+      ],
+      "events_per_day": 192
+    },
+    "total_bytes": 129081344,
+    "distribution": "819b556fc8fdec194beb5876c6245b1b7f19a0e9177865e28c7b4395c9a149f1",
+    "inline_wal_bytes": 172758248,
+    "client_record_ids": {
+      "index_bytes": 36757504,
+      "table_bytes": 21495808,
+      "toast_bytes": 8192
+    },
+    "android_usage_events": {
+      "index_bytes": 16326656,
+      "table_bytes": 54501376,
+      "toast_bytes": 8192
+    },
+    "loaded_database_bytes": 148912671,
+    "initial_database_bytes": 19364383
+  },
+  "backup": {
+    "backup_image": "sha256:21cb273555cbc255598a769cd38e48b742341137a9319b09fff7ed460f88e16f",
+    "samples": 417,
+    "seconds": 54.171,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 15712256,
+    "backup_fs_end_bytes": 15708160,
+    "restored_database_peak_bytes": 130316831,
+    "pg_wal_initial_bytes": 184549376,
+    "pg_wal_peak_bytes": 184549376,
+    "backup_and_verification_generated_wal_bytes": 183865096,
+    "both_passwords_verified": true
+  }
+}

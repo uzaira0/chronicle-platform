@@ -134,7 +134,8 @@ def select(default, project):
         if not overlap([candidate], existing, project):
             print(candidate)
             return
-    sys.exit("no free subnet in 10.253.0.0/16; set CHRONICLE_SUBNET in .env to a free private range")
+    refuse("host.network-full", "no free subnet in 10.253.0.0/16; set CHRONICLE_SUBNET in .env to a free private range",
+           setting="CHRONICLE_SUBNET")
 
 
 def select_core(edge, project):
@@ -152,12 +153,41 @@ def select_core(edge, project):
         if not overlap([candidate], existing, project):
             print(f"{CORE_RANGE}.{index}")
             return
-    sys.exit(f"no free /24 in {CORE_RANGE}.0.0/16 for the internal core network; set CHRONICLE_CORE_PREFIX "
-             "in .env to the first three octets of a free private /24")
+    refuse("host.network-full", f"no free /24 in {CORE_RANGE}.0.0/16 for the internal core network; set "
+           "CHRONICLE_CORE_PREFIX in .env to the first three octets of a free private /24",
+           setting="CHRONICLE_CORE_PREFIX")
 
 
-def warn(message):
-    print(f"warning: {message}", file=sys.stderr)
+def operator_ui():
+    """chronicle_ops.ui of this release, or None (this file is also loaded as a module of another
+    release, and run by scripts that only need its output)."""
+    try:
+        from pathlib import Path
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        from chronicle_ops import ui
+        return ui
+    except Exception:  # noqa: BLE001 - the plain text below is the fallback
+        return None
+
+
+def warn(message_id, message, **fields):
+    """A warning row on stderr: the operator message when the renderer is here, else the text."""
+    ui = operator_ui()
+    if ui is None:
+        print(f"warning: {message}", file=sys.stderr)
+    else:
+        ui.tell(message_id, detail=message, **fields)
+
+
+def refuse(message_id, message, **fields):
+    """Stop with status 1, as sys.exit(message) did, showing the operator message on stderr."""
+    ui = operator_ui()
+    if ui is None:
+        sys.exit(message)
+    ui.tell(message_id, detail=message, **fields)
+    sys.exit(1)
 
 
 def check():
@@ -177,8 +207,8 @@ def check():
     # names it); a route overlap makes those hosts unreachable from the containers.
     for want, name, held in overlaps(wanted, existing + host_networks(existing, config.get("name")), config.get("name")):
         setting = settings[want]
-        warn(f"{setting} {want} overlaps Docker network {name} ({held}); "
-             f"set {setting} in .env to a free private range")
+        warn("host.network-overlap", f"{setting} {want} overlaps Docker network {name} ({held}); "
+             f"set {setting} in .env to a free private range", setting=setting, other=name)
 
 
 if __name__ == "__main__":
@@ -198,5 +228,5 @@ if __name__ == "__main__":
                      " | default-core | layout CHRONICLE_CORE_PREFIX")
     except (OSError, subprocess.CalledProcessError, ValueError) as error:
         if sys.argv[1:] != ["check"]:
-            sys.exit(f"could not check CHRONICLE_SUBNET against Docker networks: {error}")
-        warn(f"could not check CHRONICLE_SUBNET against Docker networks: {error}")
+            refuse("general.stopped", f"could not check CHRONICLE_SUBNET against Docker networks: {error}")
+        warn("host.network-unchecked", f"could not check CHRONICLE_SUBNET against Docker networks: {error}")

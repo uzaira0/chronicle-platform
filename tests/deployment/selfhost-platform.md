@@ -177,10 +177,11 @@ it. Run 8 parallel strict health requests without intermittent readiness failure
 Run `bash tests/security/selfhost-combination-matrix.sh` for rendering only. On a fresh
 VM snapshot select each declared profile in `selfhost/docs/DEPLOYMENT-COMPATIBILITY.md`,
 once without and once with monitoring. Use valid fixture certificate chains for own TLS
-and explicitly distribute the local CA for trial mode. For every case run common
+and explicitly distribute the local CA for trial mode. For the six encrypted cases run common
 acceptance, real upload/row assertions, export, startup verification when backups are
-selected, daemon restart, reboot/cron, and the supported restore/upgrade path. The trial
-without backups instead proves backup absence and its documented disposable status.
+selected, daemon restart, reboot/cron, and the supported restore/upgrade path. For all
+eight plain cases, prove the launcher refuses before PostgreSQL initializes or any
+writer starts. Check for the PostgreSQL 19 encryption diagnostic.
 Record 14 separate results; rendering status is a separate field. A runtime failure keeps
 that profile unqualified for the release.
 

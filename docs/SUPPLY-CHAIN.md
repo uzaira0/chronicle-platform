@@ -222,6 +222,34 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
 - **Servers never auto-install.** A self-host server changes only when its operator runs
   `./chronicle update`.
 
+## Android download in the self-host bundle
+
+The bundle includes the Play-signed universal APK for build 103. A USB update
+over build 102 on a Samsung SM-X210 preserved the original installation date
+and opened Chronicle. Browser installation remains a separate check.
+The Play listing is currently restricted to internal testers.
+
+For a replacement, obtain the Play-signed universal APK without the installer
+check. Verify the setting for the specific release before uploading. On a physical
+Android device, download the APK in Chrome and install it over the Play build.
+Confirm the app launches without redirecting to Play and retains its enrollment.
+
+Keep the verified file on the release machine at `~/.config/chronicle/chronicle-103.apk`
+or set `CHRONICLE_PUBLIC_ANDROID_APK` to its absolute path outside Git. The build
+requires this file and looks for `apksigner` and `aapt2` on PATH, then in SDK Build
+Tools 36.0.0 under `ANDROID_HOME` (default `~/Library/Android/sdk`). Study servers
+receive the APK in the signed archive and need no Android tools or Play access.
+
+The publisher verifies the pinned SHA-256, Play app signing key, package and compatible
+version before building. The bundle builder repeats the checks on the staged copy before
+the release inventory and signatures are created. Caddy serves only that APK from a
+read-only mount. The normal server update replaces the app file with the bundle.
+A new build requires explicit approval for direct distribution, a fresh universal APK,
+and matching `ANDROID_APK_CODE`, `ANDROID_APK_VERSION` and `ANDROID_APK_SHA256` in
+`scripts/build-selfhost-release.py`. The minimum supported version in
+`selfhost/chronicle_ops/release.py` can stay at 101 while offering 103.
+Never use an upload-key build, an individual split APK or an app bundle as the download.
+
 ## OS packages in images
 
 Distribution packages are dependencies too: `apk upgrade` in a Dockerfile used to install whatever

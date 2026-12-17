@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -40,6 +39,7 @@ def run_update(selfhost, **patches):
     os.chdir(selfhost)
     try:
         with patch('chronicle_ops.update.require_current_owner'), \
+             patch('chronicle_ops.upgrade.check_running_database', **patches), \
              patch('chronicle_ops.update.fetch_published_releases', side_effect=Reached), \
              patch('sys.stderr', new_callable=io.StringIO) as errors:
             try:
@@ -54,6 +54,13 @@ def run_update(selfhost, **patches):
 
 
 class ExitAndHandoffTests(unittest.TestCase):
+    def test_missing_pg19_key_refuses_before_release_discovery(self):
+        from chronicle_ops.ui import OperatorError
+        with tempfile.TemporaryDirectory() as folder:
+            selfhost, _ = install(Path(folder).resolve())
+            outcome, _ = run_update(selfhost, side_effect=OperatorError('doctor.keys.unsafe', detail='missing WAL key'))
+            self.assertIn('missing WAL key', outcome)
+
     def test_env_mode_is_repaired_instead_of_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             selfhost, _ = install(Path(folder).resolve(), mode=0o644)
@@ -71,14 +78,17 @@ class ExitAndHandoffTests(unittest.TestCase):
             outcome, errors = run_update(selfhost)
             self.assertEqual('reached', outcome)
             self.assertFalse(handoff.exists())
-            self.assertIn('no longer exists', errors)
+            self.assertIn('An earlier update had prepared a new version that is no longer on this server', errors)
 
     def test_a_completed_automatic_rollback_exits_non_zero(self):
         from chronicle_ops.receipts import write_json
+        import compose_shim
+        from test_monitoring_startup import BASE, release_directory
         from chronicle_ops.upgrade import PREPARED
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             previous, state = install(root)
+            release_directory(previous, BASE, state)
             candidate = root / 'chronicle-update-x/chronicle-selfhost-2026.11.5/selfhost'
             candidate.mkdir(parents=True)
             (candidate / '.env').write_text((previous / '.env').read_text())
@@ -86,20 +96,22 @@ class ExitAndHandoffTests(unittest.TestCase):
             journal.mkdir()
             # The update failed (failed=True) and was killed while rolling back: the rerun finishes
             # the rollback and reports the failure. Without the mark it would update again.
-            record = {'previous': str(previous), 'owner': str(candidate), 'phase': PREPARED, 'failed': True}
+            record = {'previous': str(previous), 'owner': str(candidate), 'phase': PREPARED, 'failed': True,
+                      'previous_database_id': '123'}
             write_json(journal / RECOVERY_FILE, record)
             (state / updater.HANDOFF_FILE).write_text(json.dumps(record))
             origin = Path.cwd()
             os.chdir(candidate)
             try:
-                with patch('chronicle_ops.upgrade.start_release'), \
+                with patch.dict(os.environ, compose_shim.install(root / 'bin')), \
+                     patch('chronicle_ops.database_identity.probe_image', return_value=compose_shim.POSTGRES_IMAGE_ID), \
                      patch('chronicle_ops.upgrade.run', return_value=subprocess.CompletedProcess([], 0)), \
                      patch('chronicle_ops.release.cleanup_releases'), \
                      patch('sys.stdout', new_callable=io.StringIO) as output:
                     status = updater.apply_candidate(previous)
             finally:
                 os.chdir(origin)
-            self.assertIn(f'Previous release recovered with its data: {previous}', output.getvalue())
+            self.assertIn(f'The previous version runs again\n\nChronicle runs from {previous}, with the study', output.getvalue())
             self.assertNotEqual(0, status)
             self.assertFalse(journal.exists())
 
@@ -169,15 +181,13 @@ class NoCronHostTests(unittest.TestCase):
                 selfhost, environment = launcher.install(Path(folder).resolve(), [])
                 environment['FAKE_RECONCILE_HOST'] = reason
                 result = launcher.harness(selfhost, environment, 'doctor_reconcile_host')
-                plain = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
-                rows = [line for line in plain.splitlines() if 'reconciliation-host' in line]
+                row = '▲ Chronicle cannot restart by itself on this computer'
                 if expected is None:
-                    self.assertEqual([], rows, plain)
+                    self.assertNotIn(row, result.stdout)
                 else:
-                    self.assertEqual(1, len(rows), plain + result.stderr)
-                    self.assertIn('warn', rows[0])
-                    self.assertIn('Linux operator crontab', plain)
-                self.assertEqual(0, result.returncode, plain + result.stderr)
+                    self.assertIn(row, result.stdout)
+                    self.assertIn('Linux operator crontab', result.stdout)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_up_installs_a_missing_schedule_once_cron_is_available(self):
         from chronicle_ops.__main__ import main
@@ -233,7 +243,8 @@ class SubnetOverlapTests(unittest.TestCase):
     def test_another_network_or_route_overlapping_only_warns(self):
         lab = {'Id': 'b' * 12, 'Name': 'lab_net', 'IPAM': {'Config': [{'Subnet': '10.40.0.0/16'}]}}
         errors = self.check(self.module([lab], [{'dst': '10.40.0.0/20', 'dev': 'tun0'}]))
-        self.assertIn('warning: CHRONICLE_SUBNET 10.40.0.0/24 overlaps Docker network lab_net (10.40.0.0/16)', errors)
+        self.assertIn('▲ The address range of a Chronicle network is also used by lab_net', errors)
+        self.assertIn('CHRONICLE_SUBNET 10.40.0.0/24 overlaps Docker network lab_net (10.40.0.0/16)', errors)
         self.assertIn('host route tun0 (10.40.0.0/20)', errors)
 
     def test_an_unreadable_docker_or_route_table_only_warns(self):
@@ -241,7 +252,8 @@ class SubnetOverlapTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / 'selfhost/network-subnet.py'), 'check'], input=config,
                                 env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=30)
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn('warning: could not check CHRONICLE_SUBNET against Docker networks', result.stderr)
+        self.assertIn('▲ Chronicle could not compare the address ranges', result.stderr)
+        self.assertIn('could not check CHRONICLE_SUBNET against Docker networks', result.stderr)
 
 class DiskReserveTests(unittest.TestCase):
     """Startup's reserve stays a refusal; the larger update reserve is announced before an update needs it."""
@@ -300,18 +312,17 @@ class DiskReserveTests(unittest.TestCase):
 
 class PostureBaselineTests(unittest.TestCase):
     def test_verify_reports_a_failure_from_before_the_update_as_a_warning(self):
-        from chronicle_ops.verify import reporter
+        from chronicle_ops.verify import failed_checks, reporter
         known = 'Database volume storage encryption check'
         with patch('sys.stdout', new_callable=io.StringIO) as output:
-            report, failed = reporter([known])
-            report(False, known)
+            report, failed, _ = reporter([known])
+            report(False, known, say='verify.database-storage.not-found', env='/srv/chronicle/.env')
             self.assertFalse(failed())
             report(False, '3 table(s) still on plain heap')
             self.assertTrue(failed())
-        lines = re.sub(r'\x1b\[[0-9;]*m', '', output.getvalue()).splitlines()
-        self.assertTrue(lines[0].strip().startswith('warn'), lines)
-        self.assertIn('already failing before this update', lines[0])
-        self.assertTrue(lines[1].strip().startswith('FAIL'), lines)
+        self.assertIn('▲ Chronicle could not find where the study', output.getvalue())
+        self.assertIn('This check also failed before the update', output.getvalue())
+        self.assertEqual(['3 table(s) still on plain heap'], failed_checks(output.getvalue()))
 
     def test_a_check_that_got_worse_is_a_regression_not_the_old_failure(self):
         """Numbers in a message are measurements: more plain-heap tables or unwritable
@@ -326,7 +337,7 @@ class PostureBaselineTests(unittest.TestCase):
                                      (backups.format(775), backups.format(755), False),
                                      ('404 /chronicle/ (expected 200) ', '502 /chronicle/ (expected 200) ', False)):
             with self.subTest(after=after), patch('sys.stdout', new_callable=io.StringIO):
-                report, failed = reporter([before])
+                report, failed, _ = reporter([before])
                 report(False, after)
                 self.assertEqual(worse, failed())
 
@@ -386,7 +397,7 @@ class FeedTagWithoutReleaseTests(unittest.TestCase):
         chosen, asked, warnings = self.select({'2026.11.9': '404', '2026.11.8': '200'})
         self.assertEqual('2026.11.8', chosen)
         self.assertEqual([self.checksum('2026.11.9'), self.checksum('2026.11.8')], asked)
-        self.assertIn("skipping tag '2026.11.9'", warnings)
+        self.assertIn("Version 2026.11.9 is named in the list of versions, but nothing is published", warnings)
         self.assertIn('404', warnings)
         self.assertNotIn('2026.11.8', warnings)
 
@@ -402,7 +413,7 @@ class FeedTagWithoutReleaseTests(unittest.TestCase):
     def test_a_feed_of_tags_without_releases_offers_nothing(self):
         chosen, asked, _ = self.select(dict.fromkeys(('2026.11.9', '2026.11.8', '2026.11.5'), '404'))
         self.assertIsInstance(chosen, ValueError)
-        self.assertIn('no published stable releases', str(chosen))
+        self.assertIn('No finished version of Chronicle is published yet', str(chosen))
         self.assertEqual(3, len(asked))
 
     def test_the_request_follows_redirects_honours_the_proxy_and_keeps_nothing(self):
@@ -450,7 +461,7 @@ class DownloadPathTests(unittest.TestCase):
         self.assertEqual(3, len(attempts))
         self.assertTrue(all('--noproxy' not in args for args in attempts))
         self.assertEqual([1, 2], sleeps)
-        self.assertIn('retrying in 1 s', errors.getvalue())
+        self.assertIn('Details: curl exit 7; retrying in 1 s', errors.getvalue())
 
     def test_retries_stop_at_the_overall_deadline(self):
         clock = iter(range(0, 10_000, 40))
@@ -483,7 +494,7 @@ class DownloadPathTests(unittest.TestCase):
         assets = updater.release_assets(chosen, 'chronicle-selfhost-2026.11.5.tar.gz')
         self.assertEqual('https://github.com/uzaira0/chronicle-platform/releases/download/2026.11.5/chronicle-selfhost-2026.11.5.tar.gz.sha256.sig',
                          assets.signature.url)
-        self.assertIn('trying the next release source', errors.getvalue())
+        self.assertIn('The place that lists new versions did not answer. Chronicle asks the next place.', errors.getvalue())
 
     def test_the_feed_lists_its_releases_whatever_name_the_repository_has(self):
         """GitHub redirects a renamed repository's feed, and every link in the answer then carries
@@ -579,8 +590,9 @@ class DownloadPathTests(unittest.TestCase):
         odd['assets'] = 'not a list'
         with patch('sys.stderr', new_callable=io.StringIO) as errors:
             self.assertEqual('2026.11.5', updater.select_release([complete('2026.11.5'), broken, odd])['tag_name'])
-        self.assertIn("skipping published release '2026.11.11': malformed release asset list", errors.getvalue())
-        self.assertIn("'2026.11.10'", errors.getvalue())
+        self.assertIn("Version 2026.11.11 is listed, but the version is not complete. Chronicle leaves version 2026.11.11 out.\n"
+                      "    Details: malformed release asset list", errors.getvalue())
+        self.assertIn('Chronicle leaves version 2026.11.10 out.', errors.getvalue())
 
     def test_the_api_and_the_feed_offer_the_same_releases(self):
         """One eligibility rule: the stable tag (carried by the signed manifest), whichever source

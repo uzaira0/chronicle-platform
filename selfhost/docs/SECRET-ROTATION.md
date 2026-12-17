@@ -44,10 +44,10 @@ see [backup and restore](BACKUP-RESTORE.md).
 | `./chronicle rotate-secret internal-web` | Generates the Caddy-to-backend credential and recreates `backend` and `web` together. | API/dashboard requests may briefly retry. |
 | `./chronicle rotate-secret reviewer` | Generates or rotates the reusable Play Console reviewer credential, enables its exact study-scoped route, and recreates `backend`. | The previous Console value immediately receives `401`; update Play Console in the same window. |
 | `./chronicle rotate-secret metrics` | Generates the backend metrics credential. With `overlays/monitoring.yml`, refreshes its scraper secret and config, recreates `backend` and VictoriaMetrics, then verifies the backend target is up. | Update separately configured scrapers from the protected `.env`. |
-| `./chronicle rotate-secret postgres` | Publishes a generated password, changes the live PostgreSQL role over stdin, then reconciles and health-checks the complete Compose stack. | This is the broadest restart; expect a short full-stack interruption. |
+| `./chronicle rotate-secret postgres` | Saves a generated password in `.env`, changes the PostgreSQL owner password over stdin, then refreshes the credential files and checks the dependent services. | PostgreSQL stays running. Other services may restart and briefly interrupt access. |
 | `./chronicle rotate-secret postgres-app` | Rotates the independent `chronicle_app` login through the owner connection and recreates the backend. The owner credential and backup/restore connections retain their current password. | Brief backend restart; failed rotation restores the previous app credential and supports the same interrupted-operation recovery. |
 | `./chronicle rotate-secret grafana` | Uses Grafana's authenticated password API, recreates Grafana, and verifies the new login. | Grafana only; requires `overlays/monitoring.yml`. The generated value remains only in `.env`. |
-| `./chronicle rotate-secret tde` | Takes and gzip-verifies a fresh plain-SQL dump, activates a timestamped pg_tde principal key online, verifies all public tables remain encrypted, and atomically refreshes the backed-up keyring. | No PostgreSQL restart; requires encryption and the backups overlay. |
+| `./chronicle rotate-secret tde` | Verifies an encrypted recovery set before rotation, activates a timestamped pg_tde principal key online, verifies all public tables remain encrypted, and atomically refreshes the backed-up keyring. | No PostgreSQL restart; requires encryption and the backups overlay. |
 
 After any rotation, run:
 
@@ -139,7 +139,18 @@ before the pool comes back (docs/POST-QUANTUM-CRYPTO.md has the BIG-IP settings 
 
 ## TDE-specific recovery facts
 
-The pre-rotation dump is written under:
+For a fresh PG19 installation the rotation receipt identifies the encrypted
+restic snapshot taken before rotation. The launcher verifies the new
+keyring copy against the live digest after activation.
+
+The scheduled and pre-rotation backups hold a shared PostgreSQL advisory
+lock on `(83411, 0)` while building and verifying the recovery set. Partition
+maintenance and principal key changes require the exclusive lock. If a
+backup blocks rotation, wait for it to finish before retrying. If the
+launcher reports an interrupted operation, follow the recovery instructions
+below before starting another rotation.
+
+For installations using the older SQL dump engine, the pre-rotation dump is written under:
 
 ```text
 ${CHRONICLE_STATE_DIR}/backups/secret-rotation/
@@ -213,6 +224,13 @@ provider. If a new value had not yet been durably published, forward recovery re
 tells you to roll back before starting a new rotation. If neither external credential works,
 or TDE reports an unrelated key, recovery stops and preserves all evidence rather than
 guessing.
+
+If PostgreSQL stopped during a database password or TDE rotation, recovery checks the
+existing container's mounted volume against `.chronicle-database/system-id` before starting
+that container alone. Recovery then checks the running database's identifier. If the owner
+password changed before the credential files were refreshed, recovery tries the passwords
+in `.env` and `old.env` over stdin. If verification fails, keep the transaction directory
+and check that Docker is using the original container and volume.
 
 For TDE, both candidate key files are individually atomically published and flushed to disk,
 then a durable `tde-metadata-ready` phase marker is published before PostgreSQL key activation

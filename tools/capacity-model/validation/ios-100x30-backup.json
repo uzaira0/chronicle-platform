@@ -1,0 +1,284 @@
+{
+  "log_sha256": "0039cd2b8c1256d6baefc1d295c5db566c9126fa96ef190f4a4ee8817596e006",
+  "workload_sha256": "fdb1a3b0ee78b5dbf2b5a892cc144d68d6a4ec46150579195528d7ff668cf675",
+  "sql": {
+    "rows": 14150250,
+    "database_growth_bytes": 7507066880,
+    "total_bytes": 7505879040,
+    "payload_bytes": 7487389696,
+    "items_wal_bytes": 11146936,
+    "setup_wal_bytes": 325232,
+    "inline_wal_bytes": 20632462536,
+    "aliases_wal_bytes": 14423014336,
+    "uploads_wal_bytes": 19513880,
+    "captures_wal_bytes": 6209448200,
+    "payload_phase_wal_bytes": 20795695936,
+    "setup_through_load_wal_bytes": 20826925384,
+    "image": "sha256:259b5feaa1bc84075d59fe70b18c3b1fb7f74b670cda1e276ea07df6004130eb",
+    "builds": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "profile": {
+      "days": 30,
+      "source": "ios_screen_time",
+      "devices": 100,
+      "platform": "ios",
+      "uploads_per_day": 24,
+      "rows_per_eight_days": 37734
+    },
+    "streams": {
+      "index_bytes": 65536,
+      "table_bytes": 57344,
+      "toast_bytes": 8192,
+      "total_bytes": 122880,
+      "heap_forks_bytes": 49152
+    },
+    "uploads": {
+      "index_bytes": 5054464,
+      "table_bytes": 6119424,
+      "toast_bytes": 0,
+      "total_bytes": 11173888,
+      "heap_forks_bytes": 6119424
+    },
+    "time_zones": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "distribution": "7dc92fc4cfeb53a9f08b12a8fa1243b6a38293f5315a5555bf46409c016c9e5e",
+    "streams_rows": 100,
+    "uploads_rows": 72000,
+    "profile_sha256": "463fc69f8752833f7778e21a8830fae803badb86326c5e15f84d72654c8bcbe4",
+    "client_record_ids": {
+      "index_bytes": 2289713152,
+      "table_bytes": 1317658624,
+      "toast_bytes": 8192,
+      "total_bytes": 3607371776,
+      "heap_forks_bytes": 1317650432
+    },
+    "screen_time_items": {
+      "index_bytes": 4489216,
+      "table_bytes": 2605056,
+      "toast_bytes": 8192,
+      "total_bytes": 7094272,
+      "heap_forks_bytes": 2596864
+    },
+    "export_rows_verified": 14150250,
+    "loaded_database_bytes": 7526693407,
+    "client_record_ids_rows": 14150250,
+    "initial_database_bytes": 19626527,
+    "screen_time_items_rows": 36600,
+    "ios_screen_time_captures": {
+      "index_bytes": 1225039872,
+      "table_bytes": 2654978048,
+      "toast_bytes": 8192,
+      "total_bytes": 3880017920,
+      "heap_forks_bytes": 2654969856
+    }
+  },
+  "backup": {
+    "backup_image": "sha256:f30035f67742f4418547b5192dd107549efee4045894c8a484ebb1bac2efab0f",
+    "samples": 1078,
+    "seconds": 689.691,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 848728064,
+    "backup_fs_end_bytes": 848723968,
+    "restored_database_peak_bytes": 6218938911,
+    "pg_wal_initial_bytes": 1073741824,
+    "pg_wal_peak_bytes": 1157627904,
+    "backup_and_verification_generated_wal_bytes": 12199723672,
+    "both_passwords_verified": true
+  },
+  "phases": [
+    [
+      0,
+      180051328,
+      196576040
+    ],
+    [
+      1,
+      197628384,
+      213997088
+    ],
+    [
+      2,
+      210397232,
+      198420112
+    ],
+    [
+      3,
+      223970224,
+      196892016
+    ],
+    [
+      4,
+      250458768,
+      218395248
+    ],
+    [
+      5,
+      327474312,
+      198580024
+    ],
+    [
+      6,
+      320002936,
+      207897464
+    ],
+    [
+      7,
+      285243416,
+      202244976
+    ],
+    [
+      8,
+      339268088,
+      198411768
+    ],
+    [
+      9,
+      195718608,
+      211268464
+    ],
+    [
+      10,
+      506113216,
+      198684824
+    ],
+    [
+      11,
+      393088440,
+      198610720
+    ],
+    [
+      12,
+      384679448,
+      198202296
+    ],
+    [
+      13,
+      433711664,
+      198684800
+    ],
+    [
+      14,
+      390733400,
+      204206616
+    ],
+    [
+      15,
+      443621136,
+      199239328
+    ],
+    [
+      16,
+      435851048,
+      220999520
+    ],
+    [
+      17,
+      656624736,
+      229595712
+    ],
+    [
+      18,
+      442954440,
+      199923872
+    ],
+    [
+      19,
+      729529856,
+      198622864
+    ],
+    [
+      20,
+      528116416,
+      228315680
+    ],
+    [
+      21,
+      690796592,
+      213610992
+    ],
+    [
+      22,
+      538593936,
+      199993176
+    ],
+    [
+      23,
+      787911048,
+      199672728
+    ],
+    [
+      24,
+      762984720,
+      198649048
+    ],
+    [
+      25,
+      632355800,
+      210058008
+    ],
+    [
+      26,
+      832635424,
+      220959192
+    ],
+    [
+      27,
+      795160248,
+      198728624
+    ],
+    [
+      28,
+      655325976,
+      227662912
+    ],
+    [
+      29,
+      852013496,
+      222344088
+    ]
+  ],
+  "load_stats": {
+    "timed": 0,
+    "requested": 40,
+    "fpi": 3375551,
+    "wal": 20685113951
+  },
+  "forecast": {
+    "rows": 14150250,
+    "tolerance": 0.15,
+    "method": "Interpolate bytes per row at 100 devices between 10 and 200 devices, 30 days",
+    "aliases_wal_bytes": 14200934267,
+    "captures_wal_bytes": 6014442507,
+    "inline_wal_bytes": 20215376774,
+    "payload_bytes": 7447205780,
+    "database_growth_bytes": 7469922627,
+    "backup_fs_end_bytes": 857421393,
+    "restored_database_peak_bytes": 6309704241,
+    "backup_and_verification_generated_wal_bytes": 10320451556
+  },
+  "errors": {
+    "aliases_wal_bytes": -0.015397618266639657,
+    "captures_wal_bytes": -0.03140467344586273,
+    "inline_wal_bytes": -0.02021502577660128,
+    "payload_bytes": -0.005366879197094221,
+    "database_growth_bytes": -0.004947904899976097,
+    "backup_fs_end_bytes": 0.010247648620664407,
+    "restored_database_peak_bytes": 0.014594986588380099,
+    "backup_and_verification_generated_wal_bytes": -0.15404218706307105
+  },
+  "phase_columns": [
+    "day_zero_based",
+    "aliases_wal_bytes",
+    "captures_wal_bytes"
+  ]
+}

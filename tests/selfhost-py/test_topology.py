@@ -13,13 +13,14 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import egress_stack
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
 from chronicle_ops import common, dump, envfile, env_migration, host_memory, receipts, reconcile, release, verify
+from test_monitoring_startup import hold_rollback_dump
 from test_restore import DUMP
 from test_secret_generation import SelfhostSetupFixture
 
@@ -69,7 +70,7 @@ class TopologyTests(unittest.TestCase):
             overlay = 'overlays/mode-behind-proxy-internal.yml'
             settings = {'COMPOSE_FILE': f'docker-compose.yml:{overlay}', 'TESTING_LOGIN_ENABLED': 'true', 'REQUIRE_MFA': 'false'}
             template = 'TESTING_LOGIN_ENABLED=true\nREQUIRE_MFA=true\n'
-            with self.assertRaisesRegex(ValueError, 'run ./chronicle setup'):
+            with self.assertRaisesRegex(ValueError, 'The dashboard password is not set'):
                 env_migration.merge_env(settings, template, None, host, [overlay])
             settings['DASHBOARD_PASSWORD_HASH'] = "'$2b$synthetic'"
             merged = env_migration.merge_env(settings, template, None, host, [overlay])
@@ -154,8 +155,8 @@ class TopologyTests(unittest.TestCase):
                     self.assertEqual(rows[0]['sensor'], 'accelerometer')
                 else:
                     self.assertEqual(rows[0]['@class'], 'com.openlattice.chronicle.android.ChronicleUsageEvent')
-                    self.assertEqual(rows[0]['studyId'], env['TEST_STUDY_ID'])
-                    self.assertEqual(rows[0]['participantId'], env['TEST_PARTICIPANT_ID'])
+                    self.assertIn('/study/' + env['TEST_STUDY_ID'] + '/', path)
+                    self.assertFalse({'studyId', 'participantId', 'randomDeviceId'} & rows[0].keys())
             if accepted: self.assertEqual(len(requests), 2)
 
     def test_monitoring_siblings_cannot_reach_backend_or_hazelcast(self):
@@ -255,6 +256,16 @@ class TopologyTests(unittest.TestCase):
                 if refused:
                     self.assertNotEqual(0, result.returncode)
 
+    def test_uploads_cite_the_signed_enrollment_decision(self):
+        receipt = 'v1.' + 'a' * 40
+        proof = {'receipt': receipt, 'settingsVersion': 3, 'decisionSeq': 7}
+        self.assertEqual({'X-Chronicle-Collection-Version': '3', 'X-Chronicle-Collection-Decision': '7'},
+                         client.decision_headers(proof, 3))
+        for change in ({'receipt': None}, {'receipt': {'generation': 1}}, {'receipt': 'v1.'}, {'receipt': 'v2.' + 'a' * 40},
+                       {'decisionSeq': 0}, {'decisionSeq': True}, {'settingsVersion': 4}):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, 'signed collection'):
+                client.decision_headers({**proof, **change}, 3)
+
     def test_enrollment_credentials_are_private_and_upload_layer_uses_them(self):
         study = '00000000-0000-0000-0000-000000000001'
         public = 'https://fixture.example'
@@ -276,7 +287,7 @@ class TopologyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             credentials = Path(folder) / 'credentials.json'
             with patch.object(client, 'client'), patch.object(client, 'request', side_effect=response), \
-                 patch.object(client, 'upload_batches'), patch.object(client, 'export_download'), patch.object(client, 'assert_oversize_rejected'):
+                 patch.object(client, 'upload_batches', return_value=([], [])), patch.object(client, 'export_download'), patch.object(client, 'assert_oversize_rejected'):
                 records = client.exercise(public, 'https://management.example', None, 'synthetic-password',
                                           enrollment_credentials=credentials)
             self.assertEqual(credentials.stat().st_mode & 0o777, 0o600)
@@ -303,11 +314,12 @@ class TopologyTests(unittest.TestCase):
                             CA_CERT='fixture-ca.crt', SSL_CERT_FILE='fixture-ca.crt')
             self.assertEqual({key: environment[key] for key in expected}, expected)
         saved = dict(records, counts=dict.fromkeys(records['tables'], 3))
-        client.assert_persisted(saved, lambda _sql: '3')
-        with self.assertRaises(RuntimeError): client.assert_persisted(saved, lambda _sql: '2')
+        client.assert_persisted(saved, Mock(side_effect=['f', json.dumps(saved['counts'])]))
+        with self.assertRaises(RuntimeError):
+            client.assert_persisted(saved, Mock(side_effect=['f', json.dumps(records['counts'])]))
         smoke = (ROOT / 'tests/smoke/selfhost-release-smoke.sh').read_text()
         self.assertIn('--enrollment-credentials', smoke)
-        self.assertIn('--capture-db', smoke)
+        self.assertNotIn('--capture-db', smoke)
         restore = smoke[smoke.index('CLEAN_RESTORE_SHA256='):smoke.index('clean_restore_seconds=')]
         self.assertEqual(restore.count('assert_upload_rows'), 2)
         self.assertIn('after-clean-backup', restore)
@@ -747,10 +759,12 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
         for schedule in ('0 3 * *', '@every', '@every 1d', '@fortnightly', '@DAILY'):
             with self.subTest(schedule=schedule), self.assertRaisesRegex(ValueError, 'BACKUP_SCHEDULE'):
                 dump.backup_max_age_seconds(schedule)
-        with tempfile.TemporaryDirectory() as folder:
+        from chronicle_ops import database_identity
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, CHRONICLE_OPS_STATE=folder):
+            database_identity.store_identity(folder, '123')
             last = Path(folder) / 'last'; last.mkdir()
             path = last / 'custom-1.sql.gz'; path.write_bytes(gzip.compress(DUMP))
-            dump.publish_backup(path, 'custom', {'database_bytes': 4096})
+            dump.publish_backup(path, 'custom', {'database_bytes': 4096, 'system_identifier': '123'})
             cache = Path(folder) / dump.BACKUP_VERIFICATION_CACHE
             self.assertEqual(path, dump.cached_verified_backup(folder, 'custom', cache, '@weekly').path)
             # Two days after a weekly run the backup is current; a daily schedule has missed a run.
@@ -926,18 +940,25 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 (path/'.env').write_text(settings); (path/'.env').chmod(0o600); (path/'.env.example').write_text(settings)
             (old/'chronicle_ops').mkdir(); (old/'chronicle_ops/__main__.py').touch()
             marker=state/'.chronicle-upgrade.lock'; marker.mkdir()
-            receipts.write_json(marker/reconcile.RECOVERY_FILE, {'previous':str(old), 'owner':str(current),'phase':reconcile.RECOVERY_PHASE})
+            from chronicle_ops.database_identity import store_identity
+            store_identity(state, '123')
+            hold_rollback_dump(marker)
+            receipts.write_json(marker / reconcile.RECOVERY_FILE, {
+                'previous': str(old), 'owner': str(current), 'phase': reconcile.RECOVERY_PHASE,
+                'previous_database_id': '123', 'sha256': 'a' * 64, 'dump': '/backups/reviewed.sql.gz'})
             events=[]
-            def startup(*_args):
+            def startup(*_args, budget):
                 events.append('up')
                 self.assertTrue((state/reconcile.STOP_MARKER).exists())
             def start(args, **kwargs):
                 events.append(args[-1])
                 self.assertTrue((state/reconcile.STOP_MARKER).exists())
                 return SimpleNamespace(returncode=0, stdout='')
-            with patch.object(Path,'cwd',return_value=current), patch('chronicle_ops.restore.Restore.execute',return_value=0), \
+            with patch.object(Path,'cwd',return_value=current), patch('chronicle_ops.restore.require_restore_runtime'), \
+                 patch('chronicle_ops.restore.Restore.execute',return_value=0), \
                  patch('chronicle_ops.restore.compose'), patch('chronicle_ops.common.run',side_effect=start), patch('chronicle_ops.upgrade.run',side_effect=start), \
                  patch('chronicle_ops.restore.database_moved', return_value=False), \
+                 patch('chronicle_ops.database_identity.verify_recovery'), \
                  patch('chronicle_ops.upgrade.start_release', side_effect=startup), \
                  patch('chronicle_ops.reconcile.install') as install, patch.dict(os.environ, clear=True):
                 self.assertEqual(rollback(old,'/backups/reviewed.sql.gz','a'*64,True),0)
@@ -956,6 +977,10 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); old = root / 'old'; current = root / 'new'; state = root / 'state'
             for path in (old, current, state): path.mkdir()
+            from chronicle_ops.database_identity import store_identity
+            store_identity(state, '123')
+            (state / 'backups').mkdir()
+            (state / 'backups/reviewed.sql.gz').write_bytes(b'dump')
             credentials = {'POSTGRES_PASSWORD', 'JWT_SECRET', 'DASHBOARD_PASSWORD_HASH',
                            'CHRONICLE_INTERNAL_WEB_SECRET', 'METRICS_PASSWORD', 'GRAFANA_ADMIN_PASSWORD',
                            'CHRONICLE_REVIEWER_ACCESS_SECRET', 'CHRONICLE_REVIEWER_ACCESS_ENABLED'}
@@ -975,11 +1000,13 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 (path / '.env').write_text(text); (path / '.env').chmod(0o600); (path / '.env.example').write_text(text)
             (old / 'chronicle_ops').mkdir(); (old / 'chronicle_ops/__main__.py').touch()
             with patch.object(Path, 'cwd', return_value=current), \
-                 patch('chronicle_ops.restore.Rollback.approve'), \
+                 patch('chronicle_ops.restore.Rollback.approve', return_value=(state / 'backups/reviewed.sql.gz').stat()), \
+                 patch('chronicle_ops.restore.require_restore_runtime'), \
                  patch('chronicle_ops.restore.Restore.execute', return_value=0), \
                  patch('chronicle_ops.restore.compose'), patch('chronicle_ops.common.run', return_value=SimpleNamespace(returncode=0)), \
                  patch('chronicle_ops.upgrade.run', return_value=SimpleNamespace(returncode=0, stdout='')), \
                  patch('chronicle_ops.restore.database_moved', return_value=False), \
+                 patch('chronicle_ops.database_identity.verify_recovery'), \
                  patch('chronicle_ops.upgrade.start_release'), \
                  patch('chronicle_ops.release.compose_projects', return_value=[{'Name': 'fixture', 'ConfigFiles': str(current / 'docker-compose.yml')}]), \
                  patch('chronicle_ops.reconcile.install'), patch.dict(os.environ, clear=True):
@@ -993,16 +1020,21 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
             self.assertEqual(envfile.value(actual, 'RELEASE_VERSION'), 'previous')
 
     def test_superseded_rollback_cannot_restore_retired_credentials_or_pause_active_release(self):
+        import compose_shim
+        from test_monitoring_startup import BASE, release_directory
         from chronicle_ops.restore import rollback
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ):
             root = Path(folder); state = root / 'state'; state.mkdir()
+            os.environ.update(compose_shim.install(root / 'bin'))
             old, superseded, active = (root / name for name in ('A', 'B', 'C'))
             for path in (old, superseded, active):
-                path.mkdir()
-                (path / '.env').write_text(f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\nJWT_SECRET={path.name}-secret\n")
-                (path / '.env').chmod(0o600)
+                release_directory(path, BASE, state)
+                with (path / '.env').open('a') as stream:
+                    stream.write(f'JWT_SECRET={path.name}-secret\n')
             (state / 'reconcile.sh').write_text('cd ' + str(active) + '\n')
             (old / 'chronicle_ops').mkdir(); (old / 'chronicle_ops/__main__.py').touch()
+            (state / 'backups').mkdir()
+            (state / 'backups/reviewed.sql.gz').write_bytes(b'dump')
             snapshot = (old / '.env').read_text()
             for inventory in ([], [{'Name': 'fixture', 'ConfigFiles': str(active / 'docker-compose.yml')}]):
                 with patch.object(Path, 'cwd', return_value=superseded), \
@@ -1016,7 +1048,8 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 self.assertFalse((state / reconcile.STOP_MARKER).exists())
             with patch.object(Path, 'cwd', return_value=active), \
                  patch('chronicle_ops.release.compose_projects', return_value=[]), \
-                 patch('chronicle_ops.restore.Rollback.approve'), \
+                 patch('chronicle_ops.restore.Rollback.approve', return_value=(state / 'backups/reviewed.sql.gz').stat()), \
+                 patch('chronicle_ops.restore.require_restore_runtime'), \
                  patch('chronicle_ops.restore.Restore.execute', return_value=1), \
                  patch('chronicle_ops.restore.database_moved', return_value=False), \
                  self.assertRaisesRegex(ValueError, 'automatic rollback restore failed'):
@@ -1081,8 +1114,9 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                 if conflict is None:
                     self.assertEqual('', errors.getvalue())
                 else:
-                    self.assertEqual('warning: CHRONICLE_SUBNET 10.40.0.0/24 ' + conflict
-                                     + '; set CHRONICLE_SUBNET in .env to a free private range\n', errors.getvalue())
+                    self.assertIn('▲ The address range of a Chronicle network is also used', errors.getvalue())
+                    self.assertIn('Details: CHRONICLE_SUBNET 10.40.0.0/24 ' + conflict
+                                  + '; set CHRONICLE_SUBNET in .env to a free private range', errors.getvalue())
         subnet = self.subnet_module([lab])
         with patch('sys.stdin', io.StringIO(json.dumps({'name': 'fixture', 'networks': {'default': {}}}))):
             self.assertIsNone(subnet.check())  # Compose chooses the subnet; nothing to compare
@@ -1100,8 +1134,10 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
                     subnet.select('172.28.0.0/16', 'fixture')
                 self.assertEqual(chosen, output.getvalue())
         subnet = self.subnet_module(routes=taken + [{'dst': '172.28.0.0/16', 'dev': 'tun0'}])
-        with self.assertRaisesRegex(SystemExit, r'no free subnet in 10\.253\.0\.0/16; set CHRONICLE_SUBNET in \.env'):
+        with patch('sys.stderr', new_callable=io.StringIO) as errors, self.assertRaises(SystemExit) as refusal:
             subnet.select('172.28.0.0/16', 'fixture')
+        self.assertEqual(1, refusal.exception.code)
+        self.assertIn('no free subnet in 10.253.0.0/16; set CHRONICLE_SUBNET in .env', errors.getvalue())
 
     def test_route_checks_need_iproute2_on_linux_and_read_netstat_on_macos(self):
         subnet = self.subnet_module(ip=False)
@@ -1124,7 +1160,7 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
             environment = dict(os.environ, PATH=folder + os.pathsep + os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1')
             config = json.dumps({'networks': {'default': {'ipam': {'config': [{'subnet': '10.40.0.0/24'}]}}}})
             for args, stdin, status, message in (
-                    (['check'], config, 0, 'warning: could not check CHRONICLE_SUBNET against Docker networks: Command '),
+                    (['check'], config, 0, '  ▲ Chronicle could not compare the address ranges of this computer'),
                     (['select', '172.28.0.0/16'], '', 1, 'usage: network-subnet.py check | select DEFAULT PROJECT')):
                 with self.subTest(args=args):
                     result = subprocess.run([sys.executable, '-s', str(ROOT / 'selfhost/network-subnet.py'), *args], input=stdin,
@@ -1141,9 +1177,53 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
 
     def test_persisted_upload_receipts_reject_missing_and_duplicate_rows(self):
         records={'study': '00000000-0000-0000-0000-000000000001', 'participant': 'smoke-fixture', 'tables': list(client.TABLES.values())}
-        client.assert_persisted(records, lambda sql: '1')
-        for count in ('0', '2'):
-            with self.assertRaises(RuntimeError): client.assert_persisted(records, lambda sql: count)
+        counts = dict.fromkeys(records['tables'], 1)
+        for modern in ('f', 't'):
+            query = Mock(side_effect=[modern, json.dumps(counts)])
+            client.assert_persisted(records, query)
+            sql = query.call_args.args[0]
+            if modern == 't':
+                self.assertIn('public.export_chronicle_usage_events', sql)
+                self.assertIn('public.android_device_capabilities', sql)
+                self.assertIn('sum(reading_count)', sql)
+                self.assertIn('JOIN public.streams USING (stream_id, study_key)', sql)
+            else:
+                self.assertIn('public.chronicle_usage_events', sql)
+                self.assertIn('public.android_sensor_data', sql)
+            for count in (0, 2):
+                observed = dict(counts, android_sensor_data=count)
+                with self.assertRaises(RuntimeError):
+                    client.assert_persisted(records, Mock(side_effect=[modern, json.dumps(observed)]))
+
+    def test_pending_enrollment_retries_the_same_request_only_with_the_server_delay(self):
+        url = 'https://fixture.example/enroll'
+        def pending(delay):
+            return client.urllib.error.HTTPError(url, 503, 'pending', {'Retry-After': delay}, io.BytesIO())
+        with patch.object(client.time, 'sleep') as wait, patch.object(
+                client, 'request', side_effect=[pending('5'), {'apiKey': 'accepted'}]) as send:
+            self.assertEqual({'apiKey': 'accepted'}, client.enroll(None, url, {'model': 'fixture'}, {}))
+            wait.assert_called_once_with(5)
+            self.assertEqual(send.call_args_list[0], send.call_args_list[1])
+            self.assertIn('Idempotency-Key', send.call_args.args[-1])
+        for delay, attempts in [('5', 13), ('', 1)]:
+            with patch.object(client.time, 'sleep'), patch.object(client, 'request', side_effect=pending(delay)) as send:
+                with self.assertRaises(client.urllib.error.HTTPError):
+                    client.enroll(None, url, {}, {})
+                self.assertEqual(send.call_count, attempts)
+
+    def test_restore_capture_never_normalizes_missing_uploads(self):
+        table = client.TABLES['sensors']
+        records = {'study': '00000000-0000-0000-0000-000000000001', 'participant': 'smoke-fixture',
+                   'tables': [table], 'counts': {table: 3}}
+        for count in (0, 2, 4):
+            with self.assertRaisesRegex(RuntimeError, 'counts differ'):
+                client.assert_persisted(records, Mock(side_effect=['t', json.dumps({table: count})]))
+        client.assert_persisted(records, Mock(side_effect=['t', json.dumps({table: 3})]))
+        with self.assertRaisesRegex(RuntimeError, 'unknown upload storage layout'):
+            client.assert_persisted(records, lambda sql: '')
+        for invalid in ([], [table, table], ['unknown']):
+            with self.assertRaisesRegex(ValueError, 'invalid upload table list'):
+                client.assert_persisted(dict(records, tables=invalid), lambda sql: self.fail(sql))
 
     def test_paced_upload_preserves_content_length_and_json(self):
         captured = {}
@@ -1337,12 +1417,18 @@ fi
             CHRONICLE_STATE_DIR=str(old)), require_existing=False).replace('POOL_PLAINTEXT_WAIVER=\n', ''))
         (current / '.env').chmod(0o600)
         marker = old / '.chronicle-upgrade.lock'; marker.mkdir()
-        receipts.write_json(marker / reconcile.RECOVERY_FILE,
-                            {'previous': str(old), 'owner': str(current), 'phase': reconcile.RECOVERY_PHASE})
-        with patch.object(Path, 'cwd', return_value=current), patch('chronicle_ops.restore.Restore.execute', return_value=0), \
+        from chronicle_ops.database_identity import store_identity
+        store_identity(old, '123')
+        hold_rollback_dump(marker)
+        receipts.write_json(marker / reconcile.RECOVERY_FILE, {
+            'previous': str(old), 'owner': str(current), 'phase': reconcile.RECOVERY_PHASE,
+            'previous_database_id': '123', 'sha256': 'a' * 64, 'dump': '/backups/reviewed.sql.gz'})
+        with patch.object(Path, 'cwd', return_value=current), patch('chronicle_ops.restore.require_restore_runtime'), \
+             patch('chronicle_ops.restore.Restore.execute', return_value=0), \
              patch('chronicle_ops.restore.compose'), patch('chronicle_ops.common.run', return_value=SimpleNamespace(returncode=0)), \
                  patch('chronicle_ops.upgrade.run', return_value=SimpleNamespace(returncode=0, stdout='')), \
                  patch('chronicle_ops.restore.database_moved', return_value=False), \
+                 patch('chronicle_ops.database_identity.verify_recovery'), \
              patch('chronicle_ops.upgrade.start_release'), patch('chronicle_ops.reconcile.install'), \
              patch.dict(os.environ, clear=True):
             self.assertEqual(rollback(old, '/backups/reviewed.sql.gz', 'a' * 64, True), 0)
@@ -1355,7 +1441,8 @@ fi
         guard = subprocess.run(['bash', str(old / 'guard-config.sh')], cwd=old, env=environment,
                                capture_output=True, text=True, timeout=20)
         self.assertEqual(0, guard.returncode, guard.stdout + guard.stderr)
-        self.assertIn('pool listener 10.20.0.5 serves TLS', guard.stdout)
+        self.assertIn('The connection from the load balancer to Chronicle is set to use encryption', guard.stdout)
+        self.assertIn('Chronicle uses tls/internal-cert.pem at 10.20.0.5.', guard.stdout)
 
 
 def shell_probe(text, *arguments, shell='bash', strict=False, allowed=(0,), **kwargs):

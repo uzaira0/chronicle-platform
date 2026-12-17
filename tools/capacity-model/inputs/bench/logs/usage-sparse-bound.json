@@ -1,0 +1,78 @@
+{
+    "days": 30,
+    "rows": 14400,
+    "devices": 10,
+    "profile": {
+        "days": 30,
+        "devices": 10,
+        "pattern": [
+            [
+                18,
+                null,
+                7
+            ],
+            [
+                30,
+                47,
+                15
+            ],
+            [
+                26,
+                null,
+                12
+            ],
+            [
+                20,
+                29,
+                8
+            ],
+            [
+                27,
+                null,
+                126
+            ],
+            [
+                27,
+                53,
+                127
+            ],
+            [
+                21,
+                null,
+                11
+            ],
+            [
+                32,
+                59,
+                25
+            ]
+        ],
+        "events_per_day": 48
+    },
+    "usage_v17": {
+        "index_bytes": 4661248,
+        "table_bytes": 4579328,
+        "toast_bytes": 8192,
+        "total_bytes": 9240576,
+        "bytes_per_event": 641.71
+    },
+    "v17_wal_bytes": 14396008,
+    "events_per_day": 48,
+    "profile_sha256": "b51fc84d53fb4b756c3754887dacf7aaba9319522737b5558a80c32263383416",
+    "server_revision": "dc35aef37167e7791d5fced61d4f579f28dd854d",
+    "inline_wal_bytes": 10881848,
+    "client_record_ids": {
+        "index_bytes": 2301952,
+        "table_bytes": 1384448,
+        "toast_bytes": 8192,
+        "total_bytes": 3686400,
+        "bytes_per_event": 256.00
+    },
+    "android_usage_events": {
+        "index_bytes": 983040,
+        "table_bytes": 3596288,
+        "toast_bytes": 8192,
+        "total_bytes": 4579328,
+        "bytes_per_event": 318.01
+    }
+}

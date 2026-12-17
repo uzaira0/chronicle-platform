@@ -14,6 +14,9 @@ rule:
     - regex: (?i)\b(?:ttl\w*|\w*(?:retentionDays|maxAgeDays|expiresAt))\b
   - all:
     - kind: call_expression
+    # Ignore only the outer read transaction counting "deleted" rows. Still inspect each nested call.
+    - not:
+        regex: '^runInTransaction<AndroidReleaseDiagnostics\?>'
     - regex: (?is)(?:delete|prune|expire|remove|execute|prepareStatement).*\b(?:created_at|timestamp|recorded_at|olderThan|before|cutoff|ttl)\b
     - regex: (?is)(?:<|\bolderThan\b|\bbefore\b|\bttl\b)
   - all:

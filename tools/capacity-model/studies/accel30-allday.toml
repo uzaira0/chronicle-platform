@@ -1,0 +1,69 @@
+# PROPOSAL 3.2's 30 Hz case (calc.py "30 Hz continuous accelerometer"): 200 Android devices, one month, the
+# accelerometer at 30 Hz in 30 s bursts back to back all day, the five other motion sensors at 5 Hz in a 30 s burst
+# every 300 s all day, light on change, all event tables.
+[study]
+android_devices = 200
+ios_devices = 0
+collection_days = 30.0
+screen_on_only = false
+
+[[sensors]]
+name = "accelerometer"
+values = 3
+hz = 30.0
+burst_s = 30.0
+every_s = 30.0
+data_profile = "hapt_acc"
+
+[[sensors]]
+name = "gyroscope"
+values = 3
+hz = 5.0
+burst_s = 30.0
+every_s = 300.0
+data_profile = "hapt_gyro"
+
+[[sensors]]
+name = "magnetometer"
+values = 3
+hz = 5.0
+burst_s = 30.0
+every_s = 300.0
+data_profile = "hapt_acc"
+
+[[sensors]]
+name = "gravity"
+values = 3
+hz = 5.0
+burst_s = 30.0
+every_s = 300.0
+data_profile = "hapt_acc"
+
+[[sensors]]
+name = "linear_acceleration"
+values = 3
+hz = 5.0
+burst_s = 30.0
+every_s = 300.0
+data_profile = "hapt_acc"
+
+[[sensors]]
+name = "rotation_vector"
+values = 5
+hz = 5.0
+burst_s = 30.0
+every_s = 300.0
+data_profile = "hapt_gyro"
+
+[[sensors]]
+name = "light"
+values = 1
+mode = "on_change"
+readings_per_day = 5979.0
+bursts_per_day = 288.0
+data_profile = "hapt_acc"
+
+[host]
+data_disk_gb = 1000.0
+backup_disk_gb = 4000.0
+

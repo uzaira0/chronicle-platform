@@ -50,7 +50,7 @@ def complete_manifest_fixture(bundle, images=None):
             shutil.copy2(Path(__file__).resolve().parents[2] / 'selfhost' / name, target)
     template = host / '.env.example'
     if not template.exists():
-        template.write_text(f'RELEASE_VERSION={version}\n' + ''.join(
+        template.write_text(f'RELEASE_VERSION={version}\nCHRONICLE_STATE_DIR=.\n' + ''.join(
             f'{image.variable}=fixture/{image.component}@sha256:' + 'a' * 64 + '\n' for image in SOURCE_IMAGES))
     copy_selfhost_fixture(host, preserve_existing=True)
     (host / 'docker-compose.yml').touch(exist_ok=True)
@@ -73,6 +73,13 @@ def complete_manifest_fixture(bundle, images=None):
         path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
 
 
+def update_overlays(host):
+    import shutil
+    (host / 'overlays').mkdir(exist_ok=True)
+    for name in ('mode-behind-proxy-internal.yml', 'backups.yml'):
+        shutil.copy2(Path(__file__).resolve().parents[2] / 'selfhost/overlays' / name, host / 'overlays' / name)
+
+
 def complete_update_fixture(root, version, slh_public_key=None, ed_public_key=None):
     import shutil
     import hashlib
@@ -88,13 +95,16 @@ def complete_update_fixture(root, version, slh_public_key=None, ed_public_key=No
             shutil.copy2(slh_public_key, bundle / "selfhost/release-signing-slh-dsa.pub")
         if ed_public_key is not None:
             shutil.copy2(ed_public_key, bundle / "selfhost/release-signing.pub")
+        update_overlays(bundle / 'selfhost')
         complete_manifest_fixture(bundle)
         with tarfile.open(archive_path, 'w:gz') as archive:
             archive.add(bundle, arcname=name)
     archive_path.with_suffix('.gz.sha256').write_text(
         hashlib.sha256(archive_path.read_bytes()).hexdigest() + '  ' + archive_path.name + '\n')
     docker = root / 'bin/docker'
-    inventory = '''if [[ "$1 ${2:-}" == 'compose ls' ]]; then printf '[]\\n'; fi\n'''
+    inventory = '''if [[ "$*" == *" ps -q postgres" ]]; then echo fixture-postgres; fi
+if [[ "$*" == "exec -i fixture-postgres "* ]]; then grep -q 'SHOW server_version_num' && echo 180001; fi
+if [[ "$1 ${2:-}" == 'compose ls' ]]; then printf '[]\\n'; fi\n'''
     if inventory not in docker.read_text():
         with docker.open('a') as output:
             output.write(inventory)
@@ -118,7 +128,7 @@ class FreeDiskFloorLauncherTests(SelfhostSetupFixture):
         return result.stdout.split()
 
     def test_startup_and_update_resolve_the_same_floor_from_settings_then_environment_then_default(self):
-        self.run_setup()
+        self.setup_registered_fixture()
         for saved, inherited, expected in (('2', '0', '2'), (None, '0', '0'), (None, None, '5'), ('0', None, '0')):
             with self.subTest(saved=saved, inherited=inherited):
                 self.assertEqual([expected, expected], self.floors(saved, inherited))
@@ -133,10 +143,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(free_disk_floor({}), '5')
 
     def test_upgrade_floor_is_pinned(self):
-        # Every server installed since the 2026.10.18 reset must reach the newest release with
-        # ./chronicle update alone. Raising this floor strands them: add a migration step instead.
-        from chronicle_ops.release import UPGRADE_FROM_MINIMUM
-        self.assertEqual('2026.10.18', UPGRADE_FROM_MINIMUM)
+        self.assertEqual('2026.12.15-pg19.private', UPGRADE_FROM_MINIMUM)
 
     def test_every_free_disk_reader_resolves_the_floor_through_the_one_owner(self):
         # update, upgrade, doctor and storage-check once read .env alone and ignored the CLI's precedence.
@@ -160,11 +167,15 @@ class ReleaseTests(unittest.TestCase):
                          sorted(path.relative_to(ROOT).as_posix() for path in shipped if '10.252' in path.read_text()))
 
     def test_rollback_keeps_the_same_candidate_valid_and_archives_settings_privately(self):
+        from chronicle_ops.database_identity import store_identity
         from chronicle_ops.restore import rollback
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             root = Path(folder)
             old, candidate, state = root / "old/selfhost", root / "candidate/selfhost", root / "state"
             old.mkdir(parents=True); candidate.mkdir(parents=True); state.mkdir()
+            store_identity(state, '123')
+            (state / 'backups').mkdir()
+            (state / 'backups/fixture.sql.gz').write_bytes(b'dump')
             (old / "chronicle_ops").mkdir()
             (old / "chronicle_ops/__main__.py").touch()
             (candidate.parent / "release-manifest.json").write_text('{"release_version":"2.0.0"}')
@@ -176,19 +187,25 @@ class ReleaseTests(unittest.TestCase):
                 (host / ".env").chmod(0o600)
             (old / ".env.example").write_text(settings)
             operation = stack.enter_context(patch("chronicle_ops.restore.Restore"))
+            operation.return_value.validate_input.return_value = (state / 'backups/fixture.sql.gz').stat()
+            operation.return_value.lock = state / ".chronicle-restore.lock"
             operation.return_value.execute.return_value = 0
+            stack.enter_context(patch("chronicle_ops.database_identity.verify_recovery"))
             for name in ("chronicle_ops.restore.acquire_operation_lock", "chronicle_ops.restore.release_operation_lock",
                          "chronicle_ops.restore.compose", "chronicle_ops.release.require_current_owner",
                          "chronicle_ops.env_migration.merge_env",
                          "chronicle_ops.reconcile.install", "chronicle_ops.reconcile.uninstall"):
                 stack.enter_context(patch(name))
             stack.enter_context(patch("chronicle_ops.upgrade.start_release"))
+            stack.enter_context(patch("chronicle_ops.upgrade.report_release_readiness"))
             stack.enter_context(patch("chronicle_ops.restore.database_moved", return_value=False))
             stack.enter_context(patch("chronicle_ops.upgrade.verify_release"))
             stack.enter_context(patch("chronicle_ops.common.run", return_value=subprocess.CompletedProcess([], 0)))
             stack.enter_context(patch.object(Path, "cwd", return_value=candidate))
             stack.enter_context(patch.dict(os.environ, {}, clear=True))
             self.assertEqual(rollback(old, "/backups/fixture.sql.gz", "a" * 64, True), 0)
+            self.assertEqual('123', operation.call_args.kwargs['expected_target'])
+            operation.return_value.execute.assert_called_once()
             # The rollback records the previous release as the owner and reads it back (UPD-N1).
             self.assertEqual(str(old.resolve()), (state / ".chronicle-owner").read_text().strip())
             self.assertFalse((candidate / ".env").exists())
@@ -286,7 +303,7 @@ class ReleaseTests(unittest.TestCase):
     def test_rollback_refuses_a_cli_without_the_current_operator_package(self):
         from chronicle_ops.restore import rollback
         with tempfile.TemporaryDirectory() as folder, patch('chronicle_ops.restore.Restore') as operation:
-            with self.assertRaisesRegex(ValueError, 'current operator package'):
+            with self.assertRaisesRegex(ValueError, r'no chronicle_ops/__main__\.py'):
                 rollback(folder, '/backups/fixture.sql.gz', 'a' * 64, True)
             operation.assert_not_called()
 
@@ -357,7 +374,8 @@ class ReleaseTests(unittest.TestCase):
                 directory.mkdir()
             release.set_current_owner(old, state)
             # The marker records the resolved directory (macOS /var is /private/var).
-            with self.assertRaisesRegex(ValueError, 'this release was superseded; use the active selfhost directory: ' + str(old.resolve())):
+            with self.assertRaisesRegex(ValueError, 'This folder holds an earlier Chronicle version .*the active selfhost directory is '
+                                        + str(old.resolve())):
                 require_current_owner(candidate, state, 'pilot')
             (state / UPGRADE_LOCK).mkdir()
             (state / UPGRADE_LOCK / RECOVERY_FILE).write_text(json.dumps({'owner': str(candidate), 'phase': 'migration-started'}))
@@ -388,6 +406,42 @@ class ReleaseTests(unittest.TestCase):
             (state / UPGRADE_LOCK / RECOVERY_FILE).write_text(json.dumps({'owner': str(link / 'candidate'),
                                                                           'phase': 'migration-started'}))
             require_current_owner(candidate, state, 'pilot')  # was refused: text compared with a resolved path
+
+    def test_upgrade_dump_imports_only_the_verified_exporters_snapshot(self):
+        from chronicle_ops.release import ROLLBACK_DUMP
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = root / 'dump.sh'
+            script.write_text(ROLLBACK_DUMP)
+            (root / 'psql').write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$PGHOSTADDR" == 127.0.0.1 && "$*" == *'ON_ERROR_STOP=1'* ]]
+[[ "$*" == *'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'*'pg_catalog.pg_control_system()'*"IS DISTINCT FROM '123'"*'catalog_gate'*'pg_export_snapshot()'* ]]
+echo 00000003-00000001-1
+read -r end
+[[ "$end" == 'ROLLBACK;' && -f "$MARKER" ]]
+exit "$EXPORTER_STATUS"
+""")
+            (root / 'pg_dump').write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$PGHOSTADDR" == 127.0.0.1 && "$*" == *'--snapshot=00000003-00000001-1'* ]]
+echo dump > "$MARKER"
+echo dump
+""")
+            for command in ('psql', 'pg_dump'):
+                (root / command).chmod(0o755)
+            for identity, status, accepted in (('123', '0', True), ('456', '0', False),
+                                               ('123', '3', False), ('123;exit', '0', False)):
+                with self.subTest(identity=identity, status=status):
+                    marker = root / f'called-{identity}-{status}'
+                    result = subprocess.run(['bash', '-eu', script, identity], check=False, timeout=10,
+                        env=dict(PATH=folder + os.pathsep + os.environ['PATH'], POSTGRES_PASSWORD='synthetic',
+                                 EXPORTER_STATUS=status, MARKER=str(marker)), capture_output=True)
+                    self.assertEqual(accepted, result.returncode == 0, result.stderr)
+                    self.assertEqual(identity == '123', marker.exists())
+                    if accepted:
+                        self.assertEqual(b'dump\n', result.stdout)
 
     def test_a_full_disk_during_the_pre_update_dump_stops_pg_dump(self):
         from chronicle_ops import release
@@ -548,6 +602,26 @@ class DatabaseVolumeContinuityTests(unittest.TestCase):
                 else:
                     self.assertIn(problem, conflict)
 
+    def test_project_scoped_names_change_the_physical_volumes_only(self):
+        from chronicle_ops.migrations import database_layout, layout_conflict
+        dockerfile = 'FROM percona/percona-distribution-postgresql:19.1'
+        mounts = """services:
+  postgres:
+    volumes:
+      - postgres_data:/data/db
+      - postgres_tde_keyring:/var/lib/postgresql/tde-keyring
+volumes:
+  postgres_data:
+    name: "${COMPOSE_PROJECT_NAME}_postgres_data_19"
+  postgres_tde_keyring:
+"""
+        old = (18, {'postgres_data', 'postgres_tde_keyring'})
+        self.assertIn('postgres_tde_keyring', layout_conflict('old', old, database_layout(dockerfile, mounts)))
+        both = mounts + '    name: "${COMPOSE_PROJECT_NAME}_postgres_tde_keyring_19"\n'
+        self.assertEqual((19, {'postgres_data_19', 'postgres_tde_keyring_19'}), database_layout(dockerfile, both))
+        with self.assertRaises(ValueError):
+            database_layout(dockerfile, both.replace('postgres_data_19', 'postgres_tde_keyring_19'))
+
     def test_this_source_tree_is_updatable_from_every_supported_published_release(self):
         from chronicle_ops.migrations import require_database_volume_continuity
         require_database_volume_continuity(ROOT, ROOT)
@@ -564,7 +638,7 @@ class ReleasePlatformTests(unittest.TestCase):
         from chronicle_ops.migrations import migration_hashes
         from selfhost_fixture import bundle_fixture_files
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
-        version = '2026.11.12'
+        version = '2026.12.16'
         bundle = Path(folder) / ('chronicle-selfhost-' + version)
         from slh_fixture import slh_keygen
         public = Path(folder) / 'slh.pub'
@@ -594,17 +668,23 @@ class ReleasePlatformTests(unittest.TestCase):
                               timeout=60)
         self.assertEqual('2026.11.2', tags.stdout.strip(), 'run `git fetch --tags`')
         with tempfile.TemporaryDirectory() as folder:
-            bundle, _ = self.build_bundle(folder)
+            bundle, manifest = self.build_bundle(folder)
+            self.assertEqual(manifest['release_version'], manifest[UPGRADE_FLOOR_KEY])
             installed = Path(folder) / 'installed'
             installed.mkdir()
             archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', '2026.11.2', 'selfhost/chronicle_ops'],
                                      capture_output=True, check=True, timeout=120).stdout
             subprocess.run(['tar', '-x', '-C', str(installed)], input=archive, check=True, timeout=60)
-            script = ('import sys; sys.path.insert(0, sys.argv[1]); from chronicle_ops.release import read_manifest\n'
+            script = ('import sys; sys.path.insert(0, sys.argv[1]); from chronicle_ops.release import read_manifest, require_upgrade, FRESH_INSTALL_REQUIRED\n'
                       'for discovery in (True, False):\n'
-                      '    print(read_manifest(sys.argv[2], True, discovery=discovery).manifest["release_version"])\n')
+                      '    manifest = read_manifest(sys.argv[2], True, discovery=discovery).manifest\n'
+                      '    for old in ("2026.11.2", "2026.12.12", "2026.12.15-pg19.private"):\n'
+                      '        try: require_upgrade(old, manifest)\n'
+                      '        except ValueError as error: assert str(error) == FRESH_INSTALL_REQUIRED\n'
+                      '        else: raise AssertionError(old)\n'
+                      '    print(manifest["release_version"])\n')
             result = subprocess.run([sys.executable, '-s', '-c', script, str(installed / 'selfhost'),
                                      str(bundle / 'release-manifest.json')], capture_output=True, text=True, timeout=60,
                                     check=False, env={key: item for key, item in os.environ.items() if key != 'PYTHONPATH'})
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual('2026.11.12\n2026.11.12\n', result.stdout)
+        self.assertEqual('2026.12.16\n2026.12.16\n', result.stdout)

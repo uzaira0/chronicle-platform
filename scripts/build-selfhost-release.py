@@ -24,7 +24,7 @@ SELFHOST = ROOT / "selfhost"
 sys.path.insert(0, str(SELFHOST))
 from chronicle_ops.release import ANDROID_COMPATIBILITY, PLATFORM_KEY, RELEASE_PLATFORM, RELEASE_SIGNER, UPGRADE_FROM_MINIMUM, UPGRADE_FLOOR_KEY, parse_version, read_manifest, require_migration_inventory
 from chronicle_ops.migrations import MIGRATIONS_KEY, require_database_volume_continuity, require_immutable_migrations
-from chronicle_ops import slh_signature
+from chronicle_ops import slh_signature, ui
 from chronicle_ops.image_signatures import KINDS as SIGNATURE_KINDS, SIGNATURES_KEY, verify_release_images
 from chronicle_ops.images import IMAGE_INPUTS_KEY, INPUTS_TREE_LABEL, SOURCE_IMAGES, archive_source, bundle_images, source_inputs_tree
 
@@ -53,13 +53,16 @@ SMOKE_REQUIRED_EVIDENCE = dict.fromkeys((
     "study_restart_persistence", "credential_rotation_consumers", "certificate_renewal",
     "clean_restore", "disk_full_recovery", "inode_full_recovery", "dashboard_headers",
     "container_security_audit", "keyless_volume_fails", "internal_guard_rate_limit",
-    "post_restore_verify", "monitoring_data_path",
-), "pass") | {"monitoring": "true"}
+    "post_restore_verify", "monitoring_data_path", "android_download", "selfhost_topology", "k6_benchmarks",
+    "selfhost_topology_no_forward", "selfhost_topology_source_preserving", "upload_security",
+), "pass") | {"monitoring": "true", "database_encoding": "UTF8"}
+# Emulation exercises the application but does not qualify native latency for promotion.
+PROMOTION_REQUIRED_EVIDENCE = SMOKE_REQUIRED_EVIDENCE | {"k6_latency_budgets": "gated"}
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Create a self-host bundle that contains configuration only and pulls immutable images."
+        description="Create a self-host bundle that pulls immutable images and serves a verified Android APK."
     )
     parser.add_argument("--version", required=True)
     parser.add_argument("--source-revision", required=True)
@@ -78,6 +81,7 @@ def parse_args() -> argparse.Namespace:
     # Directory with <component>.signature.sigstore.json and <component>.provenance.sigstore.json for
     # every first-party image (scripts/publish-images.sh, cosign sign/attest); they ship in the bundle.
     parser.add_argument("--image-signatures", type=Path)
+    parser.add_argument("--android-apk", type=Path, default=DEFAULT_ANDROID_APK)
     parser.add_argument("--release-slh-verify-key", type=Path, default=os.environ.get("CHRONICLE_RELEASE_SLH_VERIFY_KEY"))
     return parser.parse_args()
 
@@ -195,8 +199,9 @@ def require_smoke_result(result: Path, archive: Path) -> None:
     evidence = dict(rows)
     if evidence.get("status") != "passed" or evidence.get(SMOKE_ARCHIVE_HASH_FIELD) != sha256(archive):
         fail("release smoke did not pass for this signed archive")
-    if any(evidence.get(key) != expected for key, expected in SMOKE_REQUIRED_EVIDENCE.items()):
-        fail("release smoke is missing required passing coverage")
+    for key, expected in PROMOTION_REQUIRED_EVIDENCE.items():
+        if evidence.get(key) != expected:
+            fail(f"release promotion requires smoke evidence {key}={expected}")
 
 
 def digest_reference(pin: str) -> str:
@@ -363,6 +368,79 @@ def copy_release_file(source: Path, target: Path, mode: int) -> None:
     target.chmod(mode)
 
 
+# The download can be newer than the oldest client supported by the server.
+ANDROID_APK_CODE = 103
+ANDROID_APK_VERSION = "2026.12.16-internal.open.1"
+DEFAULT_ANDROID_APK = Path(
+    os.environ.get("CHRONICLE_PUBLIC_ANDROID_APK") or Path.home() / ".config/chronicle" / f"chronicle-{ANDROID_APK_CODE}.apk"
+)
+# Pin only after a browser download, install and launch on Android.
+ANDROID_APK_SHA256 = "8fecdc212d1da5976dd24d43578f137f577dfc24277ade54fe240466efd2bbb3"
+# The Play app signing key in chronicle/store/play/privacy.properties is different from the upload key.
+PLAY_SIGNING_SHA256 = "553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90"
+
+
+def verify_android_apk(path: Path) -> None:
+    if not ANDROID_APK_SHA256:
+        fail("no Android APK has passed direct-install and launch verification")
+    if ANDROID_APK_CODE < ANDROID_COMPATIBILITY["minimum_version_code"]:
+        fail("Android download is older than the minimum supported build")
+    if not path.is_file() or path.is_symlink():
+        fail(f"missing or unsafe APK at {path}. Set CHRONICLE_PUBLIC_ANDROID_APK to the approved universal APK")
+    if sha256(path) != ANDROID_APK_SHA256:
+        fail("Android download does not match the approved APK SHA-256")
+    sdk = Path(os.environ.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+    tools = sdk / "build-tools/36.0.0"
+    try:
+        signatures = subprocess.check_output(
+            [shutil.which("apksigner") or tools / "apksigner", "verify", "--print-certs", str(path)],
+            text=True, timeout=120
+        )
+        badging = subprocess.check_output(
+            [shutil.which("aapt2") or tools / "aapt2", "dump", "badging", str(path)], text=True, timeout=120
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        fail(f"could not verify Android download with Android SDK Build Tools: {error}")
+    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\S+)$", signatures, re.MULTILINE)
+    if [signer.lower() for signer in signers] != [PLAY_SIGNING_SHA256]:
+        fail("Android download must be signed by the Chronicle Play app signing key")
+    if "com.android.vending.CHECK_LICENSE" in badging:
+        fail("refusing APK with Play licensing because direct installations may redirect to Google Play")
+    package = (f"package: name='com.bcm.chronicle' versionCode='{ANDROID_APK_CODE}' "
+               f"versionName='{ANDROID_APK_VERSION}'")
+    if (not badging.startswith(package) or " split=" in badging or "uses-split:" in badging
+            or "application-debuggable" in badging):
+        fail("expected the compatible, non-debug universal Chronicle Android APK")
+
+
+def include_android_download(bundle: Path, source: Path) -> None:
+    if source.is_symlink() or not source.is_file():
+        fail("the public Android download requires a regular APK file")
+    caddy = bundle / "selfhost/caddy"
+    directory = caddy / "download-app"
+    directory.mkdir(exist_ok=True)
+    directory.chmod(0o755)
+    target = directory / "chronicle.apk"
+    copy_release_file(source, target, 0o644)
+    # Check the bytes going into the signed inventory, even if the input changed since the preflight check.
+    verify_android_apk(target)
+    snippets = caddy / "snippets.caddy"
+    text = snippets.read_text()
+    disabled = "respond /download-app/chronicle.apk 404"
+    if text.count(disabled) != 1:
+        fail("missing Android download route in Caddy configuration")
+    snippets.write_text(text.replace(disabled, f'''header /download-app/chronicle.apk {{
+		Content-Type application/vnd.android.package-archive
+		Content-Disposition "attachment; filename=chronicle.apk"
+		Cache-Control no-store
+		X-Chronicle-Version "{ANDROID_APK_VERSION}"
+		X-Chronicle-SHA256 {ANDROID_APK_SHA256}
+	}}
+	file_server /download-app/chronicle.apk {{
+		root /opt/chronicle
+	}}'''))
+
+
 def require_offline_links(bundle):
     for document in bundle.rglob('*.md'):
         for link in re.findall(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)', document.read_text()):
@@ -392,6 +470,7 @@ def operator_files(selfhost=SELFHOST):
         "doctor.sh",
         "release-signing.pub",
         "db-init.sh",
+        "storage-entrypoint.sh",
         "docker-compose.yml",
         "guard-config.sh",
         "network-policy.sh",
@@ -402,6 +481,7 @@ def operator_files(selfhost=SELFHOST):
         "chronicle_ops/clock.sh",
         "chronicle_ops/restore-session.properties",
         "chronicle_ops/vendor/" + slh_signature.WHEEL,
+        "chronicle_ops/vendor/" + ui.RICH_WHEEL,
         "chronicle_ops/vendor/requirements.txt",
         "chronicle_ops/restore-table-policy.json",
         "rotate-secret.sh",
@@ -586,7 +666,8 @@ def render_bundle(bundle, args, images, normalized_version):
     manifest = {
         "schema_version": 1,
         "android_compatibility": ANDROID_COMPATIBILITY,
-        UPGRADE_FLOOR_KEY: UPGRADE_FROM_MINIMUM,
+        # Installed updaters enforce this signed field before handing off to our launcher.
+        UPGRADE_FLOOR_KEY: normalized_version,
         MIGRATIONS_KEY: args.migrations,
         "release_version": normalized_version,
         "source_revision": args.source_revision,
@@ -743,6 +824,7 @@ def main() -> None:
         bundle = staging_parent / bundle_name
         copy_bundle_inputs(bundle, args, tracked_paths, source_root=source_root)
 
+        include_android_download(bundle, args.android_apk)
         render_bundle(bundle, args, images, normalized_version)
         require_offline_links(bundle)
 

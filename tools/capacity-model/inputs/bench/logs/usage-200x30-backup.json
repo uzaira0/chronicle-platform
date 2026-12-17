@@ -1,0 +1,153 @@
+{
+  "forecast_recorded_utc": "2026-12-15T06:34:38Z",
+  "forecast_formula_commit": "32d895cdeb73b5faa2289d481be6883a5dca04dd",
+  "pre_run_digests_sha256": "896afa6767d3cea9996935a2ff7546817a5275aa64a73d8da0220e7f209c2923",
+  "start_utc": "2026-12-15T06:34:49Z",
+  "elapsed_seconds": 114.62,
+  "date_utc": "2026-12-15",
+  "platform": "c1e42985d7a9baa9890aee090702772e0a0b085c",
+  "server": "33dca7b19404152c25f32e46528bedab4f4ba5a0",
+  "fixture": "frozen159",
+  "migration_image_checked_before_and_after": "sha256:66413637ec4ed730b3cd5f48026c267a691a215151d7e9d3f5eabca67be4598e",
+  "command": "cap -m 6G bash driver/usage_backup_200x30.sh ../../.work/pg19-release/frozen159",
+  "exit_code": 0,
+  "log": "holdout-200x30.log",
+  "log_sha256": "0c36ad35e7033a9b72d3b3c91a9f83a7eeec4b785ca8059f4da23cd4dbc5b518",
+  "verified_server_files_before_run": 184,
+  "verified_server_files_after_run": 184,
+  "source_sha256": {
+    "driver/usage_backup.sh": "e9c545fa1fa85e4432361fa48e5110e48455cbd40f2c64d1ecc7a76df4819e57",
+    "frozen159/SHA256SUMS": "ef8a683f39fe607e62e3cdaefe19ca2989b2c1bcacd4e1199b8110ed03f680bb",
+    "driver/usage_holdout.sql": "9ef5d176d648af21a713c7008463bb33b53161d88a03e978b3156b7d6753a641",
+    "driver/fresh_usage.sql": "59f8367fbf77236eb18161f91386306b63145a6464f3f705a0e284b1c9caab89",
+    "frozen159/tests/security/storage-postgres19.sh": "0ff0c238f7c7a483943bd1ec85cd7a03fbf1fd99c26f7e0d913085a1c18c9806",
+    "frozen159/tests/security/storage-backup19.sh": "5c6c166394717a215d785298191e1b5f868f89b553d84fd99c03d7d1dcf7449c",
+    "inputs/bench/logs/usage-10x30-backup.json": "7ec52dd7a65178dd616d6ec73a0544ed09923f9649d9d4f57d18ed27cf769b36",
+    "validation/usage-80x30-forecast.md": "12d5560a542f5bd2364e28d9e3e2592977d94e1177e603ca47794b7cb04ec12f",
+    "inputs/bench/logs/usage-40x30-backup.json": "fa785fcc98320c0126a745096c2adc53cafabe58cdeb925729b7179bae4773d0",
+    "validation/usage-200x30-backup-forecast.md": "7da8c43e6bdacdc512a6241237459f4b1de0c0bc045ca79cd1228a8c16063592",
+    "driver/usage_backup_200x30.sh": "ce63df70b6abf904f373695c9114aacab5610b1260976b95a7c322bb25a447ac",
+    "studies/usage-200x30.json": "8242e4c914af2e532a974d6253894c6fbd561e823a4b3ff0008cacd21aaae44b",
+    "validation/usage-pairs.md": "b9f09f54e28d011461f7df5d304c46ad712b03a73702f98782c638e3d8de38d8"
+  },
+  "postgres": "PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit|zstd|on|aes_256|pg19-1",
+  "usage": {
+    "rows": 1152000,
+    "image": "sha256:8720fe421536fb8881acd728a73ae6d3b45e7ed21562ebc680b7c224aa307c83",
+    "profile": {
+      "days": 30,
+      "devices": 200,
+      "pattern": [
+        [
+          22,
+          45,
+          9
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          17,
+          null,
+          7
+        ],
+        [
+          35,
+          62,
+          15
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          23,
+          67,
+          18
+        ],
+        [
+          28,
+          null,
+          12
+        ],
+        [
+          26,
+          55,
+          24
+        ],
+        [
+          19,
+          27,
+          6
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          24,
+          66,
+          15
+        ],
+        [
+          38,
+          null,
+          42
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          34,
+          85,
+          29
+        ],
+        [
+          23,
+          51,
+          9
+        ],
+        [
+          19,
+          27,
+          6
+        ]
+      ],
+      "events_per_day": 192
+    },
+    "total_bytes": 645685248,
+    "distribution": "819b556fc8fdec194beb5876c6245b1b7f19a0e9177865e28c7b4395c9a149f1",
+    "inline_wal_bytes": 866207272,
+    "client_record_ids": {
+      "index_bytes": 183746560,
+      "table_bytes": 107307008,
+      "toast_bytes": 8192
+    },
+    "android_usage_events": {
+      "index_bytes": 82288640,
+      "table_bytes": 272343040,
+      "toast_bytes": 8192
+    },
+    "loaded_database_bytes": 666483231,
+    "initial_database_bytes": 19364383
+  },
+  "backup": {
+    "backup_image": "sha256:21cb273555cbc255598a769cd38e48b742341137a9319b09fff7ed460f88e16f",
+    "samples": 598,
+    "seconds": 71.808,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 76816384,
+    "backup_fs_end_bytes": 76812288,
+    "restored_database_peak_bytes": 573028895,
+    "pg_wal_initial_bytes": 956301312,
+    "pg_wal_peak_bytes": 956301312,
+    "backup_and_verification_generated_wal_bytes": 836249400,
+    "both_passwords_verified": true
+  }
+}

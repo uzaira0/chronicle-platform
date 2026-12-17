@@ -203,6 +203,7 @@ $$;
 DO $$
 DECLARE expected record; actual_digest TEXT; pair record;
         captured BIGINT; unresolved_continuity BIGINT; predicate TEXT;
+        modern BOOLEAN := to_regclass('public.chronicle_storage_history') IS NOT NULL;
         rewritten BOOLEAN; keeping BOOLEAN; unresolved_rows TEXT;
 BEGIN
     rewritten := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
@@ -217,7 +218,7 @@ BEGIN
         RAISE EXCEPTION 'Incomplete continuity checkpoint';
     END IF;
     SELECT * INTO STRICT expected FROM chronicle_restore_continuity.checkpoint
-    WHERE contract_version = 8;
+    WHERE contract_version = 8 OR (modern AND contract_version = 9);
     IF expected.withdrawal_receipt_count <> (SELECT count(*) FROM chronicle_restore_continuity.withdrawal_requests) OR
         expected.revoked_api_key_count <> (SELECT count(*) FROM chronicle_restore_continuity.revoked_api_keys) OR
         expected.withdrawn_participant_count <> (SELECT count(*) FROM chronicle_restore_continuity.withdrawn_participants) OR
@@ -233,13 +234,28 @@ BEGIN
         expected.collection_acknowledgment_count <> (SELECT count(*) FROM chronicle_restore_continuity.participant_collection_acknowledgment) THEN
         RAISE EXCEPTION 'Incomplete continuity checkpoint counts';
     END IF;
-    WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
+    -- Shape is known even during capture, before the checkpoint row exists. Keep v8 bytes unchanged.
+WITH authority_shape AS (
+    SELECT CASE count(*) WHEN 0 THEN 8 WHEN 3 THEN 9 END AS version
+    FROM pg_catalog.pg_attribute
+    WHERE NOT attisdropped AND (
+        (attrelid = 'chronicle_restore_continuity.data_collection_settings_revisions'::regclass
+         AND attname IN ('receipt_provenance', 'signing_key_id'))
+        OR (attrelid = 'chronicle_restore_continuity.participant_purge_cutoffs'::regclass
+            AND attname = 'erasure_operation_id'))
+), capture_windows(kind, study_id, participant_id, closed_window) AS (
     SELECT 'participant-window', study_id, participant_id, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.restricted_participants
     UNION ALL
     SELECT 'study-window', study_id, NULL, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.archived_studies
+), acknowledgments AS (
+    SELECT acknowledged_at, recorded_at,
+           to_jsonb(ack) - 'acknowledged_at' - 'recorded_at' AS fields
+    FROM chronicle_restore_continuity.participant_collection_acknowledgment ack
 ), canonical(line) AS (
+    SELECT 'restore-contract|9' FROM authority_shape WHERE version = 9
+    UNION ALL
     SELECT concat_ws('|', kind, study_id::text, COALESCE(participant_id, '<null>'),
                      COALESCE(extract(epoch FROM lower(closed_window))::text, '<null>'),
                      COALESCE(extract(epoch FROM upper(closed_window))::text, '<null>'),
@@ -283,8 +299,9 @@ BEGIN
     UNION ALL
     SELECT concat_ws('|', 'collection-revision', study_id::text, settings_version::text,
                      setting::text, study_modules::text,
-                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.data_collection_settings_revisions
+                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(revision) -> 'receipt_provenance', to_jsonb(revision) -> 'signing_key_id')
+    FROM chronicle_restore_continuity.data_collection_settings_revisions revision
     UNION ALL
     SELECT concat_ws('|', 'published-collection-settings', study_id::text,
                      settings_version::text, setting::text, study_modules::text)
@@ -326,18 +343,28 @@ BEGIN
     FROM chronicle_restore_continuity.archived_studies
     UNION ALL
     SELECT concat_ws('|', 'purge-cutoff', study_id::text, participant_block_token,
-                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_purge_cutoffs
+                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(purge) -> 'erasure_operation_id')
+    FROM chronicle_restore_continuity.participant_purge_cutoffs purge
     UNION ALL
-    SELECT concat_ws('|', 'collection-acknowledgment', (to_jsonb(acknowledgment) - 'acknowledged_at' - 'recorded_at')::text,
+    -- Preserve the original shape of checkpoints without signatures. Normalize bytea independently
+    -- of the session's bytea_output without changing the caller's settings.
+    SELECT concat_ws('|', 'collection-acknowledgment',
+                     CASE WHEN fields ->> 'receipt_signature' IS NULL THEN fields
+                          ELSE jsonb_set(fields, '{receipt_signature}',
+                               to_jsonb(E'\\x' || encode((fields ->> 'receipt_signature')::bytea, 'hex')))
+                     END::text,
                      to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                      to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_collection_acknowledgment acknowledgment
+    FROM acknowledgments
 ), digest AS (
-    SELECT encode(
+    SELECT CASE WHEN (SELECT version FROM authority_shape) IS NOT NULL AND NOT EXISTS (
+        SELECT FROM chronicle_restore_continuity.checkpoint CROSS JOIN authority_shape
+        WHERE contract_version IS DISTINCT FROM version
+    ) THEN encode(
         sha256(convert_to(COALESCE(string_agg(line, E'\n' ORDER BY line), ''), 'UTF8')),
         'hex'
-    ) AS value
+    ) END AS value
     FROM canonical
 )
 SELECT value INTO actual_digest FROM digest;
@@ -364,7 +391,13 @@ SELECT value INTO actual_digest FROM digest;
         END IF;
         predicate := 'to_jsonb(target) @> to_jsonb(source)';
         IF pair.source_name = 'revoked_api_keys' THEN
-            predicate := predicate || ' AND target.revoked';
+            predicate := predicate || CASE WHEN modern THEN ' AND target.is_revoked' ELSE ' AND target.revoked' END;
+        ELSIF modern AND pair.source_name = 'withdrawal_requests' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''already_withdrawn'', target.is_already_withdrawn)) @> to_jsonb(source)';
+        ELSIF modern AND pair.source_name = 'participant_purge_cutoffs' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''cutoff'', target.cutoff_at)) @> to_jsonb(source)';
+        ELSIF modern AND pair.source_name = 'participant_collection_acknowledgment' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''recorded_at'', target.received_at)) @> to_jsonb(source)';
         ELSIF pair.source_name = 'withdrawn_participants' THEN
             predicate := predicate || ' AND target.participation_status = ''NOT_ENROLLED''';
         ELSIF pair.source_name = 'data_collection_settings_revisions' THEN
@@ -391,8 +424,12 @@ SELECT value INTO actual_digest FROM digest;
     END LOOP;
 END $$;
 DO $$
+DECLARE cutoff_column text := CASE WHEN to_regclass('public.chronicle_storage_history') IS NULL
+                                  THEN 'capture_cutoff' ELSE 'capture_cutoff_at' END;
+        violated boolean;
 BEGIN
-    IF EXISTS (
+    EXECUTE format($verify$
+    SELECT EXISTS (
         SELECT 1 FROM chronicle_restore_continuity.restricted_participants source
         JOIN public.study_participants target USING (study_id, participant_id)
         WHERE NOT target.closed_capture_windows @> source.closed_capture_windows
@@ -404,14 +441,16 @@ BEGIN
            OR (source.participation_status = 'COLLECTION_COMPLETED' AND target.participation_status = 'PAUSED')
            OR (source.capture_cutoff IS NOT NULL
                AND target.participation_status IN ('PAUSED', 'COLLECTION_COMPLETED', 'NOT_ENROLLED')
-               AND (target.capture_cutoff IS NULL OR target.capture_cutoff > source.capture_cutoff))
+               AND (target.%1$I IS NULL OR target.%1$I > source.capture_cutoff))
     ) OR EXISTS (
         SELECT 1 FROM chronicle_restore_continuity.archived_studies source
         JOIN public.studies target USING (study_id)
         WHERE NOT target.closed_capture_windows @> source.closed_capture_windows
            OR (source.lifecycle_status <> 'ACTIVE' AND (target.lifecycle_status = 'ACTIVE'
                OR target.collection_closed_at IS NULL OR target.collection_closed_at > source.collection_closed_at))
-    ) THEN
+    )
+    $verify$, cutoff_column) INTO violated;
+    IF violated THEN
         RAISE EXCEPTION 'Post-restore collection restrictions could not be proven';
     END IF;
 END $$;

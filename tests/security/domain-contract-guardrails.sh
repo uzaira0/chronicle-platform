@@ -55,11 +55,14 @@ require_file "$ROOT_DIR/scripts/generate-chronicle-contracts.py"
 
 "$ROOT_DIR/scripts/generate-chronicle-contracts.py" --check
 pass "LinkML-generated Chronicle contract artifacts are fresh"
+python3 -B "$ROOT_DIR/scripts/check-storage-acceptance.py"
+python3 -B "$ROOT_DIR/tests/security/test_storage_acceptance.py"
 python3 "$ROOT_DIR/tests/security/endpoint-consumer-coverage.py"
 python3 "$ROOT_DIR/tests/security/endpoint-consumer-coverage.py" --self-test
 
 python3 -s - "$ROOT_DIR" <<'PY'
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -80,7 +83,12 @@ adapters = tuple(path.relative_to(root) for path in contracts.UPLOAD_LIMIT_ADAPT
 limit = contracts.upload_limit_bytes(schema)
 with tempfile.TemporaryDirectory(prefix="chronicle-contract-") as directory:
     scratch = Path(directory)
-    for path in sorted({root / generator, *contracts.INPUTS, *outputs}):
+    catalog = json.loads(contracts.STORAGE_TRANSITIONS.read_text())
+    anchors = {root / entry["file"] for entry in catalog}
+    anchors.update(root / entry["check"]["file"] for entry in catalog if "check" in entry)
+    families = json.loads(contracts.PAYLOAD_FIXTURE_REGISTRY.read_text())["families"]
+    fixtures = {root / "chronicle-models" / name for family in families for name in family["fixtureFiles"]}
+    for path in sorted({root / generator, *contracts.INPUTS, *outputs, *anchors, *fixtures}):
         target = scratch / path.relative_to(root)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)

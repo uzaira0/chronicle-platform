@@ -179,7 +179,8 @@ run_status ""
 status=0
 if (
   cd "$SELFHOST_DIR"
-  PATH="${COMMAND_DIR}:/usr/bin:/bin" ./chronicle deletion-status not-a-uuid
+  PATH="${COMMAND_DIR}:/usr/bin:/bin" SELFHOST_DELETION_STATUS_TEST_REAL_PYTHON="$REAL_PYTHON" \
+    ./chronicle deletion-status not-a-uuid
 ) >"$OUTPUT_FILE" 2>&1; then
   fail "malformed study UUID was accepted"
 else
@@ -187,12 +188,15 @@ else
 fi
 [[ "$status" == 2 ]] || fail "malformed study UUID exited $status, want usage status 2"
 grep -Fq 'invalid study UUID' "$OUTPUT_FILE" || fail "malformed study UUID error was unclear"
+grep -Fq 'chronicle deletion-status STUDY_UUID [OPERATION_UUID]' "$OUTPUT_FILE" ||
+  fail "malformed study UUID did not show the command syntax"
 [[ ! -e "$DOCKER_MARKER" ]] || fail "malformed study UUID reached Docker"
 
 status=0
 if (
   cd "$SELFHOST_DIR"
-  PATH="${COMMAND_DIR}:/usr/bin:/bin" ./chronicle deletion-status "$STUDY_ID" not-a-uuid
+  PATH="${COMMAND_DIR}:/usr/bin:/bin" SELFHOST_DELETION_STATUS_TEST_REAL_PYTHON="$REAL_PYTHON" \
+    ./chronicle deletion-status "$STUDY_ID" not-a-uuid
 ) >"$OUTPUT_FILE" 2>&1; then
   fail "malformed operation UUID was accepted"
 else

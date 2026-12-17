@@ -1,0 +1,12 @@
+# Only password setup enables the second encrypted repository.
+services:
+  db-backup:
+    environment:
+      CHRONICLE_OPTIONAL_REPOSITORY: /backups-copy/restic
+    volumes:
+      - type: bind
+        source: "${CHRONICLE_OPTIONAL_BACKUP_DIR:?choose the second storage location}"
+        target: /backups-copy
+        bind:
+          create_host_path: false
+          selinux: z

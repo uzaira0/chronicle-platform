@@ -60,8 +60,8 @@ printf 'failed=%s\\n' "$PREFLIGHT_FAILED"
 '''
         result = self.launcher(script)
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertNotIn('is not an address on this host', result.stdout + result.stderr)
-        self.assertIn('HTTP_BIND=10.20.0.5 is an address on this host', result.stdout)
+        self.assertNotIn('does not have the address 10.20.0.5', result.stdout + result.stderr)
+        self.assertIn('This computer has the address 10.20.0.5 that the setting HTTP_BIND names', result.stdout)
         self.assertEqual('failed=0', result.stdout.strip().splitlines()[-1])
 
     def test_startup_still_refuses_an_address_the_host_does_not_have(self):
@@ -78,7 +78,7 @@ printf 'failed=%s\\n' "$PREFLIGHT_FAILED"
         result = self.launcher('ask_bind_addr "$1"', '127.0.0.1', stdin='10.20.0.5\n')
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual('10.20.0.5\n', result.stdout)
-        self.assertNotIn('is not an address on this host', result.stderr)
+        self.assertNotIn('This computer does not have the address', result.stderr)
 
 
 if __name__ == '__main__':

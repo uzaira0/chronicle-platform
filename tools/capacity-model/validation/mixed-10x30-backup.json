@@ -1,0 +1,247 @@
+{
+  "forecast": {
+    "training": {
+      "current206/10x30.log": {
+        "payload_bytes": 32161792,
+        "growth": 32481280,
+        "inline_wal_bytes": 42970840,
+        "backup_fs_end_bytes": 4026368,
+        "restored_database_peak_bytes": 47331871,
+        "backup_and_verification_generated_wal_bytes": 61639800
+      },
+      "current206/200x30.log": {
+        "payload_bytes": 645685248,
+        "growth": 647266304,
+        "inline_wal_bytes": 866204216,
+        "backup_fs_end_bytes": 76709888,
+        "restored_database_peak_bytes": 573020703,
+        "backup_and_verification_generated_wal_bytes": 835938680
+      },
+      "ios-scale207/smoke1.log": {
+        "payload_bytes": 9510912,
+        "growth": 10149888,
+        "inline_wal_bytes": 14452784,
+        "backup_fs_end_bytes": 1351680,
+        "restored_database_peak_bytes": 28899871,
+        "backup_and_verification_generated_wal_bytes": 32690568
+      }
+    },
+    "tolerance": 0.15,
+    "bytes": {
+      "payload_bytes": 372740096,
+      "growth": 396861440,
+      "inline_wal_bytes": 563464820,
+      "backup_fs_end_bytes": 45267160,
+      "restored_database_peak_bytes": 379841702,
+      "backup_and_verification_generated_wal_bytes": 483888787
+    }
+  },
+  "score": {
+    "log_sha256": "91438a0f8d38637fee0da89d820aa1926d1f2b1a75bb32366000638075464517",
+    "sql_sha256": "6c2837e8ab0035e590e6bc55d5f141cbc45a3d9a989cf37f12b3408790d5c589",
+    "forecast_sha256": "b9da303c4f54c66d23ad5591e3f7a5a4f3effb81a6d477fb5b3b8bb0f834ec26",
+    "measured": {
+      "payload_bytes": 385851392,
+      "growth": 387407872,
+      "inline_wal_bytes": 606599984,
+      "backup_fs_end_bytes": 45670400,
+      "restored_database_peak_bytes": 343955999,
+      "backup_and_verification_generated_wal_bytes": 472240544
+    },
+    "signed_relative_errors": {
+      "payload_bytes": -0.03398017027239337,
+      "growth": 0.024402106108984797,
+      "inline_wal_bytes": -0.07110973481331315,
+      "backup_fs_end_bytes": -0.008829351177130044,
+      "restored_database_peak_bytes": 0.1043322491956304,
+      "backup_and_verification_generated_wal_bytes": 0.024665910515298747
+    },
+    "missed": []
+  },
+  "database": {
+    "rows": 736313,
+    "image": "sha256:a6dfd821bf95a2a65e06cb3d5048e9968f0496ef1647209fb3db561c505b52db",
+    "builds": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "profile": {
+      "days": 30,
+      "devices": 10,
+      "pattern": [
+        [
+          22,
+          45,
+          9
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          17,
+          null,
+          7
+        ],
+        [
+          35,
+          62,
+          15
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          23,
+          67,
+          18
+        ],
+        [
+          28,
+          null,
+          12
+        ],
+        [
+          26,
+          55,
+          24
+        ],
+        [
+          19,
+          27,
+          6
+        ],
+        [
+          28,
+          54,
+          12
+        ],
+        [
+          24,
+          66,
+          15
+        ],
+        [
+          38,
+          null,
+          42
+        ],
+        [
+          21,
+          39,
+          8
+        ],
+        [
+          34,
+          85,
+          29
+        ],
+        [
+          23,
+          51,
+          9
+        ],
+        [
+          19,
+          27,
+          6
+        ]
+      ],
+      "ios_devices": 5,
+      "events_per_day": 192,
+      "android_devices": 5,
+      "ios_uploads_per_day": 24,
+      "ios_rows_per_eight_days": 37734
+    },
+    "streams": {
+      "index_bytes": 65536,
+      "table_bytes": 49152,
+      "toast_bytes": 8192,
+      "total_bytes": 114688,
+      "heap_forks_bytes": 40960
+    },
+    "uploads": {
+      "index_bytes": 262144,
+      "table_bytes": 352256,
+      "toast_bytes": 0,
+      "total_bytes": 614400,
+      "heap_forks_bytes": 352256
+    },
+    "ios_rows": 707513,
+    "time_zones": {
+      "index_bytes": 32768,
+      "table_bytes": 16384,
+      "toast_bytes": 8192,
+      "total_bytes": 49152,
+      "heap_forks_bytes": 8192
+    },
+    "total_bytes": 387112960,
+    "android_rows": 28800,
+    "distribution": "47dac193952f9c2205397e3d76d8ebf4717d02c9960e0ad0b6234075bbc2c89b",
+    "streams_rows": 10,
+    "uploads_rows": 3750,
+    "payload_bytes": 385851392,
+    "profile_sha256": "70a2739277d4abcb64cd90fb030eee0b68796c021472766941f7ce9e94b49767",
+    "items_wal_bytes": 560624,
+    "setup_wal_bytes": 154152,
+    "inline_wal_bytes": 606599984,
+    "aliases_wal_bytes": 292679968,
+    "android_wal_bytes": 22422064,
+    "client_record_ids": {
+      "index_bytes": 119685120,
+      "table_bytes": 68608000,
+      "toast_bytes": 8192,
+      "total_bytes": 188293120,
+      "heap_forks_bytes": 68599808
+    },
+    "screen_time_items": {
+      "index_bytes": 262144,
+      "table_bytes": 172032,
+      "toast_bytes": 8192,
+      "total_bytes": 434176,
+      "heap_forks_bytes": 163840
+    },
+    "uploads_wal_bytes": 976608,
+    "captures_wal_bytes": 291497952,
+    "android_usage_events": {
+      "index_bytes": 1908736,
+      "table_bytes": 6848512,
+      "toast_bytes": 8192,
+      "total_bytes": 8757248,
+      "heap_forks_bytes": 6840320
+    },
+    "export_rows_verified": 736313,
+    "loaded_database_bytes": 406780447,
+    "client_record_ids_rows": 736313,
+    "initial_database_bytes": 19372575,
+    "screen_time_items_rows": 1830,
+    "payload_phase_wal_bytes": 608368176,
+    "ios_screen_time_captures": {
+      "index_bytes": 56016896,
+      "table_bytes": 132784128,
+      "toast_bytes": 8192,
+      "total_bytes": 188801024,
+      "heap_forks_bytes": 132775936
+    },
+    "setup_through_load_wal_bytes": 610256024
+  },
+  "backup": {
+    "backup_image": "sha256:a343aea86b2dfe26d53a857919471d6583cd25ff2ddabed9ed8ce158f5654f03",
+    "samples": 250,
+    "seconds": 157.599,
+    "backup_fs_initial_bytes": 0,
+    "backup_fs_peak_bytes": 45674496,
+    "backup_fs_end_bytes": 45670400,
+    "restored_database_peak_bytes": 343955999,
+    "pg_wal_initial_bytes": 637534208,
+    "pg_wal_peak_bytes": 637534208,
+    "backup_and_verification_generated_wal_bytes": 472240544,
+    "both_passwords_verified": true
+  }
+}

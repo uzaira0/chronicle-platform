@@ -1,0 +1,38 @@
+// The private gate supplies saved synthetic downloads and the pinned preprocessing app.
+gradle.projectsEvaluated {
+    def server = gradle.rootProject.project(':chronicle-server')
+    def install = server.tasks.named('installDist')
+    def runner = { task, script, extra, options = [] ->
+        server.tasks.register(task, Exec) {
+            group = 'verification'
+            dependsOn server.tasks.named('testClasses'), server.tasks.named('checkSensorCodec')
+            workingDir gradle.rootProject.projectDir
+            doFirst {
+                def library = new File(install.get().destinationDir, 'lib/' + System.mapLibraryName('chronicle_sensor'))
+                commandLine(['bash', script] + options + [new File(System.getProperty('java.home'), 'bin/java').absolutePath,
+                             '--enable-native-access=ALL-UNNAMED', '-Xmx1g', '-XX:ActiveProcessorCount=2',
+                             "-javaagent:${server.configurations.mockitoAgent.asPath}",
+                             "-Dchronicle.sensor.library=${library.absolutePath}",
+                             '-cp', server.sourceSets.test.runtimeClasspath.asPath, 'org.junit.runner.JUnitCore'] + extra)
+            }
+        }
+    }
+    def receipts = runner('freshReceipts', 'tests/security/storage-receipts.sh',
+            ['CollectionAcknowledgmentReceiptTest', 'PublishedCollectionRevisionTest',
+             'FreshCollectionAcknowledgmentReceiptTest'].collect { 'com.openlattice.chronicle.services.studies.' + it })
+    def checkpoint = runner('freshCheckpoint', 'chronicle-server/src/test/docker/storage/run-fresh.sh', [], ['--checkpoint'])
+    checkpoint.configure { dependsOn receipts }
+    def purge = runner('freshPurge', 'chronicle-server/src/test/docker/storage/run-fresh.sh',
+            ['com.openlattice.chronicle.storage.SensorPurgeTest'])
+    purge.configure { mustRunAfter checkpoint }
+    def replay = runner('freshConcurrentReplay', 'chronicle-server/src/test/docker/storage/run-fresh.sh',
+            ['com.openlattice.chronicle.services.upload.FreshConcurrentReplayTest',
+             'com.openlattice.chronicle.services.surveys.FreshSurveyRetryTest',
+             'com.openlattice.chronicle.services.delete.FreshWithdrawalRaceTest',
+             'com.openlattice.chronicle.services.timeusediary.FreshDiaryAuditTest',
+             'com.openlattice.chronicle.auditing.FreshAuditTest'])
+    replay.configure { mustRunAfter purge }
+    runner('freshDownloads', 'tests/deployment/storage-preprocessing-fresh.sh', []).configure {
+        dependsOn checkpoint, purge, replay
+    }
+}

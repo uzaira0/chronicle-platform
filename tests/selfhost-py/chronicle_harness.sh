@@ -21,6 +21,7 @@ ops_python() {
     reconcile)
       case "${2:-}" in
         stopped) return 1 ;;
+        check|check-start) real_ops_python "$@" ;;
         host) if [[ -v FAKE_RECONCILE_HOST ]]; then printf '%s' "${FAKE_RECONCILE_HOST:+$FAKE_RECONCILE_HOST$'\n'}"; else real_ops_python "$@"; fi ;;
         *) return 0 ;;
       esac ;;
@@ -29,6 +30,7 @@ ops_python() {
 }
 ensure_images() { :; }
 preflight() { :; }
+preflight_settings() { :; }
 lock_operation() { :; }
 
 doctor_monitoring() {

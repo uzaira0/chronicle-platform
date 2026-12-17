@@ -1,0 +1,16 @@
+# The default study with its 200 devices all iPhones, every other setting as studies/default.toml. The study design is
+# Android and iOS devices, 200 by default, with no mix stated; default.toml (all Android) and this file are the two
+# ends, so the per-platform effect is visible: iPhones send no sensor bursts (PROPOSAL 5.1's sensors are Android's)
+# and Screen Time's records (4,717 rows per iOS device-day on the dedicated server), Android devices the six
+# android_* record families and upload diagnostics. A mixed study scales each platform's figures by its devices.
+[study]
+android_devices = 0
+ios_devices = 200
+collection_days = 30.0
+screen_on_only = true
+screen_on_hours = 8.0
+
+[host]
+data_disk_gb = 1000.0
+backup_disk_gb = 4000.0
+

@@ -22,15 +22,30 @@ CREATE TABLE chronicle_restore_continuity.checkpoint (
     archived_study_count BIGINT NOT NULL
 );
 
-CREATE TABLE chronicle_restore_continuity.withdrawal_requests AS
-SELECT request_id, api_key_id, study_id, participant_id, random_device_id,
-       already_withdrawn, created_at
-FROM public.mobile_withdrawal_requests;
+DO $$
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        CREATE TABLE chronicle_restore_continuity.withdrawal_requests AS
+        SELECT request_id, api_key_id, study_id, participant_id, random_device_id,
+               is_already_withdrawn AS already_withdrawn, created_at
+        FROM public.mobile_withdrawal_requests;
 
-CREATE TABLE chronicle_restore_continuity.revoked_api_keys AS
-SELECT key_id, study_id, participant_id, random_device_id
-FROM public.api_keys
-WHERE revoked;
+        CREATE TABLE chronicle_restore_continuity.revoked_api_keys AS
+        SELECT key_id, study_id, participant_id, random_device_id
+        FROM public.api_keys
+        WHERE is_revoked;
+    ELSE
+        CREATE TABLE chronicle_restore_continuity.withdrawal_requests AS
+        SELECT request_id, api_key_id, study_id, participant_id, random_device_id,
+               already_withdrawn, created_at
+        FROM public.mobile_withdrawal_requests;
+
+        CREATE TABLE chronicle_restore_continuity.revoked_api_keys AS
+        SELECT key_id, study_id, participant_id, random_device_id
+        FROM public.api_keys
+        WHERE revoked;
+    END IF;
+END $$;
 
 CREATE TABLE chronicle_restore_continuity.withdrawn_participants AS
 SELECT study_id, participant_id
@@ -56,11 +71,23 @@ CREATE TABLE chronicle_restore_continuity.archived_studies (
     closed_capture_windows tstzmultirange NOT NULL DEFAULT '{}'::tstzmultirange,
     lifecycle_status TEXT NOT NULL DEFAULT 'ARCHIVED'
 );
-INSERT INTO chronicle_restore_continuity.restricted_participants
-SELECT study_id, participant_id, participation_status, capture_cutoff, closed_capture_windows,
-       hard_stop_generation, hard_stopped_at
-FROM public.study_participants WHERE participation_status IN ('PAUSED', 'COLLECTION_COMPLETED')
-   OR closed_capture_windows <> '{}'::tstzmultirange OR hard_stop_generation > 0;
+DO $$
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        INSERT INTO chronicle_restore_continuity.restricted_participants
+        SELECT study_id, participant_id, participation_status, capture_cutoff_at, closed_capture_windows,
+               hard_stop_generation, hard_stopped_at
+        FROM public.study_participants WHERE participation_status IN ('PAUSED', 'COLLECTION_COMPLETED')
+           OR closed_capture_windows <> '{}'::tstzmultirange OR hard_stop_generation > 0;
+    ELSE
+        INSERT INTO chronicle_restore_continuity.restricted_participants
+        SELECT study_id, participant_id, participation_status, capture_cutoff, closed_capture_windows,
+               hard_stop_generation, hard_stopped_at
+        FROM public.study_participants WHERE participation_status IN ('PAUSED', 'COLLECTION_COMPLETED')
+           OR closed_capture_windows <> '{}'::tstzmultirange OR hard_stop_generation > 0;
+    END IF;
+END $$;
+
 INSERT INTO chronicle_restore_continuity.archived_studies
 SELECT study_id, collection_closed_at, closed_capture_windows, lifecycle_status
 FROM public.studies WHERE lifecycle_status = 'ARCHIVED' OR closed_capture_windows <> '{}'::tstzmultirange;
@@ -76,9 +103,18 @@ SELECT operation_id, study_ref, participant_ref, mode, registry_version,
        completed_at, proof_hash
 FROM public.data_deletion_tombstones;
 
-CREATE TABLE chronicle_restore_continuity.data_collection_settings_revisions AS
-SELECT study_id, settings_version, setting, study_modules, issued_at
-FROM public.data_collection_settings_revisions;
+DO $$
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        CREATE TABLE chronicle_restore_continuity.data_collection_settings_revisions AS
+        SELECT study_id, settings_version, setting, study_modules, issued_at, receipt_provenance, signing_key_id
+        FROM public.data_collection_settings_revisions;
+    ELSE
+        CREATE TABLE chronicle_restore_continuity.data_collection_settings_revisions AS
+        SELECT study_id, settings_version, setting, study_modules, issued_at
+        FROM public.data_collection_settings_revisions;
+    END IF;
+END $$;
 
 CREATE TABLE chronicle_restore_continuity.published_data_collection_settings AS
 SELECT study_id,
@@ -117,25 +153,61 @@ END $$;
 
 CREATE TABLE chronicle_restore_continuity.participant_purge_cutoffs
     (LIKE public.participant_purge_cutoffs);
-CREATE TABLE chronicle_restore_continuity.participant_token_key AS
-    SELECT singleton, key_bytes FROM public.chronicle_participant_token_key;
 CREATE TABLE chronicle_restore_continuity.participant_collection_acknowledgment
     (LIKE public.participant_collection_acknowledgment);
+DO $$
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        CREATE TABLE chronicle_restore_continuity.participant_token_key AS
+            SELECT is_singleton AS singleton, key_bytes FROM public.participant_token_keys;
+        ALTER TABLE chronicle_restore_continuity.participant_collection_acknowledgment
+            RENAME COLUMN received_at TO recorded_at;
+        ALTER TABLE chronicle_restore_continuity.participant_purge_cutoffs RENAME COLUMN cutoff_at TO cutoff;
+    ELSE
+        CREATE TABLE chronicle_restore_continuity.participant_token_key AS
+            SELECT singleton, key_bytes FROM public.chronicle_participant_token_key;
+    END IF;
+END $$;
 ALTER TABLE chronicle_restore_continuity.checkpoint
     ADD COLUMN purge_cutoff_count BIGINT NOT NULL DEFAULT 0,
     ADD COLUMN collection_acknowledgment_count BIGINT NOT NULL DEFAULT 0;
+-- LIKE preserves source order, including PG19's operation link. Only the cutoff name differs.
 INSERT INTO chronicle_restore_continuity.participant_purge_cutoffs
 SELECT * FROM public.participant_purge_cutoffs;
 INSERT INTO chronicle_restore_continuity.participant_collection_acknowledgment
 SELECT * FROM public.participant_collection_acknowledgment;
 
-WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
+DO $capture$
+DECLARE schema_version text;
+BEGIN
+    IF to_regclass('public.chronicle_storage_history') IS NOT NULL THEN
+        SELECT baseline INTO STRICT schema_version FROM public.chronicle_storage_history WHERE baseline = 'pg19-1';
+    ELSE
+        SELECT version INTO schema_version FROM public.flyway_schema_history
+        WHERE success ORDER BY installed_rank DESC LIMIT 1;
+    END IF;
+-- Shape is known even during capture, before the checkpoint row exists. Keep v8 bytes unchanged.
+WITH authority_shape AS (
+    SELECT CASE count(*) WHEN 0 THEN 8 WHEN 3 THEN 9 END AS version
+    FROM pg_catalog.pg_attribute
+    WHERE NOT attisdropped AND (
+        (attrelid = 'chronicle_restore_continuity.data_collection_settings_revisions'::regclass
+         AND attname IN ('receipt_provenance', 'signing_key_id'))
+        OR (attrelid = 'chronicle_restore_continuity.participant_purge_cutoffs'::regclass
+            AND attname = 'erasure_operation_id'))
+), capture_windows(kind, study_id, participant_id, closed_window) AS (
     SELECT 'participant-window', study_id, participant_id, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.restricted_participants
     UNION ALL
     SELECT 'study-window', study_id, NULL, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.archived_studies
+), acknowledgments AS (
+    SELECT acknowledged_at, recorded_at,
+           to_jsonb(ack) - 'acknowledged_at' - 'recorded_at' AS fields
+    FROM chronicle_restore_continuity.participant_collection_acknowledgment ack
 ), canonical(line) AS (
+    SELECT 'restore-contract|9' FROM authority_shape WHERE version = 9
+    UNION ALL
     SELECT concat_ws('|', kind, study_id::text, COALESCE(participant_id, '<null>'),
                      COALESCE(extract(epoch FROM lower(closed_window))::text, '<null>'),
                      COALESCE(extract(epoch FROM upper(closed_window))::text, '<null>'),
@@ -179,8 +251,9 @@ WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
     UNION ALL
     SELECT concat_ws('|', 'collection-revision', study_id::text, settings_version::text,
                      setting::text, study_modules::text,
-                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.data_collection_settings_revisions
+                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(revision) -> 'receipt_provenance', to_jsonb(revision) -> 'signing_key_id')
+    FROM chronicle_restore_continuity.data_collection_settings_revisions revision
     UNION ALL
     SELECT concat_ws('|', 'published-collection-settings', study_id::text,
                      settings_version::text, setting::text, study_modules::text)
@@ -222,18 +295,28 @@ WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
     FROM chronicle_restore_continuity.archived_studies
     UNION ALL
     SELECT concat_ws('|', 'purge-cutoff', study_id::text, participant_block_token,
-                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_purge_cutoffs
+                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(purge) -> 'erasure_operation_id')
+    FROM chronicle_restore_continuity.participant_purge_cutoffs purge
     UNION ALL
-    SELECT concat_ws('|', 'collection-acknowledgment', (to_jsonb(acknowledgment) - 'acknowledged_at' - 'recorded_at')::text,
+    -- Preserve the original shape of checkpoints without signatures. Normalize bytea independently
+    -- of the session's bytea_output without changing the caller's settings.
+    SELECT concat_ws('|', 'collection-acknowledgment',
+                     CASE WHEN fields ->> 'receipt_signature' IS NULL THEN fields
+                          ELSE jsonb_set(fields, '{receipt_signature}',
+                               to_jsonb(E'\\x' || encode((fields ->> 'receipt_signature')::bytea, 'hex')))
+                     END::text,
                      to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                      to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_collection_acknowledgment acknowledgment
+    FROM acknowledgments
 ), digest AS (
-    SELECT encode(
+    SELECT CASE WHEN (SELECT version FROM authority_shape) IS NOT NULL AND NOT EXISTS (
+        SELECT FROM chronicle_restore_continuity.checkpoint CROSS JOIN authority_shape
+        WHERE contract_version IS DISTINCT FROM version
+    ) THEN encode(
         sha256(convert_to(COALESCE(string_agg(line, E'\n' ORDER BY line), ''), 'UTF8')),
         'hex'
-    ) AS value
+    ) END AS value
     FROM canonical
 )
 INSERT INTO chronicle_restore_continuity.checkpoint (
@@ -244,14 +327,10 @@ INSERT INTO chronicle_restore_continuity.checkpoint (
     enrollment_invitation_count, erased_device_key_tombstone_count,
     restricted_participant_count, archived_study_count, purge_cutoff_count, collection_acknowledgment_count
 )
-SELECT 8,
+SELECT CASE WHEN schema_version = 'pg19-1' THEN 9 ELSE 8 END,
        gen_random_uuid(),
        now(),
-       COALESCE(
-           (SELECT version FROM public.flyway_schema_history
-            WHERE success ORDER BY installed_rank DESC LIMIT 1),
-           'unversioned'
-       ),
+       COALESCE(schema_version, 'unversioned'),
        digest.value,
        (SELECT count(*) FROM chronicle_restore_continuity.withdrawal_requests),
        (SELECT count(*) FROM chronicle_restore_continuity.revoked_api_keys),
@@ -267,6 +346,7 @@ SELECT 8,
        (SELECT count(*) FROM chronicle_restore_continuity.participant_purge_cutoffs),
        (SELECT count(*) FROM chronicle_restore_continuity.participant_collection_acknowledgment)
 FROM digest;
+END $capture$;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA chronicle_restore_continuity
     FROM PUBLIC, chronicle_app, chronicle_admin;

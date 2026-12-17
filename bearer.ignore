@@ -49,31 +49,37 @@
   },
   "903ec33cdafc197eb84763fd35c7666b_0": {
     "author": "chronicle",
-    "comment": "selfhost/backup-image/selfcheck.py:36 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
+    "comment": "selfhost/backup-image/selfcheck.py:55 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
     "false_positive": true,
     "ignored_at": "2026-10-09T00:00:00Z"
   },
   "903ec33cdafc197eb84763fd35c7666b_1": {
     "author": "chronicle",
-    "comment": "selfhost/backup-image/selfcheck.py:52 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
+    "comment": "selfhost/backup-image/selfcheck.py:199 False positive: subprocess receives an argv list (no shell); macOS-only /bin/ps -p for a PID checked to be an int greater than 1 in publisher_start. New in OPS-01; the earlier _1 statement (exporter Popen) is now _2.",
     "false_positive": true,
-    "ignored_at": "2026-10-09T00:00:00Z"
+    "ignored_at": "2026-12-13T00:00:00Z"
   },
   "903ec33cdafc197eb84763fd35c7666b_2": {
     "author": "chronicle",
-    "comment": "selfhost/backup-image/selfcheck.py:67 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
+    "comment": "selfhost/backup-image/selfcheck.py:252 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
     "false_positive": true,
     "ignored_at": "2026-10-09T00:00:00Z"
   },
+  "903ec33cdafc197eb84763fd35c7666b_3": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/selfcheck.py:292 False positive: subprocess receives an argv list (no shell); pg_dump with the configured database, fixed dump options and a snapshot id matched against [0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+. Same pg_dump call reviewed as _2 before OPS-01 added the exporter Popen above it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-13T00:00:00Z"
+  },
   "9dd737690ffe5cd3143934e21eeb8dbf_0": {
     "author": "chronicle",
-    "comment": "selfhost/chronicle_ops/common.py:182 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
+    "comment": "selfhost/chronicle_ops/common.py:347 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
     "false_positive": true,
     "ignored_at": "2026-10-09T00:00:00Z"
   },
   "9dd737690ffe5cd3143934e21eeb8dbf_1": {
     "author": "chronicle",
-    "comment": "selfhost/chronicle_ops/common.py:186 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
+    "comment": "selfhost/chronicle_ops/common.py:381 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
     "false_positive": true,
     "ignored_at": "2026-10-09T00:00:00Z"
   },
@@ -332,12 +338,6 @@
   "6ea4e1d347b4f159a1639fafb41f8f6e_0": {
     "author": "chronicle",
     "comment": "selfhost/chronicle_ops/egress.py:128 False positive: subprocess receives an argv list (no shell); curl --proto =https of https://<host>/ for a fixed HOST_DESTINATIONS host or the hostname urlsplit takes from CHRONICLE_RELEASES_URL; output discarded.",
-    "false_positive": true,
-    "ignored_at": "2026-11-06T00:00:00Z"
-  },
-  "19deed0c625e1621902084eb5ffca171_0": {
-    "author": "chronicle",
-    "comment": "selfhost/chronicle_ops/image_signatures.py:53 False positive: subprocess receives an argv list (no shell); openssl dgst -verify of the release public key against files this function wrote in its own temporary directory.",
     "false_positive": true,
     "ignored_at": "2026-11-06T00:00:00Z"
   },

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 
 from .common import compose_project, run, same_path
-from .receipts import SCHEDULED_OPERATIONS, write_text
+from .receipts import SCHEDULED_OPERATIONS, remove_dump_hold, write_text
 
 INTERVAL_MINUTES = 15
 STOP_MARKER = ".chronicle-stopped"
@@ -85,9 +85,8 @@ def unavailable():
 
 def warn_unavailable(reason):
     from .common import warn
-    warn(f"automatic reconciliation is unavailable: {reason}. Chronicle keeps running, but nothing "
-         "restarts it after a reboot or a failed container. Install and enable cron (cron or cronie); "
-         f"the next ./chronicle up or update installs the schedule. Or set {ENABLED_ENV}=false in .env.")
+    warn("reconcile.unavailable", file=Path.cwd() / ".env",
+         detail=f"automatic reconciliation is unavailable: {reason}")
 
 
 def preflight():
@@ -110,6 +109,25 @@ def recovery_command(marker):
     except (OSError, ValueError, KeyError, TypeError):
         return "./chronicle update from the previous release directory (docs/UPGRADE-ROLLBACK.md)"
     return f"./chronicle update from {previous}"
+
+
+# What each mutation marker records, in the operator's words.
+MARKER_KINDS = {RESTORE_LOCK: "restore", UPGRADE_LOCK: "update", ROTATION_MARKER: "password change"}
+
+
+def recovery_step(marker):
+    """(step text, command) that settles the operation recorded at marker, for operator screens.
+    recovery_command keeps the text that chronicle doctor --json reports."""
+    if marker.name == RESTORE_LOCK:
+        return "Finish the restore:", "chronicle restore --recover"
+    if marker.name == ROTATION_MARKER:
+        return ("Finish the password change, or undo the password change with --rollback in place of --forward:",
+                "chronicle rotate-secret recover --forward")
+    try:
+        previous = json.loads((marker / RECOVERY_FILE).read_text())["previous"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "Run the update again from the folder of the release that ran before the update:", "chronicle update"
+    return "Run the update again from the release that ran before the update:", f"{previous}/chronicle update"
 
 
 def is_empty_marker(marker):
@@ -136,12 +154,16 @@ def clear_empty_markers(state):
         return
     for name in MUTATION_MARKERS:
         marker = Path(state) / name
+        # A kill between publishing the hold and its journal, or just after retiring the journal.
+        if name in (UPGRADE_LOCK, RESTORE_LOCK) and not os.path.lexists(marker):
+            remove_dump_hold(marker)
         if is_empty_marker(marker):
             try:
                 marker.rmdir()
             except OSError:
                 continue
-            warn(f"cleared the empty marker {marker} left by an interrupted operation; it recorded no changes")
+            warn("reconcile.cleared-marker",
+                 detail=f"cleared the empty marker {marker} left by an interrupted operation; it recorded no changes")
 
 
 def check_mutations(state, launcher, allow_forward=False):
@@ -151,8 +173,10 @@ def check_mutations(state, launcher, allow_forward=False):
         if not os.path.lexists(marker):
             continue
         if is_empty_marker(marker):
-            raise ValueError(f"empty marker {marker} from an interrupted operation that recorded no changes; "
-                             "./chronicle up clears it")
+            from .ui import OperatorError
+            raise OperatorError("reconcile.empty-marker",
+                                detail=f"empty marker {marker} from an interrupted operation that recorded no "
+                                       "changes; ./chronicle up clears it")
         if allow_forward and name == UPGRADE_LOCK and os.environ.get("CHRONICLE_RECONCILE_RUN") != "true":
             try:
                 recovery = json.loads((marker / RECOVERY_FILE).read_text())
@@ -160,7 +184,11 @@ def check_mutations(state, launcher, allow_forward=False):
                     continue
             except (OSError, ValueError, KeyError):
                 pass
-        raise ValueError(f"incomplete operation at {marker}; run {recovery_command(marker)}")
+        from .ui import OperatorError
+        how, command = recovery_step(marker)
+        raise OperatorError("reconcile.incomplete", kind=MARKER_KINDS.get(name, "operation"), how=how,
+                            command=command, marker=marker,
+                            detail=f"incomplete operation at {marker}; run {recovery_command(marker)}")
 
 
 def crontab_without_project(project):
@@ -169,7 +197,8 @@ def crontab_without_project(project):
     current = run(["crontab", "-l"], capture=True, stderr=subprocess.PIPE,
                   env=dict(os.environ, LC_ALL="C"), text=False)
     if current.returncode and (current.returncode != 1 or b"no crontab" not in current.stderr.lower()):
-        raise ValueError("could not read the operator crontab")
+        from .ui import OperatorError
+        raise OperatorError("reconcile.crontab-unreadable", detail="could not read the operator crontab")
     marker = "# chronicle-reconcile:" + project
     suffix = marker.encode("ascii")
     # Cron separates records at LF. Preserve the bytes of every retained record.
@@ -200,13 +229,15 @@ def write_crontab(table):
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError as error:
         from .common import warn
-        warn(f"could not create {cache} for crontab's backup of the previous schedule: {error}")
+        warn("reconcile.cache-folder", folder=cache,
+             detail=f"could not create {cache} for crontab's backup of the previous schedule: {error}")
     # Output is kept: on success it is only cronie's backup notice, on failure the reason.
     result = run(["crontab", "-"], input=table, capture=True, stderr=subprocess.PIPE)
     if result.returncode:
         reason = " ".join(part.strip() for part in (result.stderr, result.stdout) if part and part.strip())
-        raise ValueError("could not write the operator crontab; check `crontab -l` and rerun this command"
-                         + (f" (crontab: {reason})" if reason else ""))
+        from .ui import OperatorError
+        raise OperatorError("reconcile.crontab-unwritable",
+                            detail="could not write the operator crontab" + (f" (crontab: {reason})" if reason else ""))
 
 
 def uninstall(state, project):
@@ -283,7 +314,8 @@ exec python3 -m chronicle_ops operation-lock --state {quote(str(state))} --nonbl
 if (
   up_status=0
   CHRONICLE_RECONCILE_RUN=true ./chronicle up || up_status=$?
-  CHRONICLE_ALERT_SYSLOG=true ./chronicle doctor && ((up_status == 0))
+  CHRONICLE_ALERT_SYSLOG=true ./chronicle doctor && ((up_status == 0)) &&
+    python3 -m chronicle_ops.partitions
 ) >{quote(str(state / "reconcile.log"))} 2>&1; then
   record_status {quote(SCHEDULED_RECONCILE)} 0
 else
@@ -327,8 +359,8 @@ def install_after_transfer(launcher, state, project, update_only=False):
             write_text(pending, f"{error}\n")
         except OSError:
             pass
-        warn(f"the release is running, but the reconciliation schedule was not installed: {error}. "
-             "Fix the operator crontab; the next ./chronicle up installs it.")
+        warn("reconcile.schedule-not-installed",
+             detail=f"the release is running, but the reconciliation schedule was not installed: {error}")
         return False
     pending.unlink(missing_ok=True)
     return True
@@ -339,4 +371,7 @@ def complete_recovery():
     # proves health but must not discard a resumable rollback journal.
     state = Path(os.environ['CHRONICLE_OPS_STATE'])
     if (state / UPGRADE_LOCK).exists():
-        print('Update recovery is pending; run ./chronicle update from the recorded release.')
+        from .ui import show
+        how, command = recovery_step(state / UPGRADE_LOCK)
+        show('reconcile.recovery-pending', how=how, command=command,
+             detail=f'update recovery is pending at {state / UPGRADE_LOCK}')

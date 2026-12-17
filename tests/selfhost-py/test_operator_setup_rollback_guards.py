@@ -1,6 +1,7 @@
 """Operator setup, db-init and rollback guards; synthetic settings and no live services."""
 
 from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,65 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class OperatorSetupRollbackGuardTests(unittest.TestCase):
+    def test_rotation_keyring_copy_requires_a_source_and_never_initializes_the_database(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = root / 'db-init.sh'
+            source = (ROOT / 'selfhost' / script.name).read_text()
+            script.write_text(source.replace('BACKUPS_DIR=/backups', 'BACKUPS_DIR="$PWD/backups"')
+                              .replace('REFERENCE_PATH=/selfhost/db-init.sh', 'REFERENCE_PATH="$PWD/absent"')
+                              .replace('KEYRING_SRC=/var/lib/postgresql/tde-keyring/chronicle-keyring.per',
+                                       'KEYRING_SRC="$PWD/live"'))
+            destination = root / 'backups/keyring/chronicle-keyring.per'
+            destination.parent.mkdir(parents=True)
+            destination.write_bytes(b'previous copy')
+            current = b'synthetic keyring'
+            digest = hashlib.sha256(current).hexdigest().encode() + b'\n'
+            for source, expected in ((None, digest), (b'wrong volume', digest), (current, b''),
+                                     (current, b'invalid\n'), (current, digest)):
+                if source:
+                    (root / 'live').write_bytes(source)
+                result = subprocess.run(['bash', script, '--copy-keyring'], check=False, cwd=root,
+                    env=dict(PATH=os.environ['PATH'], CHRONICLE_SECRETS_DIR='absent'), input=expected,
+                    capture_output=True, timeout=10)
+                accepted = source == current and expected == digest
+                self.assertEqual(accepted, result.returncode == 0, result.stderr)
+                self.assertEqual(current if accepted else b'previous copy', destination.read_bytes())
+                self.assertEqual([destination], list(destination.parent.iterdir()))
+            self.assertEqual(b'synthetic keyring', destination.read_bytes())
+            self.assertEqual(0o600, destination.stat().st_mode & 0o777)
+
+    def test_restore_initializers_check_target_in_every_query_before_writing(self):
+        shell = """
+mkdir() { :; }; chown() { :; }; chmod() { :; }; sleep() { :; }
+psql() {
+  [[ "$*" == *'-X'*'ON_ERROR_STOP=1'*'pg_catalog.pg_control_system()'*"IS DISTINCT FROM '123'"* ]] || return 3
+  if [[ "$*" == *'-f -'* ]]; then
+    cat >/dev/null
+    echo initialized
+  elif [[ "$*" == *"current_setting("* ]]; then
+    echo f
+  else
+    echo 0
+  fi
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ('db-init.sh', 'init-tde.sh'):
+                source = ROOT / 'selfhost' / name
+                script = Path(folder) / name
+                script.write_text(shell + source.read_text())
+                if name == 'db-init.sh':
+                    shutil.copyfile(source.with_name('init-tde.sh'), script.with_name('init-tde.sh'))
+                for target in ('123', '456', '123;exit', ''):
+                    with self.subTest(name=name, target=target):
+                        result = subprocess.run(['bash', script], check=False, stdin=subprocess.DEVNULL,
+                            env=dict(PATH=os.environ['PATH'], ENABLE_ENCRYPTION='false', POSTGRES_PASSWORD='synthetic',
+                                     CHRONICLE_RESTORE_TARGET=target), capture_output=True, text=True, timeout=10)
+                        self.assertEqual(target == '123', result.returncode == 0, result.stderr)
+                        if name == 'init-tde.sh':
+                            self.assertEqual(target == '123', 'initialized' in result.stdout)
+
     def test_plain_db_init_refuses_tde_and_indeterminate_database_state(self):
         shell = '''
 mkdir() { :; }; chown() { :; }; chmod() { :; }
@@ -45,8 +105,7 @@ source "$1"
                     self.assertEqual(result.returncode == 0, accepted, result.stderr)
                     self.assertEqual(log.exists(), accepted)
                     if state in ('t', ''):
-                        self.assertIn('TDE-to-plain database migration', result.stderr)
-                        self.assertIn('docs/BACKUP-RESTORE.md#tde-to-plain-database-migration', result.stderr)
+                        self.assertIn('require ENABLE_ENCRYPTION=true', result.stderr)
 
     def test_setup_reprompts_for_ipv6_using_the_startup_listener_validator(self):
         # The launcher returns before dispatch when sourced; host_addrs is the only stub.
@@ -60,15 +119,19 @@ source "$1"
                     cwd=ROOT / 'selfhost', input=answer, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, answer.splitlines()[-1] + '\n')
-                self.assertIn('requires an IPv4 address', result.stderr)
+                self.assertIn('Type an address of four numbers separated by dots', result.stderr)
 
     def test_failed_rollback_acceptance_keeps_a_resumable_checkpoint(self):
+        from chronicle_ops.database_identity import store_identity
         for failure in ('up', 'verify'):
             with self.subTest(failure=failure), \
                  tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
                 root = Path(folder).resolve()
                 old, candidate, state = root / 'old release/selfhost', root / 'candidate/selfhost', root / 'state'
                 old.mkdir(parents=True); candidate.mkdir(parents=True); state.mkdir()
+                store_identity(state, '123')
+                (state / 'backups').mkdir()
+                (state / 'backups/reviewed.sql.gz').write_bytes(b'dump')
                 (old / 'chronicle_ops').mkdir(); (old / 'chronicle_ops/__main__.py').touch()
                 (candidate / 'chronicle').touch()
                 (candidate.parent / 'release-manifest.json').write_text('{"release_version":"2.0.0"}')
@@ -87,13 +150,14 @@ source "$1"
                         raise subprocess.CalledProcessError(1, args)
                     return subprocess.CompletedProcess(args, 0)
                 stack.enter_context(patch('chronicle_ops.restore.compose'))
-                stack.enter_context(patch('chronicle_ops.restore.Rollback.approve'))
+                stack.enter_context(patch('chronicle_ops.database_identity.verify_recovery'))
+                stack.enter_context(patch('chronicle_ops.restore.Rollback.approve', return_value=(state / 'backups/reviewed.sql.gz').stat()))
                 stack.enter_context(patch('chronicle_ops.restore.Restore.execute', return_value=0))
                 stack.enter_context(patch('chronicle_ops.common.run', side_effect=run))
                 stack.enter_context(patch('chronicle_ops.upgrade.run', side_effect=run))  # verify_release
                 stack.enter_context(patch('chronicle_ops.restore.database_moved', return_value=False))
                 stack.enter_context(patch('chronicle_ops.upgrade.start_release',
-                                          side_effect=lambda host, *_: run([str(host / 'chronicle'), 'up'])))
+                                          side_effect=lambda host, *_, budget: run([str(host / 'chronicle'), 'up'])))
                 stack.enter_context(patch('chronicle_ops.release.compose_projects', return_value=[]))
                 stack.enter_context(patch('chronicle_ops.reconcile.shutil.which', return_value=None))
                 stack.enter_context(patch.object(Path, 'cwd', return_value=candidate))
@@ -140,16 +204,21 @@ source "$1"
             executed = stack.enter_context(patch('chronicle_ops.restore.Rollback'))
             executed.return_value.execute.return_value = 0
             output = stack.enter_context(patch('sys.stdout', io.StringIO()))
+            executed.return_value.approve.return_value = dump.stat()
             self.assertEqual(0, rollback(old, '/backups/pre-upgrade.sql.gz', 'a' * 64, True))
             shown = output.getvalue()
             self.assertIn('2026-10-20 09:30 UTC', shown)
-            self.assertIn('3 d 5 h ago', shown)
-            self.assertIn("written since then is discarded", shown)
+            self.assertIn('last modified time of 2026-10-20 09:30 UTC, 3 days and 5 hours ago', shown)
+            self.assertIn('If you go on, Chronicle would replace the data recorded on this computer since the backup was made', shown)
+            self.assertIn("Withdrawals and requests to remove a participant's data stay in force.", shown)
             shutil.rmtree(state / reconcile.UPGRADE_LOCK)
             dump.unlink()
             errors = stack.enter_context(patch('sys.stderr', io.StringIO()))
-            self.assertEqual(0, rollback(old, '/backups/pre-upgrade.sql.gz', 'a' * 64, True))
-            self.assertIn('cannot date rollback dump /backups/pre-upgrade.sql.gz', errors.getvalue())
+            with self.assertRaises(FileNotFoundError):
+                rollback(old, '/backups/pre-upgrade.sql.gz', 'a' * 64, True)
+            self.assertFalse((state / reconcile.UPGRADE_LOCK).exists())
+            self.assertIn('Chronicle could not read the date of the backup file', errors.getvalue())
+            self.assertIn('/backups/pre-upgrade.sql.gz', errors.getvalue())
 
     def test_rollback_reports_unknown_age_after_the_clock_steps_back(self):
         import io
@@ -160,16 +229,18 @@ source "$1"
             with patch('chronicle_ops.restore.time.time', return_value=backup.stat().st_mtime - 86400), \
                  patch('sys.stdout', io.StringIO()) as shown:
                 announce_discarded_data(directory, '/backups/future.sql.gz')
-            self.assertIn('age unknown', shown.getvalue())
-            self.assertIn('written since then is discarded', shown.getvalue())
-            self.assertNotIn('0 d 0 h ago', shown.getvalue())
+            self.assertIn('a time later than the clock of this computer', shown.getvalue())
+            self.assertIn('since the backup was made', shown.getvalue())
+            self.assertNotIn('0 days and 0 hours ago', shown.getvalue())
 
     def test_rollback_reports_a_dump_whose_metadata_became_unreadable(self):
+        import io
         from chronicle_ops.restore import announce_discarded_data
-        with patch('chronicle_ops.restore.resolve_host_path') as resolved, patch('chronicle_ops.restore.warn') as warn:
+        with patch('chronicle_ops.restore.resolve_host_path') as resolved, patch('sys.stderr', io.StringIO()) as output:
             resolved.return_value.stat.side_effect = PermissionError("directory access changed")
             announce_discarded_data('/backups', '/backups/rollback.sql.gz')
-        self.assertIn("cannot date rollback dump", warn.call_args.args[0])
+        self.assertIn("Chronicle could not read the date of the backup file", output.getvalue())
+        self.assertIn("Details: /backups/rollback.sql.gz: directory access changed", output.getvalue())
 
     def test_failed_first_rollback_journal_write_leaves_no_marker_and_retry_starts(self):
         import errno
@@ -185,6 +256,9 @@ source "$1"
             stack.enter_context(patch.object(Path, 'cwd', return_value=candidate))
             executed = stack.enter_context(patch('chronicle_ops.restore.Rollback'))
             executed.return_value.execute.return_value = 0
+            (state / 'backups').mkdir()
+            (state / 'backups/reviewed.sql.gz').write_bytes(b'dump')
+            executed.return_value.approve.return_value = (state / 'backups/reviewed.sql.gz').stat()
             write_text = receipts.write_text
             def disk_full(destination, content):
                 if Path(destination).name == reconcile.RECOVERY_FILE:
@@ -199,15 +273,18 @@ source "$1"
             self.assertEqual((str(old), str(candidate), '/backups/reviewed.sql.gz'),
                              (record['previous'], record['owner'], record['dump']))
             # Every command that meets the marker names the one command that resumes it.
-            with self.assertRaisesRegex(ValueError, f'run ./chronicle update from {old}$'):
+            with self.assertRaisesRegex(ValueError, 'An earlier update did not finish') as error:
                 reconcile.check_mutations(state, candidate)
+            self.assertEqual(error.exception.fields['command'], f'{old}/chronicle update')
             (state / reconcile.UPGRADE_LOCK / reconcile.RECOVERY_FILE).unlink()
             (state / reconcile.UPGRADE_LOCK).rmdir()
-            for name, command in ((reconcile.RESTORE_LOCK, './chronicle restore --recover'),
-                                  (reconcile.ROTATION_MARKER, './chronicle rotate-secret recover')):
+            for name, command in ((reconcile.RESTORE_LOCK, 'chronicle restore --recover'),
+                                  (reconcile.ROTATION_MARKER, 'chronicle rotate-secret recover --forward')):
                 (state / name).mkdir(); (state / name / 'phase').write_text('prepared\n')
-                with self.subTest(marker=name), self.assertRaisesRegex(ValueError, 'run ' + command):
-                    reconcile.check_mutations(state, candidate)
+                with self.subTest(marker=name):
+                    with self.assertRaises(ValueError) as error:
+                        reconcile.check_mutations(state, candidate)
+                    self.assertEqual(error.exception.fields['command'], command)
                 shutil.rmtree(state / name)
 
     def test_an_empty_marker_from_an_interrupted_operation_is_cleared_by_the_lock_holder(self):

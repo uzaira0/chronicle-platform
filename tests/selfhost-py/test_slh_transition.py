@@ -39,6 +39,12 @@ class SigningTransitionTests(unittest.TestCase):
         (prior / 'release-manifest.json').write_text(json.dumps({'release_version': tag}))
         pins = {image.component: 'fixture/' + image.component + '@sha256:' + 'a' * 64 for image in SOURCE_IMAGES}
         complete_manifest_fixture(prior, pins)
+        # The fixture adds today's missing files. Keep the archived release's pre-identity inventory.
+        manifest_path = prior / 'release-manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['files'].pop('selfhost/record-init.sql', None)
+        (previous / 'record-init.sql').unlink(missing_ok=True)
+        manifest_path.write_text(json.dumps(manifest))
         self.assertFalse((previous / 'release-signing-slh-dsa.pub').exists())
         state = root / 'deployment-state'
         (state / 'backups').mkdir()
@@ -70,19 +76,22 @@ class SigningTransitionTests(unittest.TestCase):
         origin = Path.cwd()
         try:
             os.chdir(candidate)
-            with patch.dict(os.environ, CHRONICLE_RECONCILE_ENABLED='false'), \
+            with patch.dict(os.environ, CHRONICLE_RECONCILE_ENABLED='false', CHRONICLE_OPS_PROJECT='fixture'), \
                     patch.object(upgrade, 'compose_release', stack.compose), patch.object(upgrade, 'run', stack.run), \
                     patch.object(upgrade, 'postgres_sql', return_value=stack.server_version), \
+                    contextlib.ExitStack() as identity, \
                     patch.object(upgrade, 'require_storage'), patch.object(upgrade, 'rollback_dump', save_dump), \
                     patch.object(release, 'compose_projects', return_value=[]), \
                     patch('chronicle_ops.reconcile.install'), \
                     patch.object(release, 'compose_release', stack.compose), patch.object(restore, 'compose'), \
                     patch.object(restore.Restore, 'execute', return_value=0) as restore_database, \
-                    patch.object(restore.Rollback, 'approve'), \
+                    patch.object(restore.Rollback, 'approve') as approve, \
                     contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                stack.mock_database(identity)
                 self.assertEqual(0, update.apply_candidate(previous), out.getvalue() + err.getvalue())
                 self.assertEqual(candidate, release.current_owner(state))
                 backup, = (state / 'backups').glob('pre-upgrade-*.sql.gz')
+                approve.return_value = backup.stat()
                 self.assertEqual(0, restore.rollback(previous, '/backups/' + backup.name,
                                                      hashlib.sha256(backup.read_bytes()).hexdigest(), True))
                 restore_database.assert_called_once()

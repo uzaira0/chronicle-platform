@@ -313,7 +313,7 @@ HOST_PROBES = {
     'test-vault.sh': 'the Traefik deployment: a running chronicle-vault',
 }
 RUNNER_ROOTS = ('scripts/local-ci.sh', 'lefthook.yml', 'tests/smoke/selfhost-release-smoke.sh')
-SCRIPT_PATH = re.compile(r'[A-Za-z0-9_./*$\{}"-]*[A-Za-z0-9_*-]\.(?:sh|py|ts)\b')
+SCRIPT_PATH = re.compile(r'[A-Za-z0-9_./*$\{}"-]*[A-Za-z0-9_*-]\.(?:sh|py|ts|init\.gradle)\b')
 LOOP = re.compile(r'\bfor\s+(\w+)\s+in\s+((?:[^;\n]|\\\n)*?)\s*(?:;|\n)\s*do\b')
 IMPORTED = re.compile(r'''import_module\(\s*['"]([\w.-]+)['"]|^\s*(?:import|from)\s+([\w.]+)''', re.M)
 
@@ -358,7 +358,7 @@ def security_script_coverage(root):
     candidates = {path for pattern in ('*.sh', '*.py') for path in directory.glob(pattern)
                   if not path.name.startswith('test_')}
     pool = {path for top in ('scripts', 'tests', 'selfhost') for path in (root / top).rglob('*')
-            if path.suffix in ('.sh', '.py', '.ts') and path.is_file()
+            if (path.suffix in ('.sh', '.py', '.ts') or path.name.endswith('.init.gradle')) and path.is_file()
             and not {'fixtures', 'node_modules', '__pycache__'} & set(path.relative_to(root).parts)}
     runners = {root / name for name in RUNNER_ROOTS if (root / name).is_file()}
     runners |= {path for path in pool if (path.suffix == '.py' and path.name.startswith('test'))

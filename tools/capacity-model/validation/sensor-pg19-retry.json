@@ -1,0 +1,109 @@
+{
+  "first": {
+    "stages": {
+      "empty": {
+        "database_bytes": 20167199,
+        "wal_position": 42283920,
+        "pgdata_kib": 76436,
+        "included_wal_kib": 32768,
+        "logical_gzip_bytes": 249748
+      },
+      "loaded": {
+        "database_bytes": 58817055,
+        "wal_position": 84609176,
+        "pgdata_kib": 147064,
+        "included_wal_kib": 65536,
+        "logical_gzip_bytes": 38175511
+      },
+      "frozen": {
+        "database_bytes": 59161119,
+        "wal_position": 120023032,
+        "pgdata_kib": 147400,
+        "included_wal_kib": 65536,
+        "logical_gzip_bytes": 38175512
+      }
+    },
+    "sha256": "7e177cb557b834f771fcb22c364ac7b7de7717d9ce25abe28d4e2a816193424f",
+    "writer_delta_bytes": [
+      {
+        "sensor": 38289408,
+        "support": 278528,
+        "sensor_indexes": 786432,
+        "sensor_toast": 34799616,
+        "database": 38617088,
+        "wal": 41824080
+      }
+    ],
+    "per_source_encoded_bytes": {
+      "9": 2155671,
+      "10": 1046688,
+      "11": 4431929,
+      "12": 7255636,
+      "13": 10798367,
+      "14": 8271769
+    }
+  },
+  "retry": {
+    "stages": {
+      "empty": {
+        "database_bytes": 20167199,
+        "wal_position": 42283920,
+        "pgdata_kib": 76436,
+        "included_wal_kib": 32768,
+        "logical_gzip_bytes": 249754
+      },
+      "loaded": {
+        "database_bytes": 59136543,
+        "wal_position": 85533184,
+        "pgdata_kib": 147376,
+        "included_wal_kib": 65536,
+        "logical_gzip_bytes": 38175615
+      },
+      "frozen": {
+        "database_bytes": 59464223,
+        "wal_position": 97490248,
+        "pgdata_kib": 147856,
+        "included_wal_kib": 65536,
+        "logical_gzip_bytes": 38175618
+      },
+      "retried": {
+        "database_bytes": 59611679,
+        "wal_position": 98118616,
+        "pgdata_kib": 148008,
+        "included_wal_kib": 65536,
+        "logical_gzip_bytes": 38184498
+      }
+    },
+    "sha256": "f0588528df5d1adf207131f3bc6ac4d83d25b47c40b121cb4fe64883c4901086",
+    "writer_delta_bytes": [
+      {
+        "sensor": 38297600,
+        "support": 278528,
+        "sensor_indexes": 786432,
+        "sensor_toast": 34799616,
+        "database": 38782960,
+        "wal": 42748000
+      },
+      {
+        "sensor": 0,
+        "support": 147456,
+        "sensor_indexes": 0,
+        "sensor_toast": 0,
+        "database": 147456,
+        "wal": 486248
+      }
+    ],
+    "per_source_encoded_bytes": {
+      "9": 2155671,
+      "10": 1046688,
+      "11": 4431929,
+      "12": 7255636,
+      "13": 10798367,
+      "14": 8271769
+    }
+  },
+  "platform": "798256c240d091d4f797e0762bb55642e1dfdeb5",
+  "server": "bade4a2c66a16e14e542a09643999a7fee96faf8",
+  "postgres_image": "sha256:3a462fa4437da8bd8165a6a0c9c2e294d5c9c599160f8748c900069866b66ed6",
+  "protobuf_bytes_per_pass": 179670918
+}

@@ -5,6 +5,7 @@ import html
 import json
 import os
 import re
+import runpy
 from pathlib import Path
 import io
 import shlex
@@ -19,6 +20,7 @@ from chronicle_ops.common import GIB, MIN_FREE_INODES, storage_report
 from chronicle_ops.envfile import parse_env_text, quote_env, set_env_values, value
 from chronicle_ops.verify import disk_rows
 from chronicle_ops.restore import Restore
+from chronicle_ops.database_identity import recorded, store_identity
 from chronicle_ops.dump import RESTORE_MUTATION_MARKER
 # At import, before any test patches common.run: update binds run by name on first import.
 from chronicle_ops import common, update
@@ -32,6 +34,19 @@ def read_env_text(line):
 
 
 class OpsDocsTests(SelfhostSetupFixture):
+    def test_rollback_refusal_leaves_stale_egress_settings_untouched(self):
+        self.setup_registered_fixture()
+        settings = self.host / '.env'
+        before = set_env_values(settings.read_text(), {'CHRONICLE_ALERT_EGRESS': 'open',
+                                                       'CHRONICLE_ALERT_WEBHOOK_URL': ''}, require_existing=False)
+        settings.write_text(before)
+        result = subprocess.run(['bash', './chronicle', 'rollback', '--from', 'wrong-release',
+                                 '--trusted-sha256', 'a' * 64, '--yes', '/backups/reviewed.sql.gz'],
+                                cwd=self.host, env=self.environment, text=True, capture_output=True, check=False, timeout=20)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('The folder after --from is not a Chronicle version that can take over', result.stderr)
+        self.assertEqual(before, settings.read_text())
+
     def test_transfer_deadline_covers_downloads_and_image_pulls(self):
         elapsed = common.PREPARATION_TIMEOUT_SECONDS + 1
         pull = ['docker', 'compose', 'pull']
@@ -68,11 +83,32 @@ class OpsDocsTests(SelfhostSetupFixture):
                             downloaded.assert_not_called()
                             spawned.assert_not_called()
 
-    def interrupted_restore(self, state, phase, no_start=False):
+    def interrupted_restore(self, state, phase, no_start=False, nested=False):
         state.mkdir(exist_ok=True)
         backups = state / 'backups'; backups.mkdir(exist_ok=True)
         operation = Restore(state, backups, '', '', '17', no_start, True)
         operation.lock.mkdir()
+        project = patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture')
+        project.start()
+        self.addCleanup(project.stop)
+        for method, result in (('config_json', {}), ('postgres_container', 'postgres'), ('live_identity', '123'),
+                               ('volume_identity', '123'), ('paired_keyring', None), ('verify_provider', None),
+                               ('run', SimpleNamespace(stdout='healthy'))):
+            mock = patch('chronicle_ops.database_identity.' + method, return_value=result)
+            mock.start()
+            self.addCleanup(mock.stop)
+        committed = phase in ('database-restored', 'starting-services', 'verified')
+        (operation.lock / 'database-id').write_text('123\n')
+        if not committed:
+            store_identity(state, '123')
+        if not nested:
+            from chronicle_ops.database_identity import fence_restore
+            review = {'project': 'fixture', 'target': '123', 'digest': 'a' * 64}
+            if committed:
+                fence_restore(state, **review)
+                (operation.lock / 'database-intent').write_text('replace\n')
+            (operation.lock / 'restore-review').write_text(json.dumps(dict(
+                review, mode='replace' if committed else 'in-place', initialize=False, keyring_sha256=None, abandon=False)))
         (operation.lock / 'owner-pid').write_text(str(os.getpid()) + '\n')
         (operation.lock / 'phase').write_text(phase + '\n')
         (operation.lock / 'restore-file').write_text('/backups/reviewed.sql.gz\n')
@@ -112,6 +148,7 @@ class OpsDocsTests(SelfhostSetupFixture):
                     self.assertFalse(any('run' in call and 'restore' in call for call in calls))
                     if not blocked:
                         self.assertFalse((backups / RESTORE_MUTATION_MARKER).exists())
+                        self.assertEqual('123', recorded(state))
 
     def test_recovery_of_a_live_or_reused_owner_pid_acts_only_under_the_exclusive_operation_lock(self):
         import fcntl
@@ -170,22 +207,54 @@ class OpsDocsTests(SelfhostSetupFixture):
                     self.assertEqual([] if no_start else [('up', '-d', '--wait', '--wait-timeout', '17', '--no-deps', 'backend', 'web')],
                                      restarted)
                     self.assertEqual(no_start, (state / STOP_MARKER).exists())
-                    self.assertIn('database was not replaced', output.getvalue())
-                    self.assertNotIn('Restore complete', output.getvalue())
+                    shown = output.getvalue()
+                    self.assertIn("study's data is the same as before the restore began.", shown)
+                    self.assertIn('The interrupted restore is closed', shown)
+                    self.assertEqual(no_start, 'Chronicle stays stopped' in shown)
+                    self.assertNotIn('The restore is complete', shown)
+
+    def test_unchanged_recovery_preserves_the_lock_until_live_verification_and_restart(self):
+        for failure in ('stopped', 'startup'):
+            with self.subTest(failure=failure):
+                operation = self.interrupted_restore(self.host.parent / failure, 'restoring')
+                calls = []
+                def compose(*args, **kwargs):
+                    calls.append(args)
+                    output = 'postgres\nbackend\nweb\ndb-backup\nrestore' if 'config' in args else ''
+                    return SimpleNamespace(returncode=int('up' in args), stdout=output)
+                with patch('chronicle_ops.restore.compose', side_effect=compose), \
+                     patch('chronicle_ops.database_identity.postgres_container', return_value='' if failure == 'stopped' else 'postgres'), \
+                     patch('chronicle_ops.restore.finish_operation'), \
+                     patch('sys.stdout', io.StringIO()), patch('sys.stderr', io.StringIO()):
+                    self.assertEqual(1, operation.execute(recover=True))
+                self.assertEqual(failure == 'startup', any('up' in call for call in calls))
+                self.assertTrue(operation.lock.is_dir())
+                self.assertEqual('restoring\n', (operation.lock / 'phase').read_text())
 
     def test_rollback_and_recover_share_the_restore_phase_rule(self):
+        from chronicle_ops.reconcile import UPGRADE_LOCK
         from chronicle_ops.restore import Rollback
         for phase, replays in (('prepared', True), ('restoring', True), ('database-restored', False),
                                ('starting-services', False), ('verified', False)):
             with self.subTest(phase=phase):
                 state = self.host.parent / ('rollback-' + phase)
-                self.interrupted_restore(state, phase)
+                operation = self.interrupted_restore(state, phase, nested=True)
+                (operation.lock / 'recovery-owner').write_text(str(state) + '\n')
+                (operation.lock / 'sha256').write_text('a' * 64 + '\n')
+                (operation.lock / 'database-id').write_text('123\n')
+                store_identity(state, '123')
                 rollback = Rollback.__new__(Rollback)
+                rollback.current_settings = {}
                 rollback.state, rollback.assume_yes, rollback.current, rollback.previous = state, True, state, state
-                rollback.record = dict(dump='/backups/reviewed.sql.gz', sha256='a' * 64)
+                rollback.marker = state / UPGRADE_LOCK
+                rollback.marker.mkdir()
+                rollback.record = dict(dump='/backups/reviewed.sql.gz', sha256='a' * 64, previous_database_id='123',
+                                       owner=str(state), phase='rollback-restore')
+                rollback.save('rollback-restore')
                 with patch('chronicle_ops.restore.compose', return_value=SimpleNamespace(returncode=0, stdout='postgres')), \
+                     patch('chronicle_ops.database_identity.restore_target', return_value='123'), \
                      patch('chronicle_ops.restore.Restore.execute', return_value=0) as replay:
-                    rollback.restore_database()
+                    rollback.restore_dump()
                 self.assertEqual(replays, replay.called)
                 self.assertFalse((state / '.chronicle-restore.lock').exists())
 
@@ -204,13 +273,32 @@ class OpsDocsTests(SelfhostSetupFixture):
              patch('sys.stdout', io.StringIO()):
             self.assertEqual(0, operation.execute(recover=True))
         query.assert_called_once()
+        self.assertEqual('123', recorded(self.host))
         self.assertFalse(any('up' in call.args for call in calls.call_args_list))
         self.assertTrue((self.host / STOP_MARKER).exists())
         self.assertFalse(operation.lock.exists())
         self.assertFalse(running, 'no-start recovery left application writers running')
 
+    def test_recovery_cannot_query_a_replacement_database_after_interrupted_startup(self):
+        operation = self.interrupted_restore(self.host, 'starting-services', no_start=True)
+        operation.mutation_marker.touch()
+        def compose(*args, **kwargs):
+            output = 'postgres\nbackend\nweb\nrestore' if 'config' in args else ''
+            return SimpleNamespace(returncode=0, stdout=output)
+        with patch('chronicle_ops.restore.compose', side_effect=compose) as calls, \
+             patch('chronicle_ops.database_identity.restore_target', side_effect=ValueError('wrong volume')) as probe, \
+             patch('chronicle_ops.release.postgres_sql') as query, patch('chronicle_ops.restore.finish_operation'), \
+             patch('sys.stdout', io.StringIO()), patch('sys.stderr', io.StringIO()):
+            self.assertEqual(1, operation.execute(recover=True))
+        probe.assert_called_once_with(expected='123', timeout='17', verified=operation.pin_container,
+                                      state=self.host, replace=True, keyring_sha256=None)
+        query.assert_not_called()
+        self.assertTrue(operation.mutation_marker.exists())
+        self.assertTrue(operation.lock.exists())
+        self.assertFalse(any('up' in call.args or 'run' in call.args for call in calls.call_args_list))
+
     def test_incident_recipe_collects_receipts_from_relocated_state(self):
-        self.run_setup()
+        self.setup_registered_fixture()
         state = self.host.parent / 'relocated state'; state.mkdir()
         receipts = state / 'operator-receipts'; receipts.mkdir()
         (receipts / 'operation.json').write_text('{"synthetic":true}\n')
@@ -228,10 +316,20 @@ class OpsDocsTests(SelfhostSetupFixture):
         self.assertIn('reviewed.sql.gz', (case / 'file-listing.txt').read_text())
 
     def test_ca_replacement_recipe_moves_only_the_mounted_certificates(self):
-        self.run_setup()
+        # Mirror the release builder on the fixture copies, even in a private checkout.
+        with patch.object(sys, 'path', sys.path[:]):
+            builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
+        self.host.chmod(0o755)
+        for name in builder['operator_files']():
+            path = self.host / name
+            path.parent.chmod(0o755)
+            path.chmod(0o600 if name == '.env.example' else 0o755 if os.access(path, os.X_OK) else 0o644)
+        self.setup_registered_fixture()
         names = ('internal-ca.crt', 'internal-ca.key', 'internal-cert.pem', 'internal-key.pem')
         docker = self.host.parent / 'bin/docker'
-        docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$COMMAND_RECORD"\n')
+        docker.write_text('#!/bin/sh\n'
+                          'if [ "$*" = "compose ls --all --format json" ]; then echo "[]"; exit 0; fi\n'
+                          'printf "%s\\n" "$*" >>"$COMMAND_RECORD"\n')
         # `up` runs the launcher's real bundle-readability preflight (other host probes ignored) before the fixture regenerates certificates.
         script = '''#!/usr/bin/env bash
 set -eu
@@ -253,8 +351,6 @@ fi
         self.assertIn('```bash\n', guide, 'CA replacement needs a runnable recipe')
         recipe = guide.split('```bash\n', 1)[1].split('```', 1)[0]
         recipe = recipe.replace('./chronicle up', './service-fixture up')
-        # The fixture copies these two privately; a signed bundle extracts them readable.
-        self.host.chmod(0o755); (self.host / 'release-signing.pub').chmod(0o644)
         settings = self.host / '.env'
         original = settings.read_text()
         for relocated in (True, False):
@@ -284,7 +380,10 @@ fi
                 self.assertEqual(['compose -p chronicle-selfhost stop web', 'up'], record.read_text().splitlines())
 
     def test_tls_renewal_recipe_resolves_supported_state_assignments(self):
-        self.run_setup()
+        import compose_shim
+        from chronicle_ops.database_identity import store_identity
+        self.setup_registered_fixture()
+        self.environment.update(compose_shim.install(self.host.parent / 'bin'))
         original = (self.host / '.env').read_text()
         pair = self.host.parent / 'replacement'; pair.mkdir()
         for name in ('cert.pem', 'key.pem'):
@@ -298,6 +397,7 @@ fi
             for relative in (False, True):
                 with self.subTest(exported=exported, relative=relative):
                     state = self.host.parent / f'renewal-{exported}-{relative}'; (state / 'tls').mkdir(parents=True)
+                    store_identity(state, '123')
                     path = os.path.relpath(state, self.host) if relative else str(state)
                     updated = set_env_values(original, {'CHRONICLE_STATE_DIR': path}, require_existing=True)
                     assignment = 'CHRONICLE_STATE_DIR=' + quote_env(path)
@@ -323,6 +423,9 @@ fi
 
     def test_runbook_backup_checks_read_the_resolved_state_directory(self):
         self.run_setup()
+        # These commands verify the previous release's gzip dumps.
+        path = self.host / '.env'
+        path.write_text(set_env_values(path.read_text(), {'CHRONICLE_BACKUP_ENGINE': 'gzip'}, require_existing=True))
         markdown, page = self.runbook_backup_commands()
         self.assertTrue(markdown, 'the runbook gives an operator backup check')
         self.assertEqual(markdown, page, 'both runbook representations give one wording')
@@ -421,33 +524,55 @@ esac
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_backup_uses_the_sidecar_after_ownership_and_mutation_checks(self):
-        script = '''source "$1"
-need_env() { COMPOSE_FILE=overlays/backups.yml; }
-lock_operation() { echo lock; }
-ops_python() { echo "$*"; [[ "${REJECT_OWNER:-false}" != true ]]; }
-assert_no_incomplete_mutation() { echo mutation-check; [[ "${REJECT_MUTATION:-false}" != true ]] || exit 1; }
-begin_operation() { :; }
-operation_succeeded() { echo success; }
-dc() { echo "compose $*"; return "${BACKUP_STATUS:-0}"; }
-validate_command_arguments backup
-cmd_backup backup
-'''
-        for overrides, expected in (({}, 0), ({'REJECT_OWNER': 'true'}, 1),
-                ({'REJECT_MUTATION': 'true'}, 1), ({'BACKUP_STATUS': '1'}, 1)):
-            with self.subTest(overrides=overrides):
-                result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'selfhost/chronicle')],
-                    env=dict(os.environ, **overrides), capture_output=True, text=True, timeout=10)
-                self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
-                if expected == 0:
-                    lines = result.stdout.splitlines()
-                    self.assertLess(lines.index('lock'), lines.index('owner-check'))
-                    self.assertLess(lines.index('owner-check'), lines.index('mutation-check'))
-                    self.assertIn('--force-recreate', result.stdout)
-                    self.assertIn('--wait', result.stdout)
-                    self.assertIn('db-backup', result.stdout)
-                    self.assertIn('success', lines)
-                elif 'BACKUP_STATUS' not in overrides:
-                    self.assertNotIn('compose ', result.stdout)
+        import compose_shim
+        from chronicle_ops import reconcile, release
+
+        for case in ('owner', 'mutation', 'missing', 'mismatch', 'unhealthy', 'verified'):
+            with self.subTest(case=case):
+                state = self.host.parent / case
+                daily = state / 'backups/daily'
+                daily.mkdir(parents=True)
+                retained = daily / 'chronicle-20000101.sql.gz'
+                retained.write_bytes(b'old verified dump')
+                os.utime(retained, (1, 1))
+                env = self.host / '.env'
+                env.write_text(f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\n"
+                               "COMPOSE_FILE=docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml\n")
+                env.chmod(0o600)
+                release.set_current_owner(state if case == 'owner' else self.host, state)
+                if case in ('owner', 'mutation'):
+                    (state / reconcile.RESTORE_LOCK).mkdir()
+                    (state / reconcile.RESTORE_LOCK / 'phase').write_text('restoring')
+                if case != 'missing':
+                    store_identity(state, '123' if case in ('verified', 'unhealthy') else '456')
+                self.environment.update(compose_shim.install(self.host.parent / 'bin',
+                    unhealthy=['db-backup'] if case == 'unhealthy' else []))
+                result = subprocess.run(['bash', './chronicle', 'backup'], cwd=self.host,
+                    env=self.environment, capture_output=True, text=True, timeout=60)
+                self.assertEqual(0 if case == 'verified' else 1, result.returncode, result.stdout + result.stderr)
+                self.assertTrue((state / common.OPERATION_LOCK).is_file())
+                calls = compose_shim.calls(self.environment)
+                starts = compose_shim.compose_calls(self.environment, 'up')
+                if case in ('verified', 'unhealthy', 'mismatch'):
+                    self.assertTrue(any(args[:3] == ['exec', '-i', compose_shim.POSTGRES_CONTAINER] for args in calls))
+                    self.assertTrue(any(args[0] == 'run' and 'pg_controldata' in args[-1] for args in calls))
+                if case in ('verified', 'unhealthy'):
+                    self.assertEqual(1, len(starts))
+                    self.assertEqual('db-backup', starts[0][-1])
+                    self.assertTrue({'--force-recreate', '--wait', '--no-deps'} <= set(starts[0]))
+                    continue
+                self.assertFalse(starts)
+                self.assertFalse(any('db-backup' in args or args[0] == 'start' for args in calls))
+                self.assertEqual([retained], list((state / 'backups').rglob('*.sql.gz')))
+                self.assertEqual(b'old verified dump', retained.read_bytes())
+                if case in ('owner', 'mutation'):
+                    self.assertIn('superseded' if case == 'owner' else 'An earlier restore did not finish', result.stderr)
+                    self.assertFalse(compose_shim.compose_calls(self.environment, 'config'))
+                elif case == 'missing':
+                    self.assertIn('Missing PostgreSQL identity', result.stderr)
+                else:
+                    self.assertIn('PostgreSQL cluster identity changed', result.stderr)
+                    self.assertEqual('456', recorded(state))
 
     def test_doctor_enforces_startup_byte_and_inode_reserves(self):
         for free, inodes, expected in ((3 * GIB, MIN_FREE_INODES, 'fail'),
@@ -474,16 +599,16 @@ inventory = json.loads(state.read_text())
 args = sys.argv[1:]
 with open(os.environ['DOCKER_RECORD'], 'a') as record:
     record.write(' '.join(args) + '\n')
-    if args[:1] == ['compose'] and 'down' in args and '--volumes' in args:
+    if args[:2] == ['volume', 'rm']:
         crontab = Path(os.environ['CRONTAB_STORE'])
         scheduled = [line for line in (crontab.read_text().splitlines() if crontab.exists() else [])
                      if line.endswith('# chronicle-reconcile:' + os.environ['FIXTURE_ACTIVE_PROJECT'])]
         record.write('schedule-at-storage-removal ' + json.dumps(scheduled) + '\n')
 
 def labelled(kind):
-    selector = next((value for value in args if value.startswith('label=com.docker.compose.project=')), None)
-    project = selector.split('=', 2)[2] if selector else None
-    return [row['name'] for row in inventory[kind] if project is None or row['project'] == project]
+    selector = next((value for value in args if value.startswith('label=')), None)
+    return [row['name'] for row in inventory[kind] if selector is None or
+            selector == 'label=' + row.get('label', 'com.docker.compose.project') + '=' + row['project']]
 
 def project_of_cwd():
     for line in Path('.env').read_text().splitlines():
@@ -491,22 +616,46 @@ def project_of_cwd():
             return line.split('=', 1)[1].strip("'\"")
     sys.exit('fixture: no project')
 
-if args[:4] == ['compose', 'ls', '--all', '--format']:
+if args == ['info', '--format', '{{.ID}}']:
+    print('fixture-daemon')
+elif args[:4] == ['compose', 'ls', '--all', '--format']:
     print(json.dumps([dict(Name=name, ConfigFiles=config) for name, config in inventory['projects'].items()]))
 elif args[:1] == ['compose'] and 'down' in args:
     project = args[args.index('-p') + 1] if '-p' in args else project_of_cwd()
     inventory['containers'] = [row for row in inventory['containers'] if row['project'] != project]
-    if '--volumes' in args:  # Compose removes only the volumes the current COMPOSE_FILE declares.
-        inventory['volumes'] = [row for row in inventory['volumes'] if row['project'] != project or row['obsolete']]
+elif args[:1] == ['compose'] and 'config' in args:
+    key = dict(type='volume', target='/var/lib/postgresql/tde-keyring', source='postgres_tde_keyring')
+    pg = dict(image='chronicle-selfhost-postgres:source-' + 'e' * 16,
+              volumes=[dict(type='volume', target='/data/db', source='postgres_data'), key])
+    services = {'postgres': pg, 'db-init': dict(volumes=[key]),
+                'config-guard': dict(environment={'RELEASE_VERSION': 'development'})}
+    print(json.dumps(dict(services=services, volumes={
+        'postgres_data': dict(name='pilot-study_postgres_data'),
+        'postgres_tde_keyring': dict(name='pilot-study_postgres_tde_keyring_19', external=True)})))
+elif args[:2] == ['image', 'inspect']:
+    print(json.dumps(dict(id='sha256:' + 'd'*64, labels={'org.opencontainers.image.revision': 'e'*40,
+                                                       'io.chronicle.source.inputs-tree': 'f'*40})))
+elif args[:1] == ['run'] and 'pg_controldata' in args[-1]:
+    print('Database system identifier: 123')
 elif args[:2] == ['volume', 'ls']:
     print('\n'.join(labelled('volumes')))
 elif args[:2] == ['ps', '-a']:
     print('\n'.join(labelled('containers')))
 elif args[:2] == ['volume', 'inspect']:
-    row = next((row for row in inventory['volumes'] if row['name'] == args[2]), None)
+    row = next((row for row in inventory['volumes'] if row['name'] == args[-1]), None)
     if row is None:
         sys.exit('Error: No such volume: ' + args[2])
-    print(json.dumps([dict(Name=row['name'], Labels={'com.docker.compose.project': row['project']})]))
+    if row.get('label') == 'io.chronicle.project':
+        labels = {'io.chronicle.project': row['project'], 'io.chronicle.volume': row['key'],
+                  'io.chronicle.keyring-reservation': 'a' * 32}
+    else:
+        labels = {'com.docker.compose.project': row['project'], 'com.docker.compose.volume': row['key']}
+    if '--format' not in args:
+        print(json.dumps([dict(Name=row['name'], Labels=labels)]))
+    elif '.Driver' in args[-2]:
+        print(json.dumps(dict(driver='local', options=None, labels=labels)))
+    else:
+        print(json.dumps(labels) if 'json' in args[-2] else labels.get('com.docker.compose.project', ''))
 elif args[:2] == ['volume', 'rm']:
     if not any(row['name'] == args[2] for row in inventory['volumes']):
         sys.exit('Error: No such volume: ' + args[2])
@@ -514,17 +663,103 @@ elif args[:2] == ['volume', 'rm']:
 state.write_text(json.dumps(inventory))
 '''
 
+    def test_uninstall_resumes_after_each_removal_with_the_original_project_only(self):
+        from chronicle_ops import database_identity as db
+        from chronicle_ops.reconcile import STOP_MARKER
+        names = ['pilot_cache', 'pilot_keys', 'pilot_data']
+        for crash_at in names:
+            with self.subTest(crash_at=crash_at), patch.dict(os.environ, CHRONICLE_OPS_PROJECT='pilot'):
+                state = Path(self.folder.name) / crash_at
+                state.mkdir()
+                (state / STOP_MARKER).touch()
+                store_identity(state, '123')
+                inventory = set(names)
+                calls = []
+                daemon = SimpleNamespace(stdout='')
+                config = {'services': {'postgres': {'volumes': [
+                    {'type': 'volume', 'target': '/data/db', 'source': 'data'}]}},
+                    'volumes': {key: {'name': 'pilot_' + key} for key in ('data', 'keys', 'cache')}}
+
+                def remove(args, *, inventory=inventory, calls=calls, crash_at=crash_at, daemon=daemon, **kwargs):
+                    if args == ['docker', 'info', '--format', '{{.ID}}']:
+                        self.assertTrue(kwargs['check'])
+                        self.assertEqual(15, kwargs['timeout'])
+                        return daemon
+                    self.assertEqual(['docker', 'volume', 'rm'], args[:3])
+                    name = args[-1]
+                    inventory.remove(name)
+                    calls.append(name)
+                    if name == crash_at:
+                        raise InterruptedError('after removal')
+
+                with patch.object(db, 'config_json', return_value=config), \
+                     patch.object(db, 'compose', return_value=SimpleNamespace(stdout='')), \
+                     patch.object(db, 'volume_identity', return_value='123') as probe, \
+                     patch.object(db, 'docker_volumes', side_effect=lambda inventory=inventory: list(inventory)), \
+                     patch('chronicle_ops.upgrade.owned_volume', return_value=True), \
+                     patch.object(db, 'run', side_effect=remove):
+                    journal = state / db.UNINSTALL
+                    with self.assertRaisesRegex(ValueError, 'Docker daemon'):
+                        db.uninstall_volumes(state, 'pilot')
+                    self.assertFalse(journal.exists())
+                    self.assertEqual([], calls)
+                    daemon.stdout = 'original-daemon\n'
+                    with self.assertRaises(InterruptedError):
+                        db.uninstall_volumes(state, 'pilot')
+                    with self.assertRaises(ValueError):
+                        db.command(state, 'check')
+                    with self.assertRaises(ValueError):
+                        db.uninstall_volumes(state, 'other')
+                    before = journal.read_bytes()
+                    unbound = json.loads(before)
+                    self.assertEqual('original-daemon', unbound.pop('daemon_id'))
+                    journal.write_text(json.dumps(unbound))
+                    with self.assertRaisesRegex(ValueError, 'Docker daemon'):
+                        db.uninstall_volumes(state, 'pilot')
+                    journal.write_bytes(before)
+                    remaining = inventory.copy()
+                    # Even after losing the final data volume, an empty different daemon is never proof of removal.
+                    refused = [('other-daemon', remaining), ('other-daemon', set()), ('', remaining)]
+                    if remaining:
+                        refused.append(('original-daemon', set()))
+                    if crash_at == 'pilot_cache':
+                        # A missing second entry cannot be the removal interrupted just before the journal write.
+                        refused.append(('original-daemon', {'pilot_cache', 'pilot_data'}))
+                    for daemon_id, observed in refused:
+                        with self.subTest(daemon=daemon_id, observed=observed):
+                            daemon.stdout = daemon_id
+                            inventory.clear()
+                            inventory.update(observed)
+                            with self.assertRaises(ValueError):
+                                db.uninstall_volumes(state, 'pilot')
+                            self.assertEqual(observed, inventory)
+                            self.assertEqual(before, journal.read_bytes())
+                    daemon.stdout = 'original-daemon'
+                    inventory.clear()
+                    inventory.update(remaining)
+                    if inventory:
+                        probe.return_value = '456'
+                        with self.assertRaises(ValueError):
+                            db.uninstall_volumes(state, 'pilot')
+                        probe.return_value = '123'
+                    db.uninstall_volumes(state, 'pilot')
+                    db.uninstall_volumes(state, 'pilot')
+                    self.assertEqual(names, calls)
+                    inventory.add('pilot_data')
+                    with self.assertRaises(ValueError):
+                        db.uninstall_volumes(state, 'pilot')
+
     def test_uninstall_recipe_removes_only_the_recorded_project(self):
         from chronicle_ops.reconcile import STOP_MARKER
         from test_operator_runtime_guards import crontab_fixture
         guide = (ROOT / 'selfhost/docs/UNINSTALL-DATA-DELETION.md').read_text()
         section = guide.split('## Remove the application and all installation storage\n', 1)[1].split('\n## ', 1)[0]
         blocks = [block.split('```', 1)[0] for block in section.split('```bash\n')[1:]]
-        self.assertEqual(8, len(blocks), 'the uninstall recipe changed shape; update this walk-through')
-        schedule, boundary, inventory_volumes, compose_down, remove_volume, inspect_state, delete_state, verify = blocks
+        self.assertEqual(9, len(blocks), 'the uninstall recipe changed shape; update this walk-through')
+        schedule, boundary, inventory_volumes, compose_down, remove_volume, erase_key, inspect_state, delete_state, verify = blocks
         for exported, confirmation in ((False, None), (True, None), (False, 'a mistyped path')):
             with self.subTest(exported=exported, confirmation=confirmation):
-                root = Path(self.folder.name) / f'case-{exported}-{bool(confirmation)}'; root.mkdir()
+                root = Path(self.folder.name).resolve() / f'case-{exported}-{bool(confirmation)}'; root.mkdir()
                 host = root / 'selfhost'
                 import shutil
                 shutil.copytree(self.host, host, symlinks=True)
@@ -533,7 +768,7 @@ state.write_text(json.dumps(inventory))
                 other_state = root / 'other state'; other_state.mkdir()
                 settings = host / '.env'
                 if not settings.exists():
-                    self.run_setup(); shutil.copy2(self.host / '.env', settings)
+                    self.setup_registered_fixture(); shutil.copy2(self.host / '.env', settings)
                 text = set_env_values(settings.read_text(), {'COMPOSE_PROJECT_NAME': 'pilot-study', 'CHRONICLE_STATE_DIR': str(state)},
                                       require_existing=True)
                 if exported:
@@ -548,9 +783,13 @@ state.write_text(json.dumps(inventory))
                     projects={'pilot-study': str(host / 'docker-compose.yml'), 'other-study': str(root / 'other/docker-compose.yml')},
                     containers=[dict(name=f'{project}-{service}-1', project=project)
                                 for project in ('pilot-study', 'other-study') for service in ('postgres', 'backend')],
-                    volumes=[dict(name=f'{project}_{volume}', project=project, obsolete=volume == 'grafana_data')
-                             for project in ('pilot-study', 'other-study') for volume in ('postgres_data', 'grafana_data')])))
+                    volumes=[dict(name=f'{project}_{volume}', project=project, key=volume)
+                             for project in ('pilot-study', 'other-study') for volume in ('postgres_data', 'grafana_data')] +
+                            [dict(name='pilot-study_postgres_tde_keyring_19', project='pilot-study',
+                                  key='postgres_tde_keyring', label='io.chronicle.project')])))
                 record = root / 'docker-record'
+                from compose_shim import install_source_git
+                install_source_git(root / 'bin')
                 (root / 'bin/docker').write_text(self.UNINSTALL_DOCKER); (root / 'bin/docker').chmod(0o755)
                 environment = dict(self.environment, HOME=environment['HOME'], CRONTAB_STORE=str(store),
                                    CRONTAB_BARRIER=environment['CRONTAB_BARRIER'], CRONTAB_READERS='1',
@@ -571,14 +810,46 @@ state.write_text(json.dumps(inventory))
                 printed = dict(read_env_text(line) for line in recorded.stdout.splitlines() if '=' in line)
                 self.assertEqual('pilot-study', printed.get('COMPOSE_PROJECT_NAME'), recorded.stdout)
                 self.assertEqual(str(state), printed.get('CHRONICLE_STATE_DIR'), recorded.stdout)
-                self.assertEqual(str(host), recorded.stdout.splitlines()[-1])
+                self.assertEqual(host.resolve(), Path(recorded.stdout.splitlines()[-1]).resolve())
                 project, state_path = printed['COMPOSE_PROJECT_NAME'], printed['CHRONICLE_STATE_DIR']
-                self.assertEqual(0, step(compose_down).returncode)
+                uninstall = compose_down.replace('EXACT_PROJECT_NAME', project)
+                before = inventory.read_text()
+                store_identity(state, '456')
+                reservation = state / '.chronicle-database/keyring-reservation'
+                reservation.write_text('a' * 32 + '\n')
+                reservation.chmod(0o600)
+                refused = step(uninstall)
+                self.assertIn('Wrong PostgreSQL cluster', refused.stderr)
+                store_identity(state, '123')
+                self.assertNotEqual(0, step(compose_down.replace('EXACT_PROJECT_NAME', 'other-study')).returncode)
+                self.assertEqual(before, inventory.read_text())
+                wrong = json.loads(before)
+                wrong['volumes'][0]['project'] = 'other-study'
+                inventory.write_text(json.dumps(wrong))
+                self.assertIn('Unverified volume ownership', step(uninstall).stderr)
+                self.assertNotIn('volume rm ', record.read_text())
+                inventory.write_text(before)
+                removed = step(uninstall)
+                self.assertEqual(0, removed.returncode, removed.stdout + removed.stderr)
                 remaining = step(inventory_volumes.replace('EXACT_PROJECT_NAME', project)).stdout.split()
-                self.assertEqual(['pilot-study_grafana_data'], remaining, 'the obsolete overlay volume must be listed')
+                keyring = 'pilot-study_postgres_tde_keyring_19'
+                self.assertCountEqual([keyring, 'pilot-study_grafana_data'], remaining)
+                remaining.remove(keyring)  # External storage stays outside the overlay removal step.
+                remove_volume = remove_volume.replace('EXACT_PROJECT_NAME', project)
+                self.assertNotEqual(0, step(remove_volume.replace('EXACT_VOLUME_NAME', keyring)).returncode)
+                self.assertNotEqual(0, step(remove_volume.replace('EXACT_VOLUME_NAME', 'other-study_grafana_data')).returncode)
                 for name in remaining:
                     self.assertEqual(0, step(remove_volume.replace('EXACT_VOLUME_NAME', name)).returncode)
                 self.assertIn('schedule-at-storage-removal []', record.read_text())
+                erase = erase_key.replace('EXACT_PROJECT_NAME', project).replace(
+                    '/ABSOLUTE/CHRONICLE_STATE_DIR', shlex.quote(state_path))
+                self.assertNotEqual(0, step(erase, stdin='other-study_postgres_tde_keyring_19\n').returncode)
+                reservation.write_text('b' * 32 + '\n')
+                self.assertIn('Wrong PostgreSQL key store', step(erase, stdin=keyring + '\n').stderr)
+                reservation.write_text('a' * 32 + '\n')
+                if exported:
+                    erased = step(erase, stdin=keyring + '\n')
+                    self.assertEqual(0, erased.returncode, erased.stderr)
                 # The placeholder stands for one shell word; a path with a space is typed quoted.
                 self.assertEqual(0, step(inspect_state.replace('/ABSOLUTE/CHRONICLE_STATE_DIR', shlex.quote(state_path))).returncode)
                 deletion = step(delete_state.replace('/ABSOLUTE/CHRONICLE_STATE_DIR', shlex.quote(state_path)), cwd=root,
@@ -590,8 +861,9 @@ state.write_text(json.dumps(inventory))
                 self.assertEqual(0, deletion.returncode, deletion.stdout + deletion.stderr)
                 self.assertFalse(state.exists())
                 self.assertTrue(other_state.exists() and host.exists())
-                self.assertEqual('', step(verify.replace('EXACT_PROJECT_NAME', project)).stdout.strip())
+                self.assertEqual('' if exported else keyring, step(verify.replace('EXACT_PROJECT_NAME', project)).stdout.strip())
                 left = json.loads(inventory.read_text())
                 self.assertEqual(['other-study-postgres-1', 'other-study-backend-1'], [row['name'] for row in left['containers']])
-                self.assertEqual(['other-study_postgres_data', 'other-study_grafana_data'], [row['name'] for row in left['volumes']])
+                self.assertEqual(['other-study_postgres_data', 'other-study_grafana_data'] + ([] if exported else [keyring]),
+                                 [row['name'] for row in left['volumes']])
                 self.assertEqual(other_jobs, store.read_text().splitlines())

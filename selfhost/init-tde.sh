@@ -8,7 +8,7 @@
 #
 # WHAT THIS PROTECTS, AND WHAT IT DOES NOT
 #   Protects encrypted table files copied without their separate keyring.
-#   WAL is plaintext until server-key and recovery support are validated for the image.
+#   Fresh PG19 images set up a separate WAL key during initdb.
 #   Use encrypted backing storage for the database volume.
 #   Does not protect: anyone with root on this running box. The key is on the box by
 #             design -- that is the price of not having a passphrase that can be lost.
@@ -27,6 +27,26 @@
 #   That is why `./chronicle up` refuses to enable encryption when backups are disabled.
 
 set -euo pipefail
+
+# Shared with db-init.sh. Restore supplies the journaled cluster ID. Use the same
+# session for its check and each operation, including queries that guide a write.
+psql_run() {
+  local -a guard=()
+  if [[ "${CHRONICLE_RESTORE_TARGET+x}" ]]; then
+    [[ "$CHRONICLE_RESTORE_TARGET" =~ ^[1-9][0-9]{0,19}$ ]] || {
+      echo "Invalid restore target for database initialization" >&2
+      return 1
+    }
+    guard=(-c "DO \$\$ BEGIN
+      IF (SELECT system_identifier::text FROM pg_catalog.pg_control_system()) IS DISTINCT FROM '$CHRONICLE_RESTORE_TARGET'
+      THEN RAISE EXCEPTION 'restore target changed'; END IF;
+    END \$\$;")
+  fi
+  PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}" psql -Xq -v ON_ERROR_STOP=1 \
+    -h "${POSTGRES_HOST:-postgres}" -p "${POSTGRES_PORT:-5432}" \
+    -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" "${guard[@]}" "$@"
+}
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 
 KEYRING_DIR="/var/lib/postgresql/tde-keyring"
 KEYRING_FILE="${KEYRING_DIR}/chronicle-keyring.per"
@@ -90,11 +110,17 @@ BEGIN
   END IF;
 END
 \$\$;
-SQL
 
-  # Make tde_heap the default for this database so tables created by future Flyway
-  # migrations are encrypted on creation rather than waiting for the next sweep.
-  echo "ALTER DATABASE \"${POSTGRES_DB}\" SET default_table_access_method = 'tde_heap';"
+-- Rewriting an unchanged default breaks the xmin pairing with the replacement grant.
+SELECT NOT EXISTS (
+  SELECT FROM pg_catalog.pg_db_role_setting s JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase
+  WHERE d.datname = current_database() AND s.setrole = 0
+    AND 'default_table_access_method=tde_heap' = ANY(s.setconfig)
+) AS needs_tde_default \gset
+\if :needs_tde_default
+ALTER DATABASE "${POSTGRES_DB}" SET default_table_access_method = 'tde_heap';
+\endif
+SQL
 }
 
 # Reuse exactly this database bootstrap for the backup scratch restore.
@@ -107,42 +133,32 @@ fi
 # encryption setup with no wrapper script and no access to the Docker socket. It reaches
 # Postgres over the compose network and prepares the keyring through the same
 # postgres_tde_keyring volume, mounted here as well.
-POSTGRES_HOST="${POSTGRES_HOST:-postgres}"
-POSTGRES_PORT="${POSTGRES_PORT:-5432}"
-POSTGRES_USER="${POSTGRES_USER:-chronicle}"
 POSTGRES_DB="${POSTGRES_DB:-chronicle}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"
-
-# The path pg_tde writes to is the one Postgres sees, which is the same volume mounted at
-# the same path in both containers. Keep them identical or the provider records a path that
-# does not exist in the server.
-psql_run() {
-  PGPASSWORD="$POSTGRES_PASSWORD" psql \
-    -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-    -v ON_ERROR_STOP=1 "$@"
-}
 
 psql_q() { psql_run -Atc "$1"; }
+
+# A restore already verified PostgreSQL is running. Refuse a wrong target before
+# touching its keyring. Ordinary startup can briefly race server readiness.
+if [[ "${CHRONICLE_RESTORE_TARGET+x}" ]]; then
+  psql_q 'SELECT 1' >/dev/null
+else
+  for _ in $(seq 1 30); do
+    psql_q 'SELECT 1' >/dev/null 2>&1 && break
+    sleep 2
+  done
+fi
 
 # Docker creates the keyring volume owned by root, but the server runs as uid 26 (postgres)
 # and cannot create the keyring file inside a root-owned directory. This container runs as
 # root with CHOWN, so it hands the directory over before pg_tde is asked to write a key.
 # 26:26 rather than the name: this image resolves `postgres` to the same uid, but the
 # numeric form cannot be wrong if that ever changes.
-mkdir -p "$KEYRING_DIR" \
-  && chown 26:26 "$KEYRING_DIR" \
-  && chmod 700 "$KEYRING_DIR" \
-  || { echo "could not prepare $KEYRING_DIR" >&2; exit 1; }
+if ! mkdir -p "$KEYRING_DIR" || ! chown 26:26 "$KEYRING_DIR" || ! chmod 700 "$KEYRING_DIR"; then
+  echo "could not prepare $KEYRING_DIR" >&2
+  exit 1
+fi
 
-# Postgres reports ready before it accepts connections in some startup paths; the compose
-# healthcheck gates this service, but retry briefly rather than fail the whole `up` on a race.
-for _ in $(seq 1 30); do
-  PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
-    -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc 'SELECT 1' >/dev/null 2>&1 && break
-  sleep 2
-done
-
-database_tde_sql "$POSTGRES_DB" | psql_run -q
+database_tde_sql "$POSTGRES_DB" | psql_run -f -
 
 # Convert anything still on plain heap. ALTER TABLE ... SET ACCESS METHOD rewrites the
 # table, so this is the expensive step on first run and a no-op on every run after.
@@ -154,7 +170,7 @@ pending=$(psql_q "
 
 if [[ "$pending" -gt 0 ]]; then
   echo "  encrypting ${pending} table(s) — this rewrites them, so first run takes a while"
-  psql_run >/dev/null <<'SQL'
+  psql_run -f - >/dev/null <<'SQL'
 DO $$
 DECLARE t text;
 BEGIN

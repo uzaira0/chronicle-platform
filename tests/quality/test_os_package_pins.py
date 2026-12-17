@@ -574,7 +574,7 @@ class DatabaseImageLibraryCheckTests(unittest.TestCase):
             text = (ROOT / 'selfhost' / name).read_text()
             base = re.search(r'^FROM (percona/\S+@sha256:[0-9a-f]{64})$', text, re.MULTILINE).group(1)
             step = next(part for part in instructions(text) if ' ldd ' in part)
-            cls.checks[name] = (pins_tool.amd64_reference(base), step[step.index('for f in /usr/pgsql-18/bin/'):])
+            cls.checks[name] = (pins_tool.amd64_reference(base), step[step.index('for f in /usr/pgsql-19/bin/'):])
 
     def run_check(self, name: str, ldd: str = '') -> int:
         image, check = self.checks[name]
@@ -583,7 +583,7 @@ class DatabaseImageLibraryCheckTests(unittest.TestCase):
 
     def test_the_check_passes_on_the_base_and_fails_on_a_missing_library(self):
         missing = ('ldd() { printf "\\tlibfoo.so.1 => not found\\n'
-                   '\\tlibpq.so.5 => /usr/pgsql-18/lib/libpq.so.5 (0x0)\\n"; };')
+                   '\\tlibpq.so.5 => /usr/pgsql-19/lib/libpq.so.5 (0x0)\\n"; };')
         for name in self.checks:
             with self.subTest(name):
                 self.assertEqual(0, self.run_check(name))

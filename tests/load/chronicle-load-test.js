@@ -120,7 +120,7 @@ export const options = {
 
 function uploadUsageEvents(device, batchSize, headers) {
   const url = `${CHRONICLE_BASE}/participant/${encodeURIComponent(device.participant_id)}/android`;
-  const events = generateUsageEventBatch(batchSize, STUDY_ID, device.participant_id);
+  const events = generateUsageEventBatch(batchSize);
   const payload = JSON.stringify(events);
 
   const res = http.post(url, payload, {

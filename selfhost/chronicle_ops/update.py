@@ -6,8 +6,10 @@ import os
 from . import slh_signature
 from .dump import canonical_digest, file_sha256
 from .release import RELEASE_SIGNER, RELEASES_DIRECTORY, UPDATE_AVAILABLE_EXIT, FRESH_INSTALL_REQUIRED, releases_root, UPGRADE_FROM_MINIMUM, require_upgrade, free_disk_floor, parse_version, read_manifest, require_current_owner
-from .envfile import read_env, value
+from .envfile import read_env, state_directory
 from .common import acquire_operation_lock, compose_project, release_operation_lock, require_storage, run, same_path, transfer_timeout, warn, UPDATE_PEAK_BYTES
+from . import ui
+from .ui import OperatorError
 from .receipts import sync_directory, write_text, write_json
 from pathlib import Path, PurePosixPath
 import re
@@ -65,7 +67,8 @@ def curl(url, output=subprocess.PIPE, max_bytes=MAX_METADATA_BYTES):
             if (delay is None or error.returncode in PERMANENT_CURL_EXITS
                     or time.monotonic() + delay >= deadline):
                 raise
-            warn(f"download from {urlsplit(url).hostname} failed (curl exit {error.returncode}); retrying in {delay} s")
+            warn("update.download-retry", host=urlsplit(url).hostname,
+                 detail=f"curl exit {error.returncode}; retrying in {delay} s")
             time.sleep(delay)
 
 def member_file(archive, member):
@@ -176,10 +179,13 @@ def show_changelog(extracted, current, version):
     applicable_keys = [section[1] for section in applicable_sections]
     if applicable_keys != sorted(applicable_keys, reverse=True):
         raise ValueError("verified CHANGELOG.md release entries are not ordered newest first")
-    print(f"Verified bundle changelog ({current} through {version}):", flush=True)
+    ui.show("update.changelog", current=current, version=version)
     for section_version, _, section_text in applicable_sections:
-        print(f"\n## [{section_version}]", flush=True)
-        print(section_text or "(no release notes)", flush=True)
+        ui.show("update.changelog-version", version=section_version)
+        if section_text:
+            print(section_text, flush=True)  # the release notes as the Chronicle team wrote them
+        else:
+            ui.show("update.changelog-empty")
 
 
 @dataclass(frozen=True)
@@ -254,10 +260,11 @@ def endorsed_key(asset_root, assets: ReleaseAssets, key, directory):
     path = asset_root / assets.rotated_key.name
     rotated = path.read_text().strip()
     if not valid_public_key(rotated) or rotated == key:
-        raise ValueError(f"invalid rotated release key in {assets.rotated_key.name}; nothing extracted or executed")
+        raise OperatorError("update.signature-refused",
+                            detail=f"invalid rotated release key in {assets.rotated_key.name}; nothing extracted or executed")
     if not ssh_verifies(path, asset_root / assets.endorsement.name, key, KEY_ROTATION_NAMESPACE, directory):
-        raise ValueError("the release's new signing key is not endorsed by the installed release key; "
-                         "nothing extracted or executed")
+        raise OperatorError("update.signature-refused", detail="the release's new signing key is not endorsed by the "
+                            "installed release key; nothing extracted or executed")
     return rotated
 
 
@@ -270,16 +277,18 @@ def verify_download(asset_root, assets: ReleaseAssets, key, slh_public_key, *, d
     if not ssh_verifies(checksum, signature, key, RELEASE_SIGNER, directory):
         signer = endorsed_key(asset_root, assets, key, directory)
         if signer is None or not ssh_verifies(checksum, signature, signer, RELEASE_SIGNER, directory):
-            raise ValueError("invalid release signature; nothing extracted or executed")
+            raise OperatorError("update.signature-refused", detail="invalid release signature; nothing extracted or executed")
     slh_signature.verify(checksum, asset_root / assets.slh_signature.name, slh_public_key)
     # Restrict the checksum file to exactly this archive, then verify it in-process:
     # Use the same stdlib hash on Linux and macOS.
     entry = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]" + re.escape(assets.archive.name) + r"\n?",
                          checksum.read_text())
     if not entry:
-        raise ValueError("bad checksum file: expected one SHA-256 entry for the release archive")
+        raise OperatorError("update.signature-refused",
+                            detail="bad checksum file: expected one SHA-256 entry for the release archive")
     if file_sha256(asset_root / assets.archive.name) != entry[1].lower():
-        raise ValueError("bad checksum: release archive verification failed; nothing extracted")
+        raise OperatorError("update.signature-refused",
+                            detail="bad checksum: release archive verification failed; nothing extracted")
     return signer
 
 
@@ -287,8 +296,8 @@ def require_bundled_key(extracted, signer):
     """A release signed by a rotated key must install that key, or its own next update would fail."""
     bundled = extracted / "selfhost" / ROTATED_KEY_ASSET
     if bundled.is_symlink() or not bundled.is_file() or bundled.read_text().strip() != signer:
-        raise ValueError("the release does not ship the key that signed it (selfhost/release-signing.pub); "
-                         "nothing executed")
+        raise OperatorError("update.signature-refused", detail="the release does not ship the key that signed it "
+                            "(selfhost/release-signing.pub); nothing executed")
 
 
 def download_assets(assets: ReleaseAssets, asset_root):
@@ -299,7 +308,8 @@ def download_assets(assets: ReleaseAssets, asset_root):
                 curl(asset.url, output, MAX_ARCHIVE_BYTES if asset == assets.archive else MAX_METADATA_BYTES)
             except subprocess.CalledProcessError:
                 if asset in (assets.signature, assets.slh_signature):
-                    raise ValueError("missing or unavailable release signature; nothing extracted or executed")
+                    raise OperatorError("update.signature-refused",
+                                        detail="missing or unavailable release signature; nothing extracted or executed")
                 raise
             output.flush()
             os.fsync(output.fileno())
@@ -331,10 +341,6 @@ def offered(release):
     return release_problem(release) is None and not release['draft'] and is_stable_release(release['tag_name'])
 
 
-def describe(release):
-    return repr(release.get('tag_name', '?')) if isinstance(release, dict) else 'entry'
-
-
 # A catalog row built from the releases feed (feed_releases): GitHub lists every tag there.
 FEED_ROW = "from_feed"
 ASSET_PROBE_SECONDS = 60
@@ -364,8 +370,8 @@ def tag_without_release(release):
     checksum = release_assets(release, f"chronicle-selfhost-{release['tag_name'].removeprefix('v')}.tar.gz").checksum
     if not asset_missing(checksum.url):
         return False
-    warn(f"skipping tag {release['tag_name']!r}: the releases feed lists it, but it has no release "
-         f"({checksum.name} answered 404)")
+    warn("update.tag-skipped", version=release['tag_name'],
+         detail=f"the releases feed lists the tag, but {checksum.name} answered 404")
     return True
 
 
@@ -381,14 +387,15 @@ def latest_stable_release(releases, require_assets=False):
             except ValueError as error:
                 problem = str(error)
         if problem:
-            warn(f"skipping published release {describe(release)}: {problem}")
+            warn("update.release-skipped",
+                 version=release.get('tag_name', '?') if isinstance(release, dict) else '?', detail=problem)
         elif stable:
             candidates.append(release)
     # Newest first; a feed row is offered once its release is known to exist (tag_without_release).
     for release in sorted(candidates, key=lambda release: version_key(release["tag_name"]), reverse=True):
         if not (require_assets and tag_without_release(release)):
             return release
-    raise ValueError("no published stable releases")
+    raise OperatorError("update.none-published")
 
 
 RELEASES_REPOSITORY = "uzaira0/chronicle-platform"
@@ -471,8 +478,8 @@ def fetch_published_releases():
             reason = f"curl exit {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)
             failures.append(f"{urlsplit(url).hostname or url}: {reason}")
             if len(failures) < len(sources):
-                warn(f"release source {failures[-1]}; trying the next release source")
-    raise ValueError("no release source answered; " + "; ".join(failures))
+                warn("update.source-retry", detail=failures[-1])
+    raise OperatorError("update.no-source", detail="; ".join(failures))
 
 
 
@@ -483,32 +490,34 @@ def is_stable_release(version):
 
 
 
-def stage_recovery_key(recovery_key, directory):
+def stage_recovery_key(recovery_key, directory, version='VERSION'):
     source, expected = recovery_key
     source = Path(source)
     expected = canonical_digest(expected)
     if not source.is_absolute() or source.is_symlink() or not source.is_file():
-        raise ValueError('recovery needs an absolute path to a regular SLH-DSA public PEM')
+        raise OperatorError("update.recovery-key-refused", version=version,
+                            detail="recovery needs an absolute path to a regular SLH-DSA public PEM")
     # Verify and use the same private staging copy, even if the supplied file changes.
     with source.open('rb') as stream:
         pem = stream.read(slh_signature.MAX_PUBLIC_KEY_BYTES + 1)
     if len(pem) > slh_signature.MAX_PUBLIC_KEY_BYTES:
-        raise ValueError('oversized SLH-DSA recovery public key')
+        raise OperatorError("update.recovery-key-refused", version=version, detail="oversized SLH-DSA recovery public key")
     staged = directory / 'recovery-slh.pub'
     staged.write_bytes(pem)
     if file_sha256(staged) != expected:
-        raise ValueError('SLH-DSA recovery public key fingerprint mismatch; nothing executed')
+        raise OperatorError("update.recovery-key-refused", version=version,
+                            detail="SLH-DSA recovery public key fingerprint mismatch; nothing executed")
     return staged
 
 
 def apply_update(selfhost, settings, assets, version, current, recovery_key=None):
-    state = (selfhost / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
+    state = state_directory(selfhost, settings)
     public_key = selfhost / 'release-signing.pub'
     if not public_key.is_file() or public_key.is_symlink():
-        raise ValueError('missing installed release-signing.pub')
+        raise OperatorError("update.install-damaged", detail=f"missing installed {public_key}")
     key = public_key.read_text().strip()
     if not valid_public_key(key):
-        raise ValueError('invalid installed release-signing.pub')
+        raise OperatorError("update.install-damaged", detail=f"invalid installed {public_key}")
     require_storage(state, compose_project(settings),
                     free_disk_floor(settings), UPDATE_PEAK_BYTES)
     # Each release installs at <root>/chronicle-releases/<version>/; a repair of the installed
@@ -523,21 +532,22 @@ def apply_update(selfhost, settings, assets, version, current, recovery_key=None
     directory.mkdir(mode=0o700)
     staged = False
     try:
-        slh_key = stage_recovery_key(recovery_key, directory) if recovery_key else selfhost / slh_signature.PUBLIC_KEY
+        slh_key = stage_recovery_key(recovery_key, directory, version) if recovery_key else selfhost / slh_signature.PUBLIC_KEY
         download_assets(assets, directory)
         signer = verify_download(directory, assets, key, slh_key, directory=directory)
         if recovery_key and signer != key:
-            raise ValueError('SLH-DSA recovery requires the installed Ed25519 signer; nothing extracted or executed')
+            raise OperatorError("update.signature-refused",
+                                detail="SLH-DSA recovery requires the installed Ed25519 signer; nothing extracted or executed")
         extracted = extract_release(directory / assets.archive.name,
                                     f'chronicle-selfhost-{version}', version)
         candidate_slh_key = extracted / 'selfhost' / slh_signature.PUBLIC_KEY
         if slh_signature.public_key(candidate_slh_key).digest() != slh_signature.public_key(slh_key).digest():
-            raise ValueError('release does not ship the trusted SLH-DSA public key; nothing executed')
+            raise OperatorError("update.signature-refused",
+                                detail="release does not ship the trusted SLH-DSA public key; nothing executed")
         if recovery_key or signer != key:
             require_bundled_key(extracted, signer)
         if signer != key:
-            print('The release signing key changed; the installed key endorsed the new one, which this '
-                  'release installs for the next update.', flush=True)
+            ui.show("update.key-changed")
         candidate, _ = read_manifest(extracted / 'release-manifest.json', True, discovery=True)
         require_upgrade(current, candidate)
         for path in [extracted, *(p for p in extracted.rglob('*') if p.is_dir())]:
@@ -563,7 +573,7 @@ def clear_dead_handoff(handoff):
         owner, alive = None, False
     if not alive:
         handoff.unlink(missing_ok=True)
-        warn(f'the staged update candidate {owner or "(unreadable handoff)"} no longer exists; starting the update again')
+        warn("update.handoff-cleared", detail=f'staged candidate {owner or "(unreadable handoff)"}')
 
 
 def exec_candidate(candidate, previous):
@@ -580,10 +590,16 @@ def apply_candidate(previous):
     from .reconcile import UPGRADE_LOCK, RECOVERY_FILE
     from .release import FRONT_DOOR_FILE, cleanup_releases, current_owner, is_staging_directory, releases_root
     from .restore import ROLLBACK_OPERATION, describe_kept_facts, kept_facts_files
-    from .common import require
+    from .common import holds_operation_lock, require
     previous, candidate = Path(previous).resolve(), Path.cwd().resolve()
-    settings = read_env(previous / '.env')
-    state = (previous / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
+    # A resumed handoff already holds the active deployment lock across exec.
+    inherited = os.environ.pop('CHRONICLE_UPDATE_STATE', None)
+    if inherited:
+        require(holds_operation_lock(inherited), 'update handoff lost its deployment lock')
+        state = Path(inherited).resolve()
+    else:
+        settings = read_env(previous / '.env')
+        state = state_directory(previous, settings)
     descriptor = acquire_operation_lock(state)
     try:
         record = state / UPGRADE_LOCK / RECOVERY_FILE
@@ -607,7 +623,7 @@ def apply_candidate(previous):
         else:
             # The update was interrupted before its commit and is rolled back: one rerun of
             # ./chronicle update carries on to the update instead of asking for another.
-            print(f'The interrupted update was rolled back; updating to {candidate} again.', flush=True)
+            ui.show("update.retrying", candidate=candidate)
             os.chdir(candidate)
             status = upgrade(previous, candidate)
         if not record.exists():
@@ -620,24 +636,29 @@ def apply_candidate(previous):
                 require(is_staging_directory(wrapper), 'unexpected candidate staging directory')
                 (candidate / '.env').unlink(missing_ok=True)
             elif status:
-                warn(f'{candidate} owns this deployment although the update reported a failure; it is kept')
+                warn("update.candidate-kept", candidate=candidate)
             else:
-                front = state / FRONT_DOOR_FILE
-                front = front.read_text().strip() if front.is_file() and not front.is_symlink() else previous
-                print(f'Keep running ./chronicle from {front}; it now runs {candidate}.')
+                record_path = state / FRONT_DOOR_FILE
+                front = record_path.read_text().strip() if record_path.is_file() and not record_path.is_symlink() else previous
+                ui.show("update.command-target", front=front, candidate=candidate)
                 if not same_path(str(front), candidate):
-                    print(f'Settings are now read from {candidate}/.env. {front}/.env is no longer read.')
+                    ui.show("update.settings-moved", front=front, candidate=candidate)
+                # Only the installed candidate's own update command may add a host-wide command.
+                if Path(__file__).resolve().parents[1] == candidate:
+                    from .path_command import install_after_update
+                    install_after_update(previous, candidate, state)
             releases = releases_root(candidate)
             try:
                 cleanup_releases(releases, state, apply=True, rollback_target=previous.parent)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-                warn(f'release cleanup incomplete: {error}; retry ./chronicle cleanup --releases-dir {shlex.quote(str(releases))} --apply')
+                from .path_command import operator_launcher
+                warn("cleanup.incomplete", releases=shlex.quote(str(releases)),
+                     launcher=operator_launcher(state, Path.cwd()), detail=str(error))
             if discard and wrapper.exists():
                 shutil.rmtree(wrapper)
         if kept and not status:
             for path in kept:
-                warn(f'the rollback before this update kept {describe_kept_facts(path)} that the previous release '
-                     f'could not hold: {path}. They are not lost; see docs/UPGRADE-ROLLBACK.md#facts-the-previous-release-cannot-hold')
+                warn("update.kept-facts", path=path, selfhost=candidate, detail=describe_kept_facts(path))
             return 1
         return status
     finally:
@@ -651,7 +672,7 @@ def select_release(releases, version=None):
     matches = [release for release in releases if not release.get('draft', True)
                and release.get('tag_name', '').removeprefix('v') == version.removeprefix('v')]
     if len(matches) != 1:
-        raise ValueError('requested release is missing or ambiguous')
+        raise OperatorError("update.version-not-found", version=version)
     return matches[0]
 
 
@@ -661,20 +682,20 @@ def update(check=False, version=None, recovery_key=None):
         selfhost = Path.cwd().resolve()
         manifest = selfhost.parent / 'release-manifest.json'
         if not manifest.is_file() or manifest.is_symlink():
-            raise ValueError(f'missing current release manifest: {manifest}')
+            raise OperatorError("update.not-a-release", detail=f'missing current release manifest: {manifest}')
         current = json.loads(manifest.read_text()).get('release_version')
         current_key = version_key(current)
         env_file = selfhost / '.env'
         if not env_file.is_file() or env_file.is_symlink():
-            raise ValueError("update requires the active release's regular .env file")
+            raise OperatorError("update.env-missing", path=env_file)
         if env_file.stat().st_mode & 0o777 != 0o600:
             env_file.chmod(0o600)  # It holds deployment secrets; repair the mode rather than refuse.
-            warn(f'{env_file} was readable by other accounts; its mode is now 0600')
+            warn("update.env-mode-fixed", path=env_file)
         settings = read_env(env_file)
-        state = (selfhost / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve()
+        state = state_directory(selfhost, settings)
         if not check:
             if current_key < version_key(UPGRADE_FROM_MINIMUM):
-                raise ValueError(FRESH_INSTALL_REQUIRED)
+                raise OperatorError("update.fresh-install-required", selfhost=selfhost, detail=FRESH_INSTALL_REQUIRED)
             descriptor = acquire_operation_lock(state)
             from .reconcile import UPGRADE_LOCK, RECOVERY_FILE
             recovery = state / UPGRADE_LOCK / RECOVERY_FILE
@@ -683,33 +704,46 @@ def update(check=False, version=None, recovery_key=None):
                 clear_dead_handoff(handoff)
             if recovery.exists() or handoff.exists():
                 if recovery_key:
-                    raise ValueError('an update is already in progress; review the pending update before SLH-DSA recovery')
+                    raise OperatorError("update.pending-before-recovery", version=version)
                 record = json.loads((recovery if recovery.exists() else handoff).read_text())
-                exec_candidate(Path(record['owner']), Path(record['previous']))
+                os.environ['CHRONICLE_UPDATE_STATE'] = str(state)
+                try:
+                    exec_candidate(Path(record['owner']), Path(record['previous']))
+                finally:
+                    os.environ.pop('CHRONICLE_UPDATE_STATE', None)
             settings = read_env(env_file)
-            if (selfhost / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve() != state:
-                raise ValueError('state changed while acquiring lock; retry update')
+            if state_directory(selfhost, settings) != state:
+                raise OperatorError("update.state-changed")
         require_current_owner(selfhost, state, compose_project(settings))
         if check:
             from .egress import report_first_unreachable
             report_first_unreachable()
+        else:
+            from .env_migration import running_selection
+            from .upgrade import check_running_database
+            check_running_database(selfhost, compose_project(settings), running_selection(settings, selfhost))
         release = select_release(fetch_published_releases(), version)
         latest = release['tag_name']
         latest_key = version_key(latest)
-        print(f'Current: {current}; selected: {latest}', flush=True)
         if check:
-            return UPDATE_AVAILABLE_EXIT if latest_key > current_key else 0
+            available = latest_key > current_key
+            ui.show("update.check-available" if available else "update.check-current", current=current,
+                    version=latest.removeprefix('v'))
+            return UPDATE_AVAILABLE_EXIT if available else 0
+        ui.show("update.versions", current=current, version=latest.removeprefix('v'))
         if latest_key < current_key:
             if version is None:
                 # A withdrawn release leaves this server ahead of the catalog: nothing newer exists.
-                print(f'Nothing to update: {current} is newer than the newest published release.', flush=True)
+                ui.show("update.newer-than-published", current=current, version=latest.removeprefix('v'))
                 return 0
-            raise ValueError('downgrade refused; use guarded rollback with its pre-update dump')
+            raise OperatorError("update.downgrade-refused", selfhost=selfhost)
         version = latest.removeprefix('v')
         assets = release_assets(release, f'chronicle-selfhost-{version}.tar.gz')
         return apply_update(selfhost, settings, assets, version, current, recovery_key)
+    except OperatorError:
+        raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError, tarfile.TarError,
             subprocess.SubprocessError) as error:
-        raise ValueError(f'update failed: {error}') from None
+        raise OperatorError("update.failed", detail=str(error) or type(error).__name__) from None
     finally:
         release_operation_lock(descriptor)

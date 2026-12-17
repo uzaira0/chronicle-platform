@@ -1,0 +1,1 @@
+{"bytes":67129740,"compress_ns_per_input_byte":{"max":24.7017765002516,"median":24.55718769356175,"min":24.50008185641714},"inflate_ns_per_compressed_byte":{"max":6.4903678145864685,"median":6.226292584370819,"min":6.122781315867473},"probe":"deflate","ratio":0.4644883474895032}

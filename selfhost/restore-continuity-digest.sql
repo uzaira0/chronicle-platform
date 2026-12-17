@@ -1,10 +1,25 @@
-WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
+-- Shape is known even during capture, before the checkpoint row exists. Keep v8 bytes unchanged.
+WITH authority_shape AS (
+    SELECT CASE count(*) WHEN 0 THEN 8 WHEN 3 THEN 9 END AS version
+    FROM pg_catalog.pg_attribute
+    WHERE NOT attisdropped AND (
+        (attrelid = 'chronicle_restore_continuity.data_collection_settings_revisions'::regclass
+         AND attname IN ('receipt_provenance', 'signing_key_id'))
+        OR (attrelid = 'chronicle_restore_continuity.participant_purge_cutoffs'::regclass
+            AND attname = 'erasure_operation_id'))
+), capture_windows(kind, study_id, participant_id, closed_window) AS (
     SELECT 'participant-window', study_id, participant_id, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.restricted_participants
     UNION ALL
     SELECT 'study-window', study_id, NULL, unnest(closed_capture_windows)
     FROM chronicle_restore_continuity.archived_studies
+), acknowledgments AS (
+    SELECT acknowledged_at, recorded_at,
+           to_jsonb(ack) - 'acknowledged_at' - 'recorded_at' AS fields
+    FROM chronicle_restore_continuity.participant_collection_acknowledgment ack
 ), canonical(line) AS (
+    SELECT 'restore-contract|9' FROM authority_shape WHERE version = 9
+    UNION ALL
     SELECT concat_ws('|', kind, study_id::text, COALESCE(participant_id, '<null>'),
                      COALESCE(extract(epoch FROM lower(closed_window))::text, '<null>'),
                      COALESCE(extract(epoch FROM upper(closed_window))::text, '<null>'),
@@ -48,8 +63,9 @@ WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
     UNION ALL
     SELECT concat_ws('|', 'collection-revision', study_id::text, settings_version::text,
                      setting::text, study_modules::text,
-                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.data_collection_settings_revisions
+                     to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(revision) -> 'receipt_provenance', to_jsonb(revision) -> 'signing_key_id')
+    FROM chronicle_restore_continuity.data_collection_settings_revisions revision
     UNION ALL
     SELECT concat_ws('|', 'published-collection-settings', study_id::text,
                      settings_version::text, setting::text, study_modules::text)
@@ -91,17 +107,27 @@ WITH capture_windows(kind, study_id, participant_id, closed_window) AS (
     FROM chronicle_restore_continuity.archived_studies
     UNION ALL
     SELECT concat_ws('|', 'purge-cutoff', study_id::text, participant_block_token,
-                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_purge_cutoffs
+                     to_char(cutoff AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                     to_jsonb(purge) -> 'erasure_operation_id')
+    FROM chronicle_restore_continuity.participant_purge_cutoffs purge
     UNION ALL
-    SELECT concat_ws('|', 'collection-acknowledgment', (to_jsonb(acknowledgment) - 'acknowledged_at' - 'recorded_at')::text,
+    -- Preserve the original shape of checkpoints without signatures. Normalize bytea independently
+    -- of the session's bytea_output without changing the caller's settings.
+    SELECT concat_ws('|', 'collection-acknowledgment',
+                     CASE WHEN fields ->> 'receipt_signature' IS NULL THEN fields
+                          ELSE jsonb_set(fields, '{receipt_signature}',
+                               to_jsonb(E'\\x' || encode((fields ->> 'receipt_signature')::bytea, 'hex')))
+                     END::text,
                      to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                      to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-    FROM chronicle_restore_continuity.participant_collection_acknowledgment acknowledgment
+    FROM acknowledgments
 ), digest AS (
-    SELECT encode(
+    SELECT CASE WHEN (SELECT version FROM authority_shape) IS NOT NULL AND NOT EXISTS (
+        SELECT FROM chronicle_restore_continuity.checkpoint CROSS JOIN authority_shape
+        WHERE contract_version IS DISTINCT FROM version
+    ) THEN encode(
         sha256(convert_to(COALESCE(string_agg(line, E'\n' ORDER BY line), ''), 'UTF8')),
         'hex'
-    ) AS value
+    ) END AS value
     FROM canonical
 )

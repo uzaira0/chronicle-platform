@@ -6,6 +6,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -27,6 +28,34 @@ class ContractDriftTest(unittest.TestCase):
         for name in ("check_numeric_units", "check_typed_bodies", "check_request_operations", "check_api_literal_unions"):
             self.assertTrue(hasattr(drift, name), f"Missing contract lint: {name}")
 
+    def test_release_route_requires_both_placeholder_and_file_server(self):
+        apk = "/download-app/chronicle.apk"
+        self.assertIn(apk, drift.edge_routes())
+        self.assertNotIn("/download-app/other.apk", drift.edge_routes())
+        read = Path.read_text
+        for filename in ("snippets.caddy", "build-selfhost-release.py"):
+            def altered(path):
+                text = read(path)
+                return text.replace(apk, "/other.apk") if path.name == filename else text
+            with self.subTest(filename=filename), patch.object(Path, "read_text", altered):
+                self.assertNotIn(apk, drift.edge_routes())
+
+    def test_device_type_rejects_case_drift_and_unrestricted_strings(self):
+        contracts = json.loads(drift.LINKML.read_text())["contracts"]
+        schemas = yaml.safe_load((ROOT / 'chronicle-api/chronicle.yaml').read_text())["components"]["schemas"]
+        sources = {p: [s["id"] for s in contracts[f"{p}CollectionSources"]] for p in contracts["collectionPlatforms"]}
+        drift.check_openapi(contracts, schemas, sources)
+        self.assertEqual([], drift.failures)
+        device = schemas["StudyDeviceInstance"]["properties"]["deviceType"]
+        for values in (["None", "ANDROID", "Ios"], None):
+            drift.failures.clear()
+            if values:
+                device["enum"] = values
+            else:
+                device.pop("enum")
+            drift.check_openapi(contracts, schemas, sources)
+            self.assertEqual(["OpenAPI StudyDeviceInstance.deviceType must match SourceDeviceType"], drift.failures)
+
     def test_device_usage_publishes_seconds(self):
         document = yaml.safe_load((ROOT / 'chronicle-api/chronicle.yaml').read_text())
         drift.check_numeric_units(document['components']['schemas'])
@@ -40,6 +69,21 @@ class ContractDriftTest(unittest.TestCase):
             for token in reference.split('/'):
                 self.assertIn(token, node, reference)
                 node = node[token]
+
+    def test_android_checks_sources_outside_local_builds_and_rehearsals(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".work" if (ROOT / ".work").is_dir() else ROOT) as tmp:
+            root = Path(tmp)
+            for source in ("app/src/main/A.kt", "app/build/B.kt", ".work/copy/app/src/main/C.kt"):
+                path = root / source
+                path.parent.mkdir(parents=True)
+                path.touch()
+            with patch.object(drift, "ANDROID", root):
+                self.assertEqual([root / "app/src/main/A.kt"], list(drift.android_kotlin_files()))
+
+    def test_wal_timeline_is_an_identifier_only_on_release_spans(self):
+        schema = {"properties": {"acceptTimeline": {"type": "integer"}}}
+        drift.check_numeric_units({"UploadReleaseSpan": schema, "Other": schema})
+        self.assertEqual(["OpenAPI numeric measurement has no unit: Other.acceptTimeline"], drift.failures)
 
     def test_unit_lint_rejects_unnamed_duration(self):
         drift.check_numeric_units({'Usage': {'properties': {

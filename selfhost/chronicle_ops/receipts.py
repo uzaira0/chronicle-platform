@@ -2,16 +2,18 @@
 
 import datetime
 import errno
+import fcntl
 import json
 import os
-from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from .common import SHOWN, compose, failure_cause, warn
-
 
 ROUTINE_RECEIPT_KEEP = 96
 OPERATOR_RECEIPTS_DIR = "operator-receipts"
@@ -84,7 +86,53 @@ def write_json(destination, data):
     write_text(destination, json_text(data))
 
 
-def publish_journal(marker, files):
+def dump_hold(marker):
+    # The backup sidecar sees this directory read-only, never the private operation journals.
+    return marker.parent / ".chronicle-database" / (marker.name + ".dump")
+
+
+def remove_dump_hold(marker):
+    hold = dump_hold(marker)
+    try:
+        directory = os.open(hold.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.unlink(hold.name, dir_fd=directory)
+        finally:
+            os.close(directory)
+    except FileNotFoundError:
+        pass
+
+
+def protect_dump(marker, dump, digest, approved=None, *, backups=None):
+    with locked_dump(marker, dump, digest, approved, backups=backups) as (hold, identity):
+        write_json(hold, identity)
+
+
+@contextmanager
+def locked_dump(marker, dump, digest, approved=None, *, backups=None):
+    """Resolve the dump under the same lock for hold publication and ingress closure."""
+    hold = dump_hold(marker)
+    hold.parent.mkdir(mode=0o700, exist_ok=True)
+    directory = os.open(hold.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Pruning may have won while the operator was confirming the dump.
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        root = (Path(backups) if backups is not None else marker.parent / "backups").resolve(strict=True)
+        path = dump if isinstance(dump, Path) else root / Path(dump).relative_to("/backups")
+        target = path.resolve(strict=True)
+        relative = target.relative_to(root)
+        info, mount = target.stat(), root.stat()
+        if approved is not None and (not os.path.samestat(info, approved) or info.st_size != approved.st_size):
+            raise ValueError("recovery dump changed during confirmation. Review the dump and retry")
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("recovery dump is no longer a regular file")
+        yield hold, {"path": str(relative), "device": info.st_dev, "inode": info.st_ino,
+                     "size": info.st_size, "mount": [mount.st_dev, mount.st_ino], "sha256": digest}
+    finally:
+        os.close(directory)
+
+
+def publish_journal(marker, files, *, dump=None, digest=None, approved=None, backups=None):
     """Publish an operation marker directory together with its complete recovery journal.
 
     The files are written and flushed in a private staging directory that is then renamed into
@@ -95,6 +143,10 @@ def publish_journal(marker, files):
     with tempfile.TemporaryDirectory(prefix="." + marker.name + "-", dir=marker.parent) as staging:
         for name, content in files.items():
             write_text(Path(staging) / name, content)
+        if dump is not None:
+            if approved is None:
+                raise ValueError("missing approved recovery dump identity")
+            protect_dump(marker, dump, digest, approved, backups=backups)
         durable_replace(staging, marker)
 
 
@@ -149,7 +201,7 @@ def record_operation(operation, outcome, category="none"):
         cause = "no answer within 15 seconds"
     except OSError as error:
         cause = str(error)
-    warn(f"the command completed, but its monitoring event could not be recorded: {cause}")
+    warn("receipt.event-not-recorded", detail=cause)
 
 
 def finish_operation(operation, status, category, started):
@@ -158,6 +210,5 @@ def finish_operation(operation, status, category, started):
     try:
         write_operation_receipt(operation, outcome, category, int(time.monotonic() - started))
     except (OSError, ValueError):
-        warn("the command {}, but its local operation receipt could not be written".format(
-            "completed" if status == 0 else "failed"))
+        warn("receipt.not-written-completed" if status == 0 else "receipt.not-written-failed")
     record_operation(operation, outcome, category)

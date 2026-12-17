@@ -1,6 +1,8 @@
 // Extract executable requests, following imported builders and forwarding wrappers.
 import { resolve } from 'node:path';
-import { API, type Project, SymbolFlags } from '../../chronicle-web/node_modules/typescript/dist/api/async/api.js';
+import {
+  API, type Project, Symbol as CompilerSymbol, SymbolFlags,
+} from '../../chronicle-web/node_modules/typescript/dist/api/async/api.js';
 import * as ts from '../../chronicle-web/node_modules/typescript/dist/ast/index.js';
 
 const filenames = Bun.argv.slice(2).map((name) => resolve(name));
@@ -36,23 +38,26 @@ async function extract(project: Project) {
   const calls: ts.CallExpression[] = [];
   const requests: { method: string; path: string; callee: string }[] = [];
   const failures = new Set<string>();
-  const declarations = new Map<ts.Identifier, Promise<ts.Node | undefined>>();
+  const declarations = new Map<ts.Identifier | CompilerSymbol, Promise<ts.Node | undefined>>();
+  const callees = new Map<ts.Identifier, CompilerSymbol | undefined>();
   type Bindings = Map<ts.Node, ts.Node>;
   type Callable = ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
   function isCallable(node: ts.Node): node is Callable {
     return ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node);
   }
-  async function resolveDeclaration(node: ts.Identifier): Promise<ts.Node | undefined> {
-    let symbol = await checker.getSymbolAtLocation(node);
+  async function resolveDeclaration(node: ts.Identifier | CompilerSymbol): Promise<ts.Node | undefined> {
+    let symbol = node instanceof CompilerSymbol ? node : await checker.getSymbolAtLocation(node);
     if (symbol && symbol.flags & SymbolFlags.Alias) symbol = await checker.getAliasedSymbol(symbol);
     return (symbol?.valueDeclaration ?? symbol?.declarations[0])?.resolve();
   }
   function declaration(node: ts.Node) {
     if (!ts.isIdentifier(node)) return undefined;
-    let result = declarations.get(node);
+    const key = callees.has(node) ? callees.get(node) : node;
+    if (!key) return undefined;
+    let result = declarations.get(key);
     if (!result) {
-      result = resolveDeclaration(node);
-      declarations.set(node, result);
+      result = resolveDeclaration(key);
+      declarations.set(key, result);
     }
     return result;
   }
@@ -137,7 +142,7 @@ async function extract(project: Project) {
     for (const item of [...node.properties].reverse()) {
       if (ts.isPropertyAssignment(item) && item.name.getText().replace(/^['"]|['"]$/g, '') === name)
         return item.initializer;
-      if (ts.isShorthandPropertyAssignment(item) && item.name.text === name) return item.name;
+      if (ts.isShorthandPropertyAssignment(item) && ts.isIdentifier(item.name) && item.name.text === name) return item.name;
       if (ts.isSpreadAssignment(item)) {
         const found = await property(item.expression, name, bindings);
         if (found) return found;
@@ -213,6 +218,10 @@ async function extract(project: Project) {
     }
     index(file);
   }
+  // Forwarding wrappers inspect every call. Resolve their identifiers in one compiler round trip.
+  const names = calls.map((call) => call.expression).filter(ts.isIdentifier);
+  const symbols = await checker.getSymbolAtLocation(names);
+  for (const [index, name] of names.entries()) callees.set(name, symbols[index]);
   for (const call of calls) {
     const callee = call.expression.getText();
     if (/^(?:fetch|fetchWithCsrf|fetchWithActivity|baseQuery|rawBaseQuery)$/.test(callee))

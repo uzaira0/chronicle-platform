@@ -577,6 +577,31 @@ class SecretFileTests(unittest.TestCase):
                     self.assertEqual(consumers, users)
                     self.assertEqual(1, len(writers), writers)
 
+    def test_only_the_receipt_authority_and_backend_share_the_socket(self):
+        overlays = ('overlays/backups.yml', 'overlays/restic.yml')
+        base = render(MODES[0], *overlays)
+        consent = render(MODES[0], *overlays, 'overlays/restic-consent.yml',
+                         CHRONICLE_CONSENT_AUTHORITY_DIR='/private/head',
+                         CHRONICLE_CONSENT_SIGNING_BUNDLE_FILE='/private/signing')
+        directory = '/run/chronicle-receipt'
+        for config, enabled in ((base, False), (consent, True)):
+            services = config['services']
+            sockets = {name: service['environment']['CHRONICLE_RECEIPT_SOCKET']
+                       for name, service in services.items()
+                       if 'CHRONICLE_RECEIPT_SOCKET' in (service.get('environment') or {})}
+            self.assertEqual({name: directory + '/authority.sock' for name in ('backend', 'db-backup')}
+                             if enabled else {}, sockets)
+            mounts = {(name, mount['target'], mount.get('read_only', False))
+                      for name, service in services.items() for mount in service.get('volumes', [])
+                      if mount.get('source') == 'receipt_socket'}
+            self.assertEqual({('secrets-init', '/out/receipt', False), ('db-backup', directory, False),
+                              ('backend', directory, True)} if enabled else set(), mounts)
+        self.assertIn('101', consent['services']['secrets-init']['group_add'])
+        # No signing bundle, enrollment directory or backup password reaches the backend.
+        backend = consent['services']['backend']
+        self.assertEqual(base['services']['backend']['volumes'],
+                         [m for m in backend['volumes'] if m['target'] != directory])
+
     def test_consumers_restart_when_their_credentials_change(self):
         config = self.rendered[MODES[0]]
         for name, writer in (('backend', 'secrets-init'), ('web', 'secrets-init'), ('db-backup', 'secrets-init'),

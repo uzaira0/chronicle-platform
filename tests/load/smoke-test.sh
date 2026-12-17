@@ -17,7 +17,7 @@ fixture = runpy.run_path(str(Path(sys.argv[1]) / 'tests/deployment/selfhost-clie
 if os.environ.get('UPLOAD_CONNECT_TO'):
     fixture['configure_fixture_address'](os.environ['BASE_URL'], os.environ['UPLOAD_CONNECT_TO'].split(':', 2)[2])
 study, participant = os.environ['TEST_STUDY_ID'], os.environ['TEST_PARTICIPANT_ID']
-payloads = fixture['batches'](study, participant, datetime.now(timezone.utc).isoformat())
+payloads = fixture['batches'](datetime.now(timezone.utc).isoformat())
 headers = {fixture['API_KEY_HEADER']: os.environ['API_KEY'], fixture['DEVICE_HEADER']: os.environ['TEST_RANDOM_DEVICE_ID']}
 base = os.environ['BASE_URL'].rstrip('/') + '/chronicle/v4/study/' + quote(study, safe='') + '/participant/' + quote(participant, safe='')
 phone = fixture['client'](os.environ.get('CA_CERT'))

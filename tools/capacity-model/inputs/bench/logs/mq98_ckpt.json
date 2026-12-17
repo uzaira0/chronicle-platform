@@ -1,0 +1,299 @@
+{
+ "bursts": 5184000,
+ "readings": 777600000,
+ "container": "schema-bench-pg19-mq98",
+ "ckpt_bytes": 153484139,
+ "default_day_bytes": 14734477411.800001,
+ "default_readings_day": 1729195800,
+ "bytes_per_reading_used": 8.521,
+ "runs": [
+  {
+   "run": "min_age_0",
+   "settings": {
+    "autovacuum": "on (default)",
+    "autovacuum_naptime": "60s (default)",
+    "checkpoint_timeout": "900s (command line)",
+    "data_checksums": "on (default)",
+    "full_page_writes": "on (default)",
+    "max_wal_size": "4096MB (command line)",
+    "pg_tde.wal_encrypt": "on (configuration file)",
+    "vacuum_freeze_min_age": "0 (configuration file)",
+    "wal_compression": "zstd (command line)",
+    "wal_keep_size": "8192MB (configuration file)"
+   },
+   "partitions": 5,
+   "ckpt_bytes": 153484139,
+   "load_s": 135.08029991667718,
+   "load": {
+    "wal_bytes": 10164844304,
+    "records": 8072935,
+    "fpi": 249424,
+    "fpi_bytes": 1146884076,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 52,
+    "checkpoints_script": 52,
+    "walinspect": {
+     "records": 8136789,
+     "record_bytes": 8373070339,
+     "fpi_stored_bytes": 1373375909,
+     "combined_bytes": 9746446248
+    }
+   },
+   "load_intervals": {
+    "n": 52,
+    "table_growth_median": 167321600,
+    "wal_median": 191090792,
+    "first": [
+     {
+      "table_growth": 168517632,
+      "wal_bytes": 163610664,
+      "fpi_stored_bytes": 9586
+     },
+     {
+      "table_growth": 167223296,
+      "wal_bytes": 168435360,
+      "fpi_stored_bytes": 7525114
+     }
+    ],
+    "last": [
+     {
+      "table_growth": 164642816,
+      "wal_bytes": 189996376,
+      "fpi_stored_bytes": 30685313
+     },
+     {
+      "table_growth": 136298496,
+      "wal_bytes": 156867760,
+      "fpi_stored_bytes": 25403437
+     }
+    ]
+   },
+   "table_bytes_after_load": 8684462080,
+   "autovacuumed_partitions": "2/2",
+   "autovacuum_wait_s": 60.03714866610244,
+   "autovacuum": {
+    "wal_bytes": 972169496,
+    "records": 210588,
+    "fpi": 105861,
+    "fpi_bytes": 823965240,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 254739,
+     "record_bytes": 18319045,
+     "fpi_stored_bytes": 949146719,
+     "combined_bytes": 967465764
+    }
+   },
+   "after_autovacuum": {
+    "heap_pages": 812016,
+    "all_visible": 188785,
+    "all_frozen": 188785
+   },
+   "vacuum_first_s": 105.81056912522763,
+   "vacuum_first": {
+    "wal_bytes": 5079320864,
+    "records": 1615790,
+    "fpi": 824748,
+    "fpi_bytes": 5695592497,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 3,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 1409427,
+     "record_bytes": 101636509,
+     "fpi_stored_bytes": 4958779669,
+     "combined_bytes": 5060416178
+    }
+   },
+   "after_vacuum_first": {
+    "heap_pages": 811966,
+    "all_visible": 811922,
+    "all_frozen": 811922
+   },
+   "vacuum_freeze_s": 0.011660458985716105,
+   "vacuum_freeze": {
+    "wal_bytes": 9008,
+    "records": 3,
+    "fpi": 0,
+    "fpi_bytes": 0,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 29,
+     "record_bytes": 5353,
+     "fpi_stored_bytes": 3496,
+     "combined_bytes": 8849
+    }
+   },
+   "after_vacuum_freeze": {
+    "heap_pages": 811922,
+    "all_visible": 811922,
+    "all_frozen": 811922
+   },
+   "total": {
+    "wal_bytes": 16226611928,
+    "records": 9899316,
+    "fpi": 1180033,
+    "fpi_bytes": 7666441813,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 57,
+    "checkpoints_script": 55
+   },
+   "table_bytes": 8683913216,
+   "readings": 777600000
+  },
+  {
+   "run": "default",
+   "settings": {
+    "autovacuum": "on (default)",
+    "autovacuum_naptime": "60s (default)",
+    "checkpoint_timeout": "900s (command line)",
+    "data_checksums": "on (default)",
+    "full_page_writes": "on (default)",
+    "max_wal_size": "4096MB (command line)",
+    "pg_tde.wal_encrypt": "on (configuration file)",
+    "vacuum_freeze_min_age": "50000000 (default)",
+    "wal_compression": "zstd (command line)",
+    "wal_keep_size": "8192MB (configuration file)"
+   },
+   "partitions": 5,
+   "ckpt_bytes": 153484139,
+   "load_s": 151.07634529192,
+   "load": {
+    "wal_bytes": 10401946072,
+    "records": 8269403,
+    "fpi": 344299,
+    "fpi_bytes": 1875361700,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 52,
+    "checkpoints_script": 52,
+    "walinspect": {
+     "records": 8136441,
+     "record_bytes": 8373300645,
+     "fpi_stored_bytes": 1368501716,
+     "combined_bytes": 9741802361
+    }
+   },
+   "load_intervals": {
+    "n": 52,
+    "table_growth_median": 167477248,
+    "wal_median": 191282684,
+    "first": [
+     {
+      "table_growth": 168517632,
+      "wal_bytes": 163605424,
+      "fpi_stored_bytes": 4656
+     },
+     {
+      "table_growth": 167223296,
+      "wal_bytes": 168436064,
+      "fpi_stored_bytes": 7525916
+     }
+    ],
+    "last": [
+     {
+      "table_growth": 164642816,
+      "wal_bytes": 192507944,
+      "fpi_stored_bytes": 33175073
+     },
+     {
+      "table_growth": 136298496,
+      "wal_bytes": 154171368,
+      "fpi_stored_bytes": 22644005
+     }
+    ]
+   },
+   "table_bytes_after_load": 8684470272,
+   "autovacuumed_partitions": "2/2",
+   "autovacuum_wait_s": 45.01903004106134,
+   "autovacuum": {
+    "wal_bytes": 624164896,
+    "records": 16,
+    "fpi": 8,
+    "fpi_bytes": 22423,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 172369,
+     "record_bytes": 12667127,
+     "fpi_stored_bytes": 608049354,
+     "combined_bytes": 620716481
+    }
+   },
+   "after_autovacuum": {
+    "heap_pages": 812016,
+    "all_visible": 194090,
+    "all_frozen": 192156
+   },
+   "vacuum_first_s": 231.6494857496582,
+   "vacuum_first": {
+    "wal_bytes": 5128943544,
+    "records": 1629649,
+    "fpi": 827449,
+    "fpi_bytes": 5728218283,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 3,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 1427232,
+     "record_bytes": 102795728,
+     "fpi_stored_bytes": 5007002985,
+     "combined_bytes": 5109798713
+    }
+   },
+   "after_vacuum_first": {
+    "heap_pages": 811966,
+    "all_visible": 811922,
+    "all_frozen": 809988
+   },
+   "vacuum_freeze_s": 0.9180707088671625,
+   "vacuum_freeze": {
+    "wal_bytes": 15130104,
+    "records": 2358,
+    "fpi": 2066,
+    "fpi_bytes": 14739999,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 1,
+    "checkpoints_script": 1,
+    "walinspect": {
+     "records": 2358,
+     "record_bytes": 338262,
+     "fpi_stored_bytes": 14739999,
+     "combined_bytes": 15078261
+    }
+   },
+   "after_vacuum_freeze": {
+    "heap_pages": 811922,
+    "all_visible": 811922,
+    "all_frozen": 811922
+   },
+   "total": {
+    "wal_bytes": 16179046832,
+    "records": 9901426,
+    "fpi": 1173822,
+    "fpi_bytes": 7618342405,
+    "checkpoints_timed": 0,
+    "checkpoints_requested": 57,
+    "checkpoints_script": 55
+   },
+   "table_bytes": 8683913216,
+   "readings": 777600000
+  }
+ ],
+ "settings_before": {
+  "autovacuum": "on (default)",
+  "autovacuum_naptime": "60s (default)",
+  "checkpoint_timeout": "900s (command line)",
+  "data_checksums": "on (default)",
+  "full_page_writes": "on (default)",
+  "max_wal_size": "4096MB (command line)",
+  "pg_tde.wal_encrypt": "on (configuration file)",
+  "vacuum_freeze_min_age": "50000000 (default)",
+  "wal_compression": "zstd (command line)",
+  "wal_keep_size": "8192MB (configuration file)"
+ }
+}

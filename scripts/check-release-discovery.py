@@ -12,7 +12,7 @@ Usage (scripts/publish-images.sh --promote, before the draft is published):
 
 The catalog an unauthenticated server sees after promotion is the authenticated one without
 other drafts and with this release's draft published. It is served over loopback HTTP with the
-GitHub API's paging, and each supported installed release (stable git tags from the upgrade
+GitHub API's paging, and each supported installed release (stable git tags from the publication
 floor up to this release) plus the release being promoted runs its own catalog fetch,
 select_release and release_assets; each must select this release. Exit 1 names every one that
 did not. The release being promoted is the code in its bundle when --bundle names the archive
@@ -263,11 +263,11 @@ def serve(rows, feed=b""):
 
 
 def supported_tags(root, version):
-    """Stable release tags at or above the upgrade floor and below `version`."""
+    """Stable release tags at or above the publication floor and below `version`."""
     sys.path.insert(0, str(root / "selfhost"))
-    from chronicle_ops.release import UPGRADE_FROM_MINIMUM, parse_version
+    from chronicle_ops.release import PUBLICATION_FLOOR, parse_version
     tags = subprocess.run(["git", "-C", str(root), "tag", "--list"], capture_output=True, text=True, check=True).stdout.split()
-    floor, target = parse_version(UPGRADE_FROM_MINIMUM, "floor"), parse_version(version, "release")
+    floor, target = parse_version(PUBLICATION_FLOOR, "floor"), parse_version(version, "release")
     supported = []
     for tag in tags:
         try:

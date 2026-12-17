@@ -178,7 +178,7 @@ services:
       - /sys:/sys:ro
       - /proc:/rootfs/proc:ro
       - /var/lib/docker/image/overlay2/layerdb/mounts:/rootfs/var/lib/docker/image/overlay2/layerdb/mounts:ro
-      - "${CHRONICLE_STATE_DIR:-.}/backups:/rootfs/chronicle-backups:ro,z"
+      - "${CHRONICLE_BACKUP_DIR:-${CHRONICLE_STATE_DIR:-.}/backups}:/rootfs/chronicle-backups:ro,z"
     networks: [monitoring, docker-api]
     dns: *no-external-dns
     depends_on:
@@ -226,7 +226,10 @@ services:
       INTERNAL_PORT: ${INTERNAL_PORT:-8081}
       PROBE_INTERVAL_SECONDS: ${MONITORING_PROBE_INTERVAL_SECONDS:-30}
       COMPOSE_FILE_SELECTION: ${COMPOSE_FILE:-}
+      CHRONICLE_BACKUP_ENGINE: ${CHRONICLE_BACKUP_ENGINE:-gzip}
       BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-}
+      CHRONICLE_OPS_STATE: /run/chronicle
+      BACKUP_VERIFY_TIMEOUT_SECONDS: ${BACKUP_VERIFY_TIMEOUT_SECONDS:-3600}
       ENABLE_ENCRYPTION: ${ENABLE_ENCRYPTION:-true}
       METRICS_DISK_BUDGET_BYTES: ${METRICS_DISK_BUDGET_BYTES:-5368709120}
       LOGS_DISK_BUDGET_BYTES: ${LOGS_MAX_DISK_BYTES:-5368709120}
@@ -238,7 +241,14 @@ services:
       - monitoring_textfiles:/metrics
       - vm_data:/observability-data/metrics:ro
       - vl_data:/observability-data/logs:ro
-      - "${CHRONICLE_STATE_DIR:-.}/backups:/backups:ro,z"
+      - "${CHRONICLE_BACKUP_DIR:-${CHRONICLE_STATE_DIR:-.}/backups}:/backups:ro,z"
+      - type: bind
+        source: "${CHRONICLE_STATE_DIR:-.}/.chronicle-database"
+        target: /run/chronicle/.chronicle-database
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
       - "${CHRONICLE_STATE_DIR:-.}/tls:/tls:ro,z"
       - public_probe_trust:/public-trust
       - operator_secrets:/run/secrets/chronicle:ro
@@ -383,7 +393,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+    image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
     restart: unless-stopped
     logging: *default-logging
     user: "65534:65534"

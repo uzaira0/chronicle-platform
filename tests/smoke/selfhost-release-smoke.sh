@@ -79,6 +79,11 @@ cleanup() {
       # commands under test must not inherit before the point where the smoke sources it itself.
       # shellcheck source=tests/security/lib/selfhost-python.sh
       source "$ROOT_DIR/tests/security/lib/selfhost-python.sh"
+      # Compose preserves the setup-owned volume. Detach its two consumers and release
+      # only the keyring carrying this disposable installation's reservation.
+      if [[ -e .chronicle-database/keyring-reservation ]]; then
+        selfhost_python "$SMOKE_DRIVER" remove-keyring "$PWD" "$PROJECT" || exit 1
+      fi
       remove_compose_project "$PROJECT" >/dev/null 2>&1
     ) || original_status=1
     /bin/rm -f -- "$BUNDLE/.env"
@@ -303,6 +308,28 @@ wait_monitoring_target() { # <job> <timeout-seconds> [sample-after]
   done
 }
 
+# The service can be healthy on yesterday's receipt while a new set is staged.
+# Match the required repository's completed publication to this container start.
+wait_encrypted_backup() {
+  # go-cron prefixes scheduled output with the timestamp and child PID.
+  local prefix='([0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]+: )?'
+  local container="$1" started manifest log deadline=$((SECONDS + 600))
+  started="$(docker inspect --format '{{.State.StartedAt}}' "$container")"
+  while ((SECONDS < deadline)); do
+    log="$(docker logs --since "$started" "$container" 2>&1)"
+    ! grep -F 'Encrypted backup check failed:' <<<"$log" >&2 || fail "encrypted backup verification failed"
+    if manifest="$(jq -er '.manifest_id | select(test("^[0-9a-f]{64}$"))' \
+        "$BUNDLE/backups/.chronicle-restic-verified.json" 2>/dev/null)" &&
+        [[ $manifest =~ ^[0-9a-f]{64}$ ]] &&
+        grep -Ex "${prefix}Verified encrypted backup $manifest at /backups/restic" <<<"$log" >/dev/null &&
+        docker exec "$container" sh -ec 'test ! -e "${BACKUP_SUCCESS_MARKER:?}.new" && python3 /selfcheck.py health'; then
+      return 0
+    fi
+    sleep 5
+  done
+  fail "no newly published encrypted backup matched its restore receipt"
+}
+
 drill_restore() {
 printf 'Rotating the TDE principal key and proving db-init preserves it across reruns.\n'
 pre_rotation_key="$(active_tde_key)"
@@ -313,8 +340,9 @@ rotated_key="$(active_tde_key)"
 docker compose run --rm --no-deps db-init >/dev/null
 [[ "$(active_tde_key)" == "$rotated_key" ]] \
   || fail "db-init reset the rotated TDE principal key"
-[[ -s "${BUNDLE}/backups/keyring/chronicle-keyring.per" ]] \
-  || fail "TDE rotation did not retain a recoverable keyring copy"
+[[ ! -e "${BUNDLE}/backups/keyring/chronicle-keyring.per" ]] ||
+  fail "TDE rotation left a plaintext keyring in the encrypted backup directory"
+# Verify compares the encrypted keyring copy with the live, rotated keyring.
 verify_with_dashboard_password >/dev/null
 
 backup_container="$(service_container db-backup)"
@@ -338,27 +366,14 @@ wait_healthy_container "$backup_container" 90 'Backup sidecar'
 docker logs --since "$backup_restart_started" "$backup_container" 2>&1 | grep -F 'Backup dependencies are ready' >/dev/null ||
   fail "backup wrapper did not hand off after dependency recovery"
 printf 'Waiting for a newly published, restore-checked backup.\n'
-selfcheck_deadline=$((SECONDS + 600))
-while true; do
-  backup_log="$(docker logs --since "$backup_restart_started" "$backup_container" 2>&1)"
-  ! grep -F 'Restore self-check FAIL' <<<"$backup_log" >&2 || fail "backup restore self-check failed"
-  if grep -F 'Restore self-check OK' <<<"$backup_log" >/dev/null &&
-      grep -F 'SQL backup created successfully' <<<"$backup_log" >/dev/null; then
-    break
-  fi
-  ((SECONDS < selfcheck_deadline)) || fail "backup publication and restore self-check did not finish"
-  sleep 5
-done
-verify_with_dashboard_password >/dev/null
+wait_encrypted_backup "$backup_container"
+# A fresh canary enrollment would advance consent beyond the backup being tested.
+printf '%s\n' "$SMOKE_PASSWORD" | ./chronicle verify --dashboard-password >/dev/null
 
-printf 'Restoring the newest generated dump into the isolated database.\n'
+printf 'Recovering the verified encrypted set for the isolated SQL restore.\n'
 restore_started=$SECONDS
-python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" --capture-db --project "$PROJECT" --records "$RUN_DIR/client.json"
-CLEAN_RESTORE_SHA256="$(sha256sum "${BUNDLE}/backups/last/chronicle-latest.sql.gz" | awk '{print $1}')"
+CLEAN_RESTORE_SHA256="$(docker exec -i -w / "$backup_container" python3 - <"$ROOT_DIR/tests/smoke/restic_restore_fixture.py")"
 [[ "$CLEAN_RESTORE_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "clean restore SHA-256 is unavailable"
-# Freeze the selected dump before writing a marker that must disappear on restoration.
-CLEAN_RESTORE_FILE="${BUNDLE}/backups/clean-restore-smoke.sql.gz"
-cp "${BUNDLE}/backups/last/chronicle-latest.sql.gz" "$CLEAN_RESTORE_FILE"
 assert_upload_rows
 docker compose exec -T postgres /bin/bash -ceu \
   'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL_MARKER'
@@ -366,6 +381,9 @@ INSERT INTO release_smoke_sentinel (id, marker) VALUES (2, 'after-clean-backup')
 SQL_MARKER
 ./chronicle restore /backups/clean-restore-smoke.sql.gz --yes --trusted-sha256="$CLEAN_RESTORE_SHA256"
 assert_upload_rows
+printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" --assert-usage \
+  --management "https://127.0.0.1:$internal_port" --ca "$RUN_DIR/client-ca.crt" --records "$RUN_DIR/client.json"
+rm -f "$BUNDLE/backups/clean-restore-smoke.sql.gz"
 post_backup_marker="$(docker compose exec -T postgres /bin/bash -ceu \
   'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM release_smoke_sentinel WHERE id = 2"')"
 [[ "$post_backup_marker" == 0 ]] || fail "clean restore retained the post-backup marker"
@@ -642,18 +660,11 @@ if [[ "$MONITORING" == true ]]; then
   bounded_curl -fsS --cacert "$monitoring_ca" "https://127.0.0.1:${grafana_port}/api/health" | jq -e '.database == "ok"' >/dev/null ||
     fail "Grafana is unreachable with the renewed monitoring certificate"
 fi
+wait_encrypted_backup "$(service_container db-backup)"
 verify_with_dashboard_password >/dev/null
 printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-client.py" \
   --assert-study --management "https://127.0.0.1:$internal_port" \
   --ca "$RUN_DIR/client-ca.crt" --records "$RUN_DIR/persistent-study.json"
-renewal_deadline=$((SECONDS + 600))
-while true; do
-  backup_log="$(docker logs --since "$renewal_started" "$(service_container db-backup)" 2>&1)"
-  ! grep -F 'Restore self-check FAIL' <<<"$backup_log" >&2 || fail "backup restore self-check failed after certificate renewal"
-  grep -F 'Restore self-check OK' <<<"$backup_log" >/dev/null && break
-  ((SECONDS < renewal_deadline)) || fail "no restore-checked backup after certificate renewal"
-  sleep 5
-done
 
 }
 
@@ -1023,7 +1034,7 @@ prepare_networks() {
 }
 
 create_disk_volume() {
-  disk_volume="${PROJECT}_postgres_data"
+  disk_volume="$1"
   docker volume create --label "com.docker.compose.project=$PROJECT" \
     --label com.docker.compose.volume=postgres_data --driver local --opt type=tmpfs \
     --opt device=tmpfs --opt "o=size=$DISK_SMOKE_VOLUME_BYTES,nr_inodes=$DISK_SMOKE_VOLUME_INODES,mode=0700" "$disk_volume" >/dev/null
@@ -1033,20 +1044,37 @@ create_disk_volume() {
     --mount "type=volume,source=$disk_volume,target=/hold" "$postgres_image" infinity)
 }
 
+copy_snapshot() {
+  local key="$1" kind="$2" from="$3" to="$4"
+  docker run --rm --name "${PROJECT}-clone-${key//_/-}" --label "com.docker.compose.project=$PROJECT" \
+    --user 0 --read-only --network none --memory 256m --entrypoint /bin/cp \
+    --mount "type=$kind,source=$from,target=/from,readonly" \
+    --mount "type=$kind,source=$to,target=/to" "$postgres_image" -a /from/. /to/
+}
+
 clone_snapshot() {
-  cp -a "$BASE_INSTALL" "$RUN_DIR/install"
+  # The enrolled server copy is root-only. Keep its ownership and mode in the worker installation.
+  mkdir -m 700 "$RUN_DIR/install"
+  copy_snapshot install bind "$BASE_INSTALL" "$RUN_DIR/install"
   BUNDLE="$RUN_DIR/install/selfhost"
   configure_resources
-  if [[ "$BOUNDED_POSTGRES_VOLUME" == true ]]; then create_disk_volume; fi
-  while IFS=$'\t' read -r key source_volume; do
-    local target="${PROJECT}_${key}"
-    docker volume create --label "com.docker.compose.project=$PROJECT" \
-      --label "com.docker.compose.volume=$key" "$target" >/dev/null
-    docker run --rm --name "${PROJECT}-clone-${key//_/-}" --label "com.docker.compose.project=$PROJECT" \
-      --user 0 --read-only --network none --memory 256m --entrypoint /bin/cp \
-      --mount "type=volume,source=$source_volume,target=/from,readonly" \
-      --mount "type=volume,source=$target,target=/to" "$postgres_image" -a /from/. /to/
-  done <"$BASE_RUN_DIR/volumes.tsv"
+  local key source_volume target data_volume keyring_volume provisioning
+  python3 "$SMOKE_DRIVER" clone-volumes "$BUNDLE" "$PROJECT" "$BASE_RUN_DIR/volumes.tsv" >"$RUN_DIR/clones.tsv"
+  while IFS=$'\t' read -r key source_volume target provisioning; do
+    case "$key" in
+      postgres_data) data_volume="$target" ;;
+      postgres_tde_keyring) keyring_volume="$target" ;;
+    esac
+    if [[ -n "$provisioning" ]]; then
+      [[ "$key" == postgres_tde_keyring && "$provisioning" == reserved ]] || fail 'unknown snapshot provisioning'
+    elif [[ "$key" == postgres_data && "$BOUNDED_POSTGRES_VOLUME" == true ]]; then
+      create_disk_volume "$target"
+    else
+      docker volume create --label "com.docker.compose.project=$PROJECT" \
+        --label "com.docker.compose.volume=$key" "$target" >/dev/null
+    fi
+    copy_snapshot "$key" volume "$source_volume" "$target"
+  done <"$RUN_DIR/clones.tsv"
   # Client fixtures are private and are only consumed by this run's assertions.
   local fixture
   for fixture in client.json persistent-study.json enrollment-credentials.json upload-security.env.sh; do
@@ -1057,6 +1085,10 @@ clone_snapshot() {
   start_proxy
   write_client_ca
   START_WAIT_TIMEOUT_SECONDS=300 ./chronicle up
+  docker inspect "$(service_container postgres)" | jq -e --arg data "$data_volume" --arg keys "$keyring_volume" '
+    .[0].Mounts | any(.Destination == "/data/db" and .Name == $data) and
+      any(.Destination == "/var/lib/postgresql/tde-keyring" and .Name == $keys)' >/dev/null ||
+    fail "PostgreSQL did not mount the cloned data and keyring"
 }
 
 run_worker() {
@@ -1127,6 +1159,7 @@ RELEASE_ARCHIVE="${SELFHOST_SMOKE_RELEASE_ARCHIVE:-}"
 RELEASE_SHA256_FILE="${SELFHOST_SMOKE_RELEASE_SHA256_FILE:-${RELEASE_ARCHIVE}.sha256}"
 RELEASE_SIGNATURE_FILE="${SELFHOST_SMOKE_RELEASE_SIGNATURE_FILE:-${RELEASE_SHA256_FILE}.sig}"
 RELEASE_ARCHIVE_SHA256=""
+android_download=""
 MONITORING="${SELFHOST_SMOKE_MONITORING:-true}"
 SMOKE_PASSWORD='chronicle-smoke-only-password'
 # Only the disk drill uses this bounded tmpfs; benchmarks use a normal isolated volume.
@@ -1217,10 +1250,11 @@ import runpy
 import sys
 helpers = runpy.run_path(sys.argv[1])
 manifest = helpers['inspect_release_archive'](Path(sys.argv[2]), Path(sys.argv[3]))
-print(manifest['release_version'], manifest['source_revision'], helpers['sha256'](Path(sys.argv[2])), sep="\t")
+print(manifest['release_version'], manifest['source_revision'], helpers['sha256'](Path(sys.argv[2])),
+      helpers['ANDROID_APK_SHA256'], helpers['ANDROID_APK_VERSION'], sep="\t")
 PY_ARCHIVE
 )" || fail "release archive failed checksum or source-free inventory verification"
-IFS=$'\t' read -r RELEASE_VERSION REVISION RELEASE_ARCHIVE_SHA256 <<<"$release_metadata"
+IFS=$'\t' read -r RELEASE_VERSION REVISION RELEASE_ARCHIVE_SHA256 expected_apk_sha expected_apk_version <<<"$release_metadata"
 mkdir "$RUN_DIR/extracted"
 tar -xzpf "$RELEASE_ARCHIVE" -C "$RUN_DIR/extracted"
 BUNDLE="$RUN_DIR/extracted/chronicle-selfhost-${RELEASE_VERSION}/selfhost"
@@ -1275,7 +1309,7 @@ DOCKER_EVENT_PIDS+=" $!"
 start_proxy
 
 printf 'Installing the signed candidate in a fresh deployment.\n'
-setup_release_bundle "$BUNDLE" --backup-storage-encryption-waiver "$BACKUP_ENCRYPTION_WAIVER"
+setup_release_bundle "$BUNDLE" --register-fixture-backups --backup-storage-encryption-waiver "$BACKUP_ENCRYPTION_WAIVER"
 # The isolated ENOSPC fixture needs a smaller WAL reserve than a production deployment.
 PYTHONPATH="$BUNDLE" python3 - "$BUNDLE" <<'PY_WAL'
 from pathlib import Path
@@ -1313,6 +1347,9 @@ postgres_image=$(docker compose config --format json | jq -er '.services.postgre
 prepare_networks
 printf 'Starting isolated fresh-install project %s (bounded wait: 300s).\n' "$PROJECT"
 START_WAIT_TIMEOUT_SECONDS=300 ./chronicle up
+# The installed startup must activate consent before serving the first phone.
+test -s "$BUNDLE/.chronicle-consent/head.json" || fail "missing consent history after fresh startup"
+wait_encrypted_backup "$(service_container db-backup)"
 verify_with_dashboard_password
 database_encoding="$(docker compose exec -T postgres /bin/bash -ceu \
   'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SHOW server_encoding;"')"
@@ -1326,9 +1363,27 @@ id_range_state="$({
   fail "ID generation ranges are incomplete or do not preserve the initial Range cursor: ${id_range_state}"
 printf 'Verified 65,536 partition-safe ID generation ranges.\n'
 
+printf 'Checking the public Android download against the signed bundle.\n'
+download_url="https://$SMOKE_PUBLIC_HOST/download-app"
+apk="$BUNDLE/caddy/download-app/chronicle.apk"
+apk_sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
+bounded_curl -fsSL --proto '=https' "$download_url" -o /dev/null
+apk_headers="$(bounded_curl -fsSI "$download_url/chronicle.apk" | tr -d '\r')"
+if [[ "$apk_sha" != "$expected_apk_sha" ]] ||
+   ! grep -Fiqx "X-Chronicle-SHA256: $apk_sha" <<<"$apk_headers" ||
+   ! grep -Fiqx 'Content-Type: application/vnd.android.package-archive' <<<"$apk_headers" ||
+   ! grep -Fiqx "Content-Length: $(wc -c < "$apk" | tr -d ' ')" <<<"$apk_headers" ||
+   ! grep -Fiqx 'Content-Disposition: attachment; filename=chronicle.apk' <<<"$apk_headers" ||
+   ! grep -Fiqx 'Cache-Control: no-store' <<<"$apk_headers" ||
+   ! grep -Fiqx "X-Chronicle-Version: $expected_apk_version" <<<"$apk_headers"; then
+  fail "Android download metadata is missing or incorrect"
+fi
+bounded_curl -fsS "$download_url/chronicle.apk" | cmp - "$apk" || fail "Android download differs from the release"
+android_download=pass
+
 printf 'Enrolling a real Android client and writing every upload type on the fresh installation.\n'
 # selfhost-client.py also sends a sensor sample with -0.0 through the exact-receipt route and requires that the
-# first upload and its identical retry are accepted; assert_upload_rows then counts both sensor rows.
+# first upload and its identical retry are accepted; assert_upload_rows then checks that only one reading persisted.
 # --server-release: the status poll and every upload reply must name this bundle's release in
 # X-Chronicle-Server-Release, which Android 95 reads to send refused rows once more per new release.
 write_client_ca
@@ -1405,6 +1460,7 @@ with open(sys.argv[1], 'w') as output:
         output.write(name + '=' + shlex.quote(os.environ[name]) + '\n')
 RUNTIME
 python3 "$SMOKE_DRIVER" reserve "$BUNDLE" "$PROJECT" "$smoke_networks" "$RUN_DIR/plan.json"
+[[ "$android_download" == pass ]] || fail "Android download was not verified"
 python3 "$SMOKE_DRIVER" evidence "$RUN_DIR" base
 python3 "$SMOKE_DRIVER" run "$RUN_DIR" "$SMOKE_SCRIPT" &
 driver_pid=$!

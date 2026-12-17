@@ -1,0 +1,81 @@
+{
+  "images": {
+    "backend": {
+      "layers": 12,
+      "expanded": 168749056,
+      "compressed": 128267332,
+      "pin": "sha256:2342ad2473fe7f4660490db03615150f5950b95cf2e177224440e32df0e85e60"
+    },
+    "backup": {
+      "layers": 25,
+      "expanded": 1126289920,
+      "compressed": 414545140,
+      "pin": "sha256:0f46aed36c6e413943be4aa409bf6511314c745b481d2f923a504003b2e1a06b"
+    },
+    "caddy": {
+      "layers": 14,
+      "expanded": 132263424,
+      "compressed": 49148075,
+      "pin": "sha256:5d1402e27dc72781be11b96383081ba79965f29a3f697a94304daa0c3d9a51e9"
+    },
+    "fluentbit": {
+      "layers": 28,
+      "expanded": 151249408,
+      "compressed": 62107038,
+      "pin": "sha256:1986f632525b653fdf4d4f94788c205cddb355109debabf4e220cc8efa2dd06d"
+    },
+    "frontend": {
+      "layers": 6,
+      "expanded": 10669568,
+      "compressed": 4521534,
+      "pin": "sha256:c09cfa8dae3507c79e95018f483e797bcb9bc307076be3094bb28b6acc6b7445"
+    },
+    "grafana": {
+      "layers": 15,
+      "expanded": 1985427968,
+      "compressed": 709737298,
+      "pin": "sha256:250b8e19291a9d8c415b5abaa05f690461bab7f0e700fd93ea8c91730e6cdc98"
+    },
+    "postgres": {
+      "layers": 13,
+      "expanded": 1085620736,
+      "compressed": 399198011,
+      "pin": "sha256:78e543573a68fbf64230f577f69dcb17ed45d5b1b315fc6de3294512365ea87c"
+    },
+    "busybox:1.37.0-musl": {
+      "layers": 1,
+      "expanded": 1730560,
+      "pin": "sha256:5cec3fc171c87218698e85a52af7087de727372aae264a787b8112901a5b0092"
+    },
+    "ghcr.io/google/cadvisor:v0.61.1": {
+      "layers": 8,
+      "expanded": 75522048,
+      "pin": "sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916"
+    },
+    "tecnativa/docker-socket-proxy:3.4": {
+      "layers": 9,
+      "expanded": 44394496,
+      "pin": "sha256:027f9fa5ee70be5836eeaa10ce889d7a83f34a8db16a7f412818b92997e0beab"
+    },
+    "victoriametrics/victoria-logs:v1.55.0": {
+      "layers": 14,
+      "expanded": 28395008,
+      "pin": "sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"
+    },
+    "victoriametrics/victoria-metrics:v1.157.0": {
+      "layers": 3,
+      "expanded": 37534720,
+      "pin": "sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20"
+    }
+  },
+  "chains": 142,
+  "gzip_blobs": 108,
+  "first_party_compressed": 1396798698,
+  "first_party_expanded": 3682691072,
+  "all_expanded": 3852844544,
+  "standalone": 4847846912,
+  "archive_sha256": "3e0aaf9ef5f997a58c44877b2670e2fcc6a1da436668e8e3f8f198e0be428dca",
+  "registry_sha256": "7ce82fd474269682bf3fae440ded426d6f032aee7fec74e33edc4371d9ada65a",
+  "platform": "linux/amd64",
+  "unit": "bytes in layer tar streams"
+}

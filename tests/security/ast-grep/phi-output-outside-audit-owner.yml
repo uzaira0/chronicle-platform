@@ -8,6 +8,12 @@ message: Pass the response to PhiStreamAudit so the disclosure attempt precedes 
 files:
 - '**/chronicle-server/src/main/**/controllers/**/*.kt'
 rule:
+  # prepareResponse records DOWNLOAD_STARTED before opening Parquet. DownloadAuditInterceptor finishes it.
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      regex: '^downloadService\.downloadSensorParquet\([^{}]*\)\s*\{\s*prepareResponse\(\)\s*response\.outputStream\s*\}$'
   any:
   - pattern: $RESPONSE.outputStream
   - pattern: $RESPONSE.getOutputStream()

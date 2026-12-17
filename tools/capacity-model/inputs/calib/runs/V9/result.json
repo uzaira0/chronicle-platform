@@ -1,0 +1,1338 @@
+{
+ "name": "V9",
+ "config_path": "model-work/configs/V9.toml",
+ "config": {
+  "study": {
+   "android_devices": 8,
+   "ios_devices": 0,
+   "collection_days": 1.0,
+   "screen_on_only": true,
+   "screen_on_hours": 2.0,
+   "peak_active_share": 1.0,
+   "concurrent_studies": 1,
+   "erasures_per_month": 1.0
+  },
+  "sensors": [
+   {
+    "name": "accelerometer",
+    "on": true,
+    "values": 3,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_acc"
+   },
+   {
+    "name": "gyroscope",
+    "on": true,
+    "values": 3,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_gyro"
+   },
+   {
+    "name": "magnetometer",
+    "on": true,
+    "values": 3,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_acc"
+   },
+   {
+    "name": "gravity",
+    "on": true,
+    "values": 3,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_acc"
+   },
+   {
+    "name": "linear_acceleration",
+    "on": true,
+    "values": 3,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_acc"
+   },
+   {
+    "name": "rotation_vector",
+    "on": true,
+    "values": 5,
+    "mode": "schedule",
+    "hz": 50.0,
+    "burst_s": 30.0,
+    "every_s": 30.0,
+    "readings_per_day": 0.0,
+    "bursts_per_day": 0.0,
+    "data_profile": "hapt_gyro"
+   },
+   {
+    "name": "light",
+    "on": true,
+    "values": 1,
+    "mode": "on_change",
+    "hz": 0.0,
+    "burst_s": 0.0,
+    "every_s": 0.0,
+    "readings_per_day": 5979.0,
+    "bursts_per_day": 288.0,
+    "data_profile": "hapt_acc"
+   }
+  ],
+  "events": [
+   {
+    "name": "android_usage_events",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 107.05714285714286,
+    "layout": "android_usage_events",
+    "app_components": 600.0
+   },
+   {
+    "name": "ios_screen_time_captures",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 823.2571428571429,
+    "layout": "ios_screen_time_captures",
+    "app_components": 0.0
+   },
+   {
+    "name": "android_network_usage_buckets",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 296.6,
+    "layout": "android_network_usage_buckets",
+    "app_components": 200.0
+   },
+   {
+    "name": "android_notification_events",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 96.48571428571428,
+    "layout": "android_notification_events",
+    "app_components": 200.0
+   },
+   {
+    "name": "upload_diagnostics",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 80.42857142857143,
+    "layout": "upload_diagnostics",
+    "app_components": 0.0
+   },
+   {
+    "name": "android_settings_snapshots",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 23.228571428571428,
+    "layout": "android_settings_snapshots",
+    "app_components": 0.0
+   },
+   {
+    "name": "android_battery_readings",
+    "on": true,
+    "platform": "any",
+    "rows_per_device_day": 21.085714285714285,
+    "layout": "android_battery_readings",
+    "app_components": 0.0
+   }
+  ],
+  "upload": {
+   "android_interval_min": 15.0,
+   "ios_interval_min": 60.0,
+   "max_items_per_request": 5000,
+   "max_request_bytes": 2097152,
+   "arrival_spread_s": 120.0,
+   "synchronized": false,
+   "request_overhead_bytes": 1200.0,
+   "burst_order": "time",
+   "late_share": 0.0,
+   "late_max_uploads": 48.0
+  },
+  "schema": {
+   "sensor_layout": "S5",
+   "codec": "pcodec",
+   "burst_columns": "proposal",
+   "partition": "month",
+   "fillfactor": 100,
+   "payload_storage": "external",
+   "toast_tuple_target": 8160,
+   "burst_key": "natural",
+   "stream_id": "int8",
+   "lookups": true,
+   "record_extra_indexes": 0,
+   "default_toast_compression": "lz4",
+   "offsets": "us"
+  },
+  "postgres": {
+   "shared_buffers_mb": 512.0,
+   "effective_cache_size_mb": 1536.0,
+   "work_mem_mb": 8.0,
+   "hash_mem_multiplier": 2.0,
+   "maintenance_work_mem_mb": 128.0,
+   "autovacuum_work_mem_mb": -1.0,
+   "autovacuum_max_workers": 3,
+   "max_connections": 100,
+   "max_parallel_workers_per_gather": 0,
+   "wal_buffers_mb": 16.0,
+   "wal_compression": "lz4",
+   "wal_level": "replica",
+   "max_wal_size_mb": 2048.0,
+   "min_wal_size_mb": 512.0,
+   "max_slot_wal_keep_size_mb": 4096.0,
+   "checkpoint_timeout_s": 900.0,
+   "checkpoint_completion_target": 0.9,
+   "full_page_writes": true,
+   "autovacuum_vacuum_insert_scale_factor": 0.02,
+   "wal_encrypt": true,
+   "enforce_encryption": true,
+   "pg_cron": false,
+   "pg_repack": true,
+   "pg_stat_statements": true,
+   "effective_io_concurrency": 200,
+   "mem_limit_mb": 2048.0
+  },
+  "backup": {
+   "engine": "pgbackrest",
+   "keep_days": 15,
+   "keep_weeks": 5,
+   "keep_months": 4,
+   "full_every_days": 7.0,
+   "retention_full": 2,
+   "locations": 2,
+   "wal_archive": true
+  },
+  "maintenance": {
+   "repack_dead_share": 0.1,
+   "reindex_bloat": 0.2,
+   "day_row_rebuild": true,
+   "late_burst_share": 0.02
+  },
+  "workload": {
+   "dashboard_queries_per_min": 6.0,
+   "participant_week_downloads_per_day": 20.0,
+   "concurrent_heavy_queries": 2,
+   "study_exports_per_month": 2.0,
+   "export_writer": "rust"
+  },
+  "host": {
+   "data_disk_gb": 1000.0,
+   "data_disk_write_mb_s": 1000.0,
+   "data_disk_read_mb_s": 2000.0,
+   "backup_disk_gb": 4000.0,
+   "backup_disk_write_mb_s": 200.0,
+   "second_backup_disk_gb": 4000.0,
+   "ram_gb": 16.0,
+   "cpu_cores": 8,
+   "cpu_speed_factor": 1.0,
+   "fixed_disk_gb": 10.0,
+   "monitoring": false
+  },
+  "containers": {
+   "backend_mem_limit_mb": 3072.0,
+   "backend_xmx_mb": 2048.0,
+   "web_mem_limit_mb": 256.0,
+   "backup_mem_limit_mb": 512.0,
+   "pool_size": 40,
+   "monitoring_mem_limits_mb": [
+    512.0,
+    512.0,
+    512.0,
+    256.0,
+    128.0,
+    192.0,
+    64.0,
+    64.0,
+    64.0,
+    64.0,
+    64.0
+   ],
+   "metrics_series": 5000.0,
+   "metrics_scrape_s": 15.0,
+   "metrics_retention_days": 30.0
+  },
+  "run": {
+   "load_wall_s": 121.05509185791016,
+   "clients": 1,
+   "receive_span_days": 1.7551419927662038,
+   "partitions": 2,
+   "statements": 4840,
+   "idle_connections": 40,
+   "repack_partition_bytes": 134610944,
+   "forced_checkpoint_every": 50,
+   "copy_bytes_per_s": 257551417.54362702,
+   "partition_rows": [
+    12079,
+    1745
+   ],
+   "first_request_share": [
+    0.26229508196721313,
+    0.3333333333333333,
+    0.3333333333333333,
+    0.366120218579235,
+    0.6994535519125683,
+    0.19672131147540983,
+    0.6284153005464481,
+    0.3333333333333333
+   ],
+   "partition_start_h": [
+    0.0,
+    6.0
+   ]
+  }
+ },
+ "measured": {
+  "net.sensor_upload_per_device_day": 19188111.55466553,
+  "wal.total": 276237616,
+  "wal.fpi_total": 137961594,
+  "wal.records_total": 138276022,
+  "wal.checkpoints_per_day": 96.0,
+  "tput.load_wall_s": 121.05509185791016,
+  "disk.pg_wal": 285214462.0,
+  "cpu.insert_core_s_total": 22.950557,
+  "tput.load_readings_s": 143144.61072268977,
+  "disk.sensor.heap": 41771008,
+  "disk.sensor.toast": 92577792,
+  "disk.sensor.indexes": 794624,
+  "disk.sensor.total": 135192576,
+  "disk.records.total": 2506752,
+  "disk.records.android_usage_events": 172032,
+  "disk.records.ios_screen_time_captures": 1417216,
+  "disk.records.android_network_usage_buckets": 458752,
+  "disk.records.android_notification_events": 163840,
+  "disk.records.upload_diagnostics": 139264,
+  "disk.records.android_settings_snapshots": 81920,
+  "disk.records.android_battery_readings": 73728,
+  "disk.uploads": 827392,
+  "disk.small": 11590175,
+  "disk.database": 150274575,
+  "ram.pg.idle_backends": 60956672,
+  "ram.pg.shm_touched": 208084992,
+  "ram.pg.typical": 286855168.0,
+  "maint.vacuum_after_erasure": 0.005769624840468168,
+  "maint.repack_partition": 4.572378083132207,
+  "maint.repack_free_needed": 230509832,
+  "disk.temp": 417824,
+  "maint.backup_time": 6.549125458113849,
+  "backup.full_copy": 157976115,
+  "maint.restore_time": 5.605187209323049,
+  "maint.storage_move_downtime": 11.606154209002852
+ },
+ "raw": {
+  "net": {
+   "wire_per_device_day": 37573920.0,
+   "deflate_ratio_values": 0.5106763296101532
+  },
+  "data": {
+   "readings": 17328384,
+   "bursts": 13824,
+   "payload_bytes": 119965951
+  },
+  "empty_db_bytes": 8813087,
+  "lookups": {
+   "rows": 8000,
+   "bytes": 2473984
+  },
+  "fpi_by_rel": [
+   [
+    "pg_toast.pg_toast_16593",
+    0,
+    10801,
+    10474,
+    86131900
+   ],
+   [
+    "android_sensor_bursts_p00",
+    0,
+    4941,
+    4714,
+    32246217
+   ],
+   [
+    "app_components",
+    0,
+    2983,
+    99,
+    7033016
+   ],
+   [
+    "ios_screen_time_captures_pkey",
+    0,
+    675,
+    54,
+    2497636
+   ],
+   [
+    "android_network_usage_buckets_pkey",
+    0,
+    525,
+    17,
+    1954318
+   ],
+   [
+    "uploads_device",
+    0,
+    701,
+    25,
+    1566485
+   ],
+   [
+    "android_sensor_bursts_p00_pkey",
+    0,
+    386,
+    69,
+    1003362
+   ],
+   [
+    "android_usage_events_pkey",
+    0,
+    275,
+    6,
+    911481
+   ],
+   [
+    "android_notification_events_pkey",
+    0,
+    259,
+    6,
+    822565
+   ],
+   [
+    "ios_screen_time_captures",
+    0,
+    192,
+    110,
+    589114
+   ],
+   [
+    "upload_diagnostics_pkey",
+    0,
+    215,
+    6,
+    447769
+   ],
+   [
+    "android_network_usage_buckets",
+    0,
+    116,
+    34,
+    327338
+   ],
+   [
+    "pg_statistic",
+    0,
+    65,
+    26,
+    269869
+   ],
+   [
+    "uploads_pkey",
+    0,
+    108,
+    15,
+    261122
+   ],
+   [
+    "uploads",
+    0,
+    139,
+    55,
+    212691
+   ],
+   [
+    "android_usage_events",
+    0,
+    90,
+    10,
+    211439
+   ],
+   [
+    "android_notification_events",
+    0,
+    90,
+    9,
+    198062
+   ],
+   [
+    "android_sensor_bursts_p01_pkey",
+    0,
+    65,
+    10,
+    174426
+   ],
+   [
+    "upload_diagnostics",
+    0,
+    89,
+    6,
+    170068
+   ],
+   [
+    "streams",
+    0,
+    38,
+    1,
+    113805
+   ],
+   [
+    "android_settings_snapshots_pkey",
+    0,
+    38,
+    1,
+    91846
+   ],
+   [
+    "android_battery_readings_pkey",
+    0,
+    39,
+    1,
+    88128
+   ],
+   [
+    "android_battery_readings",
+    0,
+    40,
+    3,
+    80558
+   ],
+   [
+    "stream_days",
+    0,
+    36,
+    1,
+    72864
+   ],
+   [
+    "android_settings_snapshots",
+    0,
+    39,
+    3,
+    72553
+   ],
+   [
+    "android_sensor_bursts_p00",
+    1,
+    28,
+    4,
+    65233
+   ],
+   [
+    "stream_status",
+    0,
+    36,
+    1,
+    65077
+   ],
+   [
+    "pg_toast.pg_toast_2619",
+    0,
+    7,
+    3,
+    48830
+   ],
+   [
+    "pg_class",
+    0,
+    17,
+    8,
+    35539
+   ],
+   [
+    "pg_toast.pg_toast_16593",
+    1,
+    14,
+    5,
+    31175
+   ],
+   [
+    "pg_toast.pg_toast_16593_index",
+    0,
+    17,
+    10,
+    30530
+   ],
+   [
+    "pg_statistic_relid_att_inh_index",
+    0,
+    13,
+    4,
+    27967
+   ],
+   [
+    "android_sensor_bursts_p01",
+    0,
+    12,
+    12,
+    26837
+   ],
+   [
+    "pg_attribute",
+    0,
+    14,
+    12,
+    18074
+   ],
+   [
+    "ios_screen_time_captures",
+    1,
+    87,
+    3,
+    14138
+   ],
+   [
+    "pg_depend",
+    0,
+    4,
+    4,
+    9111
+   ],
+   [
+    "uploads",
+    1,
+    59,
+    3,
+    9004
+   ],
+   [
+    "android_network_usage_buckets",
+    1,
+    38,
+    3,
+    5581
+   ],
+   [
+    "pg_constraint",
+    0,
+    2,
+    2,
+    2829
+   ],
+   [
+    "pg_init_privs",
+    0,
+    2,
+    2,
+    2704
+   ],
+   [
+    "android_sensor_bursts_p01",
+    1,
+    12,
+    1,
+    2200
+   ],
+   [
+    "stream_days_pkey",
+    0,
+    3,
+    1,
+    1963
+   ],
+   [
+    "pg_proc",
+    0,
+    1,
+    1,
+    1930
+   ],
+   [
+    "pg_statistic",
+    1,
+    11,
+    3,
+    1691
+   ],
+   [
+    "pg_toast.pg_toast_2619_index",
+    0,
+    4,
+    1,
+    1387
+   ],
+   [
+    "android_sensor_bursts_p00",
+    2,
+    16,
+    1,
+    1361
+   ],
+   [
+    "app_components",
+    2,
+    15,
+    1,
+    1296
+   ],
+   [
+    "android_usage_events",
+    1,
+    9,
+    1,
+    1248
+   ],
+   [
+    "pg_index",
+    0,
+    2,
+    1,
+    1102
+   ],
+   [
+    "android_notification_events",
+    1,
+    8,
+    1,
+    1101
+   ],
+   [
+    "stream_status_pkey",
+    0,
+    2,
+    1,
+    1100
+   ],
+   [
+    "upload_diagnostics",
+    1,
+    5,
+    1,
+    675
+   ],
+   [
+    "pg_trigger",
+    0,
+    1,
+    1,
+    568
+   ],
+   [
+    "app_components",
+    1,
+    3,
+    3,
+    415
+   ],
+   [
+    "android_settings_snapshots",
+    1,
+    3,
+    1,
+    396
+   ],
+   [
+    "pg_attrdef",
+    0,
+    1,
+    1,
+    356
+   ],
+   [
+    "pg_statistic",
+    2,
+    4,
+    1,
+    291
+   ],
+   [
+    "pg_toast.pg_toast_2619",
+    1,
+    2,
+    1,
+    286
+   ],
+   [
+    "pg_sequence",
+    0,
+    1,
+    1,
+    261
+   ],
+   [
+    "android_battery_readings",
+    1,
+    2,
+    1,
+    259
+   ],
+   [
+    "pg_toast.pg_toast_2619",
+    2,
+    3,
+    1,
+    207
+   ],
+   [
+    "android_network_usage_buckets",
+    2,
+    1,
+    1,
+    60
+   ],
+   [
+    "pg_toast.pg_toast_16593",
+    2,
+    1,
+    1,
+    60
+   ],
+   [
+    "ios_screen_time_captures",
+    2,
+    1,
+    1,
+    60
+   ],
+   [
+    "uploads",
+    2,
+    1,
+    1,
+    60
+   ]
+  ],
+  "load": {
+   "wall_s": 121.05509185791016,
+   "wal": {
+    "wal_bytes": 276237616,
+    "records": 220833,
+    "fpi": 23407,
+    "fpi_bytes": 137961594,
+    "fpi_stat": 23407,
+    "fpi_bytes_stat": 137961594
+   },
+   "cpu_s": 22.950557,
+   "uploads": 4840,
+   "statements": 12784,
+   "readings_per_s": 143144.61072268977,
+   "pg_wal_peak": 285214462.0,
+   "anon_shmem_peak": 230383616.0,
+   "anon_shmem_median": 66084864.0
+  },
+  "stat_statements": [
+   {
+    "query": "CHECKPOINT",
+    "calls": 7,
+    "total_ms": 4984.992939,
+    "rows": 0
+   },
+   {
+    "query": "SELECT coalesce(pg_filenode_relation(CASE WHEN reltablespace = $3 THEN $4\n                ELSE reltablespace END, relfil",
+    "calls": 1,
+    "total_ms": 323.108897,
+    "rows": 65
+   },
+   {
+    "query": "INSERT INTO android_sensor_bursts SELECT * FROM unnest($1::timestamptz[], $2::timestamptz[], $3::timestamptz[], $4::bigi",
+    "calls": 776,
+    "total_ms": 291.2051499999996,
+    "rows": 13824
+   },
+   {
+    "query": "INSERT INTO uploads (received_at, device_id, app_build, settings_revision, decision_seq, records_sent, records_stored, r",
+    "calls": 4768,
+    "total_ms": 225.45865499999982,
+    "rows": 4768
+   },
+   {
+    "query": "INSERT INTO ios_screen_time_captures SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], $5:",
+    "calls": 768,
+    "total_ms": 114.29401400000002,
+    "rows": 6584
+   },
+   {
+    "query": "INSERT INTO android_network_usage_buckets SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[]",
+    "calls": 768,
+    "total_ms": 99.06593500000008,
+    "rows": 2368
+   },
+   {
+    "query": "SELECT pg_create_physical_replication_slot($1, $2)",
+    "calls": 1,
+    "total_ms": 81.528386,
+    "rows": 1
+   },
+   {
+    "query": "INSERT INTO android_usage_events SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], $5::int",
+    "calls": 768,
+    "total_ms": 69.233817,
+    "rows": 856
+   },
+   {
+    "query": "INSERT INTO android_notification_events SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], ",
+    "calls": 768,
+    "total_ms": 67.84024499999995,
+    "rows": 768
+   },
+   {
+    "query": "INSERT INTO upload_diagnostics SELECT * FROM unnest($1::timestamptz[], $2::timestamptz[], $3::bigint[], $4::int[], $5::d",
+    "calls": 640,
+    "total_ms": 36.92722200000002,
+    "rows": 640
+   },
+   {
+    "query": "SELECT stream_id, burst_start FROM android_sensor_bursts WHERE (stream_id, burst_start) IN (SELECT * FROM unnest($1::big",
+    "calls": 776,
+    "total_ms": 36.763886,
+    "rows": 0
+   },
+   {
+    "query": "INSERT INTO stream_status SELECT s, $1, $2, b, r FROM unnest($3::bigint[], $4::bigint[], $5::bigint[]) AS u(s, b, r)\n   ",
+    "calls": 718,
+    "total_ms": 22.594607999999994,
+    "rows": 800
+   },
+   {
+    "query": "SELECT stream_id FROM streams WHERE stream_id = ANY($1) ORDER BY stream_id FOR NO KEY UPDATE",
+    "calls": 776,
+    "total_ms": 20.452971999999978,
+    "rows": 1206
+   },
+   {
+    "query": "INSERT INTO stream_days SELECT s, $1, r, b, $2, $3, $7 FROM unnest($4::bigint[], $5::bigint[], $6::bigint[]) AS u(s, b, ",
+    "calls": 718,
+    "total_ms": 20.278856000000005,
+    "rows": 800
+   },
+   {
+    "query": "INSERT INTO android_settings_snapshots SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], $",
+    "calls": 181,
+    "total_ms": 18.17403199999999,
+    "rows": 181
+   },
+   {
+    "query": "BEGIN",
+    "calls": 4840,
+    "total_ms": 9.102229000000017,
+    "rows": 0
+   },
+   {
+    "query": "COMMIT",
+    "calls": 4840,
+    "total_ms": 8.25168700000006,
+    "rows": 0
+   },
+   {
+    "query": "INSERT INTO android_battery_readings SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], $5:",
+    "calls": 168,
+    "total_ms": 8.068702000000004,
+    "rows": 168
+   },
+   {
+    "query": "SELECT pg_drop_replication_slot($1)",
+    "calls": 1,
+    "total_ms": 6.672764,
+    "rows": 1
+   },
+   {
+    "query": "INSERT INTO stream_status SELECT s, $1, $2, b, r FROM unnest($3::bigint[], $4::bigint[], $5::bigint[]) AS u(s, b, r)\n   ",
+    "calls": 58,
+    "total_ms": 4.559037999999999,
+    "rows": 406
+   },
+   {
+    "query": "INSERT INTO uploads (received_at, device_id, app_build, settings_revision, decision_seq, records_sent, records_stored, r",
+    "calls": 72,
+    "total_ms": 3.716735000000001,
+    "rows": 72
+   },
+   {
+    "query": "INSERT INTO stream_days SELECT s, $1, r, b, $2, $3, $7 FROM unnest($4::bigint[], $5::bigint[], $6::bigint[]) AS u(s, b, ",
+    "calls": 58,
+    "total_ms": 3.7144090000000007,
+    "rows": 406
+   },
+   {
+    "query": "INSERT INTO android_settings_snapshots SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::uuid[], $4::bigint[], $",
+    "calls": 3,
+    "total_ms": 0.301212,
+    "rows": 3
+   },
+   {
+    "query": "SELECT pg_current_wal_insert_lsn()::text",
+    "calls": 2,
+    "total_ms": 0.16708499999999998,
+    "rows": 2
+   },
+   {
+    "query": "SELECT pg_stat_statements_reset()",
+    "calls": 1,
+    "total_ms": 0.110126,
+    "rows": 1
+   },
+   {
+    "query": "SELECT wal_records, wal_fpi, wal_bytes::bigint, wal_fpi_bytes::bigint FROM pg_stat_wal",
+    "calls": 2,
+    "total_ms": 0.066001,
+    "rows": 2
+   },
+   {
+    "query": "SELECT num_timed, num_requested, num_done FROM pg_stat_checkpointer",
+    "calls": 2,
+    "total_ms": 0.009374,
+    "rows": 2
+   },
+   {
+    "query": "SELECT ($1::text::pg_lsn - $2::text::pg_lsn)::bigint",
+    "calls": 1,
+    "total_ms": 0.001083,
+    "rows": 1
+   }
+  ],
+  "stored_rows": 13824,
+  "sizes": {
+   "android_sensor_bursts": {
+    "heap": 41697280,
+    "maps": 73728,
+    "toast": 91496448,
+    "toast_idx": 1081344,
+    "idx": 794624,
+    "total": 135192576
+   },
+   "android_usage_events": {
+    "heap": 81920,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 57344,
+    "total": 172032
+   },
+   "ios_screen_time_captures": {
+    "heap": 933888,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 450560,
+    "total": 1417216
+   },
+   "android_network_usage_buckets": {
+    "heap": 278528,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 147456,
+    "total": 458752
+   },
+   "android_notification_events": {
+    "heap": 73728,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 57344,
+    "total": 163840
+   },
+   "upload_diagnostics": {
+    "heap": 49152,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 57344,
+    "total": 139264
+   },
+   "android_settings_snapshots": {
+    "heap": 32768,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 16384,
+    "total": 81920
+   },
+   "android_battery_readings": {
+    "heap": 24576,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 16384,
+    "total": 73728
+   },
+   "records": {
+    "heap": 1474560,
+    "maps": 229376,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 802816,
+    "total": 2506752
+   },
+   "uploads": {
+    "heap": 450560,
+    "maps": 32768,
+    "toast": 0,
+    "toast_idx": 0,
+    "idx": 344064,
+    "total": 827392
+   },
+   "small_tables": 2777088,
+   "database": 150274575,
+   "pg_wal": 301989888,
+   "btree": [
+    [
+     "app_components_stream_id_package_activity_class_label_key",
+     "app_components",
+     140,
+     1,
+     57.75
+    ],
+    [
+     "android_sensor_bursts_p00_pkey",
+     "android_sensor_bursts_p00",
+     84,
+     1,
+     63.82
+    ],
+    [
+     "ios_screen_time_captures_pkey",
+     "ios_screen_time_captures",
+     53,
+     1,
+     55.27
+    ],
+    [
+     "app_components_stream_id_app_component_id_key",
+     "app_components",
+     31,
+     1,
+     88.96
+    ],
+    [
+     "uploads_device",
+     "uploads",
+     24,
+     1,
+     69.57
+    ],
+    [
+     "app_components_pkey",
+     "app_components",
+     22,
+     1,
+     89.45
+    ],
+    [
+     "android_network_usage_buckets_pkey",
+     "android_network_usage_buckets",
+     16,
+     1,
+     65.72
+    ],
+    [
+     "uploads_pkey",
+     "uploads",
+     14,
+     1,
+     85.04
+    ],
+    [
+     "android_sensor_bursts_p01_pkey",
+     "android_sensor_bursts_p01",
+     9,
+     1,
+     85.88
+    ],
+    [
+     "upload_diagnostics_pkey",
+     "upload_diagnostics",
+     5,
+     1,
+     56.78
+    ],
+    [
+     "android_notification_events_pkey",
+     "android_notification_events",
+     5,
+     1,
+     68.11
+    ],
+    [
+     "android_usage_events_pkey",
+     "android_usage_events",
+     5,
+     1,
+     75.88
+    ],
+    [
+     "android_battery_readings_pkey",
+     "android_battery_readings",
+     1,
+     0,
+     74.19
+    ],
+    [
+     "devices_study_id_random_device_id_key",
+     "devices",
+     1,
+     0,
+     4.32
+    ],
+    [
+     "streams_pkey",
+     "streams",
+     1,
+     0,
+     27.48
+    ],
+    [
+     "streams_device_id_source_id_key",
+     "streams",
+     1,
+     0,
+     27.48
+    ],
+    [
+     "streams_participant",
+     "streams",
+     1,
+     0,
+     49.46
+    ],
+    [
+     "stream_status_pkey",
+     "stream_status",
+     1,
+     0,
+     13.74
+    ],
+    [
+     "stream_days_pkey",
+     "stream_days",
+     1,
+     0,
+     21.98
+    ],
+    [
+     "android_settings_snapshots_pkey",
+     "android_settings_snapshots",
+     1,
+     0,
+     81.26
+    ],
+    [
+     "devices_pkey",
+     "devices",
+     1,
+     0,
+     1.96
+    ]
+   ]
+  },
+  "encryption": {
+   "relations": 8,
+   "encrypted": 8,
+   "plain": []
+  },
+  "mem": {
+   "idle_connections": 40,
+   "anon_before": 14274560,
+   "anon_after": 75231232,
+   "shmem": 208084992,
+   "per_backend": 1523916.8,
+   "backend_contexts_bytes": 2064056
+  },
+  "erase_s": 0.30056775035336614,
+  "repack": {
+   "partition": "android_sensor_bursts_p00",
+   "bytes": 134610944,
+   "size_after": 117858304,
+   "sampled_peak_extra": 235291552.0,
+   "wal": 112651528,
+   "temp_bytes": 417824,
+   "peak_extra": 235291552.0,
+   "db_before": 150436383,
+   "s": 4.572378083132207,
+   "encrypted_after": {
+    "relations": 4,
+    "encrypted": 3,
+    "plain": [
+     "pg_toast_16593_index"
+    ]
+   }
+  },
+  "backup": {
+   "engine": "pgbackrest",
+   "repo_backup_bytes": 157976115,
+   "db_bytes": 133683743,
+   "cpu_s": 2.989794
+  },
+  "move": {
+   "bytes": 594447398,
+   "copy_s": 2.3080727090127766,
+   "checksum_s": 3.7097822497598827,
+   "start_s": 3.360525333788246,
+   "total_s": 11.606154209002852,
+   "rows_after": 12096
+  }
+ },
+ "run": {
+  "clients": 1,
+  "receive_span_days": 1.7551419927662038,
+  "partitions": 2,
+  "partition_rows": [
+   12079,
+   1745
+  ],
+  "first_request_share": [
+   0.26229508196721313,
+   0.3333333333333333,
+   0.3333333333333333,
+   0.366120218579235,
+   0.6994535519125683,
+   0.19672131147540983,
+   0.6284153005464481,
+   0.3333333333333333
+  ],
+  "partition_start_h": [
+   0.0,
+   6.0
+  ],
+  "statements": 4840,
+  "readings": 17328384,
+  "bursts": 13824,
+  "load_wall_s": 121.05509185791016,
+  "checkpoints": {
+   "timed": 0,
+   "requested": 96,
+   "done": 96
+  },
+  "idle_connections": 40,
+  "repack_partition_bytes": 134610944,
+  "copy_bytes_per_s": 257551417.54362702
+ },
+ "conditions": {
+  "started": "2026-12-08T21:29:26+00:00",
+  "loadavg_start": [
+   590.75634765625,
+   498.12060546875,
+   607.5791015625
+  ],
+  "loadavg_load_start": [
+   536.470703125,
+   493.0712890625,
+   601.2275390625
+  ],
+  "ended": "2026-12-08T21:33:07+00:00",
+  "loadavg_end": [
+   574.0634765625,
+   589.92529296875,
+   626.0771484375
+  ]
+ },
+ "description": "validation, full-page images in steady state: default sensors and event tables, 8 devices x 1 day, 2 h/day, CHECKPOINT every 50 uploads, wal_compression lz4",
+ "timed": false
+}

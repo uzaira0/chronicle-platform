@@ -1,0 +1,18 @@
+# calibration: full-page images of the sensor heap and TOAST pages with wal_compression = lz4: a CHECKPOINT every
+# 40 uploads images each page an upload touches; the magnetometer's 1,500-reading payloads (tablet, about 7.5 kB)
+# stay inline, the accelerometer's (HAPT, about 9.5 kB) go to TOAST, so heap pages hold inline pcodec payload
+[study]
+android_devices = 12
+collection_days = 1.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+data_profile = "hapt_acc"
+[[sensors]]
+name = "magnetometer"
+data_profile = "tablet_mag"
+[postgres]
+wal_compression = "lz4"
+[run]
+clients = 1
+forced_checkpoint_every = 40

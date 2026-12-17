@@ -16,13 +16,17 @@ import os
 from pathlib import Path
 import sys
 
-CORE = ['config-guard', 'cert-init', 'postgres', 'migrate', 'backend', 'web']
+CORE = ['config-guard', 'cert-init', 'postgres', 'db-init', 'migrate', 'backend', 'web']
 MONITORING = ['health-probe', 'monitoring-cert-init', 'monitoring-config', 'docker-socket-proxy', 'cadvisor',
               'operational-probe', 'metrics-exporter', 'victoriametrics', 'victorialogs', 'fluent-bit', 'grafana']
-ONE_SHOT = {'config-guard', 'cert-init', 'migrate', 'health-probe', 'monitoring-cert-init', 'monitoring-config'}
+ONE_SHOT = {'config-guard', 'cert-init', 'db-init', 'migrate', 'health-probe', 'monitoring-cert-init', 'monitoring-config'}
 MONITORING_OVERLAY = 'overlays/monitoring.yml'
 BACKUPS = ['db-backup']
 BACKUPS_OVERLAY = 'overlays/backups.yml'
+POSTGRES_CONTAINER = 'a' * 64
+POSTGRES_IMAGE = 'chronicle-selfhost-postgres:source-' + 'e' * 16
+POSTGRES_IMAGE_ID = 'sha256:' + 'd' * 64
+POSTGRES_CONFIG_HASH = 'c' * 64
 
 SHIM = '''#!{python}
 import sys
@@ -32,16 +36,26 @@ sys.exit(main(sys.argv[1:]))
 '''
 
 
-def install(directory, *, unhealthy=(), versions=None, starting=(), uncreated=(), up_stderr=''):
+def install_source_git(directory):
+    """The source revision and tree match the fixture's local PostgreSQL image labels."""
+    git = Path(directory) / 'git'
+    git.write_text('#!/bin/sh\n[ "$1" = -C ] && [ "$3 $4 $5" = "rev-parse HEAD HEAD^{tree}" ] || exit 1\n'
+                   f'printf "%s\\n" {"e" * 40} {"f" * 40}\n')
+    git.chmod(0o755)
+
+
+def install(directory, *, unhealthy=(), versions=None, starting=(), uncreated=(), up_stderr='', postgres_stopped=False):
     """Write `docker` into directory and return the environment entries that select it."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     docker = directory / 'docker'
     docker.write_text(SHIM.format(python=sys.executable, tests=str(Path(__file__).resolve().parent)))
     docker.chmod(0o755)
+    install_source_git(directory)
     scenario = directory / 'scenario.json'
     scenario.write_text(json.dumps({'unhealthy': list(unhealthy), 'versions': versions or {}, 'starting': list(starting),
-                                    'uncreated': list(uncreated), 'up_stderr': up_stderr}))
+                                    'uncreated': list(uncreated), 'up_stderr': up_stderr,
+                                    'postgres_stopped': postgres_stopped}))
     log = directory / 'docker.log'
     log.write_text('')
     return {'PATH': str(directory) + os.pathsep + os.environ['PATH'],
@@ -94,6 +108,14 @@ def render(template, row):
     return template.replace('\\t', '\t')
 
 
+def postgres_inspection(directory, status, image=POSTGRES_IMAGE):
+    return {'status': status, 'hostname': POSTGRES_CONTAINER[:12], 'pgdata': 'PGDATA=/data/db',
+            'image': image, 'image_id': POSTGRES_IMAGE_ID, 'command': ['postgres'], 'entrypoint': ['/entrypoint'],
+            'labels': {'com.docker.compose.project': 'fixture', 'com.docker.compose.service': 'postgres',
+                       'com.docker.compose.config-hash': POSTGRES_CONFIG_HASH,
+                       'com.docker.compose.project.working_dir': str(directory)}}
+
+
 def main(args):
     scenario = json.loads(Path(os.environ['FAKE_DOCKER_SCENARIO']).read_text())
     with open(os.environ['FAKE_DOCKER_LOG'], 'a') as log:
@@ -104,6 +126,48 @@ def main(args):
         if answer is None:
             return 1
         print(answer)
+        return 0
+    if args == ['volume', 'ls', '-q']:
+        if not scenario.get('missing_volume'):
+            print('fixture_postgres_data')
+        print('fixture_postgres_tde_keyring')
+        return 0
+    if args[:1] == ['run'] and args[-1] == 'cat /data/db/PG_VERSION && postgres --version':
+        print('18\npostgres (PostgreSQL) 18.7')
+        return 0
+    if args[:1] == ['run'] and 'pg_controldata' in args[-1]:
+        print('Database system identifier: 123')
+        return 0
+    if args[:2] == ['image', 'inspect'] and args[-1] in (POSTGRES_IMAGE, POSTGRES_IMAGE_ID):
+        print(json.dumps({'id': POSTGRES_IMAGE_ID, 'entrypoint': ['/entrypoint'],
+                          'labels': {'org.opencontainers.image.revision': 'e' * 40,
+                                     'io.chronicle.source.inputs-tree': 'f' * 40}}))
+        return 0
+    stopped = scenario.get('postgres_stopped')
+    if args[:1] == ['start']:
+        if args[1:] != [POSTGRES_CONTAINER] or not stopped:
+            return 1
+        scenario['postgres_stopped'] = False
+        Path(os.environ['FAKE_DOCKER_SCENARIO']).write_text(json.dumps(scenario))
+        return 0
+    if args[:1] == ['inspect'] and args[-1] == POSTGRES_CONTAINER:
+        if 'Mounts' in args[-2]:
+            print(json.dumps([{'Destination': '/data/db', 'Type': 'volume',
+                               'Name': scenario.get('mount', 'fixture_postgres_data')},
+                              {'Destination': '/var/lib/postgresql/tde-keyring', 'Type': 'volume',
+                               'Name': 'fixture_postgres_tde_keyring'}]))
+        elif '.Config.Hostname' in args[-2]:
+            print(json.dumps(postgres_inspection(scenario['postgres_directory'], 'exited' if stopped else 'running')))
+        elif stopped:
+            print('exited')
+        else:
+            health = 'unhealthy' if 'postgres' in scenario['unhealthy'] else 'healthy'
+            print(('running ' if '.State.Status' in args[-2] else '') + health)
+        return 0
+    if args[:1] == ['exec']:
+        if stopped or args[:3] != ['exec', '-i', POSTGRES_CONTAINER] or 'pg_control_system()' not in sys.stdin.read():
+            return 1
+        print('123')
         return 0
     if args[:1] != ['compose']:
         return 0  # docker ps/inspect/rm for interrupted-recreate cleanup find nothing.
@@ -120,17 +184,34 @@ def main(args):
     uncreated = set(scenario.get('uncreated', ()))
     verb = command[0] if command else ''
     listed = [arg for arg in command[1:] if arg in configured]
+    if verb == 'run' and 'cert-init' in listed and scenario.get('lose_after_preflight'):
+        scenario['missing_volume'] = True
+        Path(os.environ['FAKE_DOCKER_SCENARIO']).write_text(json.dumps(scenario))
+    if verb == 'ls':
+        print('[]')
+        return 0
     if verb == 'config':
         if '--services' in command:
             print('\n'.join(configured))
+        elif command[1:] == ['--hash', 'postgres']:
+            print('postgres', POSTGRES_CONFIG_HASH)
         else:
-            print(json.dumps({'services': {name: {} for name in configured}}))
+            services = {name: {} for name in configured}
+            services['config-guard'] = dict(environment={'RELEASE_VERSION': 'development'})
+            keyring = dict(type='volume', target='/var/lib/postgresql/tde-keyring', source='postgres_tde_keyring')
+            services['db-init'] = dict(volumes=[keyring])
+            services['postgres'] = dict(image=POSTGRES_IMAGE, command=['postgres'],
+                                        volumes=[dict(type='volume', target='/data/db', source='postgres_data'), keyring])
+            volumes = {key: dict(name='fixture_' + key) for key in ('postgres_data', 'postgres_tde_keyring')}
+            print(json.dumps(dict(name='fixture', services=services, volumes=volumes)))
         return 0
     if verb == 'up':
         if uncreated & set(listed):
             sys.stderr.write(scenario.get('up_stderr', ''))
             return 1
         failed = [name for name in listed if name in unhealthy]
+        if '--exit-code-from' in command and command[command.index('--exit-code-from') + 1] in failed:
+            return 1
         if '--wait' in command and failed:
             print(f'container fixture-{failed[0]}-1 is unhealthy', file=sys.stderr)
             return 1
@@ -141,6 +222,13 @@ def main(args):
         return 0
     if verb == 'ps':
         services = [name for name in listed or configured if name not in uncreated]
+        if '-q' in command and listed == ['postgres']:
+            if services and (not stopped or '--all' in command):
+                # The caller can inspect this release from a different working directory.
+                scenario['postgres_directory'] = str(Path.cwd())
+                Path(os.environ['FAKE_DOCKER_SCENARIO']).write_text(json.dumps(scenario))
+                print(POSTGRES_CONTAINER)
+            return 0
         if '--services' in command:
             print('\n'.join(name for name in services if name not in ONE_SHOT))
             return 0

@@ -23,10 +23,81 @@ for argument in "$@"; do
   printf 'docker:%s\n' "$argument" >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
 done
 
-if [[ "${1:-}" == inspect ]]; then
-  printf 'true\n'
-  exit 0
+fault="${SELFHOST_ROTATION_TEST_IDENTITY_FAULT:-}"
+log="${SELFHOST_ROTATION_TEST_ARGS_LOG}"
+mounted="${SELFHOST_ROTATION_TEST_MOUNTED_POSTGRES_FILE:-}"
+system_id="${SELFHOST_ROTATION_TEST_SYSTEM_ID:-123}"
+container="$(printf 'b%.0s' {1..64})"
+image_id="sha256:$(printf 'd%.0s' {1..64})"
+config_hash="$(printf 'c%.0s' {1..64})"
+image=chronicle-selfhost-postgres:source-eeeeeeeeeeeeeeee
+live_keyring=fixture-current-live-keyring
+keyring_digest() {
+  printf '%s\n' "$1" | "$SELFHOST_ROTATION_TEST_REAL_PYTHON" -c \
+    'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
+}
+live_id="$system_id"
+if [[ "$fault" == after-start && -f "$log.started" ||
+      "$fault" == after-refresh && -f "$log.refreshed" || -f "$log.changed" ]]; then
+  live_id=456
 fi
+case "$1" in
+  start)
+    [[ "$*" == "start $container" ]] || exit 91
+    : >"$log.started"
+    echo 'start:postgres' >>"$log"
+    exit ;;
+  volume) printf '%s\n' fixture_postgres_data fixture_postgres_tde_keyring; exit ;;
+  run) if [[ "$*" == *pg_controldata* ]]; then
+         [[ "$fault" == disk ]] && echo 'Database system identifier: 456' || echo "Database system identifier: $system_id"
+         exit
+       fi ;;
+  image)
+    printf '{"id":"%s","entrypoint":["/entrypoint"],"labels":{"org.opencontainers.image.revision":"%s","io.chronicle.source.inputs-tree":"%s"}}\n' \
+      "$image_id" "$(printf 'e%.0s' {1..40})" "$(printf 'f%.0s' {1..40})"
+    exit ;;
+  inspect)
+    if [[ "$*" == *Mounts* ]]; then
+      volume=fixture_postgres_data
+      [[ "$fault" != mount ]] || volume=other
+      printf '[{"Destination":"/data/db","Name":"%s","Type":"volume"},{"Destination":"/var/lib/postgresql/tde-keyring","Name":"fixture_postgres_tde_keyring","Type":"volume"}]\n' "$volume"
+    elif [[ "$*" == *'.State.Status'* && "$*" == *'.State.Health'* ]]; then
+      if [[ "${SELFHOST_ROTATION_TEST_STOPPED:-}" == true && ! -f "$log.started" ]]; then echo exited; else echo 'running healthy'; fi
+    elif [[ "$*" == *'.Config.Hostname'* ]]; then
+      status=running
+      if [[ "${SELFHOST_ROTATION_TEST_STOPPED:-}" == true && ! -f "$log.started" ]]; then status=exited; fi
+      "$SELFHOST_ROTATION_TEST_REAL_PYTHON" - "$status" "$container" "$image" "$image_id" "$config_hash" <<'PY'
+import json
+from pathlib import Path
+import sys
+status, container, image, image_id, config_hash = sys.argv[1:]
+print(json.dumps(dict(status=status, hostname=container[:12], pgdata='PGDATA=/data/db', image=image,
+                      image_id=image_id, command=['postgres'], entrypoint=['/entrypoint'], labels={
+                          'com.docker.compose.project': 'fixture',
+                          'com.docker.compose.service': 'postgres',
+                          'com.docker.compose.config-hash': config_hash,
+                          'com.docker.compose.project.working_dir': str(Path.cwd())})))
+PY
+    else
+      [[ "$*" == *Health.Status* ]] && echo healthy || echo true
+    fi
+    exit ;;
+  exec)
+    [[ "${2:-}" == "$container" || "${3:-}" == "$container" ]] || exit 91
+    if [[ "$*" == *'openssl dgst -sha256 -r'* ]]; then
+      echo 'pinned-keyring-digest' >>"$log"
+      keyring_digest "$live_keyring"
+      exit
+    elif [[ "$*" == *'read -r -d "" PGPASSWORD'* || "$*" == *'pg_dump'* ]]; then
+      echo 'pinned-exec' >>"$log"
+      set -- compose "$@"
+    else
+      cat >/dev/null
+      [[ -z "$mounted" ]] || cmp -s "$mounted" "$SELFHOST_ROTATION_TEST_DB_PASSWORD_FILE" || exit 89
+      echo "mounted-identity:$live_id" >>"$log"
+      echo "$live_id"; exit
+    fi ;;
+esac
 
 if [[ "${1:-}" == run ]]; then
   plaintext="$(cat)"
@@ -56,14 +127,43 @@ PYTHON
 case "${1:-}" in
   ls) printf '[]\n' ;;
   config)
+    if [[ "$*" == 'config --hash postgres' ]]; then echo "postgres $config_hash"; exit; fi
+    if [[ "$*" == 'config --format json' ]]; then
+      "$SELFHOST_ROTATION_TEST_REAL_PYTHON" - "$image" "$fault" <<'PY'
+import json
+import sys
+
+image, fault = sys.argv[1:]
+data = dict(target='/data/db', type='volume', source='pg')
+keyring = dict(target='/var/lib/postgresql/tde-keyring', type='volume', source='keys')
+copy = dict(keyring, source='other' if fault == 'keyring-mount' else 'keys')
+print(json.dumps(dict(name='fixture', volumes={
+    'pg': {'name': 'fixture_postgres_data'},
+    'keys': {'name': 'fixture_postgres_tde_keyring'},
+    'other': {'name': 'other_keyring'},
+}, services={
+    'config-guard': {'environment': {'RELEASE_VERSION': 'development'}},
+    'postgres': dict(command=['postgres'], image=image, volumes=[data, keyring]),
+    'db-init': dict(volumes=[copy]),
+})))
+PY
+      exit
+    fi
     [[ "${2:-}" == --services ]] || exit 91
-    printf '%s\n' postgres backend web db-backup victoriametrics ca-export
+    printf '%s\n' postgres db-init migrate backend web db-backup victoriametrics ca-export
     ;;
   ps)
     service="${!#}"
-    printf 'fixture-%s\n' "$service"
+    if [[ "$service" == postgres && "$*" == *--all* && "$fault" == replaced ]]; then
+      if [[ -e "$log.listed" ]]; then echo replacement-postgres; exit 0; fi
+      : >"$log.listed"
+    fi
+    if [[ "$service" == postgres && "$*" != *--all* &&
+          "${SELFHOST_ROTATION_TEST_STOPPED:-}" == true && ! -f "$log.started" ]]; then exit 0; fi
+    if [[ "$service" == postgres ]]; then echo "$container"; else printf 'fixture-%s\n' "$service"; fi
     ;;
   up)
+    [[ " $* " == *' --no-deps '* && ! " $* " =~ [[:space:]](postgres|db-init|migrate)[[:space:]] ]] || exit 91
     if [[ -n "${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE:-}" && \
           ! -e "${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE}" ]]; then
       : >"${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE}"
@@ -94,6 +194,7 @@ case "${1:-}" in
       printf 'ok\n'
       exit 0
     fi
+    [[ "$2" == -i && "$3" == "$container" && "$*" == *PGCONNECT_TIMEOUT=* && "$*" == *statement_timeout=* ]] || exit 91
     IFS= read -r -d '' auth_password || exit 88
     sql="$(cat)"
     database_password_file="${SELFHOST_ROTATION_TEST_DB_PASSWORD_FILE}"
@@ -102,7 +203,24 @@ case "${1:-}" in
     fi
     current="$(cat "$database_password_file")"
     [[ "$auth_password" == "$current" ]] || exit 89
-    if [[ "$sql" == *'ALTER ROLE chronicle_app'* ]]; then
+    if [[ "$sql" == *'ALTER ROLE '* || "$sql" == *'pg_tde_set_key_using_database_key_provider'* ||
+          "$sql" == *'REVOKE_ALL_BEFORE'* ]]; then
+      if [[ "$fault" == at-mutation ]]; then
+        live_id=456
+        : >"$log.changed"
+      fi
+      if [[ "$sql" == 'BEGIN;'*'FROM pg_catalog.pg_control_system()) IS DISTINCT FROM '*"'$system_id'"*'RAISE EXCEPTION'*'COMMIT;' ]]; then
+        echo "mutation-identity:$live_id" >>"$log"
+        [[ "$live_id" == "$system_id" ]] || exit 99
+      else
+        exit 91
+      fi
+    fi
+    if [[ "$sql" == *'SELECT system_identifier FROM pg_catalog.pg_control_system()'* ]]; then
+      echo "password-identity:$live_id" >>"$log"
+      echo "$live_id"
+    elif [[ "$sql" == *'ALTER ROLE chronicle_app'* ]]; then
+      echo 'alter-role:app' >>"$log"
       old_app="$(cat "${SELFHOST_ROTATION_TEST_OLD_POSTGRES_APP_FILE:?}")"
       if [[ "$sql" == *"'$generated'"* ]]; then
         printf '%s' "$generated" >"${SELFHOST_ROTATION_TEST_DB_APP_PASSWORD_FILE}"
@@ -113,6 +231,7 @@ case "${1:-}" in
         exit 90
       fi
     elif [[ "$sql" == *'ALTER ROLE CURRENT_USER'* ]]; then
+      echo 'alter-role:owner' >>"$log"
       if [[ "$sql" == *"'$generated'"* ]]; then
         printf '%s' "$generated" >"${SELFHOST_ROTATION_TEST_DB_PASSWORD_FILE}"
         # Committed, but the acknowledgement is lost on the way back.
@@ -130,24 +249,63 @@ case "${1:-}" in
     elif [[ "$sql" == *"count(*) FILTER (WHERE a.amname <> 'tde_heap')"* ]]; then
       printf '0|7\n'
     elif [[ "$sql" == *'pg_tde_set_key_using_database_key_provider'* ]]; then
+      [[ "$sql" == *'pg_advisory_xact_lock(83411, 0);'*'pg_tde_set_key_using_database_key_provider'* ]] || exit 96
+      [[ "${sql%%pg_advisory_xact_lock*}" != *'pg_tde_create_key_using_database_key_provider'* ]] || exit 96
+      echo tde-lock-attempt >>"$log"
+      if [[ "${SELFHOST_ROTATION_TEST_TDE_FAULT:-}" == busy ]]; then
+        [[ "$sql" == *'EXCEPTION WHEN lock_not_available THEN'*"SET LOCAL chronicle.tde_rotation = 'busy';"*'RETURN;'*'pg_tde_create_key_using_database_key_provider'* ]] || exit 98
+        echo busy
+        exit 0
+      fi
+      if [[ "${SELFHOST_ROTATION_TEST_TDE_FAULT:-}" == lost-ack-busy && "$sql" != *'pg_tde_create_key_using_database_key_provider'* ]]; then
+        exit 98
+      fi
       key="$(printf '%s' "$sql" | sed -n \
         "s/.*pg_tde_set_key_using_database_key_provider('\([^']*\)', 'chronicle_keyring').*/\1/p" | tail -1)"
       [[ -n "$key" ]] || exit 96
       printf '%s|chronicle_keyring' "$key" >"${SELFHOST_ROTATION_TEST_TDE_STATE_FILE}"
+      if [[ "$sql" == *'pg_tde_create_key_using_database_key_provider'* ]]; then
+        [[ "${SELFHOST_ROTATION_TEST_TDE_FAULT:-}" != lost-ack* ]] || exit 99
+        echo activated
+      fi
     elif [[ "$sql" == *"key_name || '|' || provider_name"* ]]; then
       cat "${SELFHOST_ROTATION_TEST_TDE_STATE_FILE}"
       printf '\n'
     fi
     ;;
   run)
+    if [[ "$*" == *'--rm --no-deps secrets-init'* ]]; then
+      : >"$log.refreshed"
+      if [[ -n "$mounted" ]]; then
+        PYTHONPATH=. "$SELFHOST_ROTATION_TEST_REAL_PYTHON" - "$mounted" <<'PY'
+from pathlib import Path
+import sys
+from chronicle_ops.envfile import read_env, value
+Path(sys.argv[1]).write_text(value(read_env('.env'), 'POSTGRES_PASSWORD'))
+PY
+      fi
+    fi
     if [[ "$*" == *'--rm --no-deps ca-export'* || "$*" == *'--rm --no-deps secrets-init'* ]]; then
       printf 'compose-run:%s\n' "$*" >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
     elif [[ "$*" == *'--rm --no-deps monitoring-config'* ]]; then
       record_monitoring "$@"
       printf 'compose-run:%s\n' "$*" >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
-    elif [[ "$*" == *'--rm --no-deps db-init'* ]]; then
+    elif [[ "$*" == *'db-backup /restic_set.py pre-rotation' ]]; then
+      echo restic-pre-rotation >>"$log"
+      printf '%064d\n' 1
+    elif [[ "$*" == *'db-backup /restic_set.py keyring-copy' ]]; then
+      IFS= read -r expected || exit 91
+      [[ "$expected" == "$(keyring_digest "$live_keyring")" ]] || exit 92
+      [[ "${SELFHOST_ROTATION_TEST_TDE_FAULT:-}" != lost-ack-copy ]] || exit 92
+      echo restic-keyring-copy >>"$log"
+    elif [[ "$*" == *'--rm --no-deps db-init --copy-keyring' ]]; then
+      IFS= read -r expected || exit 91
+      candidate="$live_keyring"
+      [[ "$fault" != keyring-digest ]] || candidate=other-keyring
+      [[ "$expected" == "$(keyring_digest "$candidate")" ]] || exit 92
+      [[ "$fault" != keyring-stale ]] || exit 0
       /bin/mkdir -p "$(dirname "${SELFHOST_ROTATION_TEST_KEYRING_BACKUP_FILE}")"
-      printf 'fixture-current-live-keyring\n' >"${SELFHOST_ROTATION_TEST_KEYRING_BACKUP_FILE}"
+      printf '%s\n' "$candidate" >"${SELFHOST_ROTATION_TEST_KEYRING_BACKUP_FILE}"
       /bin/chmod 0600 "${SELFHOST_ROTATION_TEST_KEYRING_BACKUP_FILE}"
     else
       exit 97

@@ -111,8 +111,10 @@ class FrontDoorTests(unittest.TestCase):
         self.assertTrue((candidate / 'chronicle_ops/update.py').is_file())
         status, output, errors = self.apply_as_candidate(candidate, self.host)
         self.assertEqual(0, status, output + errors)
-        self.assertIn(f'Keep running ./chronicle from {self.host}; it now runs {candidate}.\n'
-                      f'Settings are now read from {candidate}/.env. {self.host}/.env is no longer read.\n', output)
+        self.assertIn(f'Run Chronicle commands as before. The chronicle command in {self.host} now runs the new version '
+                      f'in {candidate}.\n'
+                      f'The settings file is now {candidate}/.env. Chronicle no longer reads {self.host}/.env. Make any '
+                      'change to the settings in the new settings file.\n', output)
         self.assertEqual(str(self.host), (self.state / release.FRONT_DOOR_FILE).read_text().strip())
         self.assertEqual('#!/usr/bin/env bash\necho "installed release: $*"\n', (self.host / 'chronicle.release').read_text())
         # The front door runs the owner's launcher from the owner's directory.
@@ -135,8 +137,8 @@ class FrontDoorTests(unittest.TestCase):
         status, output, errors = self.apply_as_candidate(second, first)
         self.assertEqual(0, status, output + errors)
         self.assertEqual(str(self.host), (self.state / release.FRONT_DOOR_FILE).read_text().strip())
-        self.assertIn(f'Keep running ./chronicle from {self.host}', output)
-        self.assertIn(f'Settings are now read from {second}/.env. {self.host}/.env is no longer read.', output)
+        self.assertIn(f'The chronicle command in {self.host} now runs the new version', output)
+        self.assertIn(f'The settings file is now {second}/.env. Chronicle no longer reads {self.host}/.env.', output)
         (second / 'chronicle').write_text('#!/usr/bin/env bash\necho "second: $*"\n')
         self.assertEqual('second: x\n', self.forward('x').stdout)
 
@@ -146,8 +148,8 @@ class FrontDoorTests(unittest.TestCase):
         (self.state / release.FRONT_DOOR_FILE).write_text(f'{candidate}\n')
         status, output, errors = self.apply_as_candidate(candidate, self.host)
         self.assertEqual(0, status, output + errors)
-        self.assertIn(f'Keep running ./chronicle from {candidate}', output)
-        self.assertNotIn('Settings are now read from', output)
+        self.assertIn(f'The chronicle command in {candidate} now runs the new version', output)
+        self.assertNotIn('The settings file is now', output)
 
     def test_this_release_stages_updates_under_chronicle_releases(self):
         from chronicle_ops.envfile import read_env
@@ -232,7 +234,7 @@ class FrontDoorTests(unittest.TestCase):
         with patch('chronicle_ops.release.compose_projects', return_value=[]), \
              patch('sys.stdout', new_callable=io.StringIO) as output:
             release.cleanup_releases(self.root / 'releases', self.state)
-        removed = sorted(line.split()[2] for line in output.getvalue().splitlines() if line.startswith('Would remove '))
+        removed = sorted(line.split()[3] for line in output.getvalue().splitlines() if line.startswith('  • Would remove '))
         self.assertEqual(sorted(str(bundles[name]) for name in ('2026.11.12.1', '2026.11.12.2')), removed)
 
 
@@ -354,13 +356,14 @@ class EditedFrontDoorEnvTests(unittest.TestCase):
                                  warned.stderr + broken.stderr)
                 self.assertEqual((quiet.stdout, quiet.stdout), (warned.stdout, broken.stdout))
                 self.assertEqual(quiet.stderr, broken.stderr)
+                title = 'A settings file that this installation no longer reads was changed'
                 for result in (quiet, broken):
-                    self.assertNotIn('was changed', result.stderr)
-                self.assertEqual(1, warned.stderr.count('.env was changed'), warned.stderr)
-                self.assertIn(f'warning:\x1b[0m {self.front}/.env was changed after the last update, '
-                              f'but this deployment reads {self.active}/.env.\n'
-                              f'Make the change in {self.active}/.env; {self.front}/.env is kept only for a rollback.\n',
-                              warned.stderr)
+                    self.assertNotIn(title, result.stderr)
+                self.assertEqual(1, warned.stderr.count(title), warned.stderr)
+                self.assertIn(f'{self.front}/.env changed after the last update, '
+                              f'but this installation reads {self.active}/.env.', warned.stderr)
+                self.assertIn(f'Make the same change in {self.active}/.env.', warned.stderr)
+                self.assertNotIn('\x1b', warned.stderr)
 
 
 if __name__ == '__main__':

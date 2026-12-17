@@ -21,12 +21,19 @@ SET closed_capture_windows = target.closed_capture_windows + source.closed_captu
 FROM chronicle_restore_continuity.restricted_participants source
 WHERE target.study_id = source.study_id AND target.participant_id = source.participant_id;
 
-UPDATE public.study_participants target
-SET capture_cutoff = LEAST(target.capture_cutoff, source.capture_cutoff)
-FROM chronicle_restore_continuity.restricted_participants source
-WHERE target.study_id = source.study_id AND target.participant_id = source.participant_id
-  AND source.participation_status IN ('PAUSED', 'COLLECTION_COMPLETED', 'NOT_ENROLLED')
-  AND target.participation_status IN ('PAUSED', 'COLLECTION_COMPLETED', 'NOT_ENROLLED');
+DO $$
+DECLARE cutoff_column text := CASE WHEN to_regclass('public.chronicle_storage_history') IS NULL
+                                  THEN 'capture_cutoff' ELSE 'capture_cutoff_at' END;
+BEGIN
+    EXECUTE format($update$
+        UPDATE public.study_participants target
+        SET %1$I = LEAST(target.%1$I, source.capture_cutoff)
+        FROM chronicle_restore_continuity.restricted_participants source
+        WHERE target.study_id = source.study_id AND target.participant_id = source.participant_id
+          AND source.participation_status IN ('PAUSED', 'COLLECTION_COMPLETED', 'NOT_ENROLLED')
+          AND target.participation_status IN ('PAUSED', 'COLLECTION_COMPLETED', 'NOT_ENROLLED')
+    $update$, cutoff_column);
+END $$;
 
 UPDATE public.studies target
 SET closed_capture_windows = target.closed_capture_windows + source.closed_capture_windows

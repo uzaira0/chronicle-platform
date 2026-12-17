@@ -10,6 +10,7 @@
 DO $$
 DECLARE expected record; actual_digest TEXT; pair record;
         captured BIGINT; unresolved_continuity BIGINT; predicate TEXT;
+        modern BOOLEAN := to_regclass('public.chronicle_storage_history') IS NOT NULL;
         rewritten BOOLEAN; keeping BOOLEAN; unresolved_rows TEXT;
 BEGIN
     rewritten := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
@@ -24,7 +25,7 @@ BEGIN
         RAISE EXCEPTION 'Incomplete continuity checkpoint';
     END IF;
     SELECT * INTO STRICT expected FROM chronicle_restore_continuity.checkpoint
-    WHERE contract_version = @RESTORE_CONTINUITY_CONTRACT_VERSION@;
+    WHERE contract_version = 8 OR (modern AND contract_version = @RESTORE_CONTINUITY_CONTRACT_VERSION@);
     IF expected.withdrawal_receipt_count <> (SELECT count(*) FROM chronicle_restore_continuity.withdrawal_requests) OR
         expected.revoked_api_key_count <> (SELECT count(*) FROM chronicle_restore_continuity.revoked_api_keys) OR
         expected.withdrawn_participant_count <> (SELECT count(*) FROM chronicle_restore_continuity.withdrawn_participants) OR
@@ -65,7 +66,13 @@ SELECT value INTO actual_digest FROM digest;
         END IF;
         predicate := 'to_jsonb(target) @> to_jsonb(source)';
         IF pair.source_name = 'revoked_api_keys' THEN
-            predicate := predicate || ' AND target.revoked';
+            predicate := predicate || CASE WHEN modern THEN ' AND target.is_revoked' ELSE ' AND target.revoked' END;
+        ELSIF modern AND pair.source_name = 'withdrawal_requests' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''already_withdrawn'', target.is_already_withdrawn)) @> to_jsonb(source)';
+        ELSIF modern AND pair.source_name = 'participant_purge_cutoffs' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''cutoff'', target.cutoff_at)) @> to_jsonb(source)';
+        ELSIF modern AND pair.source_name = 'participant_collection_acknowledgment' THEN
+            predicate := '(to_jsonb(target) || jsonb_build_object(''recorded_at'', target.received_at)) @> to_jsonb(source)';
         ELSIF pair.source_name = 'withdrawn_participants' THEN
             predicate := predicate || ' AND target.participation_status = ''NOT_ENROLLED''';
         ELSIF pair.source_name = 'data_collection_settings_revisions' THEN

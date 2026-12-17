@@ -12,12 +12,22 @@ from test_secret_generation import ROOT, SelfhostSetupFixture
 
 
 class SmokeSetupTests(SelfhostSetupFixture):
+    def test_only_generated_smoke_projects_confirm_separate_setup(self):
+        driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
+        for project in ('chronicle-release-smoke-123-abcdef-base', 'study'):
+            with self.subTest(project=project), patch('subprocess.run') as setup:
+                driver['setup_release'](self.host, mode=driver['SetupMode'].BEHIND_PROXY,
+                    public_host='chronicle.study-host.org', password='fixture', monitoring=False,
+                    environment={'COMPOSE_PROJECT_NAME': project})
+                confirmation = setup.call_args.kwargs['env'].get('CHRONICLE_SEPARATE_PROJECT')
+                self.assertEqual(confirmation, None if project == 'study' else project)
+
     def test_backup_waiver_is_explicit_and_persisted_only_when_requested(self):
         driver = runpy.run_path(str(ROOT / 'tests/smoke/selfhost_release_setup.py'))
         for requested in (False, True):
             with self.subTest(requested=requested):
                 if requested:
-                    (self.host / '.env').unlink()
+                    self.reset_setup_fixture()
                     probe = Path(self.folder.name) / 'bin/lsblk'
                     probe.write_text("#!/usr/bin/env bash\nprintf '%s\\n' '{\"blockdevices\":[{\"type\":\"disk\"}]}'\n")
                 waiver = 'synthetic-fixture-without-study-data'

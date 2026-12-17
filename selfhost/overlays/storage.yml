@@ -1,0 +1,33 @@
+# A local bind preserves the project volume identity. The local driver fails
+# when the chosen source directory disappears instead of creating a new one.
+volumes:
+  postgres_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${CHRONICLE_DATA_DIR:?run chronicle storage setup}
+services:
+  postgres:
+    volumes:
+      - type: volume
+        source: postgres_data
+        target: /data/db
+        volume:
+          nocopy: true
+      - type: bind
+        source: ./storage-entrypoint.sh
+        target: /storage-entrypoint.sh
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: "${CHRONICLE_DATA_DIR}/../.postgres-guard"
+        target: /run/chronicle-storage
+        bind:
+          create_host_path: false
+          selinux: z
+    entrypoint: ["/bin/bash", "/storage-entrypoint.sh"]
+    environment:
+      CHRONICLE_DATA_GUARD: ${CHRONICLE_DATA_GUARD:?run chronicle storage setup}

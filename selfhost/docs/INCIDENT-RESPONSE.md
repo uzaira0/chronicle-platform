@@ -114,7 +114,7 @@ After preserving evidence and containing the incident, run `./chronicle update` 
 active post-reset installation to apply the latest stable fix, then `./chronicle verify`.
 Use `./chronicle update <version>` when the advisory names a specific fixed release.
 A failed update restores the pre-update safety dump and previous release automatically.
-Pre-reset installations (2026.10.9 and earlier) require a fresh installation instead;
+PostgreSQL 18 and earlier installations require a fresh installation instead;
 follow [upgrade and rollback](UPGRADE-ROLLBACK.md). On a compromised host, rebuild on a clean
 host and restore an independently reviewed compatible backup as described above.
 

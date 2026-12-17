@@ -1,0 +1,20 @@
+# validation: zstd-19 payloads, no partitions, today's pg_dump
+[study]
+android_devices = 6
+collection_days = 1.0
+screen_on_hours = 2.0
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 25.0
+data_profile = "hapt_gyro"
+[schema]
+codec = "zstd19_plain"
+partition = "none"
+[backup]
+engine = "pgdump_full"
+[run]
+clients = 1

@@ -1,0 +1,88 @@
+{
+  "full": {
+    "source": "ios-scale235/full.log",
+    "log_sha256": "562bb96aa2f18cf23cc675e3089de12fc9d7fa33df7c1120c2f53b1ea9fdea11",
+    "workload_sha256": "1437a2f1a4c7db62d56278229b7eb0f8901843975cc2bd76ae2aeda62b571411",
+    "image": "sha256:7c888b4fc0fbcc8e753dba554a813e49343c529ec2bda481274434562ff11fa1",
+    "profile": {
+      "days": 30,
+      "source": "ios_screen_time",
+      "devices": 200,
+      "platform": "ios",
+      "uploads_per_day": 24,
+      "rows_per_eight_days": 37734
+    },
+    "rows": 28300500,
+    "ios_screen_time_captures": {
+      "index_bytes": 2455511040,
+      "table_bytes": 5309923328,
+      "toast_bytes": 8192,
+      "total_bytes": 7765434368,
+      "heap_forks_bytes": 5309915136
+    },
+    "client_record_ids": {
+      "index_bytes": 4577665024,
+      "table_bytes": 2635284480,
+      "toast_bytes": 8192,
+      "total_bytes": 7212949504,
+      "heap_forks_bytes": 2635276288
+    },
+    "payload_bytes": 14978383872
+  },
+  "small": {
+    "source": "ios-scale244/small.log",
+    "log_sha256": "bcdd597cb65cb164cfe5a4da55b9cea6628361f15f2ccbf727787ce4a398653d",
+    "workload_sha256": "f8e613ad0e7f03ea39d4088d0d4dbb26de61e9166b182f47cf08effd305b9f6f",
+    "image": "sha256:259b5feaa1bc84075d59fe70b18c3b1fb7f74b670cda1e276ea07df6004130eb",
+    "profile": {
+      "days": 2,
+      "source": "ios_screen_time",
+      "devices": 2,
+      "platform": "ios",
+      "uploads_per_day": 24,
+      "rows_per_eight_days": 37734
+    },
+    "rows": 18867,
+    "ios_screen_time_captures": {
+      "index_bytes": 1302528,
+      "table_bytes": 3588096,
+      "toast_bytes": 8192,
+      "total_bytes": 4890624,
+      "heap_forks_bytes": 3579904
+    },
+    "client_record_ids": {
+      "index_bytes": 2818048,
+      "table_bytes": 1802240,
+      "toast_bytes": 8192,
+      "total_bytes": 4620288,
+      "heap_forks_bytes": 1794048
+    },
+    "payload_bytes": 9510912
+  },
+  "wal_10x30": {
+    "source": "validation/ios-10x30-backup.json",
+    "log_sha256": "fdae48c2f1f3c6b526bc5b44ed8307b818b1b29f727d52bff4e627d03c854b32",
+    "workload_sha256": "3e2a49e6c37db1b39341502e5599f579f56aa2f71a6e274ef8a4b2ccf36db6ab",
+    "rows": 1415025,
+    "aliases_wal_bytes": 604817160,
+    "captures_wal_bytes": 595223680,
+    "inline_wal_bytes": 1200040840
+  },
+  "wal_200x30": {
+    "source": "forecast251/sql-only.json",
+    "log_sha256": "5e7dde1c1add21b01639d2c83dce29650af323a3a6445846eea18547d782197d",
+    "workload_sha256": "1437a2f1a4c7db62d56278229b7eb0f8901843975cc2bd76ae2aeda62b571411",
+    "rows": 28300500,
+    "aliases_wal_bytes": 46519118904,
+    "captures_wal_bytes": 12167119920,
+    "inline_wal_bytes": 58686238824
+  },
+  "backup_wal_50x30": {
+    "source": "validation/ios-50x30-backup.json",
+    "bytes": 6090694928
+  },
+  "backup_wal_200x30": {
+    "source": "validation/ios-200x30-backup.json",
+    "bytes": 23923349416
+  }
+}

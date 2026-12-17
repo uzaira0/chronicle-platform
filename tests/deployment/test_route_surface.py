@@ -146,6 +146,10 @@ class RouteSurfaceTests(unittest.TestCase):
                     for route in PUBLIC_SURFACE:
                         status, _ = request(base, route.path)
                         self.assertIn(str(status), route.statuses, (source.name, route.path, status))
+                    self.assertEqual((200, b"frontend"), request(base, "/download-app"))
+                    for path in ("/download-app/chronicle.apk", "/download-app/other.apk",
+                                 "/chronicle/download-app/chronicle.apk"):
+                        self.assertEqual(404, request(base, path)[0], path)
                     for path in retired_paths():
                         for method in ("GET", "POST"):
                             status, body = request(base, path, method)

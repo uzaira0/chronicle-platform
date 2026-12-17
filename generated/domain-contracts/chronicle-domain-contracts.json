@@ -6,11 +6,11 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "66eb54b6284058e3218b6065c1a2a2a1ae0c64917edfdf623912b2d00fe20e9a"
+      "sha256": "62574dd0c443a8c4cc0da87b5b391bd6c3856963768f4c8274ab12da0cba91c4"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
-      "sha256": "8cba03a1c59fee5c023b541ac3349ac30a03f066f4deb77f8b2e1527ec6b8511"
+      "sha256": "67c27e2bbf9338c4954e230ccfab7ae659b8a63ac80a2df035ad876117123e71"
     }
   },
   "contracts": {
@@ -21,6 +21,8 @@
       "ParticipantPolicy",
       "Withdrawal"
     ],
+    "decisionUnknownType": "tag:chronicle.internal,2026:DECISION_UNKNOWN",
+    "requestTooLargeType": "tag:chronicle.internal,2026:REQUEST_TOO_LARGE",
     "participantDeviceAlreadyEnrolledCode": "PARTICIPANT_DEVICE_ALREADY_ENROLLED",
     "collectionPlatforms": [
       "android",
@@ -1496,6 +1498,11 @@
         "defaultEnabled": false
       }
     ],
+    "sourceDeviceTypes": [
+      "None",
+      "Android",
+      "Ios"
+    ],
     "androidSensorTypes": [
       "accelerometer",
       "gyroscope",
@@ -2961,7 +2968,12 @@
             "type": "instant"
           }
         ],
-        "typedOnlyFields": []
+        "typedOnlyFields": [
+          {
+            "name": "timezone_provenance",
+            "type": "text"
+          }
+        ]
       },
       "IosScreenState": {
         "rangeField": "recorded_at",
@@ -3721,6 +3733,7 @@
       "DIRECT_BOOT_CORRUPT_RECORD",
       "COLLECTION_PAUSED_STORAGE",
       "COLLECTION_ACCESS_MISSING",
+      "USAGE_HISTORY_EXPIRED",
       "UNRECOGNIZED_ISSUE"
     ],
     "participantFormKinds": [
@@ -4141,6 +4154,104 @@
           "backendHandler": "IosUserIdentificationUploadService",
           "backendTable": "ios_user_identification",
           "notes": "POST v4 .../ios/user-identification; the only rows that path accepts. The server lane names the handler when it implements the endpoint."
+        },
+        {
+          "family": "android-usage-events",
+          "collectionSource": "android_usage_events",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.android.ChronicleUsageEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/android-usage-events/valid.json",
+            "fixtures/payloads/android-usage-events/invalid-clienteventid.json"
+          ],
+          "timeSemantics": "timestamp includes the UTC offset. Preserve timezone and event identity on retries.",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AppDataUploadService",
+          "backendTable": "chronicle_usage_events",
+          "notes": "The usage array can also carry activity class, device lifecycle and user identification."
+        },
+        {
+          "family": "android-upload-diagnostics",
+          "collectionSource": "android_upload_diagnostics",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidUploadDiagnosticEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/android-upload-diagnostics/valid.json",
+            "fixtures/payloads/android-upload-diagnostics/invalid-count.json"
+          ],
+          "timeSemantics": "First and last occurrence describe the same instant. The day is local.",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "UploadDiagnosticsUploadService",
+          "backendTable": "upload_diagnostics",
+          "notes": "One redacted diagnostic reports the count for one instant."
+        },
+        {
+          "family": "android-sensor-availability",
+          "collectionSource": "android_sensor_availability",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.android.AndroidDeviceSensorAvailability",
+          "fixtureFiles": [
+            "fixtures/payloads/android-sensor-availability/valid.json",
+            "fixtures/payloads/android-sensor-availability/invalid-reportedat.json"
+          ],
+          "timeSemantics": "reportedAt is the device time with offset.",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AndroidSensorAvailabilityRepository",
+          "backendTable": "android_device_sensor_availability",
+          "notes": "Send a single device capability report."
+        },
+        {
+          "family": "ios-upload-diagnostics",
+          "collectionSource": null,
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.IosUploadDiagnostics",
+          "fixtureFiles": [
+            "fixtures/payloads/ios-upload-diagnostics/valid.json",
+            "fixtures/payloads/ios-upload-diagnostics/invalid-interval.json",
+            "fixtures/payloads/ios-upload-diagnostics/invalid-counter.json",
+            "fixtures/payloads/ios-upload-diagnostics/valid-release.json",
+            "fixtures/payloads/ios-upload-diagnostics/invalid-release.json"
+          ],
+          "timeSemantics": "Point events or complete intervals. Cumulative counters are keyed by UTC day.",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "UploadDiagnosticsUploadService",
+          "backendTable": "upload_diagnostics",
+          "notes": "Operational iOS delivery evidence outside study-selectable sources."
+        },
+        {
+          "family": "android-release-diagnostics",
+          "collectionSource": null,
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidReleaseDiagnostics",
+          "fixtureFiles": [
+            "fixtures/payloads/android-release-diagnostics/valid.json",
+            "fixtures/payloads/android-release-diagnostics/invalid-platform.json"
+          ],
+          "timeSemantics": "Release spans with ordered capture times and cumulative UTC day counters.",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "UploadDiagnosticsUploadService",
+          "backendTable": "release_spans",
+          "notes": "Android operational reports independent of the existing event array."
         }
       ]
     }

@@ -17,10 +17,10 @@ import base64
 import json
 from pathlib import Path, PurePosixPath
 import shutil
-import subprocess
 import tempfile
 
-from .common import warn
+from .common import run, warn
+from .ui import OperatorError
 
 SIGNATURES_KEY = 'image_signatures'
 BUNDLE_MEDIA_TYPES = ('application/vnd.dev.sigstore.bundle.v0.3+json',)
@@ -38,10 +38,10 @@ def pae(payload_type, payload):
 def bundle_file(bundle, relative):
     path = PurePosixPath(str(relative))
     if not str(relative) or path.is_absolute() or '..' in path.parts:
-        raise ValueError(f'unsafe image signature path in the release manifest: {relative!r}')
+        raise OperatorError('update.signature-refused', detail=f'unsafe image signature path in the release manifest: {relative!r}')
     resolved = Path(bundle) / path
     if resolved.is_symlink() or not resolved.is_file():
-        raise ValueError(f'image signature file is missing: {relative}')
+        raise OperatorError('update.signature-refused', detail=f'image signature file is missing: {relative}')
     return resolved
 
 
@@ -50,8 +50,8 @@ def openssl_verifies(public_key, signature, message):
         signature_path, message_path = Path(folder) / 'signature', Path(folder) / 'message'
         signature_path.write_bytes(signature)
         message_path.write_bytes(message)
-        result = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(public_key), '-signature',
-                                 str(signature_path), str(message_path)], capture_output=True, check=False)
+        result = run(['openssl', 'dgst', '-sha256', '-verify', str(public_key), '-signature',
+                      str(signature_path), str(message_path)], quiet=True, timeout=60)
         return result.returncode == 0
 
 
@@ -63,18 +63,18 @@ def verify_bundle(path, public_key, digest, predicate_type, label):
         signatures = [base64.b64decode(item['sig'], validate=True) for item in envelope['signatures']]
         statement = json.loads(payload)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ValueError(f'{label}: unreadable Sigstore bundle {path.name} ({error})') from None
+        raise OperatorError('update.signature-refused', detail=f'{label}: unreadable Sigstore bundle {path.name} ({error})') from None
     if bundle.get('mediaType') not in BUNDLE_MEDIA_TYPES or envelope.get('payloadType') != PAYLOAD_TYPE:
-        raise ValueError(f'{label}: {path.name} is not a Sigstore DSSE bundle of an in-toto statement')
+        raise OperatorError('update.signature-refused', detail=f'{label}: {path.name} is not a Sigstore DSSE bundle of an in-toto statement')
     message = pae(PAYLOAD_TYPE.encode(), payload)
     if not any(openssl_verifies(public_key, signature, message) for signature in signatures):
-        raise ValueError(f'{label}: the signature does not verify with the release image-signing key')
+        raise OperatorError('update.signature-refused', detail=f'{label}: the signature does not verify with the release image-signing key')
     if statement.get('predicateType') != predicate_type:
-        raise ValueError(f'{label}: {path.name} carries predicate {statement.get("predicateType")!r}, '
+        raise OperatorError('update.signature-refused', detail=f'{label}: {path.name} carries predicate {statement.get("predicateType")!r}, '
                          f'not {predicate_type}')
     subjects = {(subject.get('digest') or {}).get('sha256') for subject in statement.get('subject') or []}
     if subjects != {digest}:
-        raise ValueError(f'{label}: the signed statement does not name exactly the pinned digest sha256:{digest}')
+        raise OperatorError('update.signature-refused', detail=f'{label}: the signed statement does not name exactly the pinned digest sha256:{digest}')
 
 
 def verify_release_images(bundle, manifest):
@@ -84,17 +84,17 @@ def verify_release_images(bundle, manifest):
     if spec is None:
         return []
     if not isinstance(spec, dict) or not isinstance(spec.get('bundles'), dict):
-        raise ValueError('malformed image_signatures entry in the release manifest')
+        raise OperatorError('update.signature-refused', detail='malformed image_signatures entry in the release manifest')
     public_key = bundle_file(bundle, spec.get('public_key', ''))
     expected = {image.component for image in SOURCE_IMAGES}
     if set(spec['bundles']) != expected:
         missing = ', '.join(sorted(expected ^ set(spec['bundles'])))
-        raise ValueError(f'image signatures do not cover exactly the first-party images: {missing}')
+        raise OperatorError('update.signature-refused', detail=f'image signatures do not cover exactly the first-party images: {missing}')
     files = {component: {kind: bundle_file(bundle, (entry or {}).get(kind, '')) for kind in KINDS}
              for component, entry in spec['bundles'].items()}
     if shutil.which('openssl') is None:
-        warn('openssl is not installed, so the image signatures in this release were not checked; the image '
-             'digests are still the ones the signed release manifest pins. Install openssl to check them.')
+        warn('update.image-signatures-unchecked',
+             detail='openssl not found; the image digests are still the ones the signed release manifest pins')
         return []
     verified = []
     for component in sorted(expected):

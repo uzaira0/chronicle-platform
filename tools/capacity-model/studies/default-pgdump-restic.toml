@@ -1,0 +1,11 @@
+# The default study with backups by per-partition pg_dump into restic (PROPOSAL 12.1 A + B), stated explicitly: since
+# 9 Dec this is the model's default engine, so this file equals studies/default.toml.
+[study]
+android_devices = 200
+collection_days = 30.0
+screen_on_hours = 8.0
+[host]
+data_disk_gb = 1000.0
+backup_disk_gb = 4000.0
+[backup]
+engine = "pgdump_restic"

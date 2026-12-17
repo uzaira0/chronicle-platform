@@ -4,12 +4,14 @@ import argparse
 import base64
 import csv
 from datetime import datetime, timedelta, timezone
+import gzip
 import http.cookiejar
 import io
 import json
 import os
 import http.client
 import secrets
+import re
 import shlex
 from pathlib import Path
 import ssl
@@ -21,6 +23,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 import uuid
+import zlib
 
 REQUEST_TIMEOUT_SECONDS = 300
 UPLOAD_LIMITS_OWNER = Path(__file__).resolve().parents[2] / 'generated/upload-limits.json'
@@ -39,8 +42,7 @@ IDLE_FAILURE_DEADLINE_SECONDS = 10
 BODY_PROBE_CONTROL_TIMEOUT_SECONDS = 5
 BODY_DEADLINE_MIN_ELAPSED_FRACTION = 0.8
 BROWSER_BURST_REQUESTS = 12
-# Usage events reach chronicle_usage_events through the upload buffer, which the backend's
-# MOVE_TO_EVENT_STORAGE task drains 5 minutes after start and every 5 minutes after that.
+# Allow the legacy upload buffer time to drain on a predecessor installation.
 PERSIST_WAIT_SECONDS = 420
 EXPORT_RETRY_SECONDS = 30
 UPLOAD_RETRY_INTERVAL_SECONDS = 0.12
@@ -72,7 +74,7 @@ SOURCES = ('android_usage_events', 'android_device_lifecycle', 'android_question
            'android_activity_recognition', 'android_health_connect')
 DEVICE_FLAVOUR = 'research'
 # One request record per iOS source, from the shared payload fixtures chronicle-models tests deserialize.
-IOS_FIXTURES = Path(__file__).resolve().parents[2] / 'chronicle-models/fixtures/payloads'
+PAYLOAD_FIXTURES = Path(__file__).resolve().parents[2] / 'chronicle-models/fixtures/payloads'
 
 
 def tls_context(ca):
@@ -139,7 +141,22 @@ def request(opener, url, method='GET', body=None, headers=None, expected=(200, 2
             return None
         if 'application/json' not in response.headers.get('Content-Type', ''):
             raise RuntimeError('API success did not contain JSON')
+        if response.headers.get('Content-Encoding') == 'gzip':
+            raw = gzip.decompress(raw)
         return json.loads(raw)
+
+
+def enroll(opener, url, body, headers):
+    # Keep the same device, payload and idempotency key while the consent copy becomes durable.
+    headers = {**headers, 'Idempotency-Key': str(uuid.uuid4())}
+    for attempt in range(13):
+        try:
+            return request(opener, url, 'POST', body, headers)
+        except urllib.error.HTTPError as error:
+            if error.code != 503 or error.headers.get('Retry-After') != '5' or attempt == 12:
+                raise
+            error.close()
+            time.sleep(5)
 
 
 def probe_body_deadline(origin, ca, deadline_seconds):
@@ -178,12 +195,12 @@ def probe_body_deadline(origin, ca, deadline_seconds):
     raise RuntimeError('incomplete trickled body exceeded the listener read deadline')
 
 
-def batches(study, participant, now):
+def batches(now):
     sample = {'id': str(uuid.uuid4()), 'timestamp': now, 'timezone': 'America/Santiago'}
     return {
-        'usage': [{'@class': 'com.openlattice.chronicle.android.ChronicleUsageEvent', 'clientEventId': sample['id'], 'studyId': study,
+        'usage': [{'@class': 'com.openlattice.chronicle.android.ChronicleUsageEvent', 'clientEventId': sample['id'],
                    'usageIdentityVersion': 2, 'uncertainReread': False,
-                   'participantId': participant, 'appPackageName': 'org.chronicle.smoke', 'interactionType': 'Activity Resumed',
+                   'appPackageName': 'org.chronicle.smoke', 'interactionType': 'Activity Resumed',
                    'timestamp': now, 'timezone': sample['timezone'], 'user': 'synthetic', 'applicationLabel': 'Smoke'}],
         'sensors': [dict(sample, sensor='accelerometer', x=1.0, y=2.0, z=3.0, accuracy=3)],
         'battery': [dict(sample, levelPercent=80, chargingState='DISCHARGING', plugType='UNPLUGGED',
@@ -283,12 +300,14 @@ def login_refused(management, ca, password):
 def create_study(browser, browser_headers, api, now, organization_ids=()):
     study = request(browser, api + '/study', 'POST',
                     {'title': 'Topology synthetic study', 'contact': 'synthetic@example.org',
+                     # Keep the synthetic response above Caddy's 512-byte gzip threshold.
+                     'description': 'Synthetic study for release qualification. ' * 14,
                      'organizationIds': list(organization_ids),
                      'modules': {'CHRONICLE_DATA_COLLECTION': {}}, 'startedAt': (now - timedelta(days=1)).isoformat(), 'endedAt': (now + timedelta(days=2)).isoformat()}, browser_headers)
     return str(uuid.UUID(study))
 
 
-def configure_study(browser, browser_headers, api, study, public, now):
+def configure_study(browser, browser_headers, api, study, public, now, *, verify_gzip=False):
     """Enable every listed source and publish the participant policy, each edit conditional on the last revision."""
     base = api + '/study/' + study
     revision = {}
@@ -299,6 +318,21 @@ def configure_study(browser, browser_headers, api, study, public, now):
     setting['android']['sources']['android_health_connect']['healthConnectRecordTypes'] = ['steps']
     request(browser, base + '/settings/type/DataCollection', 'PATCH', setting,
             {**browser_headers, 'If-Match': revision['etag']}, response_headers=revision)
+    if verify_gzip:
+        plain, compressed = {}, {}
+        for encoding, received in (('identity', plain), ('gzip', compressed)):
+            request(browser, base, headers={**browser_headers, 'Accept-Encoding': encoding}, response_headers=received)
+        tag = plain.get('etag', '')
+        gzip_tag = tag[:-1] + '-gzip"'
+        if (plain.get('content-encoding', 'identity') != 'identity' or not re.fullmatch(r'"[0-9]+"', tag)
+                or compressed.get('content-encoding') != 'gzip' or compressed.get('etag') != gzip_tag):
+            raise RuntimeError('Dashboard proxy did not issue the expected strong gzip variant for the same revision '
+                               f'(plain={plain.get("content-encoding", "identity")}, '
+                               f'length={plain.get("content-length", "unknown")}, '
+                               f'variant={compressed.get("content-encoding", "identity")}, '
+                               f'same_tag={compressed.get("etag") == tag}, '
+                               f'gzip_tag={compressed.get("etag") == gzip_tag})')
+        revision = compressed
     fields = ('responsibleInstitution', 'serverOperator', 'researchContact', 'purpose', 'expectedDuration', 'procedures',
               'foreseeableRisks', 'expectedBenefits', 'dataUseAndSharing', 'retentionAndDeletion')
     policy = dict.fromkeys(fields, 'Synthetic release qualification only')
@@ -313,6 +347,68 @@ def configure_study(browser, browser_headers, api, study, public, now):
 def add_participant(browser, browser_headers, base, participant):
     request(browser, base + '/participant', 'POST', {'participantId': participant, 'candidate': {},
                                                    'participationStatus': 'ENROLLED'}, browser_headers)
+
+
+def verify_research_edits(browser, headers, base, participant, policy):
+    """Check the fresh study through the authenticated dashboard before issuing its invitation."""
+    def check_patch(url, tag, status, problem=None, body=None):
+        # Only this negative control can omit If-Match. request() still enforces it on real writes.
+        edit = urllib.request.Request(url, headers=headers, method='PATCH')
+        if tag is not None:
+            edit.add_header('If-Match', tag)
+        if body is not None:
+            edit.add_header('Content-Type', 'application/json')
+            edit.data = json.dumps(body).encode()
+        try:
+            response = browser.open(edit, timeout=REQUEST_TIMEOUT_SECONDS)
+        except urllib.error.HTTPError as error:
+            with error:
+                if error.code != status:
+                    raise RuntimeError(f'Dashboard edit returned {error.code}, expected {status}') from error
+                if problem:
+                    payload = json.load(error)
+                    if (error.headers.get_content_type() != 'application/problem+json'
+                            or payload.get('status') != status
+                            or payload.get('type') != 'tag:chronicle.internal,2026:' + problem):
+                        raise RuntimeError(f'Dashboard edit did not return {problem}')
+            return
+        with response:
+            if status != 204 or response.status != 204 or response.read():
+                raise RuntimeError(f'Dashboard edit returned {response.status} with unexpected status or body, expected {status}')
+
+    if request(browser, base + '/lifecycle', headers=headers) != 'ACTIVE':
+        raise RuntimeError('Expected the ACTIVE lifecycle string for the fresh study')
+    plain = {}
+    request(browser, base, headers={**headers, 'Accept-Encoding': 'identity'}, response_headers=plain)
+    tag = plain['etag']
+    if not re.fullmatch(r'"[1-9][0-9]*"', tag):
+        raise RuntimeError('Expected a strong study revision after publishing the policy')
+    settings = base + '/settings/type/ParticipantPolicy'
+    check_patch(settings, None, 428, body=policy)
+    check_patch(settings, '*', 400, 'PRECONDITION_WILDCARD_REFUSED', policy)
+    for invalid in ('W/' + tag, f'"{int(tag[1:-1]) - 1}"',
+                    *(tag[:-1] + suffix + '"' for suffix in ('-br', '-zstd', '-deflate', '--gzip'))):
+        check_patch(settings, invalid, 412, body=policy)
+
+    def current():
+        rows = request(browser, base + '/participants', headers=headers)
+        row, = (entry for entry in rows if entry['participantId'] == participant)
+        return row['participationStatus'], row['statusRevision']
+
+    state, revision = current()
+    if state != 'ENROLLED' or type(revision) is not int or revision < 0:
+        raise RuntimeError('Expected an enrolled participant with a status revision')
+    status = base + '/participant/' + participant + '/status?participationStatus='
+    for target in ('ERASED', 'UNKNOWN'):
+        check_patch(status + target, f'"{revision}"', 400, 'PARTICIPATION_STATUS_NOT_WRITABLE')
+        if current() != (state, revision):
+            raise RuntimeError(f'{target} changed the participant or its revision')
+    # Preserve capture continuity for this same participant's mobile enrollment and uploads.
+    check_patch(status + state, f'"{revision}-gzip"', 412)
+    check_patch(status + state, f'"{revision}"', 204)
+    if current() != (state, revision):
+        raise RuntimeError('Idempotent status edit changed the participant or its revision')
+    print('PASS dashboard study revisions, lifecycle, read-only statuses and empty 204 enrollment update')
 
 
 def api_fixture_study(api, token, public, participant):
@@ -378,7 +474,7 @@ def api_fixture_study(api, token, public, participant):
                'keyId': key['keyId'], 'operationId': str(uuid.UUID(operation)), 'randomDeviceId': device,
                # The caller reads actor A's separate record; target B's key must never change the probe's actor.
                'nativeHeaders': native_headers, 'principals': expected_principals, 'operations': {}}
-    payloads = batches(study, participant, now.isoformat())
+    payloads = batches(now.isoformat())
     body_by_operation = {
         'StudyController.updateStudy': {'title': snapshot['title']},
         'StudyController.registerParticipant': {'participantId': participant, 'candidate': {'id': str(uuid.uuid4())}, 'participationStatus': 'ENROLLED'},
@@ -407,11 +503,14 @@ def api_fixture_study(api, token, public, participant):
         'StudyV4Controller.uploadSleepEventsV4': payloads['sleep'],
         'StudyV4Controller.uploadActivityRecognitionEventsV4': payloads['activity-recognition'],
         'StudyV4Controller.uploadHealthMetricsV4': payloads['health-connect'],
-        **{f'StudyV4Controller.uploadIos{name}V4': json.loads((IOS_FIXTURES / family / 'valid.json').read_text())
+        **{f'StudyV4Controller.uploadIos{name}V4': json.loads((PAYLOAD_FIXTURES / family / 'valid.json').read_text())
            for name, family in (('ScreenState', 'ios-screen-state'), ('MotionActivity', 'ios-motion-activity'),
                                 ('Pedometer', 'ios-pedometer'), ('Battery', 'ios-battery'),
                                 ('NetworkPath', 'ios-network-path'), ('SoundClassification', 'ios-sound-classification'),
-                                ('UserIdentification', 'ios-user-identification'))},
+                                ('UserIdentification', 'ios-user-identification'),
+                                ('Diagnostics', 'ios-upload-diagnostics'))},
+        'StudyV4Controller.uploadAndroidReleaseDiagnosticsV4': json.loads(
+            (PAYLOAD_FIXTURES / 'android-release-diagnostics/valid.json').read_text()),
         'StudyV4Controller.reportAndroidSensorAvailabilityV4': {'availableSensors': ['accelerometer']},
         'StudyV4Controller.uploadAndroidSensorDataReceiptV4': payloads['sensors'],
         'StudyV4Controller.uploadDiagnosticsV4': payloads['upload-diagnostics'],
@@ -419,7 +518,7 @@ def api_fixture_study(api, token, public, participant):
         'StudyV4Controller.reportCollectionAcknowledgmentIosV4': {
             'build': 'research', 'acknowledgedSources': ['ios_screen_time'], 'acknowledgedAt': now.isoformat()},
         'StudyV4Controller.uploadScreenTimeDataV4': {
-            'schemaVersion': 1, 'randomDeviceId': native_headers[DEVICE_HEADER], 'studyId': study, 'participantId': participant,
+            'schemaVersion': 1,
             'generatedAt': now.isoformat(), 'records': [{'id': str(uuid.uuid4()), 'rowKind': 'application',
                 'capturedAt': now.isoformat(), 'observationStart': (now - timedelta(minutes=1)).isoformat(),
                 'observationEnd': now.isoformat(), 'timezoneIdentifier': 'UTC',
@@ -462,9 +561,9 @@ def enroll_probe_device(opener, device_opener, researcher_headers, api, study, p
     proposed = uuid.uuid4().hex
     headers.update({MANIFEST_HEADER: preview['manifestDigest'], 'X-Chronicle-Enrollment-Attempt-Id': str(uuid.uuid4()),
                     'X-Chronicle-Proposed-Api-Key': 'ck_' + proposed[:8] + '_' + proposed})
-    android = {'@class': 'com.openlattice.chronicle.sources.AndroidDevice', 'randomDeviceId': source_device,
+    android = {'@class': 'com.openlattice.chronicle.sources.AndroidDevice',
                'sdkVersion': '36', 'osVersion': '16', **dict.fromkeys(('device', 'model', 'codename', 'brand', 'product'), 'synthetic')}
-    enrolled = request(device_opener, enrollment + '/enroll', 'POST', android, headers)
+    enrolled = enroll(device_opener, enrollment + '/enroll', android, headers)
     replay = request(device_opener, enrollment + '/enroll', 'POST', android, headers)
     if enrolled != replay or not enrolled.get('apiKey'):
         raise RuntimeError('fixture enrollment did not replay the same device credential')
@@ -509,6 +608,16 @@ def benchmark_device_inventory(public, management, ca, password, count, destinat
             'TEST_PARTICIPANT_ID': first['participant_id'], 'TEST_RANDOM_DEVICE_ID': first['random_device_id']}
 
 
+def decision_headers(proof, version):
+    receipt = proof.get('receipt') if isinstance(proof, dict) else None
+    # DecisionReply carries an opaque encrypted token. Only the server opens it.
+    if (not isinstance(receipt, str) or not 41 <= len(receipt) <= 8 * 1024 * 1024 - 1024 or
+            not re.fullmatch(r'v1\.[A-Za-z0-9_-]+', receipt) or
+            proof.get('settingsVersion') != version or type(proof.get('decisionSeq')) is not int or proof['decisionSeq'] < 1):
+        raise RuntimeError('missing signed collection acknowledgment for the enrollment revision')
+    return {'X-Chronicle-Collection-Version': str(version), 'X-Chronicle-Collection-Decision': str(proof['decisionSeq'])}
+
+
 def require_release(response_headers, expected, route):
     """The release the server names on the phone's replies, as the bundle's manifest names it."""
     named = response_headers.get(SERVER_RELEASE_HEADER.lower())
@@ -524,9 +633,11 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
     api = management + DASHBOARD_API
     study = create_study(browser, browser_headers, api, now)
     base = api + '/study/' + study
-    policy = configure_study(browser, browser_headers, api, study, public, now)
+    policy = configure_study(browser, browser_headers, api, study, public, now, verify_gzip=server_release is not None)
     participant = 'smoke-' + uuid.uuid4().hex
     add_participant(browser, browser_headers, base, participant)
+    if server_release is not None:
+        verify_research_edits(browser, browser_headers, base, participant, policy)
     invitation = request(browser, base + '/participant/' + participant + '/form-access-codes', 'POST',
                          {'formKind': 'ENROLLMENT'}, browser_headers)
     device = str(uuid.uuid4())
@@ -538,10 +649,10 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
     proposed = uuid.uuid4().hex
     headers.update({MANIFEST_HEADER: preview['manifestDigest'], 'X-Chronicle-Enrollment-Attempt-Id': str(uuid.uuid4()),
                     'X-Chronicle-Proposed-Api-Key': 'ck_' + proposed[:8] + '_' + proposed})
-    android = {'@class': 'com.openlattice.chronicle.sources.AndroidDevice', 'randomDeviceId': device, 'sdkVersion': '36', 'osVersion': '16'}
+    android = {'@class': 'com.openlattice.chronicle.sources.AndroidDevice', 'sdkVersion': '36', 'osVersion': '16'}
     android.update(dict.fromkeys(('device', 'model', 'codename', 'brand', 'product'), 'synthetic'))
     enrollment_recipe = {'url': enrollment + CANARY_ROUTES['enrollment'], 'body': android, 'headers': dict(headers)}
-    enrolled = request(phone, enrollment_recipe['url'], 'POST', android, headers)
+    enrolled = enroll(phone, enrollment_recipe['url'], android, headers)
     replay = request(phone, enrollment_recipe['url'], 'POST', android, headers)
     if enrolled != replay or not enrolled.get('apiKey'):
         raise RuntimeError('lost enrollment acknowledgement did not replay the same device credential')
@@ -557,13 +668,18 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
                       'settingsVersion': manifest['settingsVersion'], 'disclosureVersion': policy['version'],
                       'manifestDigest': preview['manifestDigest']}
     acknowledgment_recipe = {'url': enrollment + CANARY_ROUTES['collection_ack'], 'body': acknowledgment, 'headers': dict(headers)}
-    request(phone, acknowledgment_recipe['url'], 'POST', acknowledgment, headers)
-    if server_release is not None:
+    if server_release is None:
+        request(phone, acknowledgment_recipe['url'], 'POST', acknowledgment, headers)
+    else:
+        proof = request(phone, acknowledgment_recipe['url'], 'POST', acknowledgment,
+                        {**headers, 'X-Chronicle-Decision-Receipt': 'v1'})
+        headers.update(decision_headers(proof, manifest['settingsVersion']))
         named = {}
         request(phone, enrollment + '/status', headers=headers, response_headers=named)
         require_release(named, server_release, 'status poll')
+        assert_decoded_limit(phone, enrollment + '/android/sensors/receipt', headers)
     assert_oversize_rejected(enrollment + "/android/sensors/receipt", headers, ca)
-    sensor_batch = upload_batches(phone, enrollment, headers, study, participant, now.isoformat(), bool(transport_recipe),
+    sensor_batch, usage = upload_batches(phone, enrollment, headers, now.isoformat(), bool(transport_recipe),
                                   server_release=server_release)
     if mobile_canary:
         path = Path(mobile_canary)
@@ -573,7 +689,7 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
                        'upload': {'url': enrollment + CANARY_ROUTES['upload'], 'body': sensor_batch,
                                   'headers': headers}}, output)
     if not seed_only:
-        download = export_download(browser, base, browser_headers, participant, LARGE_EXPORT_ROWS if transport_recipe else 1)
+        download = export_download(browser, base, browser_headers, study, participant, usage)
         if transport_recipe:
             Path(transport_recipe).write_text(json.dumps({'enrollment': enrollment_recipe, 'collection_ack': acknowledgment_recipe,
                                                          'upload': {'url': enrollment + CANARY_ROUTES['upload'], 'body': sensor_batch,
@@ -581,9 +697,29 @@ def exercise(public, management, ca, password, *, transport_recipe=None, enrollm
                                                          'browser': {'url': base + '/settings/type/DataCollection', 'headers': download['headers']}}))
             Path(transport_recipe).chmod(0o600)
     records = {'study': study, 'participant': participant, 'tables': list(TABLES.values()), 'counts': dict(TABLE_ROWS)}
+    if seed_only:
+        records['usage'], = usage
     if transport_recipe:
         records['counts'][TABLES['usage']] = LARGE_EXPORT_ROWS
     return records
+
+
+def assert_decoded_limit(phone, url, headers):
+    # Fit through the edge and exercise the backend's decoded request limit.
+    data = zlib.compress(b'[]'.ljust(MAX_REQUEST_SIZE_BYTES + 1))
+    request_headers = {**headers, 'Content-Type': 'application/json', 'Content-Encoding': 'deflate',
+                       'Idempotency-Key': str(uuid.uuid4())}
+    try:
+        with phone.open(urllib.request.Request(url, data, request_headers), timeout=REQUEST_TIMEOUT_SECONDS):
+            raise RuntimeError('The backend accepted an oversized decoded upload')
+    except urllib.error.HTTPError as error:
+        with error:
+            if error.code != 413:
+                raise
+            problem = json.loads(error.read(4096))
+    expected = json.loads((UPLOAD_LIMITS_OWNER.parent.parent / 'ontology/problem-types.json').read_text())
+    if problem.get('status') != 413 or problem.get('type') != expected['REQUEST_TOO_LARGE']:
+        raise RuntimeError('The decoded upload limit did not return the Chronicle size problem')
 
 
 def assert_oversize_rejected(url, headers, ca=None):
@@ -604,7 +740,7 @@ def assert_oversize_rejected(url, headers, ca=None):
 
 
 UPLOAD_PATHS = {'availability': '/sensors/availability', 'sensors-receipt': '/sensors/receipt'}
-# Sensor samples upload only through the exact-receipt route, so android_sensor_data holds one row like every table.
+# The receipt route sends one reading twice. Only one reading should persist.
 TABLE_ROWS = dict.fromkeys(TABLES.values(), 1)
 
 
@@ -614,8 +750,8 @@ def receipt_sensor_sample(sample):
     return dict(sample, id=str(uuid.uuid4()), x=-0.0, y=9.81, z=-0.0, values=[-0.0, 9.81, -0.0])
 
 
-def upload_batches(phone, enrollment, headers, study, participant, now, large_export=False, server_release=None):
-    payloads = batches(study, participant, now)
+def upload_batches(phone, enrollment, headers, now, large_export=False, server_release=None):
+    payloads = batches(now)
     if large_export:
         # Random-looking printable text avoids turning the streaming test into a tiny gzip.
         payloads['usage'] = [dict(payloads['usage'][0], clientEventId=str(uuid.uuid4()),
@@ -643,33 +779,41 @@ def upload_batches(phone, enrollment, headers, study, participant, now, large_ex
         elif first != 1:
             raise RuntimeError(f'{kind} upload did not acknowledge one row')
         time.sleep(UPLOAD_RETRY_INTERVAL_SECONDS)
-    return payloads['sensors-receipt']
+    return payloads['sensors-receipt'], payloads['usage']
 
 
-def usage_export(opener, base, headers, participant):
-    """The synchronous streamed CSV export of one participant's usage events: (request, body, data rows)."""
+def usage_export(opener, base, headers, participant, data_type='AndroidUsageEvents'):
+    """The synchronous streamed CSV export of one participant's usage or survey data: (request, body, data rows)."""
     download = urllib.request.Request(base + '/participants/data?' + urlencode(
-        {'dataType': 'AndroidUsageEvents', 'participantId': participant, 'responseType': 'csv'}), headers=headers)
+        {'dataType': data_type, 'participantId': participant, 'responseType': 'csv'}), headers=headers)
     with opener.open(download, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         if response.status != 200 or not response.headers.get('Content-Type', '').startswith('text/csv'):
             raise RuntimeError('participant export did not answer a CSV download')
         body = response.read()
-    return download, body, max(len(list(csv.reader(io.StringIO(body.decode())))) - 1, 0)
+    return download, body, list(csv.DictReader(io.StringIO(body.decode(), newline=""), strict=True))
 
 
-def export_download(browser, base, browser_headers, participant, rows):
+def export_download(browser, base, browser_headers, study, participant, usage):
     deadline = time.monotonic() + PERSIST_WAIT_SECONDS
     while True:
-        download, body, count = usage_export(browser, base, browser_headers, participant)
-        if count == rows:
+        download, _, rows = usage_export(browser, base, browser_headers, participant)
+        if len(rows) == len(usage):
             break
         # Zero rows until the upload buffer drains; any other count is wrong outright.
-        if count != 0 or time.monotonic() >= deadline:
+        if rows or time.monotonic() >= deadline:
             raise RuntimeError('export omitted the uploaded usage row')
         time.sleep(min(EXPORT_RETRY_SECONDS, deadline - time.monotonic()))
-    if b'org.chronicle.smoke' not in body:
-        raise RuntimeError('authenticated streamed export omitted uploaded data')
+    assert_usage_rows(rows, study, participant, usage)
     return {'url': download.full_url, 'headers': dict(download.header_items())}
+
+
+def assert_usage_rows(rows, study, participant, usage):
+    expected = sorted((study, event['clientEventId'], participant, event['appPackageName'],
+                       event['applicationLabel']) for event in usage)
+    actual = sorted((row['study_id'], row['client_event_id'], row['participant_id'], row['app_package_name'],
+                     row['application_label']) for row in rows)
+    if actual != expected:
+        raise RuntimeError('authenticated usage export differs from the uploaded events')
 
 
 def transport_replay(recipe, ca, idle_failure=False):
@@ -726,14 +870,27 @@ def upload_row_counts(records, query):
     participant = records['participant']
     if not participant.startswith('smoke-') or not participant[6:].isalnum():
         raise ValueError('receipt is not a synthetic participant')
-    counts = {}
-    for table in records['tables']:
-        if table not in TABLES.values():
-            raise ValueError('unknown upload table')
-        # chronicle_usage_events keeps study_id as text; the other upload tables use uuid.
-        count = query(f"SET max_parallel_workers_per_gather=0; SELECT count(*) FROM {table} WHERE study_id::text='{study}' AND participant_id='{participant}'")
-        counts[table] = int(str(count).strip())
-    return counts
+    tables = records['tables']
+    if not tables or len(tables) != len(set(tables)) or not set(tables) <= set(TABLES.values()):
+        raise ValueError('invalid upload table list')
+    modern = query("SELECT to_regclass('public.chronicle_storage_history') IS NOT NULL").strip()
+    if modern not in ('t', 'f'):
+        raise RuntimeError('unknown upload storage layout')
+    # Keep V17 receipt names across upgrades and count all sources in one database snapshot.
+    fields = []
+    for table in tables:
+        source, aggregate = 'public.' + table, 'count(*)'
+        if modern == 't':
+            if table == TABLES['sensors']:
+                source = 'public.android_sensor_bursts JOIN public.streams USING (stream_id, study_key)'
+                aggregate = 'coalesce(sum(reading_count), 0)'
+            elif table == TABLES['availability']:
+                source = 'public.android_device_capabilities'
+            else:
+                source = 'public.export_' + table
+        fields.append(f"'{table}', (SELECT {aggregate} FROM {source} "
+                      f"WHERE study_id='{study}' AND participant_id='{participant}')")
+    return json.loads(query("SET max_parallel_workers_per_gather=0; SELECT json_build_object(" + ', '.join(fields) + ")"))
 
 
 def assert_persisted(records, query):
@@ -769,11 +926,11 @@ def parse_args():
     parser.add_argument('--seed-only', action='store_true', help='Seed enrollment and uploads without export or security checks')
     parser.add_argument('--assert-db', action='store_true')
     parser.add_argument('--assert-study', action='store_true')
+    parser.add_argument('--assert-usage', action='store_true', help='Download and verify the original --seed-only usage event')
     parser.add_argument('--create-study', action='store_true')
     parser.add_argument('--api-study', help='Researcher API root (.../chronicle/v3): create a fixture study with the '
                                             'bearer token on stdin; --public names its policy origin')
     parser.add_argument('--participant', help='Participant id for --api-study')
-    parser.add_argument('--capture-db', action='store_true', help='Record upload-table counts before restoring')
     parser.add_argument('--enrollment-credentials', help='Private fixture credentials; never upload as an artifact')
     parser.add_argument('--upload-security-environment', help='Write a private shell environment for the upload layer')
     parser.add_argument('--benchmark-device-fixtures', help='Write a private real enrolled-device inventory for k6')
@@ -859,11 +1016,47 @@ def main():
             raise SystemExit('the dashboard accepted a retired password')
         print('PASS retired dashboard password refused')
         return
+    if args.assert_usage:
+        records = json.loads(Path(args.records).read_text())
+        base = args.management + DASHBOARD_API + '/study/' + str(uuid.UUID(records['study']))
+        browser, headers = dashboard_client(args.management, args.ca, sys.stdin.readline().rstrip('\n'))
+        _, _, rows = usage_export(browser, base, headers, records['participant'])
+        event = records['usage']
+        assert_usage_rows(rows, records['study'], records['participant'], [event])
+        typed = request(browser, base + '/participants/data?' + urlencode({
+            'dataType': 'AndroidUsageEvents', 'participantId': records['participant'],
+            'responseType': 'json', 'schemaVersion': 2,
+        }), headers=headers, expected=(200,))
+        if not isinstance(typed, list) or len(typed) != 1 or not isinstance(typed[0], dict):
+            raise RuntimeError('restored typed usage export differs in shape or row count')
+        assert_usage_rows(typed, records['study'], records['participant'], [event])
+        row = typed[0]
+        if (row.get('timezone') != event['timezone'] or row.get('timezone_provenance') != 'reported_at_read'
+                or row.get('uncertain_reread') is not event['uncertainReread'] or type(row.get('event_type')) is not int):
+            raise RuntimeError('restored typed usage export differs in zone or field types')
+        if records.get('survey'):
+            _, _, answers = usage_export(browser, base, headers, records['participant'], 'AppUsageSurvey')
+            expected = dict(study_id=records['study'], participant_id=records['participant'],
+                            application_label=event['applicationLabel'], app_package_name=event['appPackageName'],
+                            users='{fixture}', timezone='Etc/UTC')
+            if len(answers) != 1 or any(answers[0].get(k) != v for k, v in expected.items()):
+                raise RuntimeError('survey CSV differs from seeded answer')
+            for kind in ('AndroidUsageEvents', 'AppUsageSurvey'):
+                try:
+                    usage_export(client(args.ca), base, {}, records['participant'], kind)
+                except urllib.error.HTTPError as error:
+                    if error.code not in (401, 403):
+                        raise
+                else:
+                    raise RuntimeError('anonymous participant export succeeded')
+            print('PASS survey CSV and anonymous refusals')
+        print('PASS authenticated CSV and typed JSON matched the seeded usage event and inline label')
+        return
     if args.assert_study:
         assert_study(json.loads(Path(args.records).read_text()), args.management, args.ca, sys.stdin.readline().rstrip('\n'))
         print('PASS study and researcher permissions survived backend restart')
         return
-    if args.assert_db or args.capture_db:
+    if args.assert_db:
         records = json.loads(Path(args.records).read_text())
         def query(sql):
             result = subprocess.run(['docker', 'compose', '-p', args.project, 'exec', '-T', 'postgres', '/bin/bash', '-ceu',
@@ -871,11 +1064,6 @@ def main():
                                      '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -f -'],
                                     input=sql, capture_output=True, text=True, timeout=REQUEST_TIMEOUT_SECONDS, check=True)
             return result.stdout
-        if args.capture_db:
-            records['counts'] = upload_row_counts(records, query)
-            Path(args.records).write_text(json.dumps(records))
-            print('PASS captured upload-table counts for restore verification')
-            return
         deadline = time.monotonic() + PERSIST_WAIT_SECONDS
         while True:
             try:

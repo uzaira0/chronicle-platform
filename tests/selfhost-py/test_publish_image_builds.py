@@ -60,7 +60,7 @@ class ReleaseImageBuildTests(unittest.TestCase):
         checkout = self.promotion.checkout
         local_ci = checkout / 'scripts/local-ci.sh'
         shebang, body = local_ci.read_text().split('\n', 1)
-        local_ci.write_text(shebang + '\nif [[ "${1:-}" == android-replay ]]; then exit 0; fi\n' + body)
+        local_ci.write_text(shebang + '\nif [[ "${1:-}" == fresh-pg19 ]]; then exit 0; fi\n' + body)
         self.install(checkout / 'scripts/publish.sh', 'git rev-parse HEAD')
         self.install(checkout / 'scripts/deps-sandbox.sh',
                      'set -u\ntest -z "${GHCR_TOKEN+x}${CHRONICLE_IMAGE_SIGNING_KEY+x}" || exit 50\n'

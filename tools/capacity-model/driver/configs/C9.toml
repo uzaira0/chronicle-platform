@@ -1,0 +1,24 @@
+# calibration: sensor uploads only (no event tables), so the cost of a sensor upload (six statements: lock the
+# streams, the duplicate probe, the insert, stream_status, stream_days, uploads) is determined apart from a record
+# upload's; every earlier calibration run carried 1-16% sensor uploads, the validation runs 14-16%
+events = []
+[study]
+android_devices = 8
+collection_days = 1.0
+screen_on_hours = 4.0
+[[sensors]]
+name = "accelerometer"
+hz = 25.0
+data_profile = "hapt_acc"
+[[sensors]]
+name = "gyroscope"
+hz = 25.0
+data_profile = "hapt_gyro"
+[[sensors]]
+name = "gravity"
+hz = 25.0
+data_profile = "tablet_gravity"
+[backup]
+engine = "pgbackrest"
+[run]
+clients = 1

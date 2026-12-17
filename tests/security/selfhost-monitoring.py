@@ -333,13 +333,14 @@ def test_public_researcher_credentials() -> None:
 
 
 def test_backup_probe_caches_verified_file_identity() -> None:
-    from chronicle_ops import dump
+    from chronicle_ops import database_identity, dump
     contents = runpy.run_path(str(ROOT / "tests/selfhost-py/test_restore.py"))["DUMP"]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         last = root / "backups/last"; last.mkdir(parents=True)
         path = last / "chronicle-1.sql.gz"; path.write_bytes(gzip.compress(contents))
-        dump.publish_backup(path, "chronicle", {})
+        database_identity.store_identity(root, '123')
+        dump.publish_backup(path, "chronicle", {"system_identifier": "123"})
         cache = root / 'cache.json'
         with patch.object(dump, "validate_dump", wraps=dump.validate_dump) as validate:
             for _ in range(2):
@@ -362,7 +363,9 @@ def test_backup_probe_caches_verified_file_identity() -> None:
             assert validate.call_count == 2
 
 def test_backup_probe_reports_the_verified_timestamp_after_a_clock_step() -> None:
-    from chronicle_ops import dump
+    from chronicle_ops import database_identity, dump
+    from chronicle_ops.receipts import write_json
+
     contents = runpy.run_path(str(ROOT / "tests/selfhost-py/test_restore.py"))["DUMP"]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -383,7 +386,8 @@ def test_backup_probe_reports_the_verified_timestamp_after_a_clock_step() -> Non
 
         with patch.object(dump, "stamp_installed_backup", side_effect=stamp_before_clock_step), \
              patch.object(time, "time", return_value=verified_at):
-            dump.publish_backup(path, "chronicle", {})
+            database_identity.store_identity(root, '123')
+            dump.publish_backup(path, "chronicle", {"system_identifier": "123"})
         marker = dump.backup_marker(backups, "chronicle")
         verified = json.loads(marker.read_text())
         assert path.stat().st_mtime == written_at
@@ -418,25 +422,57 @@ collect
             "fresh": verified,
             "fresh cached": verified,
             "wrong database": dict(verified, database="chronicle-pilot"),
+            "wrong cluster": dict(verified, system_identifier="456"),
+            "legacy unbound marker": {key: item for key, item in verified.items() if key != 'system_identifier'},
             "wrong digest": dict(verified, sha256="0" * 64),
             "stale": dict(verified, verified_at=now - dump.backup_max_age_seconds(schedule) - 1),
             "future": dict(verified, verified_at=now + 1),
         }
-        observed, expected = {}, {}
+
+        def collect_backup():
+            result = subprocess.run([modern_bash(), str(harness), str(probe)], cwd=root, env=environment,
+                                    capture_output=True, text=True, timeout=10, check=False)
+            assert result.returncode == 0, result.stderr
+            values = dict(line.split() for line in (metrics / "operational.prom").read_text().splitlines()
+                          if line.startswith("chronicle_backup_latest_"))
+            return (float(values["chronicle_backup_latest_success_timestamp_seconds"]),
+                    int(values["chronicle_backup_latest_verified"]))
+
         for case, data in cases.items():
             if data is None:
                 marker.unlink()
             else:
                 marker.write_text(json.dumps(data))
-            result = subprocess.run([modern_bash(), str(harness), str(probe)], cwd=root, env=environment,
-                                    capture_output=True, text=True, timeout=10)
-            assert result.returncode == 0, (case, result.stderr)
-            values = dict(line.split() for line in (metrics / "operational.prom").read_text().splitlines()
-                          if line.startswith("chronicle_backup_latest_"))
-            observed[case] = (float(values["chronicle_backup_latest_success_timestamp_seconds"]),
-                              int(values["chronicle_backup_latest_verified"]))
-            expected[case] = (verified_at, 1) if data is verified else (0, 0)
-        assert observed == expected, observed
+            expected = (verified_at, 1) if data is verified else (0, 0)
+            assert collect_backup() == expected, case
+
+        # A leftover valid gzip marker must never cover up a failed restic backup.
+        marker.write_text(json.dumps(verified))
+        backups.chmod(0o700)
+        repository = backups / "restic"
+        repository.mkdir(mode=0o700)
+        config = repository / "config"
+        receipt = backups / ".chronicle-restic-verified.json"
+        environment["CHRONICLE_BACKUP_ENGINE"] = "restic"
+        environment["TZ"] = "America/Chicago"
+        scheduled = now - 60
+
+        def utc(epoch):
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch))
+
+        record = {"repository_id": "a" * 64, "manifest_id": "b" * 64, "release": "2026.12.13",
+                  "database": "chronicle", "system_identifier": "123", "scheduled_at": utc(scheduled),
+                  "phone_coverage_published": False}
+        assert collect_backup() == (0, 0), "missing restic receipt"
+        write_json(receipt, record)
+        assert collect_backup() == (0, 0), "missing repository config"
+        config.write_bytes(b"encrypted config")
+        assert collect_backup() == (scheduled, 1), "fresh restic receipt"
+        for change in ({"database": "another"}, {"system_identifier": "456"}, {"manifest_id": "bad"},
+                       {"repository_id": "bad"}, {"scheduled_at": utc(now + 1)},
+                       {"scheduled_at": utc(now - dump.backup_max_age_seconds(schedule) - 1)}):
+            write_json(receipt, {**record, **change})
+            assert collect_backup() == (0, 0), change
 
 
 def test_cadvisor_oom_counter(rules: dict) -> None:
@@ -530,12 +566,15 @@ def test_candidate_smoke_matches_images_and_archive() -> None:
         archive.write_bytes(b"exact downloaded candidate")
         result = root / "result.txt"
         evidence = dict(status="passed", **{builder["SMOKE_ARCHIVE_HASH_FIELD"]: builder["sha256"](archive)},
-                        **builder["SMOKE_REQUIRED_EVIDENCE"])
-        required = ("credential_rotation_consumers", "inode_full_recovery", "certificate_renewal")
+                        **builder["PROMOTION_REQUIRED_EVIDENCE"])
+        required = ("credential_rotation_consumers", "inode_full_recovery", "certificate_renewal",
+                    "android_download", "selfhost_topology", "k6_benchmarks")
         evidence.update(dict.fromkeys(required, "pass"))
-        for field in (*required, *builder["SMOKE_REQUIRED_EVIDENCE"]):
+        evidence["k6_latency_budgets"] = "gated"
+        for field in evidence:
+            wrong = "unqualified-emulated-linux/amd64-on-linux/arm64" if field == "k6_latency_budgets" else "missing fresh-install proof"
             for changed in ({key: value for key, value in evidence.items() if key != field},
-                            dict(evidence, **{field: "missing fresh-install proof"})):
+                            dict(evidence, **{field: wrong})):
                 result.write_text("".join(f"{key}={value}\n" for key, value in changed.items()))
                 try:
                     builder["require_smoke_result"](result, archive)
@@ -598,7 +637,7 @@ def test_release_promotion_uses_installed_key() -> None:
         slh_sign(slh_key, Path(str(archive) + ".sha256"))
         result = root / "result.txt"
         evidence = dict(status="passed", **{builder["SMOKE_ARCHIVE_HASH_FIELD"]: builder["sha256"](archive)},
-                        **builder["SMOKE_REQUIRED_EVIDENCE"])
+                        **builder["PROMOTION_REQUIRED_EVIDENCE"])
         result.write_text("".join(f"{key}={value}\n" for key, value in evidence.items()))
         bin_dir = root / "bin"
         bin_dir.mkdir()
@@ -1471,6 +1510,12 @@ def test_monitoring_configuration() -> None:
     dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
     public_probe = next(panel for panel in dashboard["panels"] if panel["title"] == "Public probe")
     assert public_probe["targets"][0]["expr"] == expected_clock_rules["public-probe-down"][0]
+    backup = next(panel for panel in dashboard["panels"] if panel["title"] == "Local backup verification age")
+    target, = backup["targets"]
+    assert target["instant"] and not target["range"]
+    states = backup["fieldConfig"]["defaults"]["mappings"][0]["options"]
+    assert states["-2"]["text"] == "Schedule off"
+    assert states["-1"]["text"] == "No current verification"
     certificate_panels = {panel["title"]: panel for panel in dashboard["panels"] if "certificate" in panel["title"].casefold()}
     assert "Public certificate days remaining" in certificate_panels
     assert "Internal certificate days remaining" in certificate_panels
@@ -1526,25 +1571,28 @@ def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
     """Repeated scrapes of the last .prom file get current sample times even if its writer stopped."""
     first = int(time.time()) - 7200  # Keep these samples outside the live alert-delivery window.
     cases = [
-        # (probe age, public success, backups enabled, expected firing rule IDs)
-        (0, 1, 1, {"operation-failed"}),
-        (10, 0, 1, {"public-probe-down", "operation-failed"}),
-        (86400, 1, 1, {"public-probe-down", "probe-stale", "backup-stale"}),
-        (-86400, 1, 1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
-        (-1, 1, 0, {"public-probe-down", "probe-stale", "operation-failed"}),
-        (660, 1, 1, {"public-probe-down", "probe-stale", "operation-failed"}),
-        (31536000, 1, 1, {"public-probe-down", "probe-stale", "backup-stale"}),
-        (-31536000, 1, 1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
+        # (probe age, public success, backups enabled, verified, dashboard seconds or status, firing rule IDs)
+        (0, 1, 1, 1, 0, {"operation-failed"}),
+        (10, 0, 1, 0, -1, {"public-probe-down", "operation-failed", "backup-stale"}),
+        (60, 1, 1, 1, 60, {"operation-failed"}),
+        (60, 1, 0, 1, -2, {"operation-failed"}),
+        (86400, 1, 1, 1, -1, {"public-probe-down", "probe-stale", "backup-stale"}),
+        (-86400, 1, 1, 1, -1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
+        (-1, 1, 0, 1, -2, {"public-probe-down", "probe-stale", "operation-failed"}),
+        (660, 1, 1, 1, 660, {"public-probe-down", "probe-stale", "operation-failed"}),
+        (31536000, 1, 1, 1, -1, {"public-probe-down", "probe-stale", "backup-stale"}),
+        (-31536000, 1, 1, 1, -1, {"public-probe-down", "probe-stale", "backup-stale", "operation-failed"}),
     ]
     samples = []
-    for index, (age, success, enabled, _) in enumerate(cases):
+    for index, (age, success, enabled, verified, _, _) in enumerate(cases):
         now = first + index * 30
         values = {
             "chronicle_public_probe_timestamp_seconds": now - age,
             "chronicle_public_probe_success": success,
             "chronicle_operational_probe_timestamp_seconds": now - age,
             "chronicle_operational_probe_interval_seconds": 30,
-            "chronicle_backup_latest_success_timestamp_seconds": now - age,
+            "chronicle_backup_latest_success_timestamp_seconds": now - age if verified else 0,
+            "chronicle_backup_latest_verified": verified,
             "chronicle_backup_max_age_seconds": 3600,
             "chronicle_backups_expected": enabled,
             'chronicle_operator_operation_timestamp_seconds{outcome="failure",operation="restore"}': now - age,
@@ -1555,8 +1603,9 @@ def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
     urllib.request.urlopen(metrics_url + "/internal/force_flush", timeout=10).close()
     dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
     panel = next(panel for panel in dashboard["panels"] if panel["title"] == "Public probe")
+    backup = next(panel for panel in dashboard["panels"] if panel["title"] == "Local backup verification age")
     differences = []
-    for index, (age, _, _, expected) in enumerate(cases):
+    for index, (age, _, _, _, expected_age, expected) in enumerate(cases):
         now = first + index * 30
         def value(expr):
             params = urlencode({"query": expr, "time": now, "nocache": 1})
@@ -1575,6 +1624,9 @@ def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
                 firing &= {"<": operator.lt, ">": operator.gt}[comparison](measured, float(threshold))
             if firing != (uid in expected):
                 differences.append((age, uid, measured, firing))
+        reported = value(backup["targets"][0]["expr"])
+        if reported != expected_age:
+            differences.append((age, "backup dashboard", reported))
         healthy = value(panel["targets"][0]["expr"])
         if healthy != int("public-probe-down" not in expected):
             differences.append((age, "public dashboard", healthy))

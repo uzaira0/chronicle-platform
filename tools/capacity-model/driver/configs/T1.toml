@@ -1,0 +1,9 @@
+# smoke test of the final driver (FK, walinspect, pgstatindex, partition rows): 2 Android + 1 iOS, 1 day, 1 h/day
+[study]
+android_devices = 2
+ios_devices = 1
+collection_days = 1.0
+screen_on_hours = 1.0
+[run]
+clients = 1
+forced_checkpoint_every = 20

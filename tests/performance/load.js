@@ -155,14 +155,14 @@ export default function (data) {
           STUDY_ID,
           participantId,
           randomDeviceId,
-          generateAndroidDevice(randomDeviceId),
+          generateAndroidDevice(),
         );
         writeDuration.add(res.timings.duration);
         writeErrors.add(!(res.status >= 200 && res.status < 300));
       }
 
       // Upload usage events
-      const events = generateUsageEventBatch(10, data.studyId, participantId);
+      const events = generateUsageEventBatch(10);
       let res = uploadAndroidUsageEvents(STUDY_ID, participantId, randomDeviceId, events);
       writeDuration.add(res.timings.duration);
       const ok = res.status >= 200 && res.status < 300;

@@ -181,6 +181,8 @@ spec:
             - -c
             - pg_tde.cipher=aes_256
             - -c
+            - wal_compression=zstd
+            - -c
             - pg_stat_statements.track=all
             - -c
             - pgaudit.log=ddl,role,write

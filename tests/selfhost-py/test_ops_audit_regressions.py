@@ -34,7 +34,7 @@ class OpsAuditRegressions(SelfhostSetupFixture):
                 result = subprocess.run(['bash', str(self.host / 'guard-config.sh')], cwd=self.host,
                     env=dict(base, **{key: invalid}), capture_output=True, text=True, timeout=20)
                 self.assertNotEqual(0, result.returncode)
-                self.assertRegex(result.stdout, 'FAIL.*' + key)
+                self.assertRegex(result.stdout, rf'(?m)^\s*✖[^\n]*\b{re.escape(key)}\b')
 
     def test_loopback_pool_setup_keeps_participant_credentials_under_tls(self):
         from chronicle_ops.envfile import read_env, value
@@ -83,18 +83,22 @@ class OpsAuditRegressions(SelfhostSetupFixture):
 set -euo pipefail
 source ./chronicle
 source ./network-policy.sh
+ui_text() { printf '%s' "$1"; }
 read() { printf '%s\\n' "$*" >>"$PROMPT_LOG"; builtin read "$@"; }
 tls_mode=behind-proxy http_bind=127.0.0.1 internal_bind=127.0.0.1
 domain=chronicle.study-host.org keep_subnet='' keep_public_base_url='' setup_state_root="$PWD"
 setup_network_policy
+printf '%s\\n' setup-network-policy-complete >>"$PROMPT_LOG"
 ''')
-        for answers, next_prompt, message in (
-            (['http://10.0.0.5'], 'Public HTTP redirect', 'public HTTPS origin is required'),
-            (['', '', '', '0.0.0.0/0'], 'LB destination port', 'invalid pool ingress CIDRs'),
-            ([''] * 8 + ['0.0.0.0/0'], 'Researcher HTTPS origin', 'invalid researcher source CIDRs'),
-            ([''] * 9 + ['http://10.0.0.5'], 'reconciliation', 'researcher URL must be an HTTPS origin'),
+        for answers, prompt, next_step, message in (
+            (['http://10.0.0.5'], 'origin-prompt', 'http-prompt', 'has a public name'),
+            (['', '', '', '0.0.0.0/0'], 'pool-prompt', 'lb-port-prompt', 'ranges that may send phone traffic'),
+            ([''] * 8 + ['0.0.0.0/0'], 'researcher-prompt', 'researcher-origin-prompt',
+             'ranges that may open the dashboard'),
+            ([''] * 9 + ['http://10.0.0.5'], 'researcher-origin-prompt', 'setup-network-policy-complete',
+             'researcher URL must be an HTTPS origin'),
         ):
-            with self.subTest(next_prompt=next_prompt):
+            with self.subTest(prompt=prompt):
                 log = self.host / 'prompts'
                 log.write_text('')
                 result = subprocess.run(['bash', str(script)], cwd=self.host,
@@ -102,11 +106,17 @@ setup_network_policy
                     capture_output=True, text=True, timeout=10)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(message, result.stderr)
-                self.assertNotIn(next_prompt, log.read_text())
+                trace = log.read_text()
+                self.assertIn(f'launcher.setup.{prompt} a', trace)
+                self.assertNotIn(next_step, trace)
                 self.assertFalse((self.host / '.env').exists())
 
     def test_inherited_operation_lock_reaches_rotation_without_reexecution(self):
+        import compose_shim
+        from chronicle_ops.database_identity import store_identity
         self.run_setup()
+        self.environment.update(compose_shim.install(self.host.parent / 'bin', uncreated=['backend']))
+        store_identity(self.host, '123')
         shell = modern_bash()
         (self.host.parent / 'bin/bash').symlink_to(shell)
         descriptor = acquire_operation_lock(self.host)
@@ -116,7 +126,7 @@ setup_network_policy
             result = subprocess.run([shell, str(self.host / 'rotate-secret.sh'), '--yes', 'jwt'],
                                     env=environment, pass_fds=(descriptor,), capture_output=True, text=True, timeout=8)
             self.assertNotEqual(0, result.returncode)
-            self.assertIn("Compose service 'backend' is not running", result.stderr)
+            self.assertIn("The service backend is not running", result.stderr)
         finally:
             release_operation_lock(descriptor)
 
@@ -212,7 +222,8 @@ setup_network_policy
                 (secrets / 'jwt-secret-previous').write_text(previous)
                 result = subprocess.run(['bash', str(self.host / 'guard-config.sh')], cwd=self.host, env=environment,
                                         capture_output=True, text=True, timeout=20, check=False)
-                self.assertEqual(failed, bool(re.search('FAIL.*JWT_SECRET_PREVIOUS', result.stdout)), result.stdout)
+                shown = re.search(r'(?m)^\s*✖[^\n]*\bJWT_SECRET_PREVIOUS\b', result.stdout)
+                self.assertEqual(failed, bool(shown), result.stdout)
                 self.assertEqual(failed, result.returncode != 0, result.stdout + result.stderr)
 
     def test_staff_ip_recording_defaults_off_everywhere(self):
