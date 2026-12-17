@@ -10,7 +10,7 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.18]
+## [2026.12.19]
 
 **Fresh installations only.** Start with an empty project,
 database and keyring. Leave existing servers and their backups untouched.

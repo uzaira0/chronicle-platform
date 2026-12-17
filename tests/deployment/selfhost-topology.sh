@@ -16,7 +16,8 @@ export TOPOLOGY_FIXTURE
 CHRONICLE_HOST_UID=$(id -u)
 CHRONICLE_HOST_GID=$(id -g)
 export CHRONICLE_RECONCILE_ENABLED=false CHRONICLE_HOST_UID CHRONICLE_HOST_GID
-mkdir -p "$STACK" "$TOPOLOGY_FIXTURE/lb" "$TOPOLOGY_FIXTURE/client" "$RUN/pki"
+# Recreate the bundle's empty operator-owned TLS directory without copying live certificates.
+mkdir -p "$STACK/tls" "$TOPOLOGY_FIXTURE/lb" "$TOPOLOGY_FIXTURE/client" "$RUN/pki"
 tar -C "$SOURCE" --exclude=.env --exclude='.env.*' --exclude='.chronicle-*' --exclude=tls --exclude=backups --exclude=operator-receipts --exclude=upgrade-receipts --exclude='*.lock' --exclude=__pycache__ -cf - . | tar -C "$STACK" -xpf -
 cp "$SOURCE/.env.example" "$STACK/.env.example"
 # The database guard authenticates the release's PostgreSQL image against this inventory.
@@ -218,11 +219,15 @@ if hasattr(db, 'setup_keyring'):
         db.write_text(Path(owners).with_name(project + '.keyring-reservation'), reservation + '\n')
 register_fixture_backups(Path.cwd(), dict(os.environ, COMPOSE_PROJECT_NAME=sys.argv[1]))
 PY
-./chronicle up --no-reconcile
-test -s .chronicle-consent/head.json
+# The launcher's final public HTTPS check needs a running LB that already trusts the pool.
+docker compose run --rm --no-deps cert-init
 install -m 644 tls/internal-ca.crt "$TOPOLOGY_FIXTURE/lb/pool-ca.crt"
 clients up -d lb
-sleep 3
+mkdir "$RUN/curl-home"
+printf 'resolve = %s:%s:%s.2\ncacert = "%s"\n' "$TOPOLOGY_PUBLIC_HOST" "$TOPOLOGY_PUBLIC_PORT" \
+  "$TOPOLOGY_PUBLIC_PREFIX" "$RUN/pki/ca.crt" >"$RUN/curl-home/.curlrc"
+CURL_HOME="$RUN/curl-home" ./chronicle up --no-reconcile
+test -s .chronicle-consent/head.json
 cp tls/dashboard-ca.crt "$TOPOLOGY_FIXTURE/client/dashboard-ca.crt"
 cat "$RUN/pki/ca.crt" "$TOPOLOGY_FIXTURE/client/dashboard-ca.crt" >"$TOPOLOGY_FIXTURE/client/client-ca.crt"
 chmod 644 "$TOPOLOGY_FIXTURE/client/client-ca.crt"

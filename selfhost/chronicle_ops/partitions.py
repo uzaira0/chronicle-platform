@@ -122,7 +122,8 @@ END $$;
 SET LOCAL ROLE chronicle_maintenance;
 DO $$
 BEGIN
-    IF NOT pg_try_advisory_xact_lock(83411, 0) OR NOT pg_try_advisory_xact_lock(83411, {key}) THEN
+    IF NOT pg_try_advisory_xact_lock(83411, 0) OR NOT pg_try_advisory_xact_lock(83411, {key})
+       OR NOT pg_try_advisory_xact_lock(83412, 0) THEN
         PERFORM set_config('app.partition_result', 'busy', true);
         RETURN;
     END IF;

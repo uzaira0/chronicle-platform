@@ -196,6 +196,7 @@ def run_drills(run, script):
     if max_jobs < 1:
         raise ValueError('SELFHOST_SMOKE_JOBS must be positive')
     running = {}
+    failures = []
     durations = {'base': float((run / 'base/duration-seconds').read_text())}
     observed = {}
     sampled_at = 0
@@ -266,8 +267,12 @@ def run_drills(run, script):
                 (run / 'durations.json').write_text(json.dumps(durations, sort_keys=True))
                 print(f"Finished {drill['name']}: exit {status}, {durations[drill['name']]}s", flush=True)
                 if status:
-                    raise RuntimeError(f"drill {drill['name']} failed; see {run / drill['name'] / 'drill.log'}")
+                    failures.append(f"drill {drill['name']} failed; see {run / drill['name'] / 'drill.log'}")
+                    if os.environ.get('SELFHOST_SMOKE_KEEP_GOING') != 'true':
+                        raise RuntimeError(failures[-1])
             time.sleep(0.5)
+        if failures:
+            raise RuntimeError('\n'.join(failures))
         measurements.parent.mkdir(parents=True, exist_ok=True)
         peaks.update({name: max(peaks.get(name, 0), amount) for name, amount in observed.items()})
         measurements.write_text(json.dumps(peaks, sort_keys=True))

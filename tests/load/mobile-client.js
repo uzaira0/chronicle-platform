@@ -1,6 +1,6 @@
 import http from 'k6/http';
 import crypto from 'k6/crypto';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 
 export const MOBILE_HEADERS = JSON.parse(open('../../chronicle-web/e2e/dsl/mobile-headers.json'));
 const RANDOM_DEVICE_ID_HEADER = MOBILE_HEADERS.randomDeviceId;
@@ -36,8 +36,19 @@ export function prepareEnrollment(study, mobile, participant, device, headers, d
   return { mobile, preview, enrollHeaders, body, apiKey };
 }
 
+// Replay the exact binding while the required consent copy becomes durable.
+export function postEnrollment({ mobile, body, enrollHeaders }) {
+  const deadline = Date.now() + 60000;
+  for (let attempt = 0; ; attempt++) {
+    const response = http.post(`${mobile}/enroll`, body, { headers: enrollHeaders });
+    if (response.status !== 503 || response.headers['Retry-After'] !== '5' ||
+        attempt >= 12 || Date.now() + 5000 > deadline) return response;
+    sleep(5);
+  }
+}
+
 export function enrollInvitedDevice(fixture) {
-  const response = http.post(`${fixture.mobile}/enroll`, fixture.body, { headers: fixture.enrollHeaders });
+  const response = postEnrollment(fixture);
   if (control(response, 'valid enrollment control').apiKey !== fixture.apiKey) {
     throw new Error('enrollment did not bind the proposed credential');
   }

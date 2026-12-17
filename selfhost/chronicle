@@ -1546,6 +1546,8 @@ cmd_up() {
       die launcher.stopped-above
   fi
   local certificate_after certificate_state
+  # Docker creates a missing bind source as root, preventing the operator from recording the certificate digest.
+  mkdir -p "$STATE_ROOT/tls" && [[ -w "$STATE_ROOT/tls" ]] || die launcher.up.cert-failed folder="$STATE_ROOT/tls"
   dc run --rm --no-deps cert-init || die launcher.up.cert-failed folder="$STATE_ROOT/tls"
   if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
     # Keep the elapsed core time in the launcher even if the optional helper dies.

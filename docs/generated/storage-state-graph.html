@@ -240,7 +240,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "writesOnceAcrossWorkersAndWeeks",
       "line": 21
     },
-    "line": 159
+    "line": 161
   },
   {
     "section": "Capture",
@@ -255,7 +255,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "retriesCompareRawBitsAcrossCodecs",
       "line": 122
     },
-    "line": 115
+    "line": 117
   },
   {
     "section": "Capture",
@@ -766,6 +766,21 @@ header .wrap{padding:18px 0 24px}
   {
     "section": "Storage",
     "from": "Missing sensor week",
+    "to": "Week ready",
+    "when": "Two studies receive their first sensor uploads concurrently",
+    "effect": "Roll back the failed insert. Lock the study, then wait for active writers before attaching partitions. Recheck consent on retry and store each reading once.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AndroidSensorDataUploadService.kt",
+    "anchor": "internal fun Connection.prepareSensorWeek(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/FreshConcurrentReplayTest.kt",
+      "anchor": "fun firstSensorUploadsAcrossStudies(",
+      "line": 31
+    },
+    "line": 173
+  },
+  {
+    "section": "Storage",
+    "from": "Missing sensor week",
     "to": "Retry pending",
     "when": "The first sensor insert needs a week and another transaction blocks partition preparation",
     "effect": "Return HTTP 503 with a 60-second retry delay. After the lock clears, both replicas accept uploads under unchanged consent. Each submitted sample ID appears once in one encrypted weekly partition.",
@@ -791,7 +806,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "PASS 35-day clock advance, repeat repair and reversal with six future weeks retained",
       "line": 163
     },
-    "line": 193
+    "line": 194
   },
   {
     "section": "Storage",
@@ -1462,7 +1477,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "private fun checkDiagnosticRetries",
       "line": 461
     },
-    "line": 308
+    "line": 310
   },
   {
     "section": "Storage",
@@ -1492,7 +1507,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_interrupted_or_busy_job",
       "line": 144
     },
-    "line": 201
+    "line": 202
   },
   {
     "section": "Phone",
@@ -1850,9 +1865,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/FreshConcurrentReplayTest.kt",
       "anchor": "fun onlyUploadIdsAdvanceOnSecondConcurrentReplay()",
-      "line": 26
+      "line": 92
     },
-    "line": 52
+    "line": 54
   },
   {
     "section": "Replay checks",
@@ -1882,7 +1897,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "private fun checkConvertedEquivalence",
       "line": 667
     },
-    "line": 322
+    "line": 324
   },
   {
     "section": "Replay checks",
@@ -2062,7 +2077,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "private fun checkNativeRetries",
       "line": 251
     },
-    "line": 171
+    "line": 173
   },
   {
     "section": "Replay checks",
@@ -2122,7 +2137,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun encryptedQueueToEncryptedArchive",
       "line": 22
     },
-    "line": 115
+    "line": 117
   },
   {
     "section": "Capture",
@@ -3352,7 +3367,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_persisted_upload_receipts_reject_missing_and_duplicate_rows(",
       "line": 1178
     },
-    "line": 868
+    "line": 879
   },
   {
     "section": "Backup",
@@ -3397,7 +3412,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_clone_uses_rendered_database_and_keyring_volumes(",
       "line": 162
     },
-    "line": 406
+    "line": 411
   },
   {
     "section": "Study reporting",
@@ -3412,7 +3427,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_authenticated_export_matches_each_inline_label_and_identity(",
       "line": 626
     },
-    "line": 796
+    "line": 807
   },
   {
     "section": "Backup",
@@ -3427,7 +3442,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_restored_download_uses_original_study_participant_and_event(",
       "line": 585
     },
-    "line": 1019
+    "line": 1030
   },
   {
     "section": "Backup",
@@ -3442,7 +3457,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_release_smoke_enrolls_independent_consent_before_canary(",
       "line": 342
     },
-    "line": 222
+    "line": 230
   },
   {
     "section": "Backup",
@@ -4672,7 +4687,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "dashboard_request --assert-usage",
       "line": 160
     },
-    "line": 1037
+    "line": 1048
   },
   {
     "section": "Capture",
@@ -5540,7 +5555,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/ChronicleServerExceptionHandlerTest.kt",
       "anchor": "fun databaseCauseClassificationReturnsClientAndRetryableStatusesWithoutPayload(",
-      "line": 496
+      "line": 498
     },
     "line": 35
   },

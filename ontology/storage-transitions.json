@@ -532,6 +532,19 @@
   {
     "section": "Storage",
     "from": "Missing sensor week",
+    "to": "Week ready",
+    "when": "Two studies receive their first sensor uploads concurrently",
+    "effect": "Roll back the failed insert. Lock the study, then wait for active writers before attaching partitions. Recheck consent on retry and store each reading once.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/AndroidSensorDataUploadService.kt",
+    "anchor": "internal fun Connection.prepareSensorWeek(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/FreshConcurrentReplayTest.kt",
+      "anchor": "fun firstSensorUploadsAcrossStudies("
+    }
+  },
+  {
+    "section": "Storage",
+    "from": "Missing sensor week",
     "to": "Retry pending",
     "when": "The first sensor insert needs a week and another transaction blocks partition preparation",
     "effect": "Return HTTP 503 with a 60-second retry delay. After the lock clears, both replicas accept uploads under unchanged consent. Each submitted sample ID appears once in one encrypted weekly partition.",

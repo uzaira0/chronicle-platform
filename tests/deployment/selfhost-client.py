@@ -762,8 +762,19 @@ def upload_batches(phone, enrollment, headers, now, large_export=False, server_r
     for kind, batch in payloads.items():
         path = '/android' + ('' if kind == 'usage' else UPLOAD_PATHS.get(kind, '/' + kind))
         named, renamed = {}, {}
-        first = request(phone, enrollment + path, 'POST', batch, headers,
-                        padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors-receipt' else 0, response_headers=named)
+        first_headers = {**headers, 'Idempotency-Key': str(uuid.uuid4())}
+        for attempt in range(2):
+            try:
+                first = request(phone, enrollment + path, 'POST', batch, first_headers,
+                                padding_bytes=NEAR_LIMIT_BYTES if kind == 'sensors-receipt' else 0, response_headers=named)
+                break
+            except urllib.error.HTTPError as error:
+                delay = error.headers.get('Retry-After')
+                if attempt or kind != 'sensors-receipt' or error.code != 503 or delay not in ('5', '60'):
+                    raise
+                error.close()
+                print(f'Sensor receipt returned 503. Replaying the same batch once after {delay}s.', flush=True)
+                time.sleep(int(delay))
         retry = request(phone, enrollment + path, 'POST', batch, headers, response_headers=renamed)
         if server_release is not None:
             for reply in (named, renamed):

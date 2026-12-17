@@ -7,7 +7,7 @@ const BASE = __ENV.BASE_URL || 'http://localhost:40320';
 const RESEARCHER_API = __ENV.MANAGEMENT_URL ? __ENV.MANAGEMENT_URL + '/chronicle/api/web' : BASE + '/chronicle/v3';
 const STUDY = __ENV.STUDY_ID;
 const DEVICE = __ENV.TEST_RANDOM_DEVICE_ID;
-import { control, newNonce, prepareEnrollment, enrollInvitedDevice } from '../load/mobile-client.js';
+import { control, newNonce, prepareEnrollment, postEnrollment, enrollInvitedDevice } from '../load/mobile-client.js';
 const CONCURRENCY = 10;
 const races = ['enrollment', 'deletion', 'settings'];
 const operations = new Counter('operations');
@@ -18,9 +18,11 @@ if (!STUDY || !DEVICE || !__ENV.AUTH_TOKEN) {
   throw new Error('STUDY_ID, TEST_RANDOM_DEVICE_ID and AUTH_TOKEN are required');
 }
 export const options = {
+  setupTimeout: '90s',
   scenarios: Object.fromEntries(races.map((operation, index) => [operation, {
     executor: 'per-vu-iterations', vus: CONCURRENCY, iterations: 1, exec: operation,
-    startTime: `${index * 10}s`, maxDuration: '10s', gracefulStop: '0s',
+    // Keep subsequent mutations outside the enrollment retry window.
+    startTime: ['0s', '90s', '100s'][index], maxDuration: operation === 'enrollment' ? '90s' : '10s', gracefulStop: '0s',
   }])),
   thresholds: Object.assign({
     checks: ['rate==1'],
@@ -54,8 +56,8 @@ function invite(study, participant, device) {
     participant, device, headers);
 }
 export function enrollment(data) {
-  const { mobile, body, enrollHeaders, apiKey } = data.fresh;
-  const response = http.post(`${mobile}/enroll`, body, { headers: enrollHeaders });
+  const { apiKey } = data.fresh;
+  const response = postEnrollment(data.fresh);
   check(response, { 'concurrent first enrollments of one attempt bind one credential': r => r.status === 200 && r.json().apiKey === apiKey });
   if (response.status === 200) operations.add(1, { operation: 'enrollment' });
 }
