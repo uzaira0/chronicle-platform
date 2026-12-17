@@ -1447,8 +1447,8 @@ def entry(args):
             secondary = (args == ["integrity"] and os.environ.get("CHRONICLE_OPTIONAL_REPOSITORY")
                          and os.environ["RESTIC_REPOSITORY"] == os.environ["CHRONICLE_OPTIONAL_REPOSITORY"])
             mode = fcntl.LOCK_SH if secondary or args == ["consent-pending"] else fcntl.LOCK_EX
-            # The periodic consent check briefly holds a shared lock even with an empty outbox.
-            retries = 30 if args == ["status"] else 0
+            # Allow consent publication up to half of the 120 s query budget to release its shared lock.
+            retries = 600 if args in (["status"], ["keyring-check"]) else 0
             for attempt in range(retries + 1):
                 try:
                     fcntl.flock(lock, mode | fcntl.LOCK_NB)

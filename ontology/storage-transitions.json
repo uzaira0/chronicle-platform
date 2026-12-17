@@ -5743,10 +5743,10 @@
     "section": "Backup",
     "from": "Backup status requested",
     "to": "Backup status acquired",
-    "when": "A short consent check releases the shared lock within the retry window",
+    "when": "Consent publication releases the shared lock within 60 seconds of a status or keyring check",
     "effect": "Acquire the exclusive lock before inspecting the repository. Continue all identity and receipt checks.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 30 if args == [\"status\"] else 0",
+    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it("
@@ -5756,10 +5756,10 @@
     "section": "Backup",
     "from": "Backup status requested",
     "to": "Backup status unavailable",
-    "when": "The backup lock is still held after 30 retries at 100 ms intervals",
+    "when": "The backup lock is still held after 600 retries at 100 ms intervals",
     "effect": "Stop without reading the repository or granting coverage. Other commands retain their lock behavior.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 30 if args == [\"status\"] else 0",
+    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it("

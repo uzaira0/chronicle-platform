@@ -76,15 +76,17 @@ class GuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, BACKUP_DIR=root), \
                 patch.object(backup.signal, "signal"), patch.object(backup.os, "umask"), \
                 patch.object(backup, "main") as check, (Path(root) / ".backup.lock").open("a") as writer:
-            fcntl.flock(writer, fcntl.LOCK_SH)
-            with patch("time.sleep", side_effect=lambda _: fcntl.flock(writer, fcntl.LOCK_UN)):
-                backup.entry(["status"])
-            check.assert_called_once_with(["status"])
-            fcntl.flock(writer, fcntl.LOCK_SH)
-            with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
-                backup.entry(["status"])
-            self.assertEqual(sleep.call_args_list, [call(0.1)] * 30)
-            check.assert_called_once()
+            for command in (["status"], ["keyring-check"]):
+                check.reset_mock()
+                fcntl.flock(writer, fcntl.LOCK_SH)
+                with patch("time.sleep", side_effect=lambda _: fcntl.flock(writer, fcntl.LOCK_UN)):
+                    backup.entry(command)
+                check.assert_called_once_with(command)
+                fcntl.flock(writer, fcntl.LOCK_SH)
+                with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
+                    backup.entry(command)
+                self.assertEqual(sleep.call_args_list, [call(0.1)] * 600)
+                check.assert_called_once()
 
     def test_integrity_requires_the_specific_wrong_password_exit(self):
         repo = backup.Repository("/backups/restic")
