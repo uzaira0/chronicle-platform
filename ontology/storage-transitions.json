@@ -3497,7 +3497,7 @@
     "when": "Two signing requests arrive while the backup verification lock is held",
     "effect": "The receipt service checks the database and the current consent head under the shared consent lock. Reading the active generation cannot acknowledge a withdrawal or rotate the key.",
     "file": "selfhost/backup-image/receipt_authority.py",
-    "anchor": "with repo.consent_lock(reader=True):",
+    "anchor": "with repo.consent_lock(reader=True, wait_seconds=10):",
     "check": {
       "file": "tests/security/storage-backup19.sh",
       "anchor": "two queued requests under backup lock"
@@ -3612,7 +3612,7 @@
     "from": "Queued receipt requests",
     "to": "Verified receipt readers",
     "when": "Up to eight clients are already waiting",
-    "effect": "Check each database identity and verify the current generation once under the consent lock. Recheck the next batch independently.",
+    "effect": "Check each database identity, wait up to ten seconds for publication, then verify the current generation once under the shared consent lock. A timeout returns no proof. Recheck the next batch independently.",
     "file": "selfhost/backup-image/receipt_authority.py",
     "anchor": "def serve_batch(",
     "check": {

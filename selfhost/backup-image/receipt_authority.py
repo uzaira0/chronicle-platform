@@ -61,7 +61,7 @@ def respond(clients, repo, database, source):
         client.close()
     if not ready:
         raise ValueError("receipt database mismatch")
-    with repo.consent_lock(reader=True):
+    with repo.consent_lock(reader=True, wait_seconds=10):
         history, (decision, data) = consent_check._sync_primary(repo, database, source, False, True, signing=True)
         header = struct.pack(">Q16s32s", decision["generation"], uuid.UUID(decision["signing_key_id"]).bytes,
                              bytes.fromhex(decision["signing_sha256"]))
@@ -75,7 +75,9 @@ def respond(clients, repo, database, source):
                     client.sendall(consent_check.retry_digest(history, lookup[1:], database, source))
                 else:
                     client.sendall(consent_check.decision_digest(history, lookup[1:]))
-            except (OSError, ValueError):
+            except ValueError as error:
+                report_failure(error)
+            except OSError:
                 pass  # A disconnected caller cannot cancel the other replies.
             finally:
                 client.close()
@@ -109,8 +111,18 @@ def main():
         while True:
             try:
                 serve_batch(server, database)
-            except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
-                print("Receipt signing unavailable. Verify PostgreSQL and the required consent history.", file=sys.stderr)
+            except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError) as error:
+                report_failure(error)
+
+
+def report_failure(error):
+    # Exception text can contain commands, connection details or participant data.
+    trace = error.__traceback__
+    while trace.tb_next:
+        trace = trace.tb_next
+    code = trace.tb_frame.f_code
+    location = f"{Path(code.co_filename).name}:{trace.tb_lineno} ({code.co_name})"
+    print(f"Receipt request refused. {type(error).__name__} at {location}", file=sys.stderr)
 
 
 if __name__ == "__main__":

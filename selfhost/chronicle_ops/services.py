@@ -448,3 +448,11 @@ def config_drift_row():
     return ("config-drift", "warn",
             "Running with settings older than .env or the Compose files: " + ", ".join(drifted),
             "./chronicle up applies them (scheduled reconciliation keeps running containers as they are)")
+
+
+PROTECTED_CGROUP = Path("/sys/fs/cgroup/system.slice/falcon-sensor.service")
+
+
+def cadvisor_view():
+    """Select a fixed Compose fragment for this host, even after moving or restoring a bundle."""
+    return "protected-service" if os.path.isdir(PROTECTED_CGROUP) else "standard"

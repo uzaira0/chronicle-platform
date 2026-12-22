@@ -1033,6 +1033,10 @@ drill_topology() {
 }
 
 configure_resources() {
+  # The restore and guard drills call Compose directly. Use the signed bundle's view of
+  # this host for the base and each clone, just as ./chronicle up does.
+  CHRONICLE_CADVISOR_VIEW="$(PYTHONPATH="$BUNDLE" python3 -B -c 'from chronicle_ops.services import cadvisor_view; print(cadvisor_view())')"
+  export CHRONICLE_CADVISOR_VIEW
   # Names and loopback ports change; certificate DNS names and loopback SANs stay valid.
   # Use the shipped environment writer, retaining the installed keys and password hashes.
   PYTHONPATH="$BUNDLE" python3 "$ROOT_DIR/tests/smoke/snapshot_settings.py" \

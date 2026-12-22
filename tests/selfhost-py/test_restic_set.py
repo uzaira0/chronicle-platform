@@ -115,6 +115,15 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repo.command("dump")
 
+    def test_receipt_failure_identifies_the_check_without_logging_its_inputs(self):
+        with patch.object(authority.sys, "stderr") as log:
+            try:
+                raise ValueError("sensitive selector")
+            except ValueError as error:
+                authority.report_failure(error)
+        self.assertIn("ValueError at test_restic_set.py:", str(log.write.call_args_list))
+        self.assertNotIn("sensitive selector", str(log.write.call_args_list))
+
     def test_receipt_batch_checks_once_then_revalidates_new_arrivals(self):
         source = {"system_identifier": "123", "timeline": 4}
         signed = {"generation": 1, "signing_key_id": str(uuid.uuid4()), "signing_sha256": "a" * 64}
@@ -186,8 +195,10 @@ class GuardTests(unittest.TestCase):
 
             with patch.object(backup.consent_check, "_sync_primary") as sync:
                 blocked = connect()
-                with repo.consent_lock(), self.assertRaises(BlockingIOError):
+                with repo.consent_lock(), patch.object(backup, "time") as clock, self.assertRaises(BlockingIOError):
+                    clock.monotonic.side_effect = [0, 1, 10]
                     authority.serve_batch(server, "study")
+                clock.sleep.assert_called_once()
                 sync.assert_not_called()
                 self.assertEqual(blocked.recv(512), b"")
 
@@ -200,7 +211,11 @@ class GuardTests(unittest.TestCase):
                 renewed = connect()
                 sync.side_effect = None
                 sync.return_value = {}, (dict(signed, generation=2), b"second")
-                authority.serve_batch(server, "study")
+                with ExitStack() as writer:
+                    writer.enter_context(repo.consent_lock())
+                    with patch.object(backup.time, "sleep", side_effect=lambda _: writer.close()) as wait:
+                        authority.serve_batch(server, "study")
+                    wait.assert_called_once()
                 with renewed.makefile("rb") as result:
                     reply = result.read()
                 self.assertEqual(int.from_bytes(reply[:8], "big"), 2)

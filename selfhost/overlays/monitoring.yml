@@ -152,6 +152,11 @@ services:
       retries: 3
 
   cadvisor:
+    # Even --docker_only walks the host cgroup tree at startup. Only cover an existing
+    # protected directory, since Docker cannot create a missing one under read-only /sys.
+    extends:
+      file: config/cadvisor.yml
+      service: ${CHRONICLE_CADVISOR_VIEW:-standard}
     image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
     restart: unless-stopped
     logging: *default-logging

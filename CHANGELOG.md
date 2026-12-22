@@ -10,7 +10,12 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.22]
+## [2026.12.23]
+
+- Concurrent enrollments now wait for a consent decision being saved before
+  checking the current signing key. A failed check still blocks signing.
+- Container monitoring skips the protected Falcon service group on hosts
+  where it is present.
 
 - `./chronicle verify` now sends a supported Android build when checking
   that enrollment requires a one-time code.

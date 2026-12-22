@@ -63,7 +63,7 @@ exit 0
             backup.entry(["consent-pending"])
             return sync.call_count
 
-    def test_signer_never_waits_on_rotation_or_hands_the_read_lock_to_restic(self):
+    def test_reader_defaults_to_no_wait_and_does_not_pass_the_lock_to_restic(self):
         writer = backup.Repository(self.root / "required")
         reader = backup.Repository(writer.path)
         with writer.consent_lock():

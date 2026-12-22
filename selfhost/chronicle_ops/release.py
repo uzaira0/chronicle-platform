@@ -610,7 +610,6 @@ def read_manifest(path, require_upgrade_script, *, discovery=False, installed=Fa
     return ReleaseManifest(manifest, version_key)
 
 
-
 def release_command(directory, project, names):
     files = [directory / name for name in names]
     environment = os.environ.copy()
@@ -625,9 +624,10 @@ def release_command(directory, project, names):
             environment.pop(key, None)
     environment = {key: val for key, val in environment.items() if not key.startswith("COMPOSE_")}
     environment.update(CHRONICLE_HOST_UID=str(os.getuid()), CHRONICLE_HOST_GID=str(os.getgid()))
-    # Derived from this release's .env on every call, never read from it (chronicle_ops/egress.py).
     from .egress import ALERT_EGRESS_ENV, environment_alert_egress
+    from .services import cadvisor_view
     environment[ALERT_EGRESS_ENV] = environment_alert_egress(env_file)
+    environment["CHRONICLE_CADVISOR_VIEW"] = cadvisor_view()
     return (["docker", "compose", "--env-file", str(env_file), "--project-name", project,
              *[arg for path in files for arg in ("-f", str(path))]], environment)
 

@@ -70,8 +70,9 @@ Up to eight queued requests can share one generation check. The service
 checks each database identity separately and verifies the generation
 again for the next batch.
 
-If the service cannot verify the active generation, or the consent writer
-holds the lock, the request returns HTTP 503. Keep the decision queued
+If a consent writer is publishing, the receipt service waits up to ten seconds
+for the lock before checking the active generation. A timeout or failed
+verification returns HTTP 503. Keep the decision queued
 and retry after synchronization. The consent worker checks for interrupted
 publication one second after each check finishes, even when no events are queued.
 Check the db-backup logs and the

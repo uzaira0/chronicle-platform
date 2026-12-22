@@ -261,6 +261,14 @@ when that access is unacceptable. `cadvisor` is unprivileged and mounts only cgr
 the host's `/proc` (per-container network counters), Docker's layer-id files and the backups
 directory as a free-space mount point, all read-only: no container configuration, volume or host
 root. Per-container disk usage needs Docker's storage directories, so it is not collected.
+
+cAdvisor walks the host cgroup tree at startup even with Docker-only collection enabled.
+If `/sys/fs/cgroup/system.slice/falcon-sensor.service` exists, Chronicle mounts an empty
+read-only directory over that path inside cAdvisor alone. This prevents a permission error
+when cAdvisor starts. The host service keeps its existing permissions and runs unchanged.
+Root and Docker metrics remain available. Use `./chronicle compose config` to check the
+selected mount after moving to a new host. Run `./chronicle up` if the host layout changes.
+
 `metrics-exporter` keeps NET_BIND_SERVICE only because the caddy binary
 carries that file capability. Audit the running UIDs and health after an image update.
 

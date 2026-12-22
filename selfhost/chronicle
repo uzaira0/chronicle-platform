@@ -200,6 +200,11 @@ need_env() {
       die "could not decide whether the alert webhook is off this host"
   fi
   export CHRONICLE_ALERT_EGRESS
+  if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
+    CHRONICLE_CADVISOR_VIEW="$(ops_python -c 'from chronicle_ops.services import cadvisor_view; print(cadvisor_view())')" ||
+      die launcher.stopped-above
+    export CHRONICLE_CADVISOR_VIEW
+  fi
   # Recomputed here, not at script start: .env is only sourced now, and the collision
   # guard tells operators to set COMPOSE_PROJECT_NAME there.
   PROJECT="${COMPOSE_PROJECT_NAME:-chronicle-selfhost}"

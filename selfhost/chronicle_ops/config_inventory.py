@@ -6,11 +6,10 @@ import re
 
 
 # Compose variables the bundle supplies itself rather than reading from .env: ./chronicle and
-# release_command export the first three on every Compose call (CHRONICLE_ALERT_EGRESS is derived
-# from CHRONICLE_ALERT_WEBHOOK_URL by chronicle_ops/egress.py); the rest come from images or
-# one-off commands. verify-config.sh exempts exactly these from the .env.example inventory.
+# release_command supply the account IDs, alert egress and host-specific cAdvisor view.
+# Images and one-off commands supply the rest. verify-config.sh exempts these from .env.example.
 COMPOSE_SUPPLIED = frozenset({'CHRONICLE_HOST_UID', 'CHRONICLE_HOST_GID', 'CHRONICLE_ALERT_EGRESS',
-                              'CHRONICLE_SERVER_ARGS', 'HEALTHCHECK_PORT', 'RESTORE_FILE'})
+                              'CHRONICLE_CADVISOR_VIEW', 'CHRONICLE_SERVER_ARGS', 'HEALTHCHECK_PORT', 'RESTORE_FILE'})
 
 
 def undocumented_runtime_settings(root, documented):

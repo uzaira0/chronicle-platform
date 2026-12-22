@@ -215,11 +215,20 @@ class Repository:
         return locator
 
     @contextmanager
-    def consent_lock(self, *, reader=False):
+    def consent_lock(self, *, reader=False, wait_seconds=0):
         # Serialize head publication through SQL acknowledgment, including across sidecars.
         with (self.path.parent / ".consent.lock").open("rb" if reader else "a") as lock:
             if reader:
-                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                deadline = time.monotonic() + wait_seconds
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise
+                        time.sleep(min(0.05, remaining))
                 yield
                 return
             fcntl.flock(lock, fcntl.LOCK_EX)

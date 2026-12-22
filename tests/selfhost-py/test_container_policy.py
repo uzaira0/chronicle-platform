@@ -364,6 +364,53 @@ class UnprivilegedRuntimeTests(unittest.TestCase):
                 self.assertNotIn(str(cadvisor.get('user', '0')).split(':')[0], ('0', 'root', ''))
                 self.assertFalse(cadvisor.get('cap_add'))
 
+    def test_only_an_existing_protected_cgroup_gets_an_empty_read_only_view_in_cadvisor(self):
+        from unittest.mock import patch
+
+        from chronicle_ops import services
+        from chronicle_ops.release import release_command
+
+        target = '/sys/fs/cgroup/system.slice/falcon-sensor.service'
+        self.assertEqual(target, str(services.PROTECTED_CGROUP))
+        key = 'CHRONICLE_CADVISOR_VIEW'
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {key: 'stale'}):
+            directory = Path(folder)
+            (directory / '.env').write_text('')
+            (directory / 'docker-compose.yml').write_text('services: {}\n')
+            protected = directory / 'falcon-sensor.service'
+            for exists in (False, True):
+                if exists:
+                    protected.mkdir()
+                with patch.object(services, 'PROTECTED_CGROUP', protected):
+                    _, env = release_command(directory, 'fixture', ['docker-compose.yml'])
+                rendered = render(MODES[0], *ALL_OVERLAYS, **{key: env[key]})
+                cadvisor = rendered['services']['cadvisor']
+                mounts = cadvisor.pop('tmpfs', [])
+                self.assertEqual([target + ':ro,size=4k,mode=0555,nodev,nosuid,noexec'] if exists else [], mounts)
+                self.assertEqual(self.rendered[MODES[0]], rendered)
+
+    def test_launcher_derives_the_cadvisor_view_after_loading_the_environment(self):
+        import json
+
+        from chronicle_ops.services import cadvisor_view
+        from selfhost_fixture import copy_selfhost_fixture
+
+        with tempfile.TemporaryDirectory() as folder:
+            host = Path(folder)
+            copy_selfhost_fixture(host)
+            for directory in ('config', 'overlays', 'monitoring'):
+                (host / directory).symlink_to(SELFHOST / directory)
+            settings = dict(SYNTHETIC, COMPOSE_FILE=':'.join(('docker-compose.yml', MODES[0], 'overlays/monitoring.yml')),
+                            CHRONICLE_CADVISOR_VIEW='stale', CHRONICLE_ALERT_EGRESS='closed')
+            (host / '.env').write_text(''.join(f'{key}={value}\n' for key, value in settings.items()))
+            (host / '.env').chmod(0o600)
+            result = subprocess.run(['bash', str(host / 'chronicle'), 'compose', 'config', '--format', 'json'],
+                                    env=dict(os.environ, CHRONICLE_CADVISOR_VIEW='stale'), timeout=30,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(0, result.returncode, result.stderr)
+            service = json.loads(result.stdout)['services']['cadvisor']
+            self.assertEqual(cadvisor_view() == 'protected-service', bool(service.get('tmpfs')))
+
 
 class EgressAllowlistTests(unittest.TestCase):
     """CI-N2: egress-proxy's allowlist holds host:port of the public URLs and of an off-host HTTPS

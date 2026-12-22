@@ -246,7 +246,7 @@ def rehearse():
     os.environ["PGOPTIONS"] = restic_set.COPY_OPTIONS
     os.environ["CHRONICLE_POSTGRES_ID_FILE"] = str(state / "receipt-test-system-id")
     write_text(os.environ["CHRONICLE_POSTGRES_ID_FILE"], system)
-    prior, _ = reopen(1, exercise=True)
+    prior, bundle = reopen(1, exercise=True)
     # Bind the synthetic first decision to a durable enrollment before the second JVM
     # uses the production authority loader. Activation must wait for the required copy.
     sql(database, """
@@ -264,7 +264,7 @@ def rehearse():
         FROM public.participant_collection_acknowledgment a JOIN public.api_keys k ON k.key_id=a.evidence_api_key_id
         WHERE c.access_code_id=a.evidence_access_code_id AND a.decision_seq=1;
     """)
-    consent.sync(repo, database, source)
+    sign_during_publication(repo, source, prior, bundle)
     if sql(database, """
         UPDATE public.participant_form_access_codes SET enrollment_replay_expires_at=now()+interval '24 hours'
         WHERE participant_id='fixture' AND enrollment_replay_expires_at='infinity';
@@ -393,6 +393,60 @@ session = consent.rotation_session
 
 def isolated_session(name):
     return ["docker", "exec", "-i", os.environ["STORAGE_FRESH_CONTAINER"], *session(name), "-U", "fresh_owner"]
+
+
+def sign_during_publication(repo, source, prior, bundle):
+    import fcntl
+    import struct
+    import threading
+    from contextlib import ExitStack
+
+    identity = f'{source["system_identifier"]} {source["timeline"]} {database}'.encode("ascii")
+    frame = struct.pack(">Q16s32s", prior["generation"], uuid.UUID(prior["signing_key_id"]).bytes,
+                        bytes.fromhex(prior["signing_sha256"])) + bundle
+    commit, flock = consent.commit_head, fcntl.flock
+    blocked = threading.Event()
+    done = None
+    clients, replies = [], []
+
+    def observe(fd, flags):
+        try:
+            return flock(fd, flags)
+        except BlockingIOError:
+            if flags & fcntl.LOCK_SH:
+                blocked.set()
+            raise
+
+    def publish(primary, binding, history, **kwargs):
+        nonlocal done
+        commit(primary, binding, history, **kwargs)
+        # The durable pin now includes this decision, but PostgreSQL still has the old cursor.
+        _, _, key, study, subject, payload = next(event for _, _, raw in history["records"]
+                                                 if (event := json.loads(raw))[1] == "DECISION" and event[4] == "fixture")
+        selector = hashlib.sha256(f"{key}\n{study}\n{subject}".encode()).digest()
+        digest = bytes.fromhex(json.loads(payload)["signature_sha256"])
+        for request, expected in ((identity, frame), (b"?" + selector + identity, digest)):
+            client, caller = socket.socketpair(socket.AF_UNIX)
+            clients.append(stack.enter_context(client))
+            replies.append((stack.enter_context(caller), expected))
+            caller.settimeout(3)
+            caller.sendall(request)
+            caller.shutdown(socket.SHUT_WR)
+        done = worker.submit(receipt_authority.respond, clients, restic_set.Repository(repo.path), database, source)
+        if not blocked.wait(3):
+            raise RuntimeError("receipt batch did not contend with the consent writer")
+
+    with ExitStack() as stack, patch.object(consent, "commit_head", publish), patch.object(fcntl, "flock", observe):
+        worker = stack.enter_context(ThreadPoolExecutor(1))
+        consent.sync(repo, database, source)
+        if done is None:
+            raise RuntimeError("missing consent publication")
+        done.result(timeout=24)
+        for caller, expected in replies:
+            with caller.makefile("rb") as stream:
+                if stream.read(len(expected) + 1) != expected:
+                    raise RuntimeError("receipt batch did not return the active signer and newly durable decision")
+    print("Concurrent signer and decision requests waited for consent publication", flush=True)
 
 
 with patch.object(consent.selfcheck, "psql", sql), patch.object(consent, "rotation_session", isolated_session), \

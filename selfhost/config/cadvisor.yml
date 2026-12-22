@@ -1,0 +1,6 @@
+# Only cAdvisor sees this empty directory. The host cgroup and its access policy stay intact.
+services:
+  standard: {}
+  protected-service:
+    tmpfs:
+      - /sys/fs/cgroup/system.slice/falcon-sensor.service:ro,size=4k,mode=0555,nodev,nosuid,noexec
