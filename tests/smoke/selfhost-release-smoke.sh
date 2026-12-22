@@ -1202,6 +1202,7 @@ fi
 for command in docker jq python3 sha256sum tar ssh-keygen; do
   command -v "$command" >/dev/null 2>&1 || fail "required command is unavailable: $command"
 done
+require_smoke_python
 [[ -x "$BUILDER" ]] || fail "release builder is missing or not executable"
 [[ -n "$BACKEND_IMAGE" ]] || fail "set SELFHOST_SMOKE_BACKEND_IMAGE"
 [[ -n "$FRONTEND_IMAGE" ]] || fail "set SELFHOST_SMOKE_FRONTEND_IMAGE"
@@ -1310,15 +1311,14 @@ python3 "$SMOKE_DRIVER" plan "$RUN_DIR" "$ROOT_DIR" "$PROJECT"
 # The allocator writes shell-quoted base resources during the smoke.
 # shellcheck source=/dev/null
 source "$RUN_DIR/base/resources.sh"
+if [[ "$BASE_BROWSER_UPLOAD_PROBES" == true ]]; then require_smoke_browser; fi
 exec > >(tee "$RUN_DIR/base/drill.log") 2>&1
 # The daemon keeps only recent events; record this project's and every network change for diagnosis.
 docker events --filter "label=com.docker.compose.project=$PROJECT" --format '{{json .}}' >"${RUN_DIR}/docker-events.jsonl" 2>&1 &
 DOCKER_EVENT_PIDS="$!"
 docker events --filter type=network --format '{{json .}}' >"${RUN_DIR}/docker-network-events.jsonl" 2>&1 &
 DOCKER_EVENT_PIDS+=" $!"
-
 start_proxy
-
 printf 'Installing the signed candidate in a fresh deployment.\n'
 setup_release_bundle "$BUNDLE" --register-fixture-backups --backup-storage-encryption-waiver "$BACKUP_ENCRYPTION_WAIVER"
 # The isolated ENOSPC fixture needs a smaller WAL reserve than a production deployment.
@@ -1486,5 +1486,31 @@ python3 "$SMOKE_DRIVER" result "$RUN_DIR" "$REVISION" "$RELEASE_VERSION" "$SMOKE
 SMOKE_PASSED=true
 
 }
+
+require_smoke_python() {
+  local floor
+  floor="$(sed -nE 's/^python: "([0-9]+\.[0-9]+)".*/\1/p' "$ROOT_DIR/toolchain-manifest.yaml")"
+  [[ -n "$floor" ]] || fail "missing Python version in toolchain-manifest.yaml"
+  python3 -c 'import sys; sys.exit(sys.version_info[:2] < tuple(map(int, sys.argv[1].split("."))))' "$floor" ||
+    fail "release smoke requires Python $floor+ on PATH, found $(python3 --version)"
+}
+
+require_smoke_browser() (
+  # Match local-ci.sh selfhost-browser. Bun's fallback cannot parse this Playwright spec.
+  export PATH="${CHRONICLE_LOCAL_BIN_DIR:-$ROOT_DIR/.local/bin}:$PATH"
+  for command in node bunx; do
+    command -v "$command" >/dev/null || fail "release browser tests require $command on PATH"
+  done
+  cd "$ROOT_DIR/chronicle-web" || fail "missing chronicle-web checkout"
+  node --input-type=module <<'JS' || fail "check Playwright, Chromium and its system libraries"
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch();
+try {
+  await browser.newPage();
+} finally {
+  await browser.close();
+}
+JS
+)
 
 [[ "${BASH_SOURCE[0]}" != "$0" ]] || main "$@"

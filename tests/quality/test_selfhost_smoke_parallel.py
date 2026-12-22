@@ -818,5 +818,26 @@ drill_monitoring() { echo reached >monitoring-called; return 9; }
             self.assertNotIn('k6 latency budget breached', result.stdout)
 
 
+class SmokePreflightTests(unittest.TestCase):
+    def test_release_prerequisites(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as folder:
+            root = Path(folder)
+            (root / 'chronicle-web').mkdir()
+            (root / 'toolchain-manifest.yaml').write_text('python: "99.0"\n')
+            checks = [
+                ('require_smoke_python', 'Python 99.0'),
+                ('PATH=/nonexistent; require_smoke_browser', 'node'),
+                ('node() { return 1; }; bunx() { :; }; require_smoke_browser', 'Chromium'),
+            ]
+            for command, message in checks:
+                with self.subTest(command=command):
+                    result = subprocess.run(
+                        ['bash', '-c', 'source "$1"; ROOT_DIR=$2; ' + command, 'fixture',
+                         str(ROOT / 'tests/smoke/selfhost-release-smoke.sh'), folder],
+                        capture_output=True, text=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

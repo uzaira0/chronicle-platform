@@ -27,7 +27,7 @@ gradle:
 
 kotlin: "2.4.21"
 
-bun: "1.4.5"               # sole JS runtime — Node is not a dependency of this repo
+bun: "1.4.5"               # web build and unit tests. Release browser tests also need Node.js and Playwright Chromium with its system libraries.
 bun_images:
   slim:
     image: "oven/bun:1.4.5-slim"

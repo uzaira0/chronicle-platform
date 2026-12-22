@@ -833,6 +833,22 @@ class OperatorProbeTests(unittest.TestCase):
             verify_mobile_bootstrap({}, 'https://estudio.example.cl', lambda ok, message, **_: reports.append((ok, message)))
         self.assertIn((False, 'public Android collection settings returned a server error (502)'), reports)
 
+    def test_enrollment_checks_the_missing_code_after_android_build_validation(self):
+        from chronicle_ops.release import ANDROID_COMPATIBILITY
+        from chronicle_ops.verify import verify_mobile_bootstrap
+        for status, expected in (('400', False), ('401', True), ('403', True), ('200', False)):
+            with self.subTest(status=status), patch('chronicle_ops.verify.curl', return_value=(0, status)) as curl, \
+                 patch('sys.stdout', io.StringIO()):
+                reports = []
+                verify_mobile_bootstrap({}, 'https://fixture.invalid',
+                                        lambda ok, message, **_: reports.append((ok, message)))
+                request, = [call.args for call in curl.call_args_list if call.args[0].endswith('/enroll')]
+                headers = [request[i + 1] for i, arg in enumerate(request) if arg == '-H']
+                self.assertEqual([h for h in headers if h.lower().startswith('x-chronicle-app-build:')],
+                                 [f"X-Chronicle-App-Build: android/{ANDROID_COMPATIBILITY['minimum_version_code']}"])
+                self.assertFalse(any('enrollment-code' in h.lower() for h in headers))
+                self.assertEqual([expected], [ok for ok, message in reports if 'one-time code' in message])
+
     def test_each_platforms_public_collection_settings_route_is_probed_without_a_credential(self):
         # The per-platform sources release serves a device's settings only at settings/collection/{android,ios}; the
         # researcher route settings/type/DataCollection needs a session, so a probe of it fails every verification

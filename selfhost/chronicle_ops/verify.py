@@ -30,7 +30,7 @@ from . import backup_setup
 from .mobile_canary import CANARY_FILE_SETTING, CANARY_ROUTES
 from .credentials import parse_timestamp, secret_dates
 from .dump import BACKUP_SCRATCH_FACTOR, BACKUP_VERIFICATION_CACHE, TDE_GENERATION_SCHEMA, DumpError, backup_marker, cached_verified_backup, enrolled_backup_identity, scheduled_backup_pattern, validate_backup_dump, verified_backup
-from .release import free_disk_floor, postgres_sql
+from .release import ANDROID_COMPATIBILITY, free_disk_floor, postgres_sql
 from .env_migration import DeploymentMode, deployment_mode
 from .startup import caddy_duration_nanoseconds
 from .envfile import read_env, value
@@ -843,8 +843,8 @@ def verify_mobile_bootstrap(settings, pub, report):
     device = {"@class": "com.openlattice.chronicle.sources.AndroidDevice",
               **dict.fromkeys(("device", "model", "codename", "brand", "product"), "synthetic"),
               "osVersion": "1", "sdkVersion": "1"}
-    enrollment_code, enrollment_retry = anonymous_request(
-        pub + enrollment_path, "-X", "POST", "-H", "Content-Type: application/json",
+    enrollment_code, enrollment_retry = anonymous_request(pub + enrollment_path, "-H", "Content-Type: application/json",
+        "-H", f"X-Chronicle-App-Build: android/{ANDROID_COMPATIBILITY['minimum_version_code']}",
         "-H", "X-Chronicle-Random-Device-Id: selfhost-verifier", "--data", json.dumps(device, separators=(",", ":")))
     reviewer_code, reviewer_retry = anonymous_request(pub + reviewer_path, "-X", "POST")
     _, page = curl(pub + "/reviewer", "-L", "-o", "/dev/null", "-w", "%{http_code}|%{url_effective}|%{size_download}")

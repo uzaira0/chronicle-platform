@@ -165,11 +165,9 @@ for bun_source in scripts/sandbox/Dockerfile.deps:slim scripts/sandbox/Dockerfil
     fail "$bun_file must use the manifest Bun $BUN $bun_variant image and index digest"
   fi
 done
-# Node is not a dependency: bun runs every script and substitutes itself for
-# `#!/usr/bin/env node` bins when node is absent (verified: Playwright, Biome and Oxlint
-# run with no node on PATH). Keep it from creeping back in as a declared engine.
+# Web builds stay Bun-only. The release smoke checks Node separately for the deployed Playwright journey.
 grep -q '"node":' "$ROOT_DIR/chronicle-web/package.json" \
-  && fail "chronicle-web/package.json declares engines.node; Node is not a dependency (bun only)"
+  && fail "chronicle-web/package.json declares engines.node; the web build uses Bun"
 grep -Eq 'have_cmd node|command -v node' "$ROOT_DIR/scripts/chronicle-web-bun-smoke.sh" \
   && fail "chronicle-web-bun-smoke.sh requires node; bun only"
 # supply-chain-guardrails.sh reads its Bun pin from the manifest; a literal copy would drift.

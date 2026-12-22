@@ -10,8 +10,10 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.21]
+## [2026.12.22]
 
+- `./chronicle verify` now sends a supported Android build when checking
+  that enrollment requires a one-time code.
 - Servers running 2026.12.20 can update in place. Verify the encrypted backup
   before updating and retain the existing database, keyring and recovery files.
 - Enrollment now tells the app when a study uses Original Chronicle.
