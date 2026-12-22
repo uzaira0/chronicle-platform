@@ -15,8 +15,8 @@ from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "selfhost/backup-image"))
-import restic_set as backup
 import receipt_authority as authority
+import restic_set as backup
 
 
 class GuardTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class GuardTests(unittest.TestCase):
 
     @patch.object(backup.selfcheck, "psql")
     def test_release_restore_binds_source_and_snapshot_before_inventory(self, sql):
-        manifest = dict(system_identifier=str(2**64 - 1), timeline=17, boundary="0/00000FFA")
+        manifest = {"system_identifier": str(2**64 - 1), "timeline": 17, "boundary": "0/00000FFA"}
         for key, bad in (("timeline", True), ("timeline", 2**31), ("system_identifier", "0"),
                          ("system_identifier", str(2**64)), ("system_identifier", 7),
                          ("boundary", "0/0"), ("boundary", "0/00000000"), ("boundary", "0/1'")):
@@ -58,35 +58,37 @@ class GuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.dict(
             os.environ, BACKUP_DIR=root, CHRONICLE_OPTIONAL_REPOSITORY="/backups-copy/restic",
             RESTIC_REPOSITORY="/backups-copy/restic",
-        ), patch.object(backup.signal, "signal"), patch.object(backup.os, "umask"), patch.object(backup, "main") as check:
-            with (Path(root) / ".backup.lock").open("a") as publisher:
-                fcntl.flock(publisher, fcntl.LOCK_SH)
+        ), patch.object(backup.signal, "signal"), patch.object(backup.os, "umask"), \
+                patch.object(backup, "main") as check, (Path(root) / ".backup.lock").open("a") as publisher:
+            fcntl.flock(publisher, fcntl.LOCK_SH)
+            backup.entry(["integrity"])
+            check.assert_called_once()
+            os.environ["RESTIC_REPOSITORY"] = "/backups/restic"
+            with patch("time.sleep"), self.assertRaises(BlockingIOError):
                 backup.entry(["integrity"])
-                check.assert_called_once()
-                os.environ["RESTIC_REPOSITORY"] = "/backups/restic"
-                with self.assertRaises(BlockingIOError):
-                    backup.entry(["integrity"])
-                fcntl.flock(publisher, fcntl.LOCK_EX)
-                os.environ["RESTIC_REPOSITORY"] = "/backups-copy/restic"
-                with self.assertRaises(BlockingIOError):
-                    backup.entry(["integrity"])
-                check.assert_called_once()
+            fcntl.flock(publisher, fcntl.LOCK_EX)
+            os.environ["RESTIC_REPOSITORY"] = "/backups-copy/restic"
+            with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
+                backup.entry(["integrity"])
+            sleep.assert_not_called()
+            check.assert_called_once()
 
     def test_status_waits_for_brief_consent_lock_but_never_skips_it(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, BACKUP_DIR=root), \
                 patch.object(backup.signal, "signal"), patch.object(backup.os, "umask"), \
                 patch.object(backup, "main") as check, (Path(root) / ".backup.lock").open("a") as writer:
-            for command in (["status"], ["keyring-check"]):
-                check.reset_mock()
-                fcntl.flock(writer, fcntl.LOCK_SH)
-                with patch("time.sleep", side_effect=lambda _: fcntl.flock(writer, fcntl.LOCK_UN)):
-                    backup.entry(command)
-                check.assert_called_once_with(command)
-                fcntl.flock(writer, fcntl.LOCK_SH)
-                with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
-                    backup.entry(command)
-                self.assertEqual(sleep.call_args_list, [call(0.1)] * 600)
-                check.assert_called_once()
+            for command in (["status"], ["keyring-check"], ["integrity"], ["verify", "a" * 64]):
+                with self.subTest(command=command):
+                    check.reset_mock()
+                    fcntl.flock(writer, fcntl.LOCK_SH)
+                    with patch("time.sleep", side_effect=lambda _: fcntl.flock(writer, fcntl.LOCK_UN)):
+                        backup.entry(command)
+                    check.assert_called_once_with(command)
+                    fcntl.flock(writer, fcntl.LOCK_SH)
+                    with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
+                        backup.entry(command)
+                    self.assertEqual(sleep.call_args_list, [call(0.1)] * 600)
+                    check.assert_called_once()
 
     def test_integrity_requires_the_specific_wrong_password_exit(self):
         repo = backup.Repository("/backups/restic")
@@ -123,8 +125,16 @@ class GuardTests(unittest.TestCase):
             path = Path("test.sock")
             repo = backup.Repository(Path(work, "restic").resolve())
             Path(work, ".consent.lock").touch()
-            stack.enter_context(patch.dict(os.environ, RESTIC_REPOSITORY=str(repo.path)))
-            stack.enter_context(patch.object(backup, "consent_source", return_value=source))
+            password = Path(work, "postgres-password")
+            password.write_text("first\n")
+            stack.enter_context(patch.dict(os.environ, RESTIC_REPOSITORY=str(repo.path),
+                                           POSTGRES_PASSWORD_FILE=str(password), PGPASSWORD="first"))
+
+            def verify_source(database):
+                self.assertEqual(os.environ["PGPASSWORD"], password.read_text().strip())
+                return source
+
+            stack.enter_context(patch.object(backup, "consent_source", side_effect=verify_source))
             stack.enter_context(patch.object(authority.signal, "alarm"))
             server = stack.enter_context(authority.listener(path))
             server.settimeout(2)
@@ -166,6 +176,7 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(reply[56:], b"synthetic")
                 with second.makefile("rb") as result:
                     self.assertEqual(reply, result.read())
+                password.write_text("rotated\n")
                 sync.side_effect = ValueError("pending consent publication")
                 with self.assertRaisesRegex(ValueError, "pending consent"):
                     authority.serve_batch(server, "study")

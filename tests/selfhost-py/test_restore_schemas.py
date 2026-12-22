@@ -715,12 +715,25 @@ class FreshSensorRestoreTests(PgTdeFixture):
         study = str(uuid.uuid4())
         key = self.sql(f"INSERT INTO studies (study_id, title) VALUES ('{study}', 'Sensor') RETURNING study_key;")
         self.sql(f"SELECT chronicle_sensor_partitions_prepare({key}, '2020-01-01');")
+        self.sql(f"""
+            WITH candidate AS (INSERT INTO candidates (candidate_id) VALUES (gen_random_uuid()) RETURNING candidate_id)
+            INSERT INTO study_participants (study_id, participant_id, candidate_id, participation_status)
+            SELECT '{study}', 'p1', candidate_id, 'ENROLLED' FROM candidate;
+            INSERT INTO study_team_notes (study_id, participant_id, refers_to, note, written_by)
+            VALUES ('{study}', 'p1', '2026-12-19', 'Follow up', 'fixture');
+        """)
         path = self.dump("sensor.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         self.docker("rm", "-fv", self.container)
         self.start_database()
         self.sql(roles)
         result = self.restore(path)
         self.assertEqual(0, result.returncode, result.stderr)
+        # The enrollment trigger must neither duplicate history during replay nor stop recording new changes.
+        self.sql(f"UPDATE study_participants SET participation_status = 'PAUSED' WHERE study_id = '{study}';")
+        self.assertEqual(["ENROLLED|2026-12-19|Follow up", "PAUSED|2026-12-19|Follow up"], self.sql(f"""
+            SELECT value_after, refers_to, note FROM participant_history JOIN study_team_notes USING (study_id, participant_id)
+            WHERE study_id = '{study}' AND event_kind = 'PARTICIPATION_STATUS' ORDER BY value_after;
+        """).splitlines())
         owners = """
             SELECT relowner::regrole FROM pg_partition_tree('public.android_sensor_bursts')
             JOIN pg_class ON oid = relid

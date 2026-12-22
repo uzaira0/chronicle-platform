@@ -1,0 +1,5 @@
+chronicle-server/src/main/resources/db/migration/V18__separated_types.sql:8:38: warning: constraint-missing-not-valid By default new constraints require a table scan and block writes to the table while that scan occurs.
+chronicle-server/src/main/resources/db/migration/V18__separated_types.sql:46:38: warning: constraint-missing-not-valid By default new constraints require a table scan and block writes to the table while that scan occurs.
+chronicle-server/src/main/resources/db/migration/V18__separated_types.sql:68:82: warning: prefer-bigint-over-int Using 32-bit integer fields can result in hitting the max `int` limit.
+chronicle-server/src/main/resources/db/migration/V18__separated_types.sql:71:63: warning: ban-drop-not-null Dropping a `NOT NULL` constraint may break existing clients.
+chronicle-server/src/main/resources/db/migration/V18__separated_types.sql:74:75: warning: prefer-bigint-over-int Using 32-bit integer fields can result in hitting the max `int` limit.

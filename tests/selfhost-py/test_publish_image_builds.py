@@ -95,6 +95,7 @@ printf 'fixture-listener %s\n' "$1"
         for tool in ('bun', 'trivy', 'container-structure-test'):
             self.install(tools / tool, 'exit 0')
         self.env = dict(self.promotion.environment, GHCR_TOKEN='fixture-value-never-sent',
+                        CHRONICLE_PUBLIC_ANDROID_APK=str(self.promotion.apk),
                         RELEASE_CATALOG_FILE=self.promotion.catalog_file([self.promotion.published_rows]),
                         CHRONICLE_RELEASE_SLH_SIGNING_KEY=str(self.root / 'release-slh-key'),
                         CHRONICLE_RELEASE_SIGNING_KEY=str(self.root / 'release-key'),
@@ -131,6 +132,20 @@ printf 'fixture-listener %s\n' "$1"
         self.assertEqual(41, result.returncode, result.stderr)
         self.assertIn('fixture-source-scan', result.stdout)
         self.assertFalse(self.builds(calls))
+
+    def test_unverified_android_download_stops_before_any_image_build(self):
+        changed = self.root / 'different.apk'
+        changed.write_bytes(b'not the approved fixture')
+        self.env.pop('CHRONICLE_PUBLIC_ANDROID_APK')
+        self.env['HOME'] = str(self.root)
+        for path, reason in ((None, 'missing or unsafe APK'), (self.root / 'missing.apk', 'missing or unsafe APK'),
+                             (changed, 'does not match the approved APK')):
+            with self.subTest(apk=path):
+                env = {} if path is None else {'CHRONICLE_PUBLIC_ANDROID_APK': str(path)}
+                result, calls = self.run_script('publish-images', self.promotion.release, **env)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(calls)
 
     def test_failed_image_is_named_after_all_seven_checks_and_before_push(self):
         self.install(self.promotion.checkout / 'scripts/check-image-listeners.sh', '''

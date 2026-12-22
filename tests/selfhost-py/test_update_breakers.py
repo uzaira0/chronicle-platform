@@ -22,7 +22,7 @@ class Reached(Exception):
     """Raised by a patched step to prove update got past every earlier refusal."""
 
 
-def install(root, version='2026.11.2', mode=0o600, state=None):
+def install(root, version=updater.UPGRADE_FROM_MINIMUM, mode=0o600, state=None):
     bundle = root / f'chronicle-selfhost-{version}'
     selfhost = bundle / 'selfhost'
     selfhost.mkdir(parents=True)

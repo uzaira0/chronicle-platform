@@ -10,7 +10,18 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.19]
+## [2026.12.21]
+
+- Servers running 2026.12.20 can update in place. Verify the encrypted backup
+  before updating and retain the existing database, keyring and recovery files.
+- Enrollment now tells the app when a study uses Original Chronicle.
+- Scheduled storage checks use the operator’s user and group IDs. Setup repairs
+  access to its reconciliation module while keeping runtime files private.
+- The download page serves the verified Play-signed Android 107 package.
+- Android 107 shows policy dates in the participant’s local time zone, preserves study titles,
+  and clarifies who uses the device, how to withdraw and what Original Chronicle records.
+
+## [2026.12.20]
 
 **Fresh installations only.** Start with an empty project,
 database and keyring. Leave existing servers and their backups untouched.
@@ -20,24 +31,55 @@ database and keyring. Leave existing servers and their backups untouched.
   in compressed bursts and keeps Android usage text inline.
 - Setup reserves the external encryption key store with Chronicle ownership
   labels. Compose volume removal leaves it intact. Never use volume removal
-  on an earlier private build, which can lose both the database and its keys.
+  on an earlier build, which can lose both the database and its keys.
 - Startup verifies the PostgreSQL cluster before starting application services
-  or automated backups. If the volume is missing, empty or belongs to another
+  or automated backups. After an interrupted restart, it rechecks the cluster
+  while PostgreSQL finishes stopping or starting. If the volume is missing, empty or belongs to another
   cluster, check the Docker context, project and original volume. Keep
   `.chronicle-database/system-id` with the deployment state.
 - Encrypted recovery verifies the restored data against the backup and
   independent consent history. A recovered database remains isolated until
   outstanding consent and withdrawal decisions can be reconciled.
+- Primary backup integrity checks and test restores wait up to 60 seconds
+  for a consent write to finish. If the repository stays busy, the check
+  stops without reporting success.
+- A study can set an enrollment limit. Participants with a device count
+  toward the limit while enrolled, paused or finished collecting. The
+  dashboard shows how many places are taken. If two enrollments compete
+  for the last place, only one can take it.
 - If study webhooks are enabled, scheduling study deletion now records the
   event locally without queuing a webhook that quarantine would reject.
   Cancelling deletion still queues a status update for subscribed endpoints.
   Manual and automatic archiving now skip quarantined studies even if recovery
   restored their earlier lifecycle status. Automatic archiving records Chronicle
   as the actor so expired studies can be archived without a signed-in user.
-- Participants can download Play-signed Android build 103 from `/download-app`
-  on their study server. The page includes a QR code, English and Spanish
-  installation instructions, and a Play link for enrolled testers. Build 103
-  requests row receipts for backup confirmation.
+- After database password rotation, the receipt signer reads the new password
+  before checking consent so participants can finish enrollment.
+- Android studies now collect and export App Usage, System Events, In-App
+  Sections, Notifications and Shared Device Use separately. The combined
+  download joins sections to the original app events and applies sharing
+  answers to the time intervals they cover. A new study can choose the
+  Original Chronicle layout before its first participant enrolls.
+- The immediate Shared Device Use question offers Study Participant and
+  Someone Else. The later daily survey also allows Study Participant With
+  Someone Else and I Don't Know.
+- Android and iPhone keep successive changes to the device sharing answer
+  in order while offline. Android keeps a pending silence form answer
+  until the server responds, even if another period of silence begins.
+- On Android, Battery, Connection Status, Settings History and System Events
+  can keep the collection notification visible even when the study does
+  not ask who is using the device.
+- iPhone studies can select Chronicle Diagnostics separately. The App Store
+  build supports Screen Time and Shortcuts. Additional sensors require the
+  research build.
+- Android enrollment requires build 106 or later. Retire build 105
+  test packages. The download requires a verified
+  Play-signed package. Move study accounts off Internal before updating test
+  devices. Promote to the study track only after verifying the published
+  server and the study installation against the app.
+- The apps retain queued records when a server reports that it needs an
+  update. The dashboard shows refused uploads for the study and affected
+  participants. Check these notices after installing or updating either app.
 
 ## [2026.12.12]
 

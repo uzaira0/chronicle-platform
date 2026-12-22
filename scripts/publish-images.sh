@@ -172,8 +172,8 @@ with tarfile.open(archive, 'r:gz') as source:
     manifest = builder['archive_manifest'](source)
 if manifest['release_version'] != release.removeprefix('v'):
     builder['fail']('candidate release version does not match the promotion tag')
-if is_draft == 'true' and manifest[builder['UPGRADE_FLOOR_KEY']] != manifest['release_version']:
-    builder['fail']('fresh-only release must set upgrade_from_minimum to its own version')
+if is_draft == 'true' and manifest[builder['UPGRADE_FLOOR_KEY']] != builder['UPGRADE_FROM_MINIMUM']:
+    builder['fail']('draft upgrade_from_minimum must match the PostgreSQL 19 reset floor')
 builder['require_public_release_tag'](public_remote, release, manifest.get('public_revision', ''))
 Path(kept).parent.mkdir(parents=True, exist_ok=True)
 Path(kept).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
@@ -708,12 +708,12 @@ from pathlib import Path
 import sys
 release, destination, fingerprint, signer = sys.argv[1:]
 v = release.removeprefix("v")
-Path(destination).write_text(f"""## Fresh installation only
+Path(destination).write_text(f"""## Upgrade eligibility
 
-Use an isolated project with an empty database and a new keyring. Keep the existing
-server, volumes, keys and backups intact. Do not run `./chronicle update` or restore a
-previous installation into this PostgreSQL 19 release. The signed manifest sets
-`upgrade_from_minimum` to this release itself. See `selfhost/docs/UPGRADE-ROLLBACK.md`.
+For installations running 2026.12.20 or later, verify your backup and follow
+`selfhost/docs/UPGRADE-ROLLBACK.md` before running `./chronicle update`.
+Earlier versions require an isolated project, empty storage and a new keyring.
+Preserve the old installation and backups separately.
 
 Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256`, `.sha256.sig` and `.sha256.slh-dsa` sidecars.
 The public key ships in the bundle. Extract only the key and show its fingerprint:

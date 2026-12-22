@@ -481,8 +481,10 @@ fi
     def test_pilot_export_guide_describes_attribution_and_optional_bounds(self):
         guide = (ROOT / 'docs/PILOT-DATA.md').read_text()
         for contract in ('no server-side export jobs', 'explicit participant IDs', 'date bounds are independently optional',
-                         'positive range', 'UsageStats events',
-                         'Supplemental Device Lifecycle events always have an empty `username`'):
+                         'positive range', 'AndroidCombinedUsage and AndroidOriginalChronicleUsage',
+                         '`username`: most recently answered Shared Device Use label covering the event time '
+                         'on this device, empty without a match',
+                         'System Events | `AndroidSystemEvents`'):
             with self.subTest(contract=contract):
                 self.assertIn(contract, guide)
 

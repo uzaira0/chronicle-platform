@@ -446,8 +446,8 @@ def run(conn, fx, seq, label, min_age, *, vacuum_every=1, close_open_at_end=True
     res["after_autovacuum"] = frozen(conn, tb)
     say(f"{label}: autovacuum {res['autovacuumed_partitions']} in {res['autovacuum_wait_s']:.0f} s; WAL {res['autovacuum']['wal_bytes'] / 2**30:.2f} GiB; "
         f"pages {res['after_autovacuum']}")
-    vac_phase(conn, tb, label, f"VACUUM {tb.t}", res, "vacuum_first")
-    vac_phase(conn, tb, label, f"VACUUM (FREEZE) {tb.t}", res, "vacuum_freeze")
+    vac_phase(conn, tb, label, pgsql.SQL("VACUUM {}").format(pgsql.Identifier(tb.t)), res, "vacuum_first")
+    vac_phase(conn, tb, label, pgsql.SQL("VACUUM (FREEZE) {}").format(pgsql.Identifier(tb.t)), res, "vacuum_freeze")
     if BLOCKS:
         res["blocks"] = overlaps(conn, tb)
     res["total"], _ = phase(conn, w0, explicit + 3)

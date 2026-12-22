@@ -14,6 +14,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os_packages  # scripts/os_packages.py: the OS-package helper calls in Dockerfiles
 
 
+# Ignore comments and multiline examples, preserving quoted arguments such as 'META-INF/*.txt'.
+GRADLE_TEXT = re.compile(
+    r"""'''.*?'''|\"\"\".*?\"\"\"|//[^\n]*|/\*.*?\*/|(?P<literal>'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")""",
+    re.DOTALL,
+)
+
+# A literal metadata rewrite also applies to detached tooling configurations. Match the
+# selector and the pin in the same closure, never an unrelated classpath or require().
+METADATA_PIN = re.compile(r"""
+    ^[ \t]*dependencies\.components\.all\s*\{\s*(?P<details>\w+)\s*->\s*
+    (?P=details)\.allVariants\s*\{\s*(?P<variant>\w+)\s*->\s*
+    (?P=variant)\.withDependencies\s*\{\s*(?P<deps>\w+)\s*->\s*
+    (?P=deps)\.findAll\s*\{\s*
+        it\.group\s*==\s*['"](?P<group>[\w.-]+)['"]\s*&&\s*
+        it\.name\s*==\s*['"](?P<name>[\w.-]+)['"]\s*&&\s*
+        it\.versionConstraint\.requiredVersion\s*==\s*['"][\w.-]+['"]\s*
+    \}\.each\s*\{\s*(?P<dep>\w+)\s*->\s*
+    (?P=dep)\.version\s*\{\s*require\(\s*['"](?P<pin>[\w.-]+)['"]\s*\)\s*\}
+""", re.MULTILINE | re.VERBOSE)
+
+
 def inventory(root):
     found = {}
     versions = dict(re.findall(r"ext\.(\w+)\s*=\s*['\"]([^'\"]+)['\"]",
@@ -44,6 +65,12 @@ def inventory(root):
             artifact, version = coordinate.rsplit(":", 1)
             version = re.sub(r'\$\{(\w+)\}', lambda match: versions[match[1]], version)
             found[name + "::" + artifact] = version
+        metadata = GRADLE_TEXT.sub(lambda match: match["literal"] or " ", source)
+        for rule in METADATA_PIN.finditer(metadata):
+            key = name + "::" + rule["group"] + ":" + rule["name"]
+            if key in found:
+                raise ValueError("duplicate override: " + key)
+            found[key] = rule["pin"]
         for call in re.finditer(r"\buseVersion\b", source):
             # Literal targets in eachDependency guards. Bind computed rules (Guava)
             # to the script so changes to the version calculation also need review.

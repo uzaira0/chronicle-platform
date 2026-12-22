@@ -29,8 +29,9 @@ base = f"/chronicle/v4/study/{study}/participant/{participant}/android"
 policy = api["configure_study"](browser, auth, dashboard, study, origin, datetime.now(timezone.utc))
 api["add_participant"](browser, auth, dashboard + "/study/" + study, participant)
 phone = api["client"](ca)
+invitation = api["issue_invitation"](browser, auth, dashboard, study, participant)
 headers, _, decision = api["enroll_probe_device"](
-    browser, phone, auth, dashboard, study, participant, policy, datetime.now(timezone.utc))
+    phone, invitation, dashboard, study, participant, policy, datetime.now(timezone.utc))
 proof = api["request"](phone, origin + base + "/collection-ack", "POST", decision,
                        {**headers, "X-Chronicle-Decision-Receipt": "v1"})
 if not proof.get("receipt") or proof.get("settingsVersion") != decision["settingsVersion"] or proof["decisionSeq"] < 1:

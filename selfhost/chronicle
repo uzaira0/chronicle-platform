@@ -56,7 +56,7 @@ umask 077
 
 if ! command -v python3 >/dev/null 2>&1; then
   printf '%s\n' '▲  ACTION NEEDED' 'Chronicle needs python3 on this computer.' \
-    'Install Python 3.9 or newer with this computer’s package manager, then run the command again.' >&2
+    'Install Python 3.9 or newer using the system package manager, then run the command again.' >&2
   exit 1
 fi
 SCRIPT_PATH="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")" || exit $?
@@ -152,7 +152,8 @@ need_env() {
   local env_mode
   env_mode="$(stat_mode .env)"
   if [[ "$env_mode" != 600 ]]; then
-    local settings_file="$(pwd -P)/.env" settings_command
+    local settings_file settings_command
+    settings_file="$(pwd -P)/.env"
     printf -v settings_command '%q' "$settings_file"
     die launcher.env-mode file="$settings_file" file_command="$settings_command" \
       detail="the settings file has mode ${env_mode:-unknown}; Chronicle needs 600"
@@ -438,7 +439,12 @@ preflight_environment() {
   # left alone, and so is ./local-edits: an update saves the operator's edited files there,
   # owner-only, before it changes anything, and when it is then refused or rolled back this
   # directory is still the installed one.
-  local -a keep_private=( '(' -path ./backups -o -path ./operator-receipts -o -path ./upgrade-receipts -o -path ./local-edits -o -path ./tls -o -name '.env*' -o -name .git -o -name '.chronicle-*' -o -name '.reconcile*' -o -name 'reconcile.*' -o -name __pycache__ ')' -prune )
+  # The shipped Python module needs container read access. Runtime reconcile scripts and logs stay private.
+  local -a keep_private=( '('
+    -path ./backups -o -path ./operator-receipts -o -path ./upgrade-receipts -o -path ./local-edits -o -path ./tls
+    -o -name '.env*' -o -name .git -o -name '.chronicle-*' -o -name '.reconcile*' -o -name __pycache__
+    -o -type l -o '(' -name 'reconcile.*' ! -path ./chronicle_ops/reconcile.py ')'
+  ')' -prune )
   local unreadable permission_repair
   unreadable=$(find . "${keep_private[@]}" -o \
     '(' '(' -type d ! -perm -0005 ')' -o '(' -type f ! -perm -0004 ')' ')' -print 2>/dev/null | sort | sed -n 1,5p | tr '\n' ' ')
@@ -616,9 +622,9 @@ free_port() {
 # The services that hold each listener: since 2026.11.12 the forwarders publish the ports of web,
 # Grafana and Fluent Bit (docs/NETWORK-EGRESS.md); a stack started by an older release still has
 # them on the services themselves until its update.
-WEB_PORT_OWNERS=web-forward,web
-GRAFANA_PORT_OWNERS=monitoring-forward,grafana
-FLUENT_BIT_PORT_OWNERS=monitoring-forward,fluent-bit
+WEB_PORT_OWNERS='web-forward,web'
+GRAFANA_PORT_OWNERS='monitoring-forward,grafana'
+FLUENT_BIT_PORT_OWNERS='monitoring-forward,fluent-bit'
 
 owns_listener() { # <project> <service[,service...]> <address> <port>
   local container service
@@ -978,7 +984,7 @@ setup_monitoring() {
   mode_file="overlays/mode-${tls_mode}-${exposure}.yml"
   [[ "$tls_mode" == local-https ]] && mode_file="overlays/mode-local-https.yml"
   compose_file="docker-compose.yml:${mode_file}:overlays/backups.yml"
-  monitoring_enabled=false grafana_bind="${GRAFANA_BIND:-127.0.0.1}" metrics_retention="${METRICS_RETENTION:-30d}" logs_retention="${LOGS_RETENTION:-14d}"
+  monitoring_enabled=false grafana_bind="${GRAFANA_BIND:-127.0.0.1}" metrics_retention="${METRICS_RETENTION:-30d}" logs_retention="${LOGS_RETENTION:-365d}"
   monitoring_default=$(ops_python host-memory monitoring-default) || die launcher.stopped-above
   if [[ -n "$env_snapshot" ]]; then
     monitoring_default=N
@@ -1534,7 +1540,7 @@ cmd_up() {
   ensure_images
   # Each PostgreSQL probe and start-core runs in a separate Python process.
   local database_start startup_started CHRONICLE_OPS_STARTUP_STARTED
-  startup_started="$(ops_python -c 'import time; print(time.monotonic())')" || die "could not start the startup timer"
+  startup_started="$(ops_python -c 'from chronicle_ops import startup; print(startup.monotonic())')" || die "could not start the startup timer"
   export CHRONICLE_OPS_STARTUP_STARTED="$startup_started"
   preflight
   database_start="$(ops_python database-identity check)" || die "database verification failed before startup"
@@ -1552,11 +1558,11 @@ cmd_up() {
   if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
     # Keep the elapsed core time in the launcher even if the optional helper dies.
     local core_elapsed
-    core_elapsed="$(python3 -c 'import sys,time; print(time.monotonic() - float(sys.argv[1]))' "$startup_started")" ||
+    core_elapsed="$(ops_python -c 'import sys; from chronicle_ops import startup; print(startup.monotonic() - float(sys.argv[1]))' "$startup_started")" ||
       die "could not read the startup timer"
     ops_python -c 'from chronicle_ops.services import prepare_monitoring_certificates; prepare_monitoring_certificates()' ||
       warn launcher.up.monitoring-cert-failed
-    CHRONICLE_OPS_STARTUP_STARTED="$(python3 -c 'import sys,time; print(time.monotonic() - float(sys.argv[1]))' "$core_elapsed")" ||
+    CHRONICLE_OPS_STARTUP_STARTED="$(ops_python -c 'import sys; from chronicle_ops import startup; print(startup.monotonic() - float(sys.argv[1]))' "$core_elapsed")" ||
       die "could not resume the startup timer"
   fi
   certificate_after=$(ops_python certificates digest) || die launcher.up.cert-state folder="$STATE_ROOT/tls"
@@ -1788,6 +1794,7 @@ cmd_doctor() {
     json=true
   fi
   doctor_script="$(dirname "$SCRIPT_PATH")/doctor.sh"
+  # shellcheck source=doctor.sh
   source "$doctor_script" || die launcher.doctor.unavailable file="$doctor_script"
   need_env --read-only doctor
   begin_operation doctor diagnosis_failed
@@ -2001,7 +2008,7 @@ cmd_deletion_status() {
     # The UUIDs reach the SQL only as psql variables (:'"'"'name'"'"' quotes them as literals), never
     # as text spliced into the statement (AF-P11).
     exec psql -X -v ON_ERROR_STOP=1 -P pager=off -v study_id="$study_id" -v operation_id="$operation_id" \
-      -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" <<'"'"'SQL'"'"'
+      -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" <<'"'"'SQL'"'"'
 SELECT operation.operation_id,
        operation.mode,
        operation.status,

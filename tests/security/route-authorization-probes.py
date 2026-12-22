@@ -13,17 +13,42 @@ from urllib.parse import quote, urlencode, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Spring distinguishes these POST mappings by a header or Content-Type. A second
+# operation name alone must never make an accidental duplicate acceptable.
+VARIANTS = {
+    "StudyV4Controller.restoreAndroidDecisionV4": ("android/collection-ack", "reportCollectionAcknowledgmentV4"),
+    "StudyV4Controller.restoreIosDecisionV4": ("ios/collection-ack", "reportCollectionAcknowledgmentIosV4"),
+    "StudyV4Controller.uploadAndroidSensorBurstsV4": ("android/sensors/receipt", "uploadAndroidSensorDataReceiptV4"),
+    "StudyV4Controller.uploadIosBatteryProtobufV4": ("ios/battery", "uploadIosBatteryV4"),
+}
+# Single synthetic records from sensor_upload.proto and ios_battery_upload.proto.
+PROTOBUF = {
+    "android/sensors/receipt": bytes.fromhex("0a43080910071a080880d28eb20d100022074574632f555443280032120a"
+                                            "0872657365617263681201311a033132333a010040034a0c010000000200000003000000520106"),
+    "ios/battery": bytes.fromhex("0a270a10000000000000400080000000000000011080d28eb20d180020002a03555443400248005002"),
+}
+
+
 def cases(routes, study_b, participant_id, fixtures=None):
     values = {"settingType": "DataCollection", "name": "probe", "userId": "test_user2", **(fixtures or {})}
     values.update(studyId=study_b, participantId=participant_id)
     probes, seen = [], set()
+    owners = {(r["method"], r["path"], r["auth"], r.get("operation")) for r in routes}
     for route in routes:
+        start = len(probes)
         method, path, auth = (route[key] for key in ("method", "path", "auth"))
         if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}:
             raise ValueError(f"Undeclared request method: {method}")
-        if auth not in {"PUBLIC", "AUTHENTICATED", "DENY"} or (method, path) in seen:
+        variant = VARIANTS.get(route.get("operation"))
+        if variant:
+            suffix, owner = variant
+            if (method != "POST" or not path.endswith("/" + suffix)
+                    or (method, path, auth, "StudyV4Controller." + owner) not in owners):
+                raise ValueError(f"Unexpected request variant: {method} {path}")
+        key = (method, path, variant)
+        if auth not in {"PUBLIC", "AUTHENTICATED", "DENY"} or key in seen:
             raise ValueError(f"Missing authorization or duplicate route: {method} {path}")
-        seen.add((method, path))
+        seen.add(key)
         parameters = set(re.findall(r"\{([^}]+)\}", path))
         if parameters - values.keys():
             raise ValueError(f"Missing path fixtures: {method} {path}: {sorted(parameters - values.keys())}")
@@ -45,6 +70,9 @@ def cases(routes, study_b, participant_id, fixtures=None):
             probes.append(dict(method=method, path=url, template=path, label="researcher-admin", authenticated=True, expected={403}))
         elif foreign_resource:
             probes.append(dict(method=method, path=url, template=path, label="cross-study", authenticated=True, expected={403, 404}))
+        if variant:
+            for probe in probes[start:]:
+                probe["variant"] = suffix
     return probes
 
 
@@ -85,7 +113,10 @@ def send_request(target, method, path, token, request=None):
         headers.update(request["headers"])
         query = urlencode(request["query"], doseq=True)
         path += "?" + query if query else ""
-        if "json" in request:
+        if "protobuf" in request:
+            headers["Content-Type"] = "application/x-protobuf"
+            body = request["protobuf"]
+        elif "json" in request:
             body = json.dumps(request["json"])
         elif "form" in request:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -150,6 +181,16 @@ def sweep(base, routes, token, study_b, participant_id, fixtures=None, request_b
                 count += 1
                 if not 200 <= status < 300:
                     raise ValueError(f'own-resource control {probe["method"]} {probe["template"]}: HTTP {status}')
+        if "variant" in probe:
+            request = request or {"headers": {}, "query": []}
+            request = {**request, "headers": dict(request["headers"])}
+            suffix = probe["variant"]
+            if suffix in PROTOBUF:
+                request.pop("json", None)
+                request["protobuf"] = PROTOBUF[suffix]
+            else:
+                request["headers"]["X-Chronicle-Decision-Receipt"] = "restore-v1"
+                request["json"] = {"settingsVersion": 1, "decisionSeq": 1, "receipt": "synthetic"}
         status, payload, location = send_request(target, probe["method"], probe["path"],
                                                  token if probe["authenticated"] else None, request)
         count += 1
@@ -164,7 +205,8 @@ def sweep(base, routes, token, study_b, participant_id, fixtures=None, request_b
         leaked = expected is not None and probe["label"] != "self-principals" and any(
             value.encode() in payload for value in (study_b, participant_id))
         if not accepted or leaked or oversized:
-            failures.append(f'{probe["label"]} {probe["method"]} {probe["path"]}: HTTP {status}'
+            variant = " (alternate format)" if "variant" in probe else ""
+            failures.append(f'{probe["label"]} {probe["method"]} {probe["path"]}{variant}: HTTP {status}'
                             + (" exposed a foreign fixture identifier" if leaked else "")
                             + (" response exceeds bounded inspection" if oversized else ""))
         elif probe["label"] == "self-principals":

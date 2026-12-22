@@ -112,7 +112,7 @@ class RouteAuthorizationProbesTest(unittest.TestCase):
 
     def test_only_an_anonymous_form_download_may_be_redirected(self):
         routes = [{"method": "POST", "path": "/study/{studyId}/data", "auth": "AUTHENTICATED", "operation": "StudyController.download"}]
-        form = lambda _method, _path: {"headers": {}, "query": [], "form": {"dataType": "AndroidUsageEvents"}}
+        form = lambda _method, _path: {"headers": {}, "query": [], "form": {"dataType": "AndroidAppUsage"}}
         json_body = lambda _method, _path: {"headers": {}, "query": [], "json": {}}
         for target, request, accepted in (("/chronicle/login", form, True), ("/login", form, True),
                                           ("/chronicle/v3/study/study-b/data", form, False), ("/chronicle/login", json_body, False)):
@@ -134,6 +134,26 @@ class RouteAuthorizationProbesTest(unittest.TestCase):
         ):
             with self.subTest(route=route), self.assertRaises(ValueError):
                 PROBES.cases([route], "study-b", "participant-b")
+
+    def test_shared_paths_exercise_the_actual_wire_variants_and_still_reject_duplicates(self):
+        for operation, (suffix, owner) in PROBES.VARIANTS.items():
+            first = dict(method="POST", path="/study/{studyId}/" + suffix, auth="AUTHENTICATED",
+                         operation="StudyV4Controller." + owner)
+            second = dict(first, operation=operation)
+            for routes in ([first, first], [first, second, second], [second], [first, dict(second, auth="PUBLIC")]):
+                with self.assertRaises(ValueError):
+                    PROBES.cases(routes, "b-study", "b-participant")
+            captures = []
+            with self.backend(captures=captures) as (base, _seen):
+                self.assertEqual(4, PROBES.sweep(base, [first, second], "fixture-token", "b-study", "b-participant"))
+            self.assertEqual("application/json", captures[0]["headers"]["Content-Type"])
+            for sent in captures[2:]:
+                if suffix.endswith("collection-ack"):
+                    self.assertEqual("restore-v1", sent["headers"]["X-Chronicle-Decision-Receipt"])
+                    self.assertEqual(1, json.loads(sent["body"])["decisionSeq"])
+                else:
+                    self.assertEqual("application/x-protobuf", sent["headers"]["Content-Type"])
+                    self.assertEqual(len(sent["body"]) - 2, sent["body"][1])
 
     def test_live_or_remote_targets_are_rejected(self):
         for base in ("http://example.org", "http://127.0.0.1/path", "https://127.0.0.1"):

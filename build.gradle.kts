@@ -17,6 +17,7 @@ buildscript {
         val securityClasspathFloors = listOf(
             "com.fasterxml.jackson.core:jackson-databind:2.22.3",
             "org.jsoup:jsoup:1.23.2",
+            "org.apache.httpcomponents.client5:httpclient5:5.6.4",
         )
         securityClasspathFloors.forEach { classpath(it) }
     }

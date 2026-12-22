@@ -31,6 +31,11 @@ backups/
 operator-receipts/
 upgrade-receipts/
 
+# Written by setup and by every guarded command. Untracked, they made `./chronicle up` in a source checkout stop
+# with "Some build files have not been added to git" right after `./chronicle setup`.
+.chronicle-owner
+.reconcile.lock
+
 .chronicle-passwords/
 .chronicle-password-replacement/
 .chronicle-consent/

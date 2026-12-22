@@ -600,8 +600,19 @@ class UpstreamRuntimeTests(unittest.TestCase):
         for image in SOURCE_IMAGES:
             with self.subTest(component=image.component):
                 self.assertEqual(image.placeholder, value(settings, image.variable))
-        dockerfiles = {path.resolve() for path in (ROOT / 'selfhost').glob('Dockerfile.*')}
-        self.assertTrue(dockerfiles <= {(ROOT / 'selfhost' / image.dockerfile).resolve() for image in SOURCE_IMAGES})
+        host = ROOT / 'selfhost'
+        sources = {(host / image.dockerfile).resolve() for image in SOURCE_IMAGES}
+        # The private PG19 rehearsal has its own builders. Neither image may
+        # substitute for an operator's PostgreSQL or backup service.
+        rehearsal = {
+            host / 'Dockerfile.postgres19': ROOT / 'scripts/build-storage-postgres.py',
+            host / 'Dockerfile.backup19': ROOT / 'tests/security/storage-backup19.sh',
+        }
+        for dockerfile, builder in rehearsal.items():
+            self.assertNotIn(dockerfile.resolve(), sources)
+            self.assertIn(str(dockerfile.relative_to(ROOT)), builder.read_text())
+        self.assertEqual(set(host.glob('Dockerfile.*')),
+                         {path for path in sources if path.parent == host} | rehearsal.keys())
 
     def test_build_context_comes_from_revision_objects(self):
         from chronicle_ops.images import archive_source, source_inputs_tree

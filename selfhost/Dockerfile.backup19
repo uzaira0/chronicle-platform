@@ -89,8 +89,8 @@ ENV POSTGRES_DB="**None**" \
 COPY backup-image/hooks /hooks
 COPY backup-image/backup.sh backup-image/env.sh backup-image/init.sh /
 COPY backup-image/selfcheck.sh backup-image/selfcheck.py backup-image/restic_set.py backup-image/consent_check.py backup-image/handoff.py backup-image/receipt_authority.py backup-image/key_head.py backup-image/key_transition.py backup-image/key_recovery.py backup-image/key_retire.py backup-image/key_job.py backup-image/key_backup.py init-tde.sh /
-COPY chronicle_ops/*.py chronicle_ops/*.sh chronicle_ops/*.properties chronicle_ops/*.json /chronicle_ops/
-COPY chronicle_ops/text/*.py /chronicle_ops/text/
+COPY --chmod=a+rX,go-w chronicle_ops/*.py chronicle_ops/*.sh chronicle_ops/*.properties chronicle_ops/*.json /chronicle_ops/
+COPY --chmod=a+rX,go-w chronicle_ops/text/*.py /chronicle_ops/text/
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN test -x /backup.sh && test -x /init.sh && test -x /selfcheck.sh \
     && python3 -c 'import sys; sys.path.insert(0, "/"); import restic_set, handoff, key_head, key_transition, key_recovery, key_retire, key_job, key_backup'

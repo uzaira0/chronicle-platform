@@ -508,7 +508,7 @@ dashboard_login_code() { # password url -> status; password goes as JSON on stdi
 }
 
 postgres_query() {
-  local auth_password="$1" sql="$2" username="${3:-${POSTGRES_USER:-chronicle}}"
+  local auth_password="$1" sql="$2" username="${3:-${POSTGRES_USER:-chronicle_owner}}"
   {
     printf '%s\0' "$auth_password"
     # The app login only tests its password. Return the owner probe's actual ID
@@ -534,7 +534,7 @@ COMMIT;"
 }
 
 postgres_can_auth() {
-  postgres_query "$1" 'SELECT 1;' "${POSTGRES_ROTATION_ROLE:-${POSTGRES_USER:-chronicle}}" 2>/dev/null | grep -x 1 >/dev/null
+  postgres_query "$1" 'SELECT 1;' "${POSTGRES_ROTATION_ROLE:-${POSTGRES_USER:-chronicle_owner}}" 2>/dev/null | grep -x 1 >/dev/null
 }
 
 # A committed ALTER may precede both its acknowledgement and secrets-init. Only
@@ -922,7 +922,7 @@ configure_apply() {
     internal-web) APPLY_SERVICES=(backend web) ;;
     postgres|postgres-app)
       POSTGRES_ROTATION_KEY=POSTGRES_PASSWORD
-      POSTGRES_ROTATION_ROLE="${POSTGRES_USER:-chronicle}"
+      POSTGRES_ROTATION_ROLE="${POSTGRES_USER:-chronicle_owner}"
       if [[ "$1" == postgres-app ]]; then
         POSTGRES_ROTATION_KEY=POSTGRES_APP_PASSWORD
         POSTGRES_ROTATION_ROLE=chronicle_app

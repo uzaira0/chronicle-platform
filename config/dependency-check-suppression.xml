@@ -75,17 +75,6 @@
         <cve>CVE-2026-42154</cve>
     </suppress>
 
-    <suppress until="2027-01-09Z">
-        <notes><![CDATA[
-            CVE-2022-40152 affects older Woodstox parsers. stax2-api 4.3.0
-            defines the interfaces only. The runtime uses the patched parser
-            in woodstox-core 7.2.0. Revisit this mapping if the parser changes.
-            Owner: uzaira0. Rechecked 2026-12-12 against the runtime lockfile.
-        ]]></notes>
-        <packageUrl regex="true">^pkg:maven/org\.codehaus\.woodstox/stax2-api@4\.3\.0$</packageUrl>
-        <cve>CVE-2022-40152</cve>
-    </suppress>
-
     <suppress until="2026-12-28Z">
         <notes><![CDATA[
             Hazelcast 5.7.0 bundles jackson-databind 2.21.2 and 3.1.2 under

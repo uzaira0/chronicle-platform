@@ -46,7 +46,7 @@ UPDATE_DIRECTORY_PREFIX = "chronicle-update-"
 RELEASE_SIGNER = "chronicle-release"
 UPDATE_AVAILABLE_EXIT = 3
 PUBLICATION_FLOOR = "2026.10.18"
-UPGRADE_FROM_MINIMUM = "2026.12.15-pg19.private"
+UPGRADE_FROM_MINIMUM = "2026.12.20"
 UPGRADE_FLOOR_KEY = "upgrade_from_minimum"
 # The platform every first-party release image is built for (scripts/publish-images.sh release_platform,
 # toolchain-manifest.yaml release_platform). Manifests since 2026.11.12 record it; earlier releases were
@@ -59,7 +59,7 @@ platform_re = re.compile(r"^linux/[a-z0-9]+(?:/v[0-9]+)?$")
 def manifest_platform(manifest):
     """The OS/architecture a release's images run on, from its manifest."""
     return manifest.get(PLATFORM_KEY, RELEASE_PLATFORM)
-ANDROID_COMPATIBILITY = dict(minimum_version_code=101, version_name="2026.12.5-internal.open.5", play_track="internal")
+ANDROID_COMPATIBILITY = dict(minimum_version_code=106, version_name="2026.12.20-internal.open.1", play_track="internal")
 MIGRATIONS_KEY = "migrations"
 FRESH_INSTALL_REQUIRED = "fresh install required for pre-reset releases; see docs/UPGRADE-ROLLBACK.md"
 OWNER_FILE = ".chronicle-owner"
@@ -683,7 +683,7 @@ def postgres_major(version_text, image):
 def postgres_sql(container, query):
     result = run(["docker", "exec", "-i", container, "/bin/bash", "-ceu",
                   'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 '
-                  '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -tAq -f -'],
+                  '-U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" -tAq -f -'],
                  capture=True, check=True, input=query, timeout=30)
     return result.stdout.strip()
 
@@ -708,7 +708,7 @@ def require_rollback_layout(container, expected_id):
 ROLLBACK_DUMP = r'''
 [[ "$1" =~ ^[1-9][0-9]{0,19}$ ]] || exit 1
 export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" PGHOSTADDR=127.0.0.1
-connection=(-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}")
+connection=(-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}")
 coproc {
   psql -XqAt -v ON_ERROR_STOP=1 "${connection[@]}" \
     -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL idle_in_transaction_session_timeout = 0;

@@ -93,6 +93,26 @@ class CrontabBackupTests(unittest.TestCase):
         self.assertTrue(lines[2].startswith(f'*/{reconcile.INTERVAL_MINUTES} '.encode('ascii')))
         self.assertEqual(existing, (self.home / '.cache/crontab/crontab.bak').read_bytes())
 
+    def test_scheduled_partition_process_gets_the_running_operators_ids(self):
+        from selfhost_fixture import copy_selfhost_fixture
+        copy_selfhost_fixture(self.home)
+        (self.home / '.env').write_text('CHRONICLE_RECONCILE_ENABLED=true\n')
+        launcher = self.home / 'chronicle'
+        launcher.write_text('#!/bin/sh\nexit 0\n')
+        launcher.chmod(0o700)
+        # Observe the environment in the partition process without needing a live cluster or waiting until 03:10.
+        (self.home / 'chronicle_ops/partitions.py').write_text(
+            'import os\nprint(os.getenv("CHRONICLE_HOST_UID"), os.getenv("CHRONICLE_HOST_GID"))\n')
+        with patch('chronicle_ops.reconcile.platform.system', return_value='Linux'), \
+             patch.dict(os.environ, {reconcile.ENABLED_ENV: 'true'}):
+            reconcile.install(launcher, self.home, 'pilot')
+
+        for inherited in ({}, {'CHRONICLE_HOST_UID': 'stale', 'CHRONICLE_HOST_GID': 'stale'}):
+            with self.subTest(inherited=inherited):
+                subprocess.run(['bash', str(self.home / 'reconcile.sh')], check=True, timeout=10,
+                               env={'HOME': str(self.home), 'PATH': '/usr/bin:/bin', **inherited})
+                self.assertEqual((self.home / 'reconcile.log').read_text().strip(), f'{os.geteuid()} {os.getegid()}')
+
     def test_uninstall_skips_the_write_without_a_matching_job(self):
         reconcile.uninstall(self.home, 'pilot')
         self.assertEqual(b'# an earlier schedule\n', self.table.read_bytes())

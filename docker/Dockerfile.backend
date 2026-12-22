@@ -164,8 +164,8 @@ RUN --mount=type=bind,source=selfhost/os-packages/apk-install-aged.sh,target=/us
     sh /usr/local/sbin/apk-install-aged.sh v3.24 \
       --add gettext-envsubst su-exec \
       --pin gettext-envsubst=1.0-r0 libintl=1.0-r0 su-exec=0.3-r0 \
-      --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
-        ssl_client=1.37.0-r32 zlib=1.4-r0 && \
+      --upgrade busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+        ssl_client=1.37.0-r35 zlib=1.4-r0 && \
     mkdir -p /var/log/chronicle /var/lib/chronicle/exports /usr/share/doc/chronicle && \
     chown -R chronicle:chronicle /var/log/chronicle /var/lib/chronicle
 

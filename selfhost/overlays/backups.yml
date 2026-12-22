@@ -81,7 +81,7 @@ services:
       CHRONICLE_POSTGRES_ID_FILE: /run/chronicle-database/system-id
       POSTGRES_HOST: postgres
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       ENABLE_ENCRYPTION: ${ENABLE_ENCRYPTION:-true}
       # Stamped into every dump (chronicle_ops.dump.installed_backup_version). The image has no
       # bundle beside its chronicle_ops, so without this the restore self-check after each dump

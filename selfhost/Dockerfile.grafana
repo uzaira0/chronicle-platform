@@ -60,8 +60,8 @@ USER root
 # (os-packages/apk-install-aged.sh; scripts/os-package-pins.py refreshes the pins).
 RUN --mount=type=bind,source=os-packages/apk-install-aged.sh,target=/usr/local/sbin/apk-install-aged.sh \
     sh /usr/local/sbin/apk-install-aged.sh v3.24 \
-      --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 libcrypto3=3.5.10-r0 \
-        libssl3=3.5.10-r0 ssl_client=1.37.0-r32 zlib=1.4-r0
+      --upgrade busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 libcrypto3=3.5.10-r0 \
+        libssl3=3.5.10-r0 ssl_client=1.37.0-r35 zlib=1.4-r0
 # Ship only the bundled datasource Chronicle provisions (prometheus). The other twelve were
 # already disabled by GF_PLUGINS_DISABLE_PLUGINS (overlays/monitoring.yml); deleting them drops their Go findings
 # instead of waiving them.

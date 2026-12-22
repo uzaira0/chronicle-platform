@@ -48,7 +48,7 @@ class ImageSignatureTests(unittest.TestCase):
     def test_signature_verification_respects_remaining_startup_time(self):
         from chronicle_ops.startup import StartupBudget
         now = [0]
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+        with patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch('chronicle_ops.common.spawn') as spawn, patch('subprocess.run') as unbounded:
             child = spawn.return_value.__enter__.return_value
             child.communicate.return_value, child.returncode = (None, None), 0

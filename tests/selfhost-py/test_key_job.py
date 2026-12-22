@@ -1,5 +1,6 @@
 import os
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -25,12 +26,14 @@ class ReplacementJob(unittest.TestCase):
                             original_setup=case.record, proposed_setup=case.record, approval=self.result[1],
                             confirmed_saved=True, candidate_sha256=case.record['hashes'][0])
         write_json(self.path, self.attempt)
-        self.enterContext(patch.dict(os.environ, CHRONICLE_CONSENT_AUTHORITY_DIR=str(self.authority)))
-        self.enterContext(patch.object(key_job.backup, 'postgres', return_value='study'))
-        self.source_check = self.enterContext(patch.object(key_job.backup, 'consent_source', return_value=self.source))
-        self.enterContext(patch.object(key_job.backup, 'repositories', side_effect=lambda: iter([case.required, case.optional])))
-        self.check = self.enterContext(patch.object(key_job.backup, 'check_password_use'))
-        self.retire = self.enterContext(patch.object(key_job.key_recovery, 'retire_successor'))
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.dict(os.environ, CHRONICLE_CONSENT_AUTHORITY_DIR=str(self.authority)))
+        stack.enter_context(patch.object(key_job.backup, 'postgres', return_value='study'))
+        self.source_check = stack.enter_context(patch.object(key_job.backup, 'consent_source', return_value=self.source))
+        stack.enter_context(patch.object(key_job.backup, 'repositories', side_effect=lambda: iter([case.required, case.optional])))
+        self.check = stack.enter_context(patch.object(key_job.backup, 'check_password_use'))
+        self.retire = stack.enter_context(patch.object(key_job.key_recovery, 'retire_successor'))
         self.proofs = Mock()
         self.proofs.verify_backups.return_value = set(case.members)
 

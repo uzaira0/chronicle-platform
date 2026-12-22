@@ -10,7 +10,7 @@ set -Eeuo pipefail
 : "${POSTGRES_HOST:=postgres}"
 : "${POSTGRES_PORT:=5432}"
 : "${POSTGRES_DB:=chronicle}"
-: "${POSTGRES_USER:=chronicle}"
+: "${POSTGRES_USER:=chronicle_owner}"
 # secrets-init writes the password to POSTGRES_PASSWORD_FILE; Compose restarts this probe
 # when it changes. The environment variable is still accepted (older Compose files).
 if [[ "$PROBE_SCOPE" == internal && -z "${POSTGRES_PASSWORD:-}" && -n "${POSTGRES_PASSWORD_FILE:-}" ]]; then

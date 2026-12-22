@@ -78,7 +78,7 @@ class HostMemoryTests(unittest.TestCase):
 class LauncherMemoryTests(SelfhostSetupFixture):
     def install_host_tools(self, meminfo):
         self.environment.update(CHRONICLE_MEMINFO=str(meminfo), DOCKER_FIXTURE_ROOT=str(self.host.parent))
-        self.run_setup()
+        self.setup_registered_fixture()
         tools = self.host.parent / 'bin'
         (tools / 'docker').write_text('''#!/usr/bin/env python3
 import os

@@ -4,12 +4,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runtimeSha256 } from "./storage-preprocessing-runtime.mjs";
 
 const [app, dir, optionsFile, flag] = process.argv.slice(2);
 const freshOnly = flag === "--fresh";
+const separated = flag === "--separated";
 assert(
-  process.argv.length === 5 || (freshOnly && process.argv.length === 6 && dir !== "--self-test"),
-  "node tests/deployment/storage-preprocessing.mjs APP_ROOT PAIR_DIR|--self-test OPTIONS_JSON [--fresh]",
+  process.argv.length === 5 || ((freshOnly || separated) && process.argv.length === 6 && dir !== "--self-test"),
+  "node tests/deployment/storage-preprocessing.mjs APP_ROOT PAIR_DIR|--self-test OPTIONS_JSON [--fresh|--separated]",
 );
 const self = dir === "--self-test";
 const src = resolve(app, "web/src");
@@ -24,7 +26,7 @@ runtime.initSync({ module: wasm });
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 assert.equal(
   sha(wasm),
-  "298bd8cb55abc5daeac02ea1c44170679b198408690b55e83b25f50ebd34cfc5",
+  runtimeSha256(separated),
   "review the changed app runtime before replacing the verified package",
 );
 const options = JSON.parse(readFileSync(optionsFile, "utf8"));
@@ -42,6 +44,7 @@ function execute(
   mode,
   surveyBytes,
   correct = true,
+  studyInputs = false,
 ) {
   assert.deepEqual(violations(inputFileName, bytes), []);
   const supports = new runtime.RuntimeSupportFiles();
@@ -50,9 +53,20 @@ function execute(
     usage_session_mode: mode,
     include_screen_output: mode !== "app_usage",
     correct_duplicate_event_timestamps: correct,
-    enable_person_attribution: Boolean(surveyBytes),
+    enable_person_attribution: Boolean(surveyBytes) || studyInputs,
   };
-  if (surveyBytes) {
+  if (studyInputs) {
+    config.enable_study_window_filter = true;
+    config.enable_day_coverage = true;
+    config.enable_compliance_scoring = true;
+    for (const [key, file] of [
+      ["study_dates_file", "StudyDates.csv"],
+      ["enrolled_devices_file", "EnrolledDevices.csv"],
+      ["device_sharing_file", "DeviceSharing.csv"],
+    ]) {
+      supports.put_with_name(key, file, readFileSync(join(dir, "../research/support", file)));
+    }
+  } else if (surveyBytes) {
     // Survey attribution joins on the exact timestamp. Correction shifts colliding fixture events.
     supports.put_with_name(
       "device_sharing_file",
@@ -84,6 +98,10 @@ function execute(
     let fromSurvey = false;
     for (let i = 0; i < handle.artifact_count; i++) {
       const { kind } = JSON.parse(handle.artifact_metadata_json(i));
+      if (studyInputs && (kind === "day-coverage-csv" || kind === "compliance-csv")) {
+        artifacts[kind] = Buffer.from(handle.take_artifact_bytes(i)).toString();
+        continue;
+      }
       if (
         ![
           "app-csv",
@@ -95,10 +113,10 @@ function execute(
       )
         continue;
       const data = Buffer.from(handle.take_artifact_bytes(i));
-      if (freshOnly && kind === "row-lineage-arrow" && inputFileName === usage) {
+      if (kind === "row-lineage-arrow" && (separated || (freshOnly && inputFileName === usage))) {
         // The source digest must track the actual CSV. Compare every other byte of the lineage.
         const digest = "sha256:" + sha(bytes);
-        const reference = "sha256:" + sha(a.get(usage));
+        const reference = "sha256:" + sha(a.get(inputFileName) ?? bytes);
         let offset = data.indexOf(digest);
         assert(offset >= 0, "lineage did not identify its input");
         while (offset >= 0) {
@@ -204,8 +222,31 @@ if (!self) {
     contract.matchAll(/^    (\w+),$/gm),
     (m) => m[1] + ".csv",
   );
-  assert.equal(families.length, 24);
-  for (const f of families) assert(publishedFiles.has(f), f);
+  assert.equal(families.length, 37);
+  // The first three are consumed separately as support files. FreshSeparatedTypesTest checks the other three.
+  const elsewhere = new Set(["StudyDates", "EnrolledDevices", "DeviceSharing", "ParticipantHistory",
+    "StudyTeamNotes", "ServerAvailability"].map((name) => name + ".csv"));
+  const current = families.filter((file) => !elsewhere.has(file));
+  assert.equal(current.length, 31);
+  if (separated) {
+    const downloads = files("../research/pg19");
+    for (const file of current) assert(downloads.has(file), file);
+  } else {
+    // The 24 published families predate the new server-generated files and five separated sources.
+    const original = new Map([
+      ["AndroidAppUsage.csv", "AndroidUsageEvents.csv"],
+      ["AndroidConnectionStatus.csv", "AndroidConnectivity.csv"],
+      ["AndroidSettingsHistory.csv", "AndroidDeviceSettings.csv"],
+      ["IosSharedDeviceUse.csv", "IosUserIdentification.csv"],
+      ["AndroidChronicleDiagnostics.csv", "AndroidUploadDiagnostics.csv"],
+    ]);
+    const added = new Set(["AndroidCombinedUsage", "AndroidOriginalChronicleUsage", "AndroidNotifications",
+      "AndroidSharedDeviceUse", "AndroidSystemEvents", "AndroidInAppSections", "IosChronicleDiagnostics"]
+      .map((name) => name + ".csv"));
+    const historical = current.filter((file) => !added.has(file)).map((file) => original.get(file) ?? file);
+    assert.equal(historical.length, 24);
+    for (const file of historical) assert(publishedFiles.has(file), file);
+  }
 }
 console.log(
   JSON.stringify({
@@ -214,7 +255,7 @@ console.log(
     self,
   }),
 );
-if (!self && !freshOnly) {
+if (!self && !freshOnly && !separated) {
   const source = join(dir, "v17");
   const names = readdirSync(source).filter((name) => name.endsWith(".json")).sort();
   assert.equal(names.length, 49);
@@ -238,7 +279,7 @@ for (const [file, oldBytes] of a) {
       rows,
       identical: oldBytes.equals(newBytes),
       missing: oldGate[0]?.missingColumns ?? [],
-      publishedSha256: sha(oldBytes),
+      ...(separated ? { combinedSha256: sha(oldBytes) } : { publishedSha256: sha(oldBytes) }),
     }),
   );
   if (!oldGate.length) eligible.push(file);
@@ -278,6 +319,14 @@ for (const file of [...eligible, survey]) {
       "exact spacing and non-ASCII usage label",
     );
   }
+  if (separated && file !== survey) {
+    // The Python comparator verifies every input field and both layouts' exact file hashes.
+    assert.equal(fresh.rowCount, old.rowCount);
+    assert.deepEqual([...fresh.columns].sort(), [...old.columns].sort());
+    assert.equal(fresh.columns.at(-1), "activity_class");
+    console.log(JSON.stringify({ file, combined: sha(a.get(file)), original: sha(b.get(file)) }));
+    continue;
+  }
   assert.deepEqual(fresh, inspect(file, expected), file + " inspection changed");
   if (file === survey)
     for (const key of ["participant_id", "event_timestamp", "users"])
@@ -306,7 +355,20 @@ for (const file of eligible) {
       );
     const old = run("v17", a),
       fresh = run("pg19", b);
-    assert.deepEqual(fresh, old, file + " " + mode + " output changed");
+    if (separated) {
+      assert.deepEqual(old.counts, {
+        original: 4, processed: 4, app: file === session ? 4 : 3,
+        screen: Number(file === session && mode === "app_and_screen_usage"),
+      });
+      assert.deepEqual(fresh.counts, old.counts);
+      assert.equal(fresh.fromSurvey, old.fromSurvey);
+      // Unknown importance: 987 replaces the tied fixture's legacy label in Original Chronicle.
+      // Both complete artifact sets are pinned below. The real session must agree in every mode.
+      if (file === session) assert.deepEqual(fresh, old, mode);
+      console.log(JSON.stringify({ file, mode, withSurvey, correct, original: fresh }));
+    } else {
+      assert.deepEqual(fresh, old, file + " " + mode + " output changed");
+    }
     if (!self && file === session && mode === "app_and_screen_usage") {
       assert.equal(old.counts.screen, 1, "expected one converted screen session");
     }
@@ -324,7 +386,33 @@ if (!self) {
   for (const correct of [true, false]) {
     const run = execute(session, b.get(session), "undated", "app_usage", undated, correct);
     assert(run.fromSurvey, "the original event timestamp still identifies the survey answer");
+    if (separated) assert.deepEqual(run, execute(session, a.get(session), "combined", "app_usage", undated, correct));
     console.log(JSON.stringify({ undated: sha(undated), correct, ...run }));
+  }
+}
+
+if (separated) {
+  const mixed = "AndroidCombinedUsage.separated.csv";
+  const bytes = readFileSync(join(dir, "../research/pg19", mixed));
+  for (const [side, filename, input, mode] of [
+    ["separated", mixed, bytes, "app_and_screen_usage"],
+    ["combined", session, a.get(session), "app_usage"],
+    ["original", session, b.get(session), "app_usage"],
+  ]) {
+    const { artifacts } = execute(filename, input, side, mode, null, true, true);
+    // Tied rows have no duration. The timed session belongs to Someone Else.
+    // Neither contributes participant activity. The study continues a day beyond the uploads.
+    assert.equal(artifacts["day-coverage-csv"],
+      "participant_id,date,status\nfixture,2026-01-01,no_activity\nfixture,2026-01-02,no_data");
+    const metrics = filename === session ? "1,0,100,0,1,1" : "0,0,100,1,1,1";
+    assert.equal(artifacts["compliance-csv"],
+      "participant_id,date,sharing_status,known_minutes,unknown_minutes,compliance_percent," +
+      "zero_real_usage,is_valid,expected_device_count\nfixture,2026-01-01,Shared," + metrics);
+  }
+  for (const correct of [false, true]) {
+    const run = execute(mixed, bytes, "separated", "app_and_screen_usage", null, correct);
+    assert.deepEqual(run.counts, { original: 7, processed: 7, app: 6, screen: 1 });
+    console.log(JSON.stringify({ mixed: sha(bytes), correct, ...run }));
   }
 }
 

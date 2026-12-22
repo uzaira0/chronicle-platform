@@ -119,7 +119,10 @@ def fixture_probe_image(expected_tag, config, directory=None):
 
 
 def initialize_postgres(bundle, project, wait_seconds, *, files=(), environment=None, log=None, local_image=None):
-    """Perform the launcher's first start before Compose can start the backup sidecar."""
+    """Start the pinned database and publish its consent history before writers or backups."""
+    from chronicle_ops import database_identity as db
+
+    initialized = bool(re.fullmatch(db.SYSTEM_ID, db.recorded(bundle) or ""))
     env = dict(os.environ if environment is None else environment,
                CHRONICLE_OPS_STATE=str(Path(bundle).resolve()), CHRONICLE_OPS_PROJECT=project,
                START_WAIT_TIMEOUT_SECONDS=wait_seconds)
@@ -140,7 +143,15 @@ def initialize_postgres(bundle, project, wait_seconds, *, files=(), environment=
         [*identity, "start-pinned"],
         [*identity, "initialize"],
         [*identity, "backup"],
+        # Match services.start_split. The consent head must exist before the initial dump.
+        *([*compose, "run", "--rm", "--no-deps", "-T", service] for service in ("db-init", "migrate")),
+        [*identity, "backup"],
+        [*compose, "run", "--rm", "--no-deps", "-T", "--entrypoint", "python3",
+         "db-backup", "/restic_set.py", "consent-ready"],
+        [*identity, "backup"],
     ):
+        if initialized and command[-1] in ("reserve", "initialize"):
+            continue
         prepared = command[-1] == "prepared"
         result = subprocess.run(command, cwd=bundle, env=identity_env if command[0] == sys.executable else env, check=False,
                                 stdout=subprocess.PIPE if prepared else log, stderr=log, timeout=int(wait_seconds) + 120)

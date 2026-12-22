@@ -27,6 +27,28 @@ class StorageTests(unittest.TestCase):
             disks['/data'] = set()
             self.assertEqual(storage.doctor_disk_rows(settings, '/backups')[0][:2], ('backup-disk-unknown', 'warn'))
 
+    def test_unresolved_disk_names_only_the_affected_locations(self):
+        def lookup(path, writable):
+            if path in unavailable:
+                raise OSError('private mount name ' + path)
+            return {'vfs-options': 'rw'}
+
+        settings = {'CHRONICLE_DATA_DIR': '/private-db'}
+        with patch.object(storage, 'mounted', side_effect=lookup), \
+                patch.object(storage, 'devices', return_value={'disks': {'sda'}}):
+            for unavailable, english, spanish in (
+                    ({'/private-db'}, 'the database', 'la base de datos'),
+                    ({'/private-backup'}, 'backup location 1', 'el destino de copia 1'),
+                    ({'/private-db', '/private-backup'}, 'the database and backup location 1',
+                     'la base de datos y el destino de copia 1')):
+                for locale, affected in [('C', english), ('es_CL.UTF-8', spanish)]:
+                    with self.subTest(unavailable=unavailable, locale=locale), patch.dict(os.environ, LC_ALL=locale):
+                        [row] = storage.doctor_disk_rows(settings, '/private-backup')
+                        self.assertEqual(row[:2], ('backup-disk-unknown', 'warn'))
+                        self.assertIn(affected + '.', row[2])
+                        self.assertNotIn('private', row[2])
+                        self.assertEqual(row[3], 'chronicle storage')
+
     def test_read_only_inspection_keeps_identity_and_write_guards(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(storage, 'fstab', return_value=[]), \
                 patch.object(storage, 'devices', return_value={'disks': {'sda'}}):

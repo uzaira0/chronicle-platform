@@ -169,7 +169,7 @@ class GitHubApi:
 class Promotion:
     """The publisher checkout, the signed candidate the draft holds, and the fixture tools."""
 
-    def __init__(self, root, migrations=None, release=VERSION, bundled_slh_key=None, floor=VERSION):
+    def __init__(self, root, migrations=None, release=VERSION, bundled_slh_key=None, floor=None):
         self.root, self.release = Path(root), release
         self.builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
         self.checkout, self.public = self.root / 'checkout', self.root / 'public.git'
@@ -184,7 +184,7 @@ class Promotion:
         assert draft['draft'] is True and draft['tag_name'] == VERSION
         draft.update(tag_name=self.release, name=self.release)  # the tag as the draft was cut; its assets drop a leading v
         self.api = GitHubApi([row for row in self.catalog[0] if row['draft'] is False])
-        self.environment = self.make_candidate(bundled_slh_key, floor)
+        self.environment = self.make_candidate(bundled_slh_key, self.builder['UPGRADE_FROM_MINIMUM'] if floor is None else floor)
 
     def make_checkout(self):
         """A repository with the tag of every release the ledger records, each holding what this
@@ -808,7 +808,7 @@ class PromotionRecoveryTests(PromotionFixture):
         before = promotion.ledger.read_bytes()
         result = promotion.promote()
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('fresh-only release must set upgrade_from_minimum', result.stderr)
+        self.assertIn('draft upgrade_from_minimum must match the PostgreSQL 19 reset floor', result.stderr)
         self.assertFalse(promotion.promoted)
         self.assertEqual(before, promotion.ledger.read_bytes())
 

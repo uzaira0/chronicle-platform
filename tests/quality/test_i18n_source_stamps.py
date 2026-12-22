@@ -82,10 +82,20 @@ class I18nSourceStampsTest(unittest.TestCase):
         self.assertEqual(0, run(self.root, "check", "--lang", "es").returncode)
 
     def test_api_level_folders_follow_the_english_android_shows_at_that_level(self):
-        # values-es-v35 and values-es-v36 both translate values-v35 (there is no values-v36).
-        english = self.root / "chronicle/app/src/main/res/values-v35/strings.xml"
+        # values-es-v35 and values-es-v36 both translate values-v35 (there is no values-v36). The app ships
+        # no values-es-v36 today, so the test adds one and records the English it translates.
+        res = self.root / "chronicle/app/src/main/res"
+        (res / "values-es-v36").mkdir()
+        shutil.copyfile(res / "values-es-v35/strings.xml", res / "values-es-v36/strings.xml")
+        copied = "chronicle/app/src/main/res/values-es-v36/strings.xml"
+        stamped = run(self.root, "stamp", "--lang", "es", f"{copied}:battery_optimization_exemption",
+                      f"{copied}:hibernation_exemption")
+        self.assertEqual(0, stamped.returncode, stamped.stdout + stamped.stderr)
+        self.assertEqual(0, run(self.root, "check", "--lang", "es").returncode)
+        english = res / "values-v35/strings.xml"
         text = english.read_text(encoding="utf-8")
-        english.write_text(text.replace("App battery usage", "Battery use by app", 1), encoding="utf-8")
+        self.assertIn("Allow background usage", text)
+        english.write_text(text.replace("Allow background usage", "Allow background use", 1), encoding="utf-8")
         result = run(self.root, "check", "--lang", "es")
         self.assertEqual(1, result.returncode, result.stdout)
         for folder in ("values-es-v35", "values-es-v36"):

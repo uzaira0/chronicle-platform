@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def concrete(argument):
-    return (argument.replace('${TRUSTED_SHA256}', 'a' * 64).replace('STUDY_UUID', '00000000-0000-0000-0000-000000000001')
+    return (argument.replace('${TRUSTED_SHA256}', 'a' * 64).replace('MANIFEST_SHA256', 'b' * 64)
+            .replace('STUDY_UUID', '00000000-0000-0000-0000-000000000001')
             .replace('OPERATION_UUID', '00000000-0000-0000-0000-000000000002').replace('SYSTEM_ID', '123'))
 
 
@@ -195,7 +196,7 @@ class DocumentedComposeTests(SelfhostSetupFixture):
         if docker is None:
             self.skipTest('Docker Compose CLI unavailable (no daemon needed)')
         self.environment['SELFHOST_SETUP_MONITORING'] = 'y'
-        self.run_setup()
+        self.setup_registered_fixture()
         store_identity(self.host, '123')
         for directory in ('overlays', 'config', 'monitoring'):  # Includes the monitoring overlay's extends files.
             shutil.copytree(ROOT / 'selfhost' / directory, self.host / directory, dirs_exist_ok=True)
@@ -407,24 +408,25 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
         build = section((ROOT / 'selfhost/README.md').read_text(), '### Which Android build')
         registry = {module['id'] for module in json.loads(
             (ROOT / 'chronicle/app/src/open/assets/approved-module-registry.json').read_text())['modules']}
-        supported = re.search(r"supports the pilot's (.+?) modules\.", build)
-        self.assertTrue(supported, build)
         ids = {
-            'app-usage': 'android_usage_events',
-            'activity-class': 'android_usage_events_activity_class',
-            'device-lifecycle': 'android_device_lifecycle',
-            'user-identification': 'android_user_identification',
-            'upload': 'android_upload_diagnostics',
-            'sensor-availability': 'android_sensor_availability',
-            'battery telemetry': 'android_battery',
+            'App Usage': 'android_usage_events',
+            'In-App Sections': 'android_usage_events_activity_class',
+            'System Events': 'android_device_lifecycle',
+            'Shared Device Use': 'android_user_identification',
+            'Chronicle Diagnostics': 'android_upload_diagnostics',
+            'Settings History': 'android_device_settings',
+            'Battery': 'android_battery',
+            'Connection Status': 'android_connectivity',
+            'Notifications': 'android_notifications',
         }
-        for name in re.split(r',\s*(?:and\s+)?|\s+and\s+', supported.group(1)):
+        for name, module in ids.items():
             with self.subTest(module=name):
-                self.assertIn(ids[name], registry)
-        excluded = re.search(r'(.+?) collectors are excluded', build.split('modules.', 1)[1]).group(1)
-        for name in ('interaction', 'notification', 'audio'):
-            self.assertIn(name, excluded.lower())
-            self.assertFalse([module for module in registry if name in module])
+                self.assertIn(name, build)
+                self.assertIn(module, registry)
+        self.assertNotIn('android_sensor_availability', registry)
+        self.assertIn('excludes the accessibility, notification listener and audio collectors', build)
+        self.assertNotIn('android_notification_activity', registry)
+        self.assertFalse([module for module in registry if 'accessibility' in module or 'audio' in module])
         gradle = (ROOT / 'chronicle/app/build.gradle').read_text()
         flavor = gradle[gradle.index('        open {'):]
         direct = re.search(r'"DIRECT_BATTERY_EXEMPTION_REQUEST", "(true|false)"', flavor).group(1)
@@ -542,9 +544,17 @@ printf 'preflight-failed=%s\n' "$PREFLIGHT_FAILED"
         self.assertIn('All datasets include `study_id` (study UUID) and `participant_id`', guide)
         row = next(line for line in guide.splitlines() if line.startswith('| AppUsageSurvey |'))
         self.assertEqual(set(), columns - {'study_id', 'participant_id'} - set(re.findall(r'`(\w+)`', row)))
-        answer = re.search(r'APP_USAGE_NONE_OPTION = "([^"]+)"',
-                           (ROOT / 'chronicle-web/src/modern/components/participant-survey-form.tsx').read_text()).group(1)
-        self.assertIn(f'"{answer}" is stored in `users`', guide)
+        components = ROOT / 'chronicle-web/src/modern/components'
+        form = (components / 'participant-survey-form.tsx').read_text()
+        catalog = (components / 'app-usage-answers.ts').read_text()
+        entries = catalog.split('export const APP_USAGE_ANSWER = {', 1)[1].split('}', 1)[0]
+        answers = {key: text for key, _, text in re.findall(r"""([A-Z_]+):\s*(['"])(.*?)\2""", entries)}
+        options = form.split('export const APP_USAGE_USER_OPTIONS = [', 1)[1].split(']', 1)[0]
+        self.assertEqual(set(answers) - {'DONT_KNOW'}, set(re.findall(r'APP_USAGE_ANSWER\.([A-Z_]+)', options)))
+        self.assertRegex(form, r'APP_USAGE_NONE_OPTION\s*=\s*APP_USAGE_ANSWER\.DONT_KNOW\b')
+        daily = ' '.join(guide.split()).split('Daily answers are ', 1)[1].split('Hourly stores ', 1)[0]
+        self.assertCountEqual(answers.values(), re.findall(r'`([^`]+)`', daily.split(', stored in ', 1)[0]))
+        self.assertIn(f"exclusive `{answers['DONT_KNOW']}`, stored in `users`", daily)
         self.assertIn('nothing to review is one row at the start of the day with an empty `app_package_name`',
                       ' '.join(guide.split()))
 
@@ -672,17 +682,23 @@ class OperatorShellBlockTests(unittest.TestCase):
         import tempfile
         guide = ROOT / 'selfhost/docs/UPGRADE-ROLLBACK.md'
         (body,) = [body for _, _, body in shell_blocks(guide) if './chronicle update' in [line.strip() for line in body.splitlines()]]
-        for update_status in (0, 1):
-            with self.subTest(update_status=update_status), tempfile.TemporaryDirectory() as folder:
+        for verify_status, update_status in ((1, 0), (0, 1), (0, 0)):
+            with self.subTest(verify=verify_status, update=update_status), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 launcher = root / 'chronicle'
                 launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>calls\n'
                                     '[ "$*" = "update --check" ] && exit 3\n'
+                                    f'[ "$*" = verify ] && exit {verify_status}\n'
                                     f'[ "$*" = update ] && exit {update_status}\nexit 0\n')
                 launcher.chmod(0o755)
                 result = run_documented_block(body, root, root)
-                self.assertEqual(update_status, result.returncode, result.stdout + result.stderr)
-                self.assertEqual(['update', *([] if update_status else ['verify', 'doctor --json'])],
+                self.assertEqual(verify_status or update_status, result.returncode, result.stdout + result.stderr)
+                expected = ['verify']
+                if not verify_status:
+                    expected.append('update')
+                    if not update_status:
+                        expected.extend(['verify', 'doctor --json'])
+                self.assertEqual(expected,
                                  [line for line in (root / 'calls').read_text().splitlines() if line != 'update --check'])
 
     def offhost_blocks(self):

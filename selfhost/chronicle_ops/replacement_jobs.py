@@ -102,7 +102,7 @@ def recover_empty(receipt, target_id, *, planned, preview_oid=None, quarantine_p
         else:
             _check_receipt(receipt)
         return result
-    extra = ()
+    extra: tuple[str, ...] = ()
     if quarantine_pin is not None:
         require(not planned and _snapshot(quarantine_pin), 'Invalid offline consent pin.')
         extra = (quarantine_pin,)

@@ -89,6 +89,25 @@ constants:
       Response header naming the release the server was bundled for (1-64 printable ASCII characters, no spaces).
       Absent, never empty, when the deployment names no release. A phone sends rows the server refused by name once
       more for each release it has not seen.
+  APP_BUILD_HEADER:
+    value: X-Chronicle-App-Build
+    description: >-
+      Request header naming the app build that sent the request, as android/<versionCode> or ios/<CFBundleVersion>.
+      The server stores it with a refused upload so the study team can see which build was refused.
+  DEVICE_MODEL_HEADER:
+    value: X-Chronicle-Device-Model
+    description: The phone model, sent with every upload so the server records a different phone under the same enrollment (a backup restored onto another phone).
+  MIN_SERVER_RELEASE_HEADER:
+    value: X-Chronicle-Min-Server-Release
+    description: >-
+      Request header naming the oldest server release the sending app build works with. A server whose own release
+      is older answers 400 SERVER_UPDATE_REQUIRED before it reads the body. A name that does not parse as a release,
+      or an absent header, never causes a refusal.
+  HOSTED_ANDROID_BUILD_HEADER:
+    value: X-Chronicle-Android-Build
+    description: >-
+      Response header on /download-app/chronicle.apk naming the versionCode of the Android build this server offers,
+      next to X-Chronicle-SHA256.
   IDEMPOTENCY_KEY_HEADER:
     value: Idempotency-Key
     description: Client key that makes a create retry replay the first response.
@@ -135,6 +154,12 @@ constants:
   UPLOAD_ROW_REJECTED_CODE:
     value: UPLOAD_ROW_REJECTED
     description: ApiError code of an upload 400 caused by a row's own content. The phone splits the batch and quarantines a single row only when refused with this code; any other 400 keeps the rows queued.
+  SERVER_UPDATE_REQUIRED_CODE:
+    value: SERVER_UPDATE_REQUIRED
+    description: >-
+      ApiError code of a 400 the server answers, before reading the body, when the request's
+      X-Chronicle-Min-Server-Release names a release newer than the server's own. The app keeps its rows and sends
+      them after the server is updated.
   COLLECTION_ACK_REJECTED_CODE:
     value: COLLECTION_ACK_REJECTED
     description: ApiError code of a collection-acknowledgment 400 for an acknowledgment the server can never accept (its
@@ -156,6 +181,9 @@ constants:
   PARTICIPANT_ALREADY_REGISTERED_CODE:
     value: PARTICIPANT_ALREADY_REGISTERED
     description: ApiError code of the 409 that answers a registration of a participant ID the study already has. The dashboard treats the participant as registered and shows the enrollment link already sent; every other 409 keeps its own reason.
+  PARTICIPANT_LIMIT_REACHED_CODE:
+    value: participant-limit-reached
+    description: Enrollment refused because the study reached its participant limit; the app tells the participant to contact the study team.
   PARTICIPANT_SUBMISSION_CONFLICT_CODE:
     value: PARTICIPANT_SUBMISSION_CONFLICT
     description: ApiError code of the 409 that answers a participant form submission whose day or resource already
@@ -225,7 +253,11 @@ enums:
     permissible_values:
       DataCollection: {}
       Notifications: {}
-      TimeUseDiary: {}
+      TimeUseDiary:
+        annotations:
+          lockedAfterEnrollment: true
+          formField: timeZone
+          lockedFields: [timeZone]
       Survey: {}
       ParticipantPolicy:
         annotations:
@@ -235,7 +267,17 @@ enums:
         annotations:
           lockedAfterEnrollment: true
           formField: withdrawalMode
-      AppUsageSurvey: {}
+      AppUsageSurvey:
+        annotations:
+          lockedAfterEnrollment: true
+          formField: appUsageFrequency
+      CollectionMode:
+        description: The preset the study was made from and the Original Chronicle switch. Changeable until the first participant enrolls, then fixed.
+        annotations:
+          lockedAfterEnrollment: true
+          formField: originalChronicle
+      SilenceForm:
+        description: How long a phone may stay silent before the app asks the participant why; null turns the form off.
   AndroidUploadIssueCode:
     description: Closed, redacted Android upload-diagnostic issue codes; the category groups them for researchers.
     permissible_values:
@@ -356,6 +398,36 @@ enums:
         annotations:
           category:
             value: usage_coverage
+      PROCESS_EXIT:
+        description: "Chronicle's process ended for a reason other than a crash or ANR; exitReason names the ApplicationExitInfo reason."
+        annotations:
+          category:
+            value: app_state
+      CHRONICLE_UPDATED:
+        description: "Chronicle's version changed; appVersionBefore and appVersionAfter."
+        annotations:
+          category:
+            value: app_state
+      USAGE_LOG_READ:
+        description: "One read of the usage history: readWindowStart, readWindowEnd and rowsReturned."
+        annotations:
+          category:
+            value: usage_coverage
+      CHRONICLE_STANDBY_BUCKET:
+        description: "Chronicle's own standby bucket when it changes (standbyBucket)."
+        annotations:
+          category:
+            value: app_state
+      CHRONICLE_BACKGROUND_RESTRICTION:
+        description: "Chronicle's background restriction when it changes (backgroundRestricted)."
+        annotations:
+          category:
+            value: app_state
+      SHARED_DEVICE_PROMPT:
+        description: "What happened to one Shared Device Use prompt: promptId and promptOutcome (SHOWN, ANSWERED, DISMISSED, UNANSWERED)."
+        annotations:
+          category:
+            value: prompt_outcomes
       UNRECOGNIZED_ISSUE:
         description: >-
           Assigned by the server, never sent by a phone: a code from a newer app that this server does not
@@ -395,6 +467,31 @@ enums:
         description: The submission answers an app the day no longer lists.
       DAY_UNAVAILABLE:
         description: The day has not ended yet, or the participant was not enrolled on it.
+  CollectionPreset:
+    description: The two starting points of the study wizard. EIGHT_TYPES turns on the eight data types, each Required; ORIGINAL_CHRONICLE turns on the Original Chronicle switch. Every setting stays editable afterwards.
+    permissible_values:
+      EIGHT_TYPES: {}
+      ORIGINAL_CHRONICLE: {}
+  SharedDeviceUseAnswer:
+    description: The two answers to the immediate Shared Device Use prompt. Both phones store the exact English strings in every language.
+    permissible_values:
+      STUDY_PARTICIPANT:
+        annotations:
+          wireValue: {value: Study Participant}
+          labelEs: {value: Participante del estudio}
+      SOMEONE_ELSE:
+        annotations:
+          wireValue: {value: Someone Else}
+          labelEs: {value: Otra persona}
+  DeviceSharingStatus:
+    description: Each participant's answer, at enrollment and later, to whether anyone else uses the phone, in the preprocessing app's device_sharing_file spelling.
+    permissible_values:
+      SHARED:
+        annotations:
+          wireValue: {value: Shared}
+      NON_SHARED:
+        annotations:
+          wireValue: {value: Non-Shared}
   DeploymentProfile:
     description: Supported production deployment profiles.
     permissible_values:
@@ -430,9 +527,115 @@ enums:
   ParticipantDataType:
     description: 'Researcher download types for platform-specific storage tables, plus the app usage survey.'
     permissible_values:
-      AndroidUsageEvents:
-        description: Every Android usage row for preprocessing, lifecycle rows included, with every stored column except usage_identity_version.
+      AndroidAppUsage:
+        description: "App Usage rows (chronicle_usage_events): one row per usage-log entry App Usage owns. Under the Original Chronicle switch it holds every usage-log entry, as previous Chronicle did."
         annotations:
+          rangeField: {value: event_timestamp}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: client_event_id, type: text}
+            - {name: app_package_name, type: text}
+            - {name: application_label, type: text, nullable: true}
+            - {name: interaction_type, type: text}
+            - {name: event_type, type: integer}
+            - {name: event_timestamp, type: instant}
+            - {name: timezone, type: text}
+            - {name: service_class, type: text, nullable: true}
+            - {name: standby_bucket, type: integer, nullable: true}
+            - {name: uncertain_reread, type: boolean, nullable: true}
+            - {name: uploaded_at, type: instant}
+          typedExportFields:
+            value:
+            - {name: timezone_provenance, type: text}
+      AndroidSystemEvents:
+        description: "System Events rows (android_system_events): usage-log types 15-18 and 26-29 and Chronicle's own system rows (Low Memory, user and profile switches, manual clock changes, Doze, Android updates)."
+        annotations:
+          rangeField: {value: event_timestamp}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: event_id, type: text}
+            - {name: event_type, type: integer}
+            - {name: interaction_type, type: text}
+            - {name: app_package_name, type: text, nullable: true}
+            - {name: event_timestamp, type: instant}
+            - {name: timezone, type: text}
+            - {name: uncertain_reread, type: boolean, nullable: true}
+            - {name: android_version, type: text, nullable: true}
+            - {name: android_sdk, type: integer, nullable: true}
+            - {name: android_build, type: text, nullable: true}
+            - {name: security_patch, type: text, nullable: true}
+            - {name: previous_android_version, type: text, nullable: true}
+            - {name: clock_shift_millis, type: integer, nullable: true, unit: "ms"}
+            - {name: memory_trim_level, type: integer, nullable: true}
+            - {name: uploaded_at, type: instant}
+          typedExportFields:
+            value:
+            - {name: timezone_provenance, type: text}
+      AndroidInAppSections:
+        description: "In-App Sections rows (android_in_app_sections): the activity class of each App Usage row of type 1, 2 or 23 while In-App Sections is on, joined to it by client_event_id."
+        annotations:
+          rangeField: {value: event_timestamp}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: client_event_id, type: text}
+            - {name: app_package_name, type: text}
+            - {name: event_type, type: integer}
+            - {name: event_timestamp, type: instant}
+            - {name: timezone, type: text}
+            - {name: activity_class, type: text}
+            - {name: uploaded_at, type: instant}
+      AndroidSharedDeviceUse:
+        description: "Shared Device Use rows (android_shared_device_use): one row per answered prompt with the span of usage it labels."
+        annotations:
+          rangeField: {value: answered_at}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: answer_id, type: text}
+            - {name: prompted_at, type: instant}
+            - {name: answered_at, type: instant}
+            - {name: answer, type: text}
+            - {name: applies_from, type: instant}
+            - {name: applies_until, type: instant}
+            - {name: timezone, type: text}
+            - {name: uploaded_at, type: instant}
+      AndroidNotifications:
+        description: "Notifications rows (android_notifications): usage-log types 10 (Notification Seen) and 12 (Notification Interruption)."
+        annotations:
+          rangeField: {value: event_timestamp}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: client_event_id, type: text}
+            - {name: app_package_name, type: text}
+            - {name: application_label, type: text, nullable: true}
+            - {name: interaction_type, type: text}
+            - {name: event_type, type: integer}
+            - {name: event_timestamp, type: instant}
+            - {name: timezone, type: text}
+            - {name: uncertain_reread, type: boolean, nullable: true}
+            - {name: uploaded_at, type: instant}
+          typedExportFields:
+            value:
+            - {name: timezone_provenance, type: text}
+      AndroidCombinedUsage:
+        description: "The one combined Android usage file the server puts together for the preprocessing app: the usage-log rows of every usage-log type the study has on (App Usage, System Events, Settings History type 5, Notifications), the change rows of Battery, Connection Status and Battery Saver in their 0x10000 codes, activity_class from In-App Sections (types 1, 2, 23) or the service class (types 19, 20), and username from the Shared Device Use answer whose span holds the row. Samples keep their own files."
+        annotations:
+          producedBy: {value: combined}
+          combines: {value: [android_usage_events, android_device_lifecycle, android_device_settings, android_notifications, android_battery, android_connectivity, android_usage_events_activity_class, android_user_identification]}
           rangeField: {value: event_timestamp}
           exportFields:
             value:
@@ -453,8 +656,31 @@ enums:
           typedExportFields:
             value:
             - {name: timezone_provenance, type: text}
-      AndroidUploadDiagnostics:
-        description: Rows of the android_upload_diagnostics source.
+      AndroidOriginalChronicleUsage:
+        description: "The combined file of a study with the Original Chronicle switch on: previous Chronicle's ten columns and spellings, then client_event_id, uncertain_reread and random_device_id; activity_class is added last only while In-App Sections is on."
+        annotations:
+          producedBy: {value: combined}
+          combines: {value: [android_usage_events, android_usage_events_activity_class, android_user_identification]}
+          conditionalFields: {value: {activity_class: android_usage_events_activity_class}}
+          rangeField: {value: event_timestamp}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: app_package_name, type: text, nullable: true}
+            - {name: interaction_type, type: text, nullable: true}
+            - {name: event_type, type: integer}
+            - {name: event_timestamp, type: instant, nullable: true}
+            - {name: timezone, type: text, nullable: true}
+            - {name: username, type: text, nullable: true}
+            - {name: application_label, type: text, nullable: true}
+            - {name: uploaded_at, type: instant, nullable: true}
+            - {name: client_event_id, type: text, nullable: true}
+            - {name: uncertain_reread, type: boolean, nullable: true}
+            - {name: random_device_id, type: text, nullable: true}
+            - {name: activity_class, type: text, nullable: true}
+      AndroidChronicleDiagnostics:
+        description: "Rows of the android_upload_diagnostics source (Chronicle Diagnostics)."
         annotations:
           rangeField: {value: diagnostic_day}
           exportFields:
@@ -473,9 +699,20 @@ enums:
             - {name: error_type, type: text, nullable: true}
             - {name: uploaded_at, type: instant}
             - {name: capture_hold_reason, type: text, nullable: true}
+            - {name: exit_reason, type: text, nullable: true}
+            - {name: app_version_before, type: text, nullable: true}
+            - {name: app_version_after, type: text, nullable: true}
+            - {name: read_window_start, type: instant, nullable: true}
+            - {name: read_window_end, type: instant, nullable: true}
+            - {name: rows_returned, type: integer, nullable: true}
+            - {name: standby_bucket, type: integer, nullable: true}
+            - {name: background_restricted, type: boolean, nullable: true}
+            - {name: prompt_id, type: text, nullable: true}
+            - {name: prompt_outcome, type: text, nullable: true}
       AndroidSensorAvailability:
-        description: Rows of the android_sensor_availability source.
+        description: "The phone's hardware-sensor list, reported only while the study has at least one hardware sensor on. The screen fields moved to Settings History."
         annotations:
+          producedBy: {value: hardware_sensors}
           rangeField: {value: reported_at}
           exportFields:
             value:
@@ -483,12 +720,6 @@ enums:
             - {name: participant_id, type: text}
             - {name: random_device_id, type: text}
             - {name: available_sensors, type: array}
-            - {name: screen_width_pixels, type: integer, nullable: true, unit: "px"}
-            - {name: screen_height_pixels, type: integer, nullable: true, unit: "px"}
-            - {name: screen_density_dpi, type: integer, nullable: true, unit: "dpi"}
-            - {name: display_rotation, type: integer, nullable: true}
-            - {name: screen_xdpi, type: number, nullable: true}
-            - {name: screen_ydpi, type: number, nullable: true}
             - {name: interaction_pointer_capture_capability, type: text, nullable: true}
             - {name: reported_at, type: instant}
       AndroidBattery:
@@ -502,15 +733,16 @@ enums:
             - {name: sample_id, type: text}
             - {name: sample_timestamp, type: instant}
             - {name: timezone, type: text}
-            - {name: level_percent, type: integer, unit: "percent"}
+            - {name: trigger, type: text}
+            - {name: level_percent, type: integer, unit: "%"}
             - {name: charging_state, type: text}
-            - {name: plug_type, type: text, nullable: true}
-            - {name: health, type: text, nullable: true}
-            - {name: temperature_deci_c, type: integer, nullable: true, unit: "deci-celsius"}
-            - {name: voltage_millivolts, type: integer, nullable: true, unit: "mV"}
+            - {name: plug_type, type: text}
+            - {name: health, type: text}
+            - {name: temperature_deci_c, type: integer, unit: "0.1 °C"}
+            - {name: voltage_millivolts, type: integer, unit: "mV"}
             - {name: uploaded_at, type: instant}
             - {name: low_power_mode, type: boolean, nullable: true}
-            - {name: random_device_id, type: text, nullable: true}
+            - {name: random_device_id, type: text}
             - {name: device_type, type: text, nullable: true}
             - {name: producer_version, type: text, nullable: true}
       AndroidSensor:
@@ -686,14 +918,15 @@ enums:
             - {name: end_millis, type: integer, unit: "ms"}
             - {name: source_package, type: text, nullable: true}
             - {name: uploaded_at, type: instant}
-      AndroidConnectivity:
-        description: Rows of the android_connectivity source.
+      AndroidConnectionStatus:
+        description: "Rows of the android_connectivity source (Connection Status)."
         annotations:
           rangeField: {value: sample_timestamp}
           exportFields:
             value:
             - {name: study_id, type: text}
             - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
             - {name: event_id, type: text}
             - {name: sample_timestamp, type: instant}
             - {name: timezone, type: text}
@@ -702,6 +935,7 @@ enums:
             - {name: connected, type: boolean}
             - {name: metered, type: boolean, nullable: true}
             - {name: validated, type: boolean, nullable: true}
+            - {name: airplane_mode, type: boolean, nullable: true}
             - {name: uploaded_at, type: instant}
       AndroidAppNetworkUsage:
         description: Rows of the android_app_network_usage source.
@@ -721,17 +955,20 @@ enums:
             - {name: bucket_start_millis, type: integer, unit: "ms"}
             - {name: bucket_end_millis, type: integer, unit: "ms"}
             - {name: uploaded_at, type: instant}
-      AndroidDeviceSettings:
-        description: Rows of the android_device_settings source.
+      AndroidSettingsHistory:
+        description: "Rows of the android_device_settings source (Settings History)."
         annotations:
           rangeField: {value: sample_timestamp}
           exportFields:
             value:
             - {name: study_id, type: text}
             - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
             - {name: event_id, type: text}
             - {name: sample_timestamp, type: instant}
             - {name: timezone, type: text}
+            - {name: trigger, type: text}
+            - {name: configuration_changes, type: array, nullable: true}
             - {name: dark_mode, type: boolean, nullable: true}
             - {name: font_scale, type: number, nullable: true}
             - {name: accessibility_enabled, type: boolean, nullable: true}
@@ -753,6 +990,20 @@ enums:
             - {name: alarm_volume, type: integer, nullable: true}
             - {name: alarm_volume_max, type: integer, nullable: true}
             - {name: ringer_mode, type: text, nullable: true}
+            - {name: screen_timeout_millis, type: integer, nullable: true, unit: "ms"}
+            - {name: stay_awake_while_charging, type: boolean, nullable: true}
+            - {name: auto_time, type: boolean, nullable: true}
+            - {name: auto_time_zone, type: boolean, nullable: true}
+            - {name: screen_lock_set, type: boolean, nullable: true}
+            - {name: chronicle_battery_optimized, type: boolean, nullable: true}
+            - {name: data_saver_enabled, type: boolean, nullable: true}
+            - {name: home_screen_app, type: text, nullable: true}
+            - {name: screen_width_pixels, type: integer, nullable: true, unit: "px"}
+            - {name: screen_height_pixels, type: integer, nullable: true, unit: "px"}
+            - {name: screen_density_dpi, type: integer, nullable: true, unit: "dpi"}
+            - {name: screen_xdpi, type: number, nullable: true}
+            - {name: screen_ydpi, type: number, nullable: true}
+            - {name: display_rotation, type: integer, nullable: true}
             - {name: uploaded_at, type: instant}
       IosScreenTime:
         description: Rows of the ios_screen_time source.
@@ -782,6 +1033,10 @@ enums:
             - {name: pickups_without_app_count, type: integer, nullable: true}
             - {name: screen_time_updated_at, type: instant, nullable: true}
             - {name: device_model, type: text, nullable: true}
+            - {name: selected_app_count, type: integer, nullable: true}
+            - {name: selected_category_count, type: integer, nullable: true}
+            - {name: selected_web_domain_count, type: integer, nullable: true}
+            - {name: selection_changed_at, type: instant, nullable: true}
             - {name: uploaded_at, type: instant}
           typedExportFields:
             value:
@@ -899,8 +1154,8 @@ enums:
             - {name: labels, type: json}
             - {name: producer_version, type: text, nullable: true}
             - {name: uploaded_at, type: instant}
-      IosUserIdentification:
-        description: Rows of the ios_user_identification source.
+      IosSharedDeviceUse:
+        description: "Rows of the ios_user_identification source (Shared Device Use)."
         annotations:
           rangeField: {value: prompted_at}
           exportFields:
@@ -918,6 +1173,34 @@ enums:
             - {name: threshold_minutes, type: integer, nullable: true}
             - {name: producer_version, type: text, nullable: true}
             - {name: uploaded_at, type: instant}
+      IosChronicleDiagnostics:
+        description: "Rows of the ios_chronicle_diagnostics source (Chronicle Diagnostics on iPhone)."
+        annotations:
+          rangeField: {value: diagnostic_day}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: event_id, type: text}
+            - {name: diagnostic_day, type: day}
+            - {name: module_family, type: text}
+            - {name: issue_code, type: text}
+            - {name: occurrence_count, type: integer}
+            - {name: first_occurred_at, type: instant}
+            - {name: last_occurred_at, type: instant}
+            - {name: http_status, type: integer, nullable: true}
+            - {name: exit_reason, type: text, nullable: true}
+            - {name: read_outcome, type: text, nullable: true}
+            - {name: read_trigger, type: text, nullable: true}
+            - {name: hours_read, type: integer, nullable: true}
+            - {name: enabled, type: boolean, nullable: true}
+            - {name: version_before, type: text, nullable: true}
+            - {name: version_after, type: text, nullable: true}
+            - {name: clock_shift_seconds, type: integer, nullable: true, unit: "s"}
+            - {name: time_zone_before, type: text, nullable: true}
+            - {name: time_zone_after, type: text, nullable: true}
+            - {name: uploaded_at, type: instant}
       AppUsageSurvey:
         description: 'Participant answers to the app usage survey; a study feature, not a collection source.'
         annotations:
@@ -934,6 +1217,84 @@ enums:
             - {name: users, type: array, nullable: true}
             - {name: survey_date, type: day, nullable: true}
             - {name: answer_lag_seconds, type: integer, nullable: true, unit: "s"}
+      StudyDates:
+        description: "One row per participant in the preprocessing app's study_dates_file format: the first enrollment day to the last study day (withdrawal, end or today). Exclusion columns stay empty."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: start_date}
+          exportFields:
+            value:
+            - {name: participant_id, type: text}
+            - {name: start_date, type: day}
+            - {name: end_date, type: day}
+            - {name: exclusion_start_date, type: day, nullable: true}
+            - {name: exclusion_end_date, type: day, nullable: true}
+            - {name: exclusion_label, type: text, nullable: true}
+      EnrolledDevices:
+        description: "One row per participant in the preprocessing app's enrolled_devices_file format, with the platforms and phone models under the enrollment."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: first_enrolled_at}
+          exportFields:
+            value:
+            - {name: participant_id, type: text}
+            - {name: device_count, type: integer}
+            - {name: android_device_count, type: integer}
+            - {name: ios_device_count, type: integer}
+            - {name: device_models, type: array}
+            - {name: first_enrolled_at, type: instant}
+      DeviceSharing:
+        description: "One row per enrolled participant in the preprocessing app's device_sharing_file format: Shared when the participant answered at any time in the download's period that someone else uses the phone, Non-Shared only when they never did (the app has one status per participant, so a later No must not turn earlier shared use into the participant's); answered_at is the time of the latest answer. Every answer with its time is in ParticipantHistory."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: answered_at}
+          exportFields:
+            value:
+            - {name: participant_id, type: text}
+            - {name: sharing_status, type: text}
+            - {name: answered_at, type: instant}
+      ParticipantHistory:
+        description: "Dated changes per participant: pauses started and ended, data types turned on or off (by the study or the participant), changes of the shared-phone answer, a different phone model under the same enrollment, and answers to the silence form."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: occurred_at}
+          exportFields:
+            value:
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text, nullable: true}
+            - {name: occurred_at, type: instant}
+            - {name: event_kind, type: text}
+            - {name: scope, type: text}
+            - {name: platform, type: text, nullable: true}
+            - {name: data_type, type: text, nullable: true}
+            - {name: value_before, type: text, nullable: true}
+            - {name: value_after, type: text, nullable: true}
+      StudyTeamNotes:
+        description: "Dated study-team notes per participant, written in the dashboard; replaces the single participant_notes field. refers_to is the day the note is about; edited_at is empty until someone edits the note."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: refers_to}
+          exportFields:
+            value:
+            - {name: participant_id, type: text}
+            - {name: note_id, type: text}
+            - {name: refers_to, type: day}
+            - {name: note, type: text}
+            - {name: written_by, type: text}
+            - {name: written_at, type: instant}
+            - {name: edited_by, type: text, nullable: true}
+            - {name: edited_at, type: instant, nullable: true}
+      ServerAvailability:
+        description: "When the server itself was down or refusing uploads, from its own records."
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: started_at}
+          exportFields:
+            value:
+            - {name: started_at, type: instant}
+            - {name: ended_at, type: instant, nullable: true}
+            - {name: kind, type: text}
+            - {name: detail, type: text, nullable: true}
   TimeUseDiaryDownloadDataType:
     description: >-
       Time use diary downloads, mirrored from chronicle-api's TimeUseDiaryDownloadDataType. Its column titles are the
@@ -1348,6 +1709,18 @@ enums:
       android-release-diagnostics:
         annotations:
           storageCode: {value: 27}
+      android-system-events:
+        annotations:
+          storageCode: {value: 28}
+      android-in-app-sections:
+        annotations:
+          storageCode: {value: 29}
+      android-shared-device-use:
+        annotations:
+          storageCode: {value: 30}
+      android-notifications:
+        annotations:
+          storageCode: {value: 31}
   SensorBurstCodec:
     permissible_values:
       pco_1_1_0:
@@ -1383,24 +1756,31 @@ enums:
     description: Android collection sources. Sources that share a table share its download and describe their own rows or columns.
     permissible_values:
       android_usage_events:
-        description: Foreground app transitions plus screen-interactive and keyguard events, one row per UsageEvents.Event.
+        description: "When apps open, pause or stop and how long they are used, with times. Also when an app's ongoing background work starts or stops (such as music or directions) with the name of that background service; when the participant acts on an app's notification, taps its widget or uses its media controls; the app picked in the Share menu; and Android's estimated frequency of use for each app (standby bucket)."
         annotations:
+          presets: {value: ["EIGHT_TYPES", "ORIGINAL_CHRONICLE"]}
+          label: {value: "App Usage"}
+          labelEs: {value: "Uso de aplicaciones"}
+          descriptionEs: {value: "Cuándo se abren, se pausan o se detienen las aplicaciones y cuánto tiempo se usan, con la hora. También cuándo empieza o termina un trabajo en segundo plano de una aplicación (como música o indicaciones de ruta), con el nombre de ese servicio; cuándo el participante actúa sobre una notificación de una aplicación, toca su widget o usa sus controles multimedia; la aplicación elegida en el menú Compartir; y la frecuencia de uso que Android estima para cada aplicación (grupo de App Standby)."}
+          combinedFileRowTypes: {value: [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 13, 14, 19, 20, 21, 22, 23, 24, 25, 30, 31]}
+          standbyBucketUsageLogTypes: {value: [11]}
+          serviceClassUsageLogTypes: {value: [19, 20]}
+          originalChronicleUsageLogTypes: {value: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]}
           storageCode: {value: 1}
-          api: {value: 'UsageStatsManager.queryEvents read with UsageEvents.getNextEvent: app transitions and SCREEN_INTERACTIVE,
-              SCREEN_NON_INTERACTIVE, KEYGUARD_SHOWN and KEYGUARD_HIDDEN'}
+          usageLogTypes: {value: [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 13, 14, 19, 20, 21, 22, 23, 24, 25, 30, 31]}
+          api: {value: "UsageStatsManager.queryEvents via UsageEvents.getNextEvent. App Usage owns types 0-4, 6-9, 11, 13, 14 and 19-25, 30 and 31; types 3, 4, 21, 22, 24, 25, 30 and 31 are never delivered to a Usage Access app on AOSP. Under the Original Chronicle switch it owns every type 0-31. A type above 31 is not stored."}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
           requestSchema: {value: ChronicleData}
           table: {value: chronicle_usage_events}
-          rows: {value: Rows that are not device-lifecycle rows. Their activity_class column belongs to android_usage_events_activity_class
-              and their username column to android_user_identification.}
-          exportType: {value: AndroidUsageEvents}
+          rows: {value: "One row per usage-log entry App Usage owns. Types 19 and 20 carry the foreground service class (serviceClass), except under the Original Chronicle switch. Type 11 carries the standby bucket (the high 16 bits Android reports). No activity class (In-App Sections) and no Shared Device Use answer: each has its own table."}
+          exportType: {value: "AndroidAppUsage"}
           privacyClass: {value: BEHAVIORAL_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'true'}
           intervalGated: {value: 'false'}
           active: {value: 'true'}
           deviceDependent: {value: 'false'}
-          permission: {value: 'Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings'}
+          permission: {value: "Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings"}
           options:
             value: []
           flavours:
@@ -1408,32 +1788,34 @@ enums:
           registry:
             value:
               amazon:
-                fields: [appPackageName, applicationLabel, eventType, interactionType, timestamp, timezone,
-                  user]
+                fields: ['@class', clientEventId, appPackageName, applicationLabel, interactionType, eventType, timestamp, timezone, timezoneProvenance, serviceClass, standbyBucket, uncertainReread, usageIdentityVersion]
                 permissions: [android.permission.PACKAGE_USAGE_STATS]
                 retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                deletion: {decline: clear_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: ['@class', appPackageName, interactionType, eventType, timestamp, timezone,
-                  user, applicationLabel, activityClass]
+                fields: ['@class', clientEventId, appPackageName, applicationLabel, interactionType, eventType, timestamp, timezone, timezoneProvenance, serviceClass, standbyBucket, uncertainReread, usageIdentityVersion]
                 permissions: [android.permission.PACKAGE_USAGE_STATS]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: erase_only_module_events_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                deletion: {discard: clear_usage_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_usage_events_activity_class:
-        description: The foreground Activity class of each usage event; the phone strips it when this source is off.
+        description: "The name of the section of an app that is open (Android's screen class) each time the app opens, pauses or stops. Only the section's name, never what is on the screen."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "In-App Sections"}
+          labelEs: {value: "Secciones dentro de aplicaciones"}
+          descriptionEs: {value: "El nombre de la sección de una aplicación que está abierta (la clase de pantalla de Android) cada vez que la aplicación se abre, se pausa o se detiene. Solo el nombre de la sección, nunca lo que aparece en la pantalla."}
+          activityClassUsageLogTypes: {value: [1, 2, 23]}
           storageCode: {value: 2}
-          api: {value: UsageEvents.Event.getClassName on the events android_usage_events reads}
-          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
-          requestSchema: {value: ChronicleData}
-          table: {value: chronicle_usage_events}
-          rows: {value: The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).}
-          exportType: {value: AndroidUsageEvents}
+          api: {value: "UsageEvents.Event.getClassName on usage-log types 1, 2 and 23 (activity resumed, paused and stopped)"}
+          uploadPath: {value: "/chronicle/v4/study/{studyId}/participant/{participantId}/android/in-app-sections"}
+          requestSchema: {value: "AndroidInAppSection"}
+          table: {value: "android_in_app_sections"}
+          rows: {value: "One row per App Usage row of type 1, 2 or 23 while In-App Sections is on: the App Usage row's clientEventId, package, type, time and the activity class. Never screen content."}
+          exportType: {value: "AndroidInAppSections"}
           privacyClass: {value: BEHAVIORAL_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1448,43 +1830,43 @@ enums:
           registry:
             value:
               amazon:
-                fields: [activityClass]
+                fields: [clientEventId, appPackageName, eventType, timestamp, timezone, activityClass]
                 permissions: [android.permission.PACKAGE_USAGE_STATS]
                 retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: in_app_sections, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: [activityClass]
+                fields: [clientEventId, appPackageName, eventType, timestamp, timezone, activityClass]
                 permissions: [android.permission.PACKAGE_USAGE_STATS]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: redact_activity_class_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: in_app_sections, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_device_lifecycle:
-        description: Power, battery, low-memory, power-save and network state changes, plus a state snapshot at boot, app open
-          and each sync.
+        description: "Screen on and off, lock and unlock, startup and shutdown, and when Android stops the participant's user. Switches to another user or profile, manual clock changes, when the device enters and leaves Doze (deep idle), Android updates, and whether the device is low on memory, checked at startup, when Chronicle opens and about every 15 minutes (less often while the device is idle)."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "System Events"}
+          labelEs: {value: "Eventos del sistema"}
+          descriptionEs: {value: "Pantalla encendida y apagada, bloqueo y desbloqueo, encendido y apagado del dispositivo, y cuándo Android detiene al usuario del participante. Cambios a otro usuario o perfil, cambios manuales del reloj, cuándo el dispositivo entra y sale del modo Descanso (Doze), actualizaciones de Android y si el dispositivo tiene poca memoria, verificado al encenderse, al abrir Chronicle y aproximadamente cada 15 minutos (con menos frecuencia mientras el dispositivo está inactivo)."}
+          combinedFileRowTypes: {value: [15, 16, 17, 18, 26, 27, 28, 29]}
+          chronicleRowTypes: {value: [65584, 65600, 65601, 65602, 65603, 65616, 65632, 65633, 65648]}
           storageCode: {value: 3}
-          api: {value: 'BroadcastReceiver for Intent.ACTION_POWER_CONNECTED, ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW,
-              ACTION_BATTERY_OKAY, android.net.conn.CONNECTIVITY_CHANGE and PowerManager.ACTION_POWER_SAVE_MODE_CHANGED; ComponentCallbacks2.onTrimMemory;
-              snapshots of the sticky ACTION_BATTERY_CHANGED, ConnectivityManager.getNetworkCapabilities, PowerManager.isPowerSaveMode
-              and ActivityManager.MemoryInfo'}
-          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
-          requestSchema: {value: ChronicleData}
-          table: {value: chronicle_usage_events}
-          rows: {value: 'Rows with app_package_name ''android'' and a device-lifecycle interaction_type: Battery Charging, Battery
-              Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On,
-              Power Save Mode Off.'}
-          exportType: {value: AndroidUsageEvents}
+          usageLogTypes: {value: [15, 16, 17, 18, 26, 27, 28, 29]}
+          api: {value: "UsageEvents types 15-18 and 26-29; Intent.ACTION_USER_BACKGROUND and ACTION_USER_FOREGROUND, ACTION_MANAGED_PROFILE_AVAILABLE and ACTION_MANAGED_PROFILE_UNAVAILABLE; Intent.ACTION_TIME_CHANGED; PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED with isDeviceIdleMode; Build.VERSION read at every start; ActivityManager.MemoryInfo.lowMemory and ComponentCallbacks2.onTrimMemory"}
+          uploadPath: {value: "/chronicle/v4/study/{studyId}/participant/{participantId}/android/system-events"}
+          requestSchema: {value: "AndroidSystemEvent"}
+          table: {value: "android_system_events"}
+          rows: {value: "Usage-log rows of types 15-18 and 26-29 with their usage identity, and Chronicle's own rows: Low Memory (0x10030), user left or returned to the foreground (0x10040, 0x10041), work profile available or unavailable (0x10042, 0x10043), clock set by hand (0x10050), Doze entered or left (0x10060, 0x10061) and Android updated (0x10070)."}
+          exportType: {value: "AndroidSystemEvents"}
           privacyClass: {value: DEVICE_STATE_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'true'}
           intervalGated: {value: 'false'}
           active: {value: 'true'}
           deviceDependent: {value: 'false'}
-          permission: {value: None}
+          permission: {value: "Usage access for the usage-log rows; none for Chronicle's own rows"}
           options:
             value: []
           flavours:
@@ -1492,33 +1874,33 @@ enums:
           registry:
             value:
               amazon:
-                fields: [appPackageName, applicationLabel, activityClass, eventType, interactionType,
-                  timestamp, timezone, user]
-                permissions: [android.permission.RECEIVE_BOOT_COMPLETED]
+                fields: [id, eventType, interactionType, appPackageName, timestamp, timezone, timezoneProvenance, uncertainReread, usageIdentityVersion, androidVersion, androidSdk, androidBuild, securityPatch, previousAndroidVersion, clockShiftMillis, memoryTrimLevel]
+                permissions: [android.permission.PACKAGE_USAGE_STATS, android.permission.RECEIVE_BOOT_COMPLETED, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
                 retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {decline: clear_shared_usage_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: system_events, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: ['@class', appPackageName, interactionType, eventType, timestamp, timezone,
-                  user, applicationLabel, activityClass]
-                permissions: [android.permission.RECEIVE_BOOT_COMPLETED]
+                fields: [id, eventType, interactionType, appPackageName, timestamp, timezone, timezoneProvenance, uncertainReread, usageIdentityVersion, androidVersion, androidSdk, androidBuild, securityPatch, previousAndroidVersion, clockShiftMillis, memoryTrimLevel]
+                permissions: [android.permission.PACKAGE_USAGE_STATS, android.permission.RECEIVE_BOOT_COMPLETED, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: erase_only_module_events_in_shared_usage_queue, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: system_events, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_user_identification:
-        description: Who is using the phone, answered by the participant on the prompt shown after each unlock; the answer labels
-          the usage events that follow.
+        description: "Who is using the phone, as the participant answers a prompt after each unlock: Study Participant or Someone Else. The answer labels the app usage that follows until the screen turns off. Chronicle does not detect who is using the phone; it records the participant's answer."
         annotations:
+          presets: {value: ["EIGHT_TYPES", "ORIGINAL_CHRONICLE"]}
+          label: {value: "Shared Device Use"}
+          labelEs: {value: "Uso compartido del dispositivo"}
+          descriptionEs: {value: "Quién está usando el teléfono, según la respuesta del participante a un aviso después de cada desbloqueo: Participante del estudio u Otra persona. La respuesta identifica el uso de aplicaciones que sigue hasta que se apaga la pantalla. Chronicle no detecta quién usa el teléfono; registra la respuesta del participante."}
           storageCode: {value: 4}
           api: {value: BroadcastReceiver for Intent.ACTION_USER_PRESENT posting the identify-user notification}
-          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android'}
-          requestSchema: {value: ChronicleData}
-          table: {value: chronicle_usage_events}
-          rows: {value: The username column of android_usage_events rows (ChronicleUsageEvent.user).}
-          exportType: {value: AndroidUsageEvents}
+          uploadPath: {value: "/chronicle/v4/study/{studyId}/participant/{participantId}/android/shared-device-use"}
+          requestSchema: {value: "AndroidSharedDeviceUseAnswer"}
+          table: {value: "android_shared_device_use"}
+          rows: {value: "One row per answered prompt: when the prompt was shown, when it was answered, the answer (SharedDeviceUseAnswer wire value) and the span it labels, from the answer until the screen session ends. The combined usage file labels each usage row inside a span with its answer."}
+          exportType: {value: "AndroidSharedDeviceUse"}
           privacyClass: {value: LOCAL_PARTICIPANT_LABEL}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -1533,36 +1915,34 @@ enums:
           registry:
             value:
               amazon:
-                fields: [user]
-                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
-                  android.permission.RECEIVE_BOOT_COMPLETED]
+                fields: [id, promptedAt, answeredAt, answer, appliesFrom, appliesUntil, timezone]
+                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE, android.permission.RECEIVE_BOOT_COMPLETED, android.permission.PACKAGE_USAGE_STATS]
                 retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {decline: clear_user_identification_queue, localToggleOff: append_local_unassigned_transition_and_stop_future_unlock_prompts,
-                  queuedUsageAfterLocalToggle: preserve_pre_disable_usage_until_delivery_or_uninstall, uninstall: android_removes_app_local_data,
-                  server: not_requested_by_uninstall}
+                upload: {family: shared_device_use, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: [user]
-                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
-                  android.permission.RECEIVE_BOOT_COMPLETED]
-                retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall,
-                  selectionHistory: current_selection_kept_older_selections_pruned_at_usage_poll, server: study_policy}
+                fields: [id, promptedAt, answeredAt, answer, appliesFrom, appliesUntil, timezone]
+                permissions: [android.permission.POST_NOTIFICATIONS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE, android.permission.RECEIVE_BOOT_COMPLETED, android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: usage, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: clear_user_queue_and_redact_shared_usage_attribution, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: shared_device_use, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_upload_diagnostics:
-        description: Daily counts of upload, queue and capture issues and the app's exit reasons; no participant data.
+        description: "How Chronicle itself is working: upload and queue problems, usage history Android no longer had, missing access, why Chronicle's process stopped each time, Chronicle updates, each read of the usage history (the period read and the rows returned), Chronicle's standby bucket and background restriction over time, and what happened to each Shared Device Use prompt (shown, answered, dismissed or unanswered). No participant data."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Chronicle Diagnostics"}
+          labelEs: {value: "Diagnóstico de Chronicle"}
+          descriptionEs: {value: "Cómo funciona Chronicle: problemas de envío y de cola, historial de uso que Android ya no tenía, accesos que faltan, por qué se detuvo el proceso de Chronicle cada vez, actualizaciones de Chronicle, cada lectura del historial de uso (el período leído y las filas obtenidas), el grupo de App Standby y la restricción en segundo plano de Chronicle a lo largo del tiempo, y qué pasó con cada aviso de Uso compartido del dispositivo (mostrado, respondido, descartado o sin respuesta). No incluye datos del participante."}
           storageCode: {value: 5}
-          api: {value: ActivityManager.getHistoricalProcessExitReasons (API 30+) and the app's own upload and queue issue counts}
+          api: {value: "ActivityManager.getHistoricalProcessExitReasons (every reason), Chronicle's version at every start, each UsageStatsManager.queryEvents window and row count, UsageStatsManager.getAppStandbyBucket and ActivityManager.isBackgroundRestricted for Chronicle, the Shared Device Use prompt's outcome, and the app's own upload and queue issue counts"}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/upload-diagnostics'}
           requestSchema: {value: AndroidUploadDiagnosticEvent}
           table: {value: upload_diagnostics}
-          exportType: {value: AndroidUploadDiagnostics}
+          exportType: {value: "AndroidChronicleDiagnostics"}
           privacyClass: {value: OPERATIONAL_DIAGNOSTICS}
-          consentGated: {value: 'false'}
+          consentGated: {value: 'true'}
           defaultEnabled: {value: 'true'}
           intervalGated: {value: 'false'}
           active: {value: 'true'}
@@ -1575,60 +1955,25 @@ enums:
           registry:
             value:
               amazon:
-                fields: [usageQueueDepth, sensorQueueDepth, uploadStatsRowCount, enabledServerCount, disabledServerCount, serversWithUsageError,
-                  serversWithSensorError, usagePartialFailureCount, sensorPartialFailureCount, periodicWork, immediateWork,
-                  destinationIssueDay, destinationIssueModuleFamily, destinationIssueCode, destinationIssueCount, destinationIssueFirstOccurredAt,
-                  destinationIssueLastOccurredAt, destinationHttpStatus, destinationErrorType]
+                fields: [id, day, moduleFamily, issueCode, count, firstOccurredAt, lastOccurredAt, httpStatus, errorType, captureHoldReason, exitReason, appVersionBefore, appVersionAfter, readWindowStart, readWindowEnd, rowsReturned, standbyBucket, backgroundRestricted, promptId, promptOutcome]
                 permissions: []
-                retention: {local: study_retention_or_explicit_erasure, server: study_retention_or_explicit_erasure}
-                destinations: [local_app_diagnostics_view, exact_enrolled_study_server]
-                upload: {family: upload_diagnostics, authentication: device_api_key_and_optional_request_signature, retry: immutable_batches_with_retained_history_and_upgrade_replay}
-                deletion: {disable: preserve_scoped_local_history_until_study_retention_or_explicit_erasure, uninstall: android_removes_app_local_data,
-                  server: not_requested_by_uninstall}
-              open:
-                fields: [id, day, moduleFamily, issueCode, count, firstOccurredAt, lastOccurredAt, httpStatus, errorType]
-                permissions: []
-                retention: {local: study_retention_or_explicit_erasure, server: study_retention_or_explicit_erasure}
-                destinations: [local_app_diagnostics_view, exact_enrolled_study_server]
-                upload: {family: upload_diagnostics, authentication: device_api_key_and_optional_request_signature, retry: immutable_batches_with_retained_history_and_upgrade_replay}
-                deletion: {disable: preserve_scoped_local_history_until_study_retention_or_explicit_erasure, uninstall: android_removes_app_local_data,
-                  server: not_requested_by_uninstall}
-      android_sensor_availability:
-        description: Which modeled sensors the phone has, plus its display size, density and rotation.
-        annotations:
-          storageCode: {value: 6}
-          api: {value: SensorManager.getDefaultSensor for each AndroidSensorType; DisplayManager.getDisplay(DEFAULT_DISPLAY).getRealMetrics}
-          uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/availability'}
-          requestSchema: {value: AndroidDeviceSensorAvailability}
-          table: {value: android_device_sensor_availability}
-          exportType: {value: AndroidSensorAvailability}
-          privacyClass: {value: DEVICE_CAPABILITY}
-          consentGated: {value: 'false'}
-          defaultEnabled: {value: 'true'}
-          intervalGated: {value: 'false'}
-          active: {value: 'true'}
-          deviceDependent: {value: 'false'}
-          permission: {value: None}
-          options:
-            value: []
-          flavours:
-            value: [open, research]
-          registry:
-            value:
-              open:
-                fields: [availableSensors, screenWidthPixels, screenHeightPixels, screenDensityDpi, displayRotation,
-                  screenXdpi, screenYdpi, interactionPointerCaptureCapability, reportedAt]
-                permissions: []
-                retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall,
-                  beforeAcceptance: no_durable_upload_queue, server: study_policy}
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: sensor_availability, authentication: per_device_api_key, retry: report_retried_on_collection_settings_refresh}
-                deletion: {discard: erase_held_availability_copies, hold: retain_held_copies_and_stop_collection, uninstall: android_removes_app_local_data,
-                  server: not_requested_by_uninstall}
+                upload: {family: upload_diagnostics, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: erase_scoped_diagnostics, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [id, day, moduleFamily, issueCode, count, firstOccurredAt, lastOccurredAt, httpStatus, errorType, captureHoldReason, exitReason, appVersionBefore, appVersionAfter, readWindowStart, readWindowEnd, rowsReturned, standbyBucket, backgroundRestricted, promptId, promptOutcome]
+                permissions: []
+                retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: upload_diagnostics, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: erase_scoped_diagnostics, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_questionnaire:
-        description: 'Questionnaire reminders: notifications that open the study''s web questionnaire. The answers are stored
-          by the questionnaire form (questionnaire_submissions), not by this source.'
+        description: "No data rows. Reminders that open the study’s questionnaire; the answers are saved by the questionnaire form."
         annotations:
+          label: {value: "Questionnaire Reminders"}
+          labelEs: {value: "Recordatorios de encuestas"}
+          descriptionEs: {value: "Sin filas de datos. Recordatorios que abren la encuesta del estudio; las respuestas las guarda el formulario de la encuesta."}
           storageCode: {value: 7}
           api: {value: AlarmManager.setExactAndAllowWhileIdle (setAndAllowWhileIdle without exact-alarm access) reminders; the
               notification opens the web questionnaire with Intent.ACTION_VIEW}
@@ -1643,9 +1988,16 @@ enums:
           options:
             value: []
           flavours:
-            value: [open, research]
+            value: [amazon, open, research]
           registry:
             value:
+              amazon:
+                fields: []
+                permissions: [android.permission.POST_NOTIFICATIONS]
+                retention: {local: scheduled_reminders_until_cancelled_erased_or_uninstall, server: no_android_response_upload}
+                destinations: [local_questionnaire_reminders]
+                upload: {family: none, authentication: none, retry: none}
+                deletion: {discard: erase_survey_artifacts_and_cancel_alarms, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
                 fields: []
                 permissions: [android.permission.POST_NOTIFICATIONS, android.permission.SCHEDULE_EXACT_ALARM]
@@ -1654,14 +2006,22 @@ enums:
                 upload: {family: none, authentication: none, retry: none}
                 deletion: {discard: erase_survey_artifacts_and_cancel_alarms, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_battery:
-        description: Battery level, status, plug type, health, temperature and voltage once per collection interval.
+        description: "Battery level, charging status, charger type, health, temperature and voltage once per collection interval, and plugging in, unplugging, battery low and battery okay as they happen."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Battery"}
+          labelEs: {value: "Batería"}
+          descriptionEs: {value: "Nivel de batería, estado de carga, tipo de cargador, estado de salud, temperatura y voltaje una vez por intervalo de recopilación, y cuándo se conecta o desconecta el cargador y cuándo la batería está baja o vuelve a estar bien, en el momento en que ocurre."}
+          combinedFileRowTypes: {value: [65537, 65538, 65539, 65540]}
+          chronicleRowTypes: {value: [65537, 65538, 65539, 65540]}
           storageCode: {value: 8}
           api: {value: 'Sticky Intent.ACTION_BATTERY_CHANGED read for BatteryManager.EXTRA_LEVEL, EXTRA_SCALE, EXTRA_STATUS,
-              EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE'}
+              EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE. BroadcastReceiver for ACTION_POWER_CONNECTED,
+              ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW and ACTION_BATTERY_OKAY'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/battery'}
           requestSchema: {value: BatterySample}
           table: {value: battery_telemetry}
+          rows: {value: "Battery samples once per collection interval (trigger SAMPLE) and a sample at each change, timed at the change (trigger POWER_CONNECTED, POWER_DISCONNECTED, BATTERY_LOW, BATTERY_OKAY). The receiver is registered in the always-running collection path. In the combined usage file the change rows appear as Battery Charging (0x10003), Battery Discharging (0x10004), Battery Low (0x10001) and Battery Okay (0x10002)."}
           exportType: {value: AndroidBattery}
           privacyClass: {value: DEVICE_STATE_METADATA}
           consentGated: {value: 'true'}
@@ -1677,25 +2037,25 @@ enums:
           registry:
             value:
               amazon:
-                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts,
-                  health]
-                permissions: []
-                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts, health, producerVersion, trigger]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: battery, authentication: per_device_api_key, retry: durable_at_least_once}
+                upload: {family: battery_telemetry, authentication: per_device_api_key, retry: durable_at_least_once}
                 deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts,
-                  health]
-                permissions: []
+                fields: [id, timestamp, timezone, levelPercent, chargingState, plugType, temperatureDeciC, voltageMillivolts, health, producerVersion, trigger]
+                permissions: [android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
-                upload: {family: battery, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                upload: {family: battery_telemetry, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_accelerometer:
-        description: Samples of the Sensor.TYPE_ACCELEROMETER hardware sensor.
+        description: "Device motion and acceleration along 3 axes."
         annotations:
+          label: {value: "Accelerometer"}
+          labelEs: {value: "Acelerómetro"}
+          descriptionEs: {value: "Movimiento y aceleración del dispositivo en tres ejes."}
           storageCode: {value: 9}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_ACCELEROMETER, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1728,8 +2088,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_gyroscope:
-        description: Samples of the Sensor.TYPE_GYROSCOPE hardware sensor.
+        description: "Rotation and angular velocity."
         annotations:
+          label: {value: "Gyroscope"}
+          labelEs: {value: "Giroscopio"}
+          descriptionEs: {value: "Rotación y velocidad angular."}
           storageCode: {value: 10}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_GYROSCOPE, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1762,8 +2125,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_magnetometer:
-        description: Samples of the Sensor.TYPE_MAGNETIC_FIELD hardware sensor.
+        description: "Magnetic field and compass heading."
         annotations:
+          label: {value: "Magnetometer"}
+          labelEs: {value: "Magnetómetro"}
+          descriptionEs: {value: "Campo magnético y orientación de la brújula."}
           storageCode: {value: 11}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_MAGNETIC_FIELD, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1796,8 +2162,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_gravity:
-        description: Samples of the Sensor.TYPE_GRAVITY hardware sensor.
+        description: "The direction and magnitude of gravity."
         annotations:
+          label: {value: "Gravity Sensor"}
+          labelEs: {value: "Sensor de gravedad"}
+          descriptionEs: {value: "Dirección y magnitud de la gravedad."}
           storageCode: {value: 12}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_GRAVITY, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1830,8 +2199,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_linear_acceleration:
-        description: Samples of the Sensor.TYPE_LINEAR_ACCELERATION hardware sensor.
+        description: "Acceleration with gravity removed."
         annotations:
+          label: {value: "Linear Acceleration"}
+          labelEs: {value: "Aceleración lineal"}
+          descriptionEs: {value: "Aceleración sin el componente de gravedad."}
           storageCode: {value: 13}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_LINEAR_ACCELERATION, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1864,8 +2236,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_rotation_vector:
-        description: Samples of the Sensor.TYPE_ROTATION_VECTOR hardware sensor.
+        description: "The device’s orientation in space."
         annotations:
+          label: {value: "Rotation Vector"}
+          labelEs: {value: "Vector de rotación"}
+          descriptionEs: {value: "Orientación del dispositivo en el espacio."}
           storageCode: {value: 14}
           api: {value: 'SensorManager.registerListener for Sensor.TYPE_ROTATION_VECTOR, duty-cycled by the source''s sensorPolicy'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1898,8 +2273,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_step_counter:
-        description: Samples of the Sensor.TYPE_STEP_COUNTER hardware sensor.
+        description: "The number of steps taken."
         annotations:
+          label: {value: "Step Counter"}
+          labelEs: {value: "Contador de pasos"}
+          descriptionEs: {value: "Cantidad de pasos dados."}
           storageCode: {value: 15}
           api: {value: SensorManager.registerListener for Sensor.TYPE_STEP_COUNTER at SENSOR_DELAY_NORMAL (on-change)}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1932,8 +2310,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_light:
-        description: Samples of the Sensor.TYPE_LIGHT hardware sensor.
+        description: "The ambient light level around the device."
         annotations:
+          label: {value: "Light Sensor"}
+          labelEs: {value: "Sensor de luz"}
+          descriptionEs: {value: "Nivel de luz ambiental alrededor del dispositivo."}
           storageCode: {value: 16}
           api: {value: SensorManager.registerListener for Sensor.TYPE_LIGHT at SENSOR_DELAY_NORMAL (on-change)}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -1966,8 +2347,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_proximity:
-        description: Samples of the Sensor.TYPE_PROXIMITY hardware sensor.
+        description: "Whether something is near the screen."
         annotations:
+          label: {value: "Proximity Sensor"}
+          labelEs: {value: "Sensor de proximidad"}
+          descriptionEs: {value: "Si hay algo cerca de la pantalla."}
           storageCode: {value: 17}
           api: {value: SensorManager.registerListener for Sensor.TYPE_PROXIMITY at SENSOR_DELAY_NORMAL (on-change)}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -2000,8 +2384,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_significant_motion:
-        description: Samples of the Sensor.TYPE_SIGNIFICANT_MOTION hardware sensor.
+        description: "When the device undergoes significant motion."
         annotations:
+          label: {value: "Significant Motion"}
+          labelEs: {value: "Movimiento significativo"}
+          descriptionEs: {value: "Cuándo el dispositivo experimenta un movimiento significativo."}
           storageCode: {value: 18}
           api: {value: SensorManager.requestTriggerSensor for Sensor.TYPE_SIGNIFICANT_MOTION}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -2034,8 +2421,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_tilt_detector:
-        description: Samples of the sensor type 22 (AOSP TYPE_TILT_DETECTOR) hardware sensor.
+        description: "When the device is tilted."
         annotations:
+          label: {value: "Tilt Detector"}
+          labelEs: {value: "Detector de inclinación"}
+          descriptionEs: {value: "Cuándo se inclina el dispositivo."}
           storageCode: {value: 19}
           api: {value: SensorManager.registerListener for sensor type 22 (AOSP TYPE_TILT_DETECTOR) at SENSOR_DELAY_NORMAL (on-change)}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt'}
@@ -2068,8 +2458,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_sensor_screen_orientation:
-        description: Samples of the sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) hardware sensor.
+        description: "The screen orientation (portrait or landscape)."
         annotations:
+          label: {value: "Screen Orientation"}
+          labelEs: {value: "Orientación de pantalla"}
+          descriptionEs: {value: "Orientación de la pantalla (vertical u horizontal)."}
           storageCode: {value: 20}
           api: {value: SensorManager.registerListener for sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) at SENSOR_DELAY_NORMAL
               (on-change)}
@@ -2103,8 +2496,11 @@ enums:
                 deletion: {discard: clear_sensor_type_queue_ram_buffer_direct_boot_buffer_and_dead_letters, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_accessibility_interaction:
-        description: 'Taps, long presses, scrolls, focus and selection events: element role, bounds and app, never text.'
+        description: "Taps, long presses, scrolls, focus and selection: the element’s role, its position on the screen and the app. Never any text."
         annotations:
+          label: {value: "Interaction Events"}
+          labelEs: {value: "Eventos de interacción"}
+          descriptionEs: {value: "Toques, pulsaciones largas, desplazamientos, enfoque y selección: la función del elemento, su posición en la pantalla y la aplicación. Nunca ningún texto."}
           storageCode: {value: 21}
           api: {value: 'AccessibilityService.onAccessibilityEvent for TYPE_VIEW_CLICKED, TYPE_VIEW_LONG_CLICKED, TYPE_VIEW_SCROLLED,
               TYPE_VIEW_FOCUSED, TYPE_VIEW_ACCESSIBILITY_FOCUSED and TYPE_VIEW_SELECTED'}
@@ -2124,8 +2520,11 @@ enums:
           flavours:
             value: [research]
       android_audio_activity:
-        description: Audio output route, playback state, volume, calls and which app plays; never the microphone.
+        description: "Which app plays audio, the playback state, the output (such as headphones), the volume and calls. Never the microphone."
         annotations:
+          label: {value: "Audio Status"}
+          labelEs: {value: "Estado del audio"}
+          descriptionEs: {value: "Qué aplicación reproduce audio, el estado de reproducción, la salida (como audífonos), el volumen y las llamadas. Nunca el micrófono."}
           storageCode: {value: 22}
           api: {value: 'AudioManager.registerAudioDeviceCallback and registerAudioPlaybackCallback, ACTION_AUDIO_BECOMING_NOISY
               and MediaSessionManager.addOnActiveSessionsChangedListener, hosted by the NotificationListenerService'}
@@ -2145,8 +2544,11 @@ enums:
           flavours:
             value: [research]
       android_audio_content:
-        description: Title, artist, album and duration of the media the participant plays.
+        description: "Title, artist, album and length of the media the participant plays. Never the audio itself."
         annotations:
+          label: {value: "Audio Metadata"}
+          labelEs: {value: "Metadatos de audio"}
+          descriptionEs: {value: "Título, artista, álbum y duración del contenido que reproduce el participante. Nunca el audio mismo."}
           storageCode: {value: 23}
           api: {value: 'MediaSessionManager.getActiveSessions and MediaController.getMetadata (METADATA_KEY_TITLE, ARTIST, ALBUM,
               DURATION)'}
@@ -2166,13 +2568,17 @@ enums:
           flavours:
             value: [research]
       android_notification_activity:
-        description: 'Notifications posted and removed: app, category, ongoing flag and importance, never text.'
+        description: "Research build only. For each notification posted or removed, the app, category, importance and whether it is ongoing. No text or title."
         annotations:
+          label: {value: "Notification Activity"}
+          labelEs: {value: "Actividad de notificaciones"}
+          descriptionEs: {value: "Solo en la versión de investigación. De cada notificación publicada o eliminada se guardan la aplicación, la categoría, la importancia y si es persistente. Se excluyen el texto y el título."}
           storageCode: {value: 24}
-          api: {value: NotificationListenerService.onNotificationPosted and onNotificationRemoved}
+          api: {value: 'NotificationListenerService.onNotificationPosted and onNotificationRemoved'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/notification-activity'}
           requestSchema: {value: AndroidNotificationActivityEvent}
           table: {value: notification_activity}
+          rows: {value: 'Notification postings and removals from the notification listener.'}
           exportType: {value: AndroidNotificationActivity}
           privacyClass: {value: BEHAVIORAL_METADATA}
           consentGated: {value: 'true'}
@@ -2186,8 +2592,11 @@ enums:
           flavours:
             value: [research]
       android_sleep_segments:
-        description: Sleep segments and sleep classification confidence from Google Play services.
+        description: "Sleep periods, and how confident the phone is about each sleep reading."
         annotations:
+          label: {value: "Sleep"}
+          labelEs: {value: "Sueño"}
+          descriptionEs: {value: "Períodos de sueño y el nivel de confianza del teléfono en cada lectura de sueño."}
           storageCode: {value: 25}
           api: {value: 'ActivityRecognitionClient.requestSleepSegmentUpdates(SleepSegmentRequest.getDefaultSleepSegmentRequest()):
               SleepSegmentEvent and SleepClassifyEvent'}
@@ -2207,8 +2616,11 @@ enums:
           flavours:
             value: [research]
       android_activity_recognition:
-        description: Start and end of still, walking, running, on foot, cycling and in-vehicle activity.
+        description: "The start and end of being still, walking, running, on foot, cycling or in a vehicle."
         annotations:
+          label: {value: "Activity Recognition"}
+          labelEs: {value: "Reconocimiento de actividad"}
+          descriptionEs: {value: "El inicio y el fin de cada período en reposo, caminando, corriendo, a pie, en bicicleta o en vehículo."}
           storageCode: {value: 26}
           api: {value: 'ActivityRecognitionClient.requestActivityTransitionUpdates for ENTER and EXIT of STILL, WALKING, RUNNING,
               ON_FOOT, ON_BICYCLE and IN_VEHICLE'}
@@ -2228,8 +2640,11 @@ enums:
           flavours:
             value: [research]
       android_health_connect:
-        description: Health Connect records of the types the study lists.
+        description: "Health Connect records of the types selected below, written there by the participant’s own apps and devices. Nothing is written back."
         annotations:
+          label: {value: "Health Connect"}
+          labelEs: {value: "Health Connect"}
+          descriptionEs: {value: "Registros de Health Connect de los tipos seleccionados a continuación, guardados allí por las aplicaciones y los dispositivos del propio participante. No se escribe nada de vuelta."}
           storageCode: {value: 27}
           api: {value: HealthConnectClient.readRecords(ReadRecordsRequest) for each record type the study lists}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/health-connect'}
@@ -2248,15 +2663,21 @@ enums:
           flavours:
             value: [research]
       android_connectivity:
-        description: Active network transport, metered and validated flags once per collection interval; no SSID or addresses.
+        description: "The active network type (Wi-Fi, mobile data and so on), whether it is metered and whether it reaches the internet, once per collection interval, and connecting, disconnecting and airplane mode turning on or off as they happen. No network names or addresses."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Connection Status"}
+          labelEs: {value: "Estado de la conexión"}
+          descriptionEs: {value: "El tipo de red activa (Wi-Fi, datos móviles, etc.), si es de uso medido y si tiene acceso a internet, una vez por intervalo de recopilación, y cuándo se conecta, se desconecta y se activa o desactiva el modo avión, en el momento en que ocurre. No registra nombres ni direcciones de red."}
+          combinedFileRowTypes: {value: [65568, 65569, 65570, 65571]}
+          chronicleRowTypes: {value: [65568, 65569, 65570, 65571]}
           storageCode: {value: 28}
-          api: {value: 'ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED) and
-              isActiveNetworkMetered'}
+          api: {value: "ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED), isActiveNetworkMetered and ConnectivityManager.NetworkCallback; Intent.ACTION_AIRPLANE_MODE_CHANGED and Settings.Global.AIRPLANE_MODE_ON"}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/connectivity-state'}
           requestSchema: {value: AndroidConnectivityStateEvent}
           table: {value: connectivity_state_events}
-          exportType: {value: AndroidConnectivity}
+          rows: {value: "Connection samples once per collection interval (eventType SNAPSHOT) and a row at each change, timed at the change (AVAILABLE, LOST, CHANGED, AIRPLANE_MODE_CHANGED). In the combined usage file they appear as Network Connected (0x10020), Network Disconnected (0x10021), Airplane Mode On (0x10022) and Airplane Mode Off (0x10023)."}
+          exportType: {value: "AndroidConnectionStatus"}
           privacyClass: {value: DEVICE_STATE_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -2271,23 +2692,25 @@ enums:
           registry:
             value:
               amazon:
-                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated]
-                permissions: [android.permission.ACCESS_NETWORK_STATE]
-                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated, airplaneMode]
+                permissions: [android.permission.ACCESS_NETWORK_STATE, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: connectivity_state, authentication: per_device_api_key, retry: durable_at_least_once}
                 deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated]
-                permissions: [android.permission.ACCESS_NETWORK_STATE]
+                fields: [id, connected, eventType, metered, timestamp, timezone, transport, validated, airplaneMode]
+                permissions: [android.permission.ACCESS_NETWORK_STATE, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: connectivity_state, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_app_network_usage:
-        description: Bytes each app sent and received over Wi-Fi and mobile data per collection interval.
+        description: "Bytes each app sent and received over Wi-Fi and mobile data, per collection interval. Never contents or destinations."
         annotations:
+          label: {value: "App Network Usage"}
+          labelEs: {value: "Uso de red de las aplicaciones"}
+          descriptionEs: {value: "Bytes que cada aplicación envió y recibió por Wi-Fi y datos móviles, por intervalo de recopilación. Nunca contenidos ni destinos."}
           storageCode: {value: 29}
           api: {value: NetworkStatsManager.querySummary for ConnectivityManager.TYPE_WIFI and TYPE_MOBILE}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/app-network-usage'}
@@ -2316,25 +2739,29 @@ enums:
                 deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
                   uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_device_settings:
-        description: Display, sound, do-not-disturb, power, thermal, accessibility, location-switch and storage settings once
-          per collection interval.
+        description: "Records the device's settings; Chronicle only reads them and never changes them. Display, sound, Do Not Disturb, Battery Saver, overheating, accessibility, location switch, storage, brightness, volumes and ringer mode once per collection interval, plus auto-lock time, stay awake while charging, automatic date and time, automatic time zone, whether a screen lock is set, battery optimization for Chronicle, Data Saver, the home screen app, and the screen's size, pixel density and rotation. Battery Saver turning on and off as it happens, and which part of the system configuration changed (such as rotation, language or font size) when Android reports a configuration change."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Settings History"}
+          labelEs: {value: "Historial de configuración"}
+          descriptionEs: {value: "Registra la configuración del dispositivo; Chronicle solo la lee y nunca la cambia. Pantalla, sonido, No interrumpir, Ahorro de batería, sobrecalentamiento, accesibilidad, interruptor de ubicación, almacenamiento, brillo, volúmenes y modo de timbre una vez por intervalo de recopilación, además del tiempo de bloqueo automático, mantener la pantalla activa mientras se carga, fecha y hora automáticas, zona horaria automática, si hay un bloqueo de pantalla configurado, la optimización de batería para Chronicle, Ahorro de datos, la aplicación de pantalla de inicio, y el tamaño, la densidad de píxeles y la rotación de la pantalla. Cuándo se activa y se desactiva el Ahorro de batería, en el momento en que ocurre, y qué parte de la configuración del sistema cambió (como la rotación, el idioma o el tamaño de fuente) cuando Android informa un cambio de configuración."}
+          combinedFileRowTypes: {value: [5, 65552, 65553]}
+          chronicleRowTypes: {value: [65552, 65553]}
           storageCode: {value: 30}
-          api: {value: 'Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE), LocationManager.isLocationEnabled,
-              AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode
-              and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, File.getFreeSpace
-              and getTotalSpace'}
+          usageLogTypes: {value: [5]}
+          api: {value: "Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE, SCREEN_OFF_TIMEOUT), Settings.Global (STAY_ON_WHILE_PLUGGED_IN, AUTO_TIME, AUTO_TIME_ZONE), KeyguardManager.isDeviceSecure, PowerManager.isIgnoringBatteryOptimizations, ConnectivityManager.getRestrictBackgroundStatus, PackageManager.resolveActivity(ACTION_MAIN, CATEGORY_HOME), LocationManager.isLocationEnabled, AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode, ACTION_POWER_SAVE_MODE_CHANGED and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, DisplayManager.getDisplay(DEFAULT_DISPLAY) metrics and rotation, File.getFreeSpace and getTotalSpace, plus UsageEvents type 5 with UsageEvents.Event.getConfiguration diffed against the previous one"}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/android/device-settings'}
           requestSchema: {value: AndroidDeviceSettingsEvent}
           table: {value: device_settings}
-          exportType: {value: AndroidDeviceSettings}
+          rows: {value: "Settings snapshots once per collection interval (trigger SNAPSHOT), Battery Saver changes timed at the change (BATTERY_SAVER_ON, BATTERY_SAVER_OFF) and usage-log type 5 rows (CONFIGURATION_CHANGE) naming the Configuration fields that changed. Read only; Chronicle never changes a setting."}
+          exportType: {value: "AndroidSettingsHistory"}
           privacyClass: {value: DEVICE_STATE_METADATA}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
           intervalGated: {value: 'true'}
           active: {value: 'true'}
           deviceDependent: {value: 'false'}
-          permission: {value: None}
+          permission: {value: "None; usage access for the configuration-change rows"}
           options:
             value: [collectionCadence]
           flavours:
@@ -2342,26 +2769,61 @@ enums:
           registry:
             value:
               amazon:
-                fields: [id, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive,
-                  fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax,
-                  ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes,
-                  thermalStatus, timestamp, timezone]
-                permissions: []
-                retention: {local: 14_day_ttl_except_encryption_fail_closed_or_delivery_or_uninstall, server: study_policy}
+                fields: [id, timestamp, timezone, trigger, configurationChanges, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive, fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax, ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes, thermalStatus, screenTimeoutMillis, stayAwakeWhileCharging, autoTime, autoTimeZone, screenLockSet, chronicleBatteryOptimized, dataSaverEnabled, homeScreenApp, screenWidthPixels, screenHeightPixels, screenDensityDpi, screenXdpi, screenYdpi, displayRotation]
+                permissions: [android.permission.PACKAGE_USAGE_STATS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: device_settings, authentication: per_device_api_key, retry: durable_at_least_once}
                 deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
               open:
-                fields: [id, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive,
-                  fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax,
-                  ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes,
-                  thermalStatus, timestamp, timezone]
-                permissions: []
+                fields: [id, timestamp, timezone, trigger, configurationChanges, accessibilityEnabled, alarmVolume, alarmVolumeMax, autoRotate, batterySaver, darkMode, dndActive, fontScale, locationServicesEnabled, mediaVolume, mediaVolumeMax, notificationVolume, notificationVolumeMax, ringVolume, ringVolumeMax, ringerMode, screenBrightness, screenBrightnessAuto, storageFreeBytes, storageTotalBytes, thermalStatus, screenTimeoutMillis, stayAwakeWhileCharging, autoTime, autoTimeZone, screenLockSet, chronicleBatteryOptimized, dataSaverEnabled, homeScreenApp, screenWidthPixels, screenHeightPixels, screenDensityDpi, screenXdpi, screenYdpi, displayRotation]
+                permissions: [android.permission.PACKAGE_USAGE_STATS, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_SPECIAL_USE]
                 retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
                 destinations: [active_enrollment_https_origin]
                 upload: {family: device_settings, authentication: per_device_api_key, retry: durable_at_least_once}
-                deletion: {discard: clear_module_queue_and_auxiliary_state, hold: retain_pending_queue_and_stop_collection,
-                  uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+      android_notifications:
+        description: "When an app posts a notification that makes a sound or appears on screen, and when the participant sees an app's notification, with the app and the time. Never the title or text of a notification."
+        annotations:
+          label: {value: "Notifications"}
+          labelEs: {value: "Notificaciones"}
+          descriptionEs: {value: "Cuándo una aplicación publica una notificación que suena o aparece en la pantalla, y cuándo el participante ve una notificación de una aplicación, con la aplicación y la hora. Nunca el título ni el texto de la notificación."}
+          storageCode: {value: 36}
+          usageLogTypes: {value: [10, 12]}
+          combinedFileRowTypes: {value: [10, 12]}
+          api: {value: "UsageEvents types 10 (Notification Seen) and 12 (Notification Interruption) from UsageStatsManager.queryEvents; separate from the research build's android_notification_activity listener"}
+          uploadPath: {value: "/chronicle/v4/study/{studyId}/participant/{participantId}/android/notifications"}
+          requestSchema: {value: AndroidNotificationEntry}
+          table: {value: android_notifications}
+          rows: {value: "One row per usage-log entry of type 10 or 12 with its usage identity, package and time. Android removes the notification channel before Chronicle reads it."}
+          exportType: {value: AndroidNotifications}
+          privacyClass: {value: BEHAVIORAL_METADATA}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'false'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: 'Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings'}
+          options:
+            value: []
+          flavours:
+            value: [amazon, open, research]
+          registry:
+            value:
+              amazon:
+                fields: [clientEventId, appPackageName, applicationLabel, interactionType, eventType, timestamp, timezone, timezoneProvenance, uncertainReread, usageIdentityVersion]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_all_destinations_acknowledge_decline_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: notifications, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {decline: clear_module_queue, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
+              open:
+                fields: [clientEventId, appPackageName, applicationLabel, interactionType, eventType, timestamp, timezone, timezoneProvenance, uncertainReread, usageIdentityVersion]
+                permissions: [android.permission.PACKAGE_USAGE_STATS]
+                retention: {local: until_backup_coverage_server_release_storage_pressure_erasure_or_uninstall, server: study_policy}
+                destinations: [active_enrollment_https_origin]
+                upload: {family: notifications, authentication: per_device_api_key, retry: durable_at_least_once}
+                deletion: {discard: clear_module_queue, hold: retain_pending_queue_and_stop_collection, uninstall: android_removes_app_local_data, server: not_requested_by_uninstall}
       android_app_inventory:
         description: 'Reserved: installed apps.'
         annotations:
@@ -2446,8 +2908,12 @@ enums:
     description: iOS collection sources. Each is one iOS API with its own upload path, request schema, table and export type.
     permissible_values:
       ios_screen_time:
-        description: Hourly Screen Time per app, web domain, category and for the whole phone.
+        description: "Hourly Screen Time per app, website, category and for the whole phone, and how many apps, categories and websites are selected for reading, with the time the selection changes."
         annotations:
+          presets: {value: ["EIGHT_TYPES", "ORIGINAL_CHRONICLE"]}
+          label: {value: "Screen Time"}
+          labelEs: {value: "Tiempo en pantalla"}
+          descriptionEs: {value: "Tiempo en pantalla por hora para cada aplicación, sitio web, categoría y para todo el teléfono, y cuántas aplicaciones, categorías y sitios web están seleccionados para la lectura, con la hora en que cambia la selección."}
           storageCode: {value: 101}
           api: {value: 'DeviceActivityData.activityData (FamilyControls, app-and-website-usage), read in the DeviceActivityReport
               extension'}
@@ -2467,8 +2933,12 @@ enums:
           builds:
             value: [app_store, research]
       ios_screen_state:
-        description: Display on and off and lock and unlock, plus rows marking when monitoring started and stopped.
+        description: "Display on and off and lock and unlock, plus rows marking when monitoring started and stopped."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "System Events"}
+          labelEs: {value: "Eventos del sistema"}
+          descriptionEs: {value: "Pantalla encendida y apagada y bloqueo y desbloqueo, además de filas que marcan cuándo empezó y terminó el monitoreo."}
           storageCode: {value: 102}
           api: {value: 'Darwin notifications com.apple.springboard.lockstate and com.apple.iokit.hid.displayStatus (notify_register_dispatch
               and notify_get_state), cross-checked with UIApplication.protectedDataWillBecomeUnavailableNotification and protectedDataDidBecomeAvailableNotification;
@@ -2490,8 +2960,11 @@ enums:
           builds:
             value: [research]
       ios_motion_activity:
-        description: Stationary, walking, running, automotive and cycling activity with confidence, from the 7-day history.
+        description: "Periods of being stationary, walking, running, in a vehicle or cycling, with confidence, from the phone’s last 7 days."
         annotations:
+          label: {value: "Motion Activity"}
+          labelEs: {value: "Actividad de movimiento"}
+          descriptionEs: {value: "Períodos en reposo, caminando, corriendo, en vehículo o en bicicleta, con su nivel de confianza, de los últimos 7 días del teléfono."}
           storageCode: {value: 103}
           api: {value: 'CMMotionActivityManager.queryActivityStarting(from:to:to:withHandler:)'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/motion-activity'}
@@ -2510,8 +2983,11 @@ enums:
           builds:
             value: [research]
       ios_pedometer:
-        description: Steps, distance, floors and pace per time bin.
+        description: "Steps, distance, floors climbed and pace for each time bin."
         annotations:
+          label: {value: "Pedometer"}
+          labelEs: {value: "Podómetro"}
+          descriptionEs: {value: "Pasos, distancia, pisos subidos y ritmo de cada intervalo de tiempo."}
           storageCode: {value: 104}
           api: {value: 'CMPedometer.queryPedometerData(from:to:withHandler:) once per bin'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/pedometer'}
@@ -2530,8 +3006,12 @@ enums:
           builds:
             value: [research]
       ios_battery:
-        description: Battery level, charging state and Low Power Mode at each change.
+        description: "Battery level, charging state and Low Power Mode, each time one of them changes."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Battery"}
+          labelEs: {value: "Batería"}
+          descriptionEs: {value: "Nivel de batería, estado de carga y modo de bajo consumo, cada vez que uno de ellos cambia."}
           storageCode: {value: 105}
           api: {value: 'UIDevice.batteryLevel and batteryState (isBatteryMonitoringEnabled), ProcessInfo.isLowPowerModeEnabled,
               and UIDevice.batteryLevelDidChangeNotification, batteryStateDidChangeNotification and NSProcessInfoPowerStateDidChange'}
@@ -2551,8 +3031,12 @@ enums:
           builds:
             value: [research]
       ios_network_path:
-        description: Network path status, interface types and expensive and constrained flags at each change.
+        description: "Whether the iPhone has a usable network path, over which interfaces (Wi-Fi, cellular, wired), and whether it is expensive or constrained (Low Data Mode). No network names or addresses."
         annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Connection Status"}
+          labelEs: {value: "Estado de la conexión"}
+          descriptionEs: {value: "Si el iPhone tiene una ruta de red utilizable, por qué interfaces (Wi-Fi, datos móviles, cable) y si es costosa o restringida (modo de datos reducidos). No registra nombres ni direcciones de red."}
           storageCode: {value: 106}
           api: {value: 'NWPathMonitor.pathUpdateHandler (NWPath.status, usesInterfaceType, isExpensive, isConstrained)'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/network-path'}
@@ -2571,8 +3055,11 @@ enums:
           builds:
             value: [research]
       ios_sound_classification:
-        description: Sound labels with confidence for duty-cycled microphone windows; no audio is kept.
+        description: "Labels for the kinds of sound heard (such as speech, music or traffic), with confidence, for short microphone windows. No audio is kept."
         annotations:
+          label: {value: "Sound Classification"}
+          labelEs: {value: "Clasificación de sonidos"}
+          descriptionEs: {value: "Etiquetas de los tipos de sonido percibidos (como voz, música o tráfico), con su nivel de confianza, en ventanas breves del micrófono. No se guarda ningún audio."}
           storageCode: {value: 107}
           api: {value: 'SNAudioStreamAnalyzer with SNClassifySoundRequest(classifierIdentifier: .version1) on AVAudioEngine
               microphone input'}
@@ -2592,15 +3079,19 @@ enums:
           builds:
             value: [research]
       ios_user_identification:
-        description: Who is using the phone, answered by the participant on an in-app prompt.
+        description: "Who is using the phone, as the participant answers an in-app prompt: Study Participant or Someone Else. Chronicle does not detect who is using the phone; it records the participant's answer."
         annotations:
+          presets: {value: ["EIGHT_TYPES", "ORIGINAL_CHRONICLE"]}
+          label: {value: "Shared Device Use"}
+          labelEs: {value: "Uso compartido del dispositivo"}
+          descriptionEs: {value: "Quién está usando el teléfono, según la respuesta del participante a un aviso dentro de la aplicación: Participante del estudio u Otra persona. Chronicle no detecta quién usa el teléfono; registra la respuesta del participante."}
           storageCode: {value: 108}
           api: {value: 'In-app prompt delivered with UNUserNotificationCenter; triggers: DeviceActivityMonitor.eventDidReachThreshold,
               the App Shortcuts action, or the participant'}
           uploadPath: {value: '/chronicle/v4/study/{studyId}/participant/{participantId}/ios/user-identification'}
           requestSchema: {value: IosUserIdentificationPrompt}
           table: {value: ios_user_identification}
-          exportType: {value: IosUserIdentification}
+          exportType: {value: "IosSharedDeviceUse"}
           privacyClass: {value: LOCAL_PARTICIPANT_LABEL}
           consentGated: {value: 'true'}
           defaultEnabled: {value: 'false'}
@@ -2612,10 +3103,34 @@ enums:
             value: [userIdentificationPolicy]
           builds:
             value: [research]
+      ios_chronicle_diagnostics:
+        description: "How Chronicle itself is working: upload and storage problems, unreadable Screen Time hours, crashes and every other way the app exited, Screen Time access withdrawn and restored, each Screen Time read (outcome, hours read and what started it: Shortcuts, opening the app, manual upload or a background job), Background App Refresh and Low Power Mode, clock and time zone changes, and Chronicle and iOS updates. No participant data."
+        annotations:
+          presets: {value: ["EIGHT_TYPES"]}
+          label: {value: "Chronicle Diagnostics"}
+          labelEs: {value: "Diagnóstico de Chronicle"}
+          descriptionEs: {value: "Cómo funciona Chronicle: problemas de envío y de almacenamiento, horas de Tiempo en pantalla que no se pudieron leer, cierres inesperados y cualquier otra forma en que la aplicación se cerró, acceso a Tiempo en pantalla retirado y restaurado, cada lectura de Tiempo en pantalla (resultado, horas leídas y qué la inició: Atajos, abrir la aplicación, envío manual o una tarea en segundo plano), Actualización en segundo plano y modo de bajo consumo, cambios de reloj y de zona horaria, y actualizaciones de Chronicle y de iOS. No incluye datos del participante."}
+          storageCode: {value: 110}
+          api: {value: "MetricKit MXAppExitMetric (every exit reason), AuthorizationCenter.authorizationStatus, each DeviceActivityReport read with its trigger, UIApplication.backgroundRefreshStatus, ProcessInfo.isLowPowerModeEnabled, UIApplication.significantTimeChangeNotification and NSSystemTimeZoneDidChange, Bundle and UIDevice versions at every start, and the app's own upload and storage issue counts"}
+          uploadPath: {value: "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/upload-diagnostics"}
+          requestSchema: {value: IosUploadDiagnostics}
+          table: {value: ios_upload_diagnostics}
+          exportType: {value: IosChronicleDiagnostics}
+          privacyClass: {value: OPERATIONAL_DIAGNOSTICS}
+          consentGated: {value: 'true'}
+          defaultEnabled: {value: 'true'}
+          intervalGated: {value: 'false'}
+          active: {value: 'true'}
+          deviceDependent: {value: 'false'}
+          permission: {value: None}
+          options:
+            value: []
+          builds:
+            value: [app_store, research]
       ios_healthkit:
-        description: HealthKit quantity samples of the types the study lists. Inactive for now (the user, 3 Dec, out of the
-          research build "FOR NOW"); its planned row is the IosHealthKitSample schema, table ios_healthkit_samples and export
-          type IosHealthKit, added when the source is turned on.
+        description: HealthKit quantity samples for the types selected by the study. Both iOS builds leave this source
+          inactive. The planned storage and export use the IosHealthKitSample schema, ios_healthkit_samples table and
+          IosHealthKit export type.
         annotations:
           storageCode: {value: 109}
           api: {value: HKSampleQuery and HKAnchoredObjectQuery for the HKQuantityType of each identifier the study lists}

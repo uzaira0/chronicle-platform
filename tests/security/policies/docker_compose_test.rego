@@ -164,6 +164,35 @@ test_secret_file_reference_is_accepted if {
 	count(findings) == 0
 }
 
+test_restic_password_file_on_read_only_backup_volume_is_accepted if {
+	path := "/run/chronicle-passwords/backup-password-1"
+	every env in [{"RESTIC_PASSWORD_FILE": path}, [concat("=", ["RESTIC_PASSWORD_FILE", path])]] {
+		service := {"environment": env, "volumes": ["backup_password:/run/chronicle-passwords:ro"]}
+		findings := deny with input as {"services": {"db-backup": service}}
+		count(findings) == 0
+	}
+}
+
+test_restic_password_exception_is_limited_to_the_shipped_reference if {
+	path := "/run/chronicle-passwords/backup-password-1"
+	mount := "backup_password:/run/chronicle-passwords:ro"
+	every example in [
+		["db-backup", "RESTIC_PASSWORD_FILE", "plaintext", [mount]],
+		["db-backup", "RESTIC_PASSWORD_FILE", "/run/chronicle-passwords/backup-password-2", [mount]],
+		["db-backup", "RESTIC_PASSWORD", path, [mount]],
+		["app", "RESTIC_PASSWORD_FILE", path, [mount]],
+		["db-backup", "RESTIC_PASSWORD_FILE", path, []],
+		["db-backup", "RESTIC_PASSWORD_FILE", path, ["backup_password:/run/chronicle-passwords:rw"]],
+	] {
+		[name, key, value, volumes] := example
+		every env in [{key: value}, [concat("=", [key, value])]] {
+			service := {"environment": env, "volumes": volumes}
+			findings := deny with input as {"services": {name: service}}
+			sprintf("Service '%s' has hardcoded secret in environment variable '%s'. Use ${VAR} substitution instead.", [name, key]) in findings
+		}
+	}
+}
+
 test_secret_file_list_reference_is_accepted if {
 	service := object.union(base_service, {"environment": {"CHRONICLE_SECURITY_METRICS_PASSWORD_FILES": "/run/secrets/metrics/current,/run/secrets/metrics/previous"}})
 	findings := deny with input as {"services": {"app": service}}

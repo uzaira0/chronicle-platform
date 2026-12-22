@@ -66,7 +66,6 @@ openssl s_client -connect HOST:PORT -servername NAME -tls1_3 -brief </dev/null 2
 | Android app signing | Play upload key, outside the repository | Google Play App Signing | unchanged; Android verifies | Android | No |
 | iOS app signing | Apple | Apple's | unchanged | iOS | No |
 | RKE2 cluster CAs | `deploy/ansible` (RKE2 generates them) | ECDSA P-256 | unchanged; RKE2 owns them | Kubernetes components | No |
-| Twilio webhook signatures | Twilio | HMAC-SHA1 | Twilio's scheme | Server | No |
 | PostgreSQL TDE (`pg_tde.cipher`) | `selfhost/docker-compose.yml`, docker, Hetzner, k8s | AES-128 | AES-256 for keys created from now on; existing keys keep AES-128 until rotated | PostgreSQL | Yes |
 
 ## Load balancer settings
@@ -117,7 +116,6 @@ X25519MLKEM768 with the load balancer.
 - **Caddy's local-HTTPS root (P-256)**: Caddy generates it and enrolled phones pin it.
 - **Image signatures (ECDSA P-256)**: cosign's key; the SLH-DSA release signature covers the same
   digests.
-- **Android and iOS code signing, RKE2 cluster CAs, Twilio's HMAC-SHA1**: owned by Google, Apple,
-  RKE2 and Twilio.
+- **Android and iOS code signing, RKE2 cluster CAs**: owned by Google, Apple and RKE2.
 - **X25519 fallback** on listeners that phones, browsers and load balancers reach, and the
   classical groups the Android app offers: clients and load balancers without a hybrid still connect.

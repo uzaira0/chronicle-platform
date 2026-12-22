@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import threading
 import unittest
@@ -151,6 +152,26 @@ class FreshResearchEditTests(unittest.TestCase):
 
 
 class ResearcherClientTests(unittest.TestCase):
+    def test_android_study_enables_hardware_without_a_separate_availability_source(self):
+        def record(*_args, response_headers=None, **_kwargs):
+            if response_headers is not None:
+                response_headers['etag'] = '"7"'
+
+        with patch.object(client, 'request', side_effect=record) as send:
+            client.configure_study(None, {}, '/api', 'study', 'https://example.org', client.datetime.now(client.timezone.utc))
+        sources = send.call_args_list[1].args[3]['android']['sources']
+        self.assertEqual(set(client.SOURCES), sources.keys())
+        self.assertNotIn('android_sensor_availability', sources)
+        self.assertTrue(sources['android_sensor_accelerometer']['enabled'])
+        self.assertTrue(sources['android_usage_events']['required'])
+        self.assertTrue(sources['android_device_lifecycle']['required'])
+        self.assertEqual(['steps'], sources['android_health_connect']['healthConnectRecordTypes'])
+        selected = ('android_usage_events', 'android_device_lifecycle')
+        with patch.object(client, 'request', side_effect=record) as send:
+            client.configure_study(None, {}, '/api', 'study', 'https://example.org',
+                                   client.datetime.now(client.timezone.utc), sources=selected)
+        self.assertEqual(set(selected), send.call_args_list[1].args[3]['android']['sources'].keys())
+
     def test_release_replays_the_exact_gzip_revision_and_refuses_another_variant(self):
         class Proxy(ResearcherApi):
             def do_GET(self):
@@ -243,16 +264,26 @@ class ProbeFixtureApi(ResearcherApi):
                 return self.reply(404)
             return self.reply(200, {'accessCode': self.server.enrollment_code})
         if path.endswith('/enroll'):
-            if (self.headers.get(client.ENROLLMENT_CODE_HEADER) != self.server.enrollment_code
+            if (self.headers.get('X-Chronicle-App-Build') != 'android/106'
+                    or self.headers.get(client.ENROLLMENT_CODE_HEADER) != self.server.enrollment_code
                     or self.headers.get(client.MANIFEST_HEADER) != self.server.digest):
                 return self.reply(403)
-            self.server.source_device = self.headers[client.DEVICE_HEADER]
+            device = self.headers[client.DEVICE_HEADER]
+            self.server.source_device = device
+            credential = self.server.device_keys.setdefault(device, self.server.credential)
             self.server.enrolled = True
-            return self.reply(200, {'chronicleId': self.server.device, 'apiKey': self.server.credential})
+            return self.reply(200, {'chronicleId': self.server.device, 'apiKey': credential})
         if path.endswith('/collection-ack'):
-            if self.headers.get(client.API_KEY_HEADER) != self.server.credential:
+            credential = self.server.device_keys.get(self.headers[client.DEVICE_HEADER])
+            if not credential or self.headers.get(client.API_KEY_HEADER) != credential:
                 return self.reply(403)
             return self.reply(200, {})
+        if path.endswith('/notes'):
+            participant = path.split('/')[-2]
+            if path != f'/chronicle/v3/study/{study}/participant/{participant}/notes' or participant not in self.server.participants:
+                return self.reply(404)
+            self.server.note = {**body, 'participantId': participant, 'noteId': str(uuid.uuid4())}
+            return self.reply(200, self.server.note)
         if path.endswith('/participants/purge'):
             participant = body['participantId']
             if participant not in self.server.participants or body['confirmationToken'] != 'confirm-' + participant:
@@ -275,10 +306,33 @@ class ProbeFixtureApi(ResearcherApi):
                                     for participant in self.server.participants])
         if path.endswith('/deliveries'):
             return self.reply(200, getattr(self.server, 'deliveries', []))
+        if path.endswith('/status'):
+            participant = path.split('/')[-2]
+            if (path != f'/chronicle/v4/study/{study}/participant/{participant}/status'
+                    or participant not in self.server.participants
+                    or self.headers.get(client.API_KEY_HEADER) != self.server.credential
+                    or self.headers.get(client.DEVICE_HEADER) != self.server.source_device
+                    or self.headers.get('Authorization')):
+                return self.reply(403)
+            minimum = self.headers.get('X-Chronicle-Min-Server-Release')
+            # ServerRelease.parse rejects leading zeroes and compares the three components numerically.
+            if (not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', minimum or '')
+                    or tuple(map(int, minimum.split('.'))) <= (2026, 12, 20)):
+                return self.reply(200, {})
+            self.server.alert = {'alertId': str(uuid.uuid4()), 'kind': 'SERVER_UPDATE_REQUIRED',
+                                 'details': [{'device': self.server.device, 'minServerRelease': minimum}]}
+            self.server.alert_owner = participant
+            return self.reply(400, {'code': 'SERVER_UPDATE_REQUIRED'})
+        if path == f'/chronicle/v3/compliance/study/{study}/alerts':
+            if not self.headers.get('Authorization') or not hasattr(self.server, 'alert'):
+                return self.reply(403)
+            return self.reply(200, {'participants': [{'participantId': self.server.alert_owner, 'alerts': [self.server.alert]}]})
+        if path.endswith('/notes'):
+            return self.reply(200, [self.server.note])
         if path.endswith('/annotations'):
-            return self.reply(200, {'participantNotes': '', 'participantTags': []}, 'annotations-revision')
+            return self.reply(200, {'participantTags': []}, self.server.annotations_revision)
         if '/questionnaire/' in path:
-            return self.reply(200, self.server.questionnaire_body, 'questionnaire-revision')
+            return self.reply(200, self.server.questionnaire_body, self.server.questionnaire_revision)
         if path.endswith('/purge/preview'):
             participant = path.split('/')[-3]
             if participant not in self.server.participants:
@@ -311,7 +365,7 @@ class BenchmarkFixtureApi(ProbeFixtureApi):
     def do_POST(self):
         self.path = self.path.replace(client.DASHBOARD_API, '/chronicle/v3', 1)
         if self.path.endswith('/enroll') and not getattr(self.server, 'duplicate_keys', False):
-            self.server.credential = self.headers['X-Chronicle-Proposed-Api-Key']
+            self.server.device_keys.setdefault(self.headers[client.DEVICE_HEADER], self.headers['X-Chronicle-Proposed-Api-Key'])
         if self.headers[client.API_KEY_HEADER] and self.headers['Cookie']:
             # The server refuses a device key sent with a person credential (mixed credentials).
             self.send_error(400)
@@ -335,8 +389,11 @@ class ProbeFixtureTests(unittest.TestCase):
         server.keys, server.revision, server.study = [], 7, None
         server.enrolled, server.participants, server.quarantined = False, set(), set()
         server.acknowledged = set()
+        server.device_keys = {}
         server.credential, server.enrollment_code, server.digest = 'private-fixture-key', 'private-code', 'a' * 64
         server.device = str(uuid.uuid4())
+        server.annotations_revision = 'b' * 64
+        server.questionnaire_revision = 'c' * 64
         server.extra_principals = list(extra_principals)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -365,7 +422,7 @@ class ProbeFixtureTests(unittest.TestCase):
             self.assertEqual(records[0]['api_key'], credentials['API_KEY'])
             self.assertEqual(records[0]['participant_id'], credentials['TEST_PARTICIPANT_ID'])
             self.assertEqual(server.study, credentials['TEST_STUDY_ID'])
-            self.assertEqual(records[-1]['api_key'], server.credential)
+            self.assertEqual({r['random_device_id']: r['api_key'] for r in records}, server.device_keys)
         for count in (0, -1):
             with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'positive'):
                 client.benchmark_device_inventory('https://probe.example.org', management,
@@ -412,8 +469,22 @@ class ProbeFixtureTests(unittest.TestCase):
                          'QUESTIONNAIRE capability requests bind the real questionnaire as resourceId')
         revision_headers = [entry['headers']['If-Match'] for entry in context['operations'].values()
                             if 'If-Match' in entry.get('headers', {})]
-        self.assertIn('"annotations-revision"', revision_headers)
-        self.assertIn('"questionnaire-revision"', revision_headers)
+        self.assertIn(f'"{server.annotations_revision}"', revision_headers)
+        self.assertIn(f'"{server.questionnaire_revision}"', revision_headers)
+        self.assertEqual(server.alert['alertId'], context['alertId'])
+        self.assertEqual(server.note['noteId'], context['noteId'])
+        self.assertEqual('probe-b', server.note['participantId'])
+        self.assertEqual('probe-b', server.alert_owner)
+        prefix = 'POST /chronicle/v4/study/{studyId}/participant/{participantId}/android'
+        usage = context['operations'][prefix]['body'][0]
+        section = context['operations'][prefix + '/in-app-sections']['body'][0]
+        for field in ('clientEventId', 'timestamp', 'timezone', 'eventType', 'appPackageName'):
+            self.assertEqual(usage[field], section[field])
+        notification = context['operations'][prefix + '/notifications']['body'][0]
+        self.assertNotEqual(usage['clientEventId'], notification['clientEventId'])
+        self.assertEqual((10, 'Notification Seen'), (notification['eventType'], notification['interactionType']))
+        self.assertTrue({'android_usage_events_activity_class', 'android_notifications'} <=
+                        server.collection['android']['sources'].keys())
         self.assertIn('"9"', revision_headers)
         self.assertEqual(len(server.keys), len(set(server.keys)))
         # Every actual scoped route must have typed inputs before the authorization sweep can interpret a denial.
@@ -428,10 +499,44 @@ class ProbeFixtureTests(unittest.TestCase):
                 continue
             with self.subTest(method=route['method'], path=route['path']):
                 operation = context['operations'][route['method'] + ' ' + route['path']]
+                if route['path'].endswith('/study/{studyId}/participants/data'):
+                    location = 'query' if route['method'] == 'GET' else 'body'
+                    self.assertEqual('AndroidAppUsage', operation[location]['dataType'])
                 inputs = {**context, **operation, 'headers': {**operation['headers'], **context['nativeHeaders']}}
                 sampled = request_inputs(document, route['path'], route['method'], inputs)
                 if 'json' in sampled:
                     self.assertNotEqual('test_user2', sampled['json'].get('id') if isinstance(sampled['json'], dict) else None)
+
+    def test_probe_seed_rejects_non_loopback_before_any_request(self):
+        with patch.object(client, 'request') as request:
+            with self.assertRaisesRegex(ValueError, 'loopback'):
+                client.api_fixture_study('https://example.org/chronicle/v3', self.fixture_token(),
+                                         'https://probe.example.org', 'probe-b')
+            request.assert_not_called()
+
+    def test_alert_must_belong_to_the_enrolled_probe_participant(self):
+        class ForeignAlert(ProbeFixtureApi):
+            def do_GET(self):
+                if self.path.endswith('/alerts'):
+                    self.server.alert_owner = 'somebody-else'
+                super().do_GET()
+
+        server = self.fixture_server(handler=ForeignAlert)
+        api = f'http://127.0.0.1:{server.server_port}/chronicle/v3'
+        with self.assertRaisesRegex(RuntimeError, 'alert'):
+            client.api_fixture_study(api, self.fixture_token(), 'https://probe.example.org', 'probe-b')
+
+    def test_note_readback_must_belong_to_the_enrolled_probe_participant(self):
+        class ForeignNote(ProbeFixtureApi):
+            def do_GET(self):
+                if self.path.endswith('/notes'):
+                    self.server.note['participantId'] = 'somebody-else'
+                super().do_GET()
+
+        server = self.fixture_server(handler=ForeignNote)
+        api = f'http://127.0.0.1:{server.server_port}/chronicle/v3'
+        with self.assertRaisesRegex(RuntimeError, 'persisted note'):
+            client.api_fixture_study(api, self.fixture_token(), 'https://probe.example.org', 'probe-b')
 
     def test_foreign_principal_or_role_cannot_be_recorded_as_the_expected_own_response(self):
         for unexpected in ({'type': 'USER', 'id': 'test_user1'}, {'type': 'ROLE', 'id': 'admin'}):
@@ -605,7 +710,7 @@ class UsageDownloadTests(unittest.TestCase):
                 with patch.object(client, 'request', return_value=[typed]) as fetch:
                     client.main()
                     fetch.assert_called_once_with(browser, f'{origin}/chronicle/api/web/study/{study}/participants/data?'
-                                                  f'dataType=AndroidUsageEvents&participantId={participant}'
+                                                  f'dataType=AndroidAppUsage&participantId={participant}'
                                                   '&responseType=json&schemaVersion=2', headers={'Origin': origin}, expected=(200,))
                     for bad in ([], [typed, typed], [dict(typed, timezone_provenance='unknown')],
                                 [dict(typed, timezone='UTC')], [dict(typed, uncertain_reread=0)],
@@ -616,7 +721,7 @@ class UsageDownloadTests(unittest.TestCase):
                 request = opened.call_args.args[0]
                 self.assertEqual(origin, request.get_header('Origin'))
                 self.assertEqual(f'{origin}/chronicle/api/web/study/{study}/participants/data?'
-                                 f'dataType=AndroidUsageEvents&participantId={participant}&responseType=csv', request.full_url)
+                                 f'dataType=AndroidAppUsage&participantId={participant}&responseType=csv', request.full_url)
                 for bad in ('', row * 2, row.replace(study, 'other'), row.replace(event['clientEventId'], 'other'),
                             row.replace(' Exact, Ö ', 'Exact, Ö')):
                     with self.subTest(row=bad), self.assertRaisesRegex(RuntimeError, 'differs'):
@@ -645,7 +750,8 @@ class UsageDownloadTests(unittest.TestCase):
 
 class UploadBatchTests(unittest.TestCase):
     """The release smoke's uploads: one sensor sample with -0.0 goes through the exact-receipt route, twice."""
-    def uploads(self, refuse_receipt_retry=False, server_release=None, named=None, unnamed_route=None):
+    def uploads(self, refuse_receipt_retry=False, server_release=None, named=None, unnamed_route=None,
+                decision=False, bad_retry=False):
         sent = []
 
         def answer(opener, url, method='GET', body=None, headers=None, response_headers=None, **_):
@@ -657,19 +763,33 @@ class UploadBatchTests(unittest.TestCase):
             if url.endswith(('/battery', '/upload-diagnostics', '/sensors/receipt')):
                 refused = refuse_receipt_retry and url.endswith('/receipt') and len([u for u, _ in sent if u == url]) == 2
                 return {'acceptedIds': [] if refused else [body[0]['id']], 'discardedIds': [], 'heldIds': []}
+            if decision and not url.endswith('/sensors/availability'):
+                self.assertEqual('1', headers.get('X-Chronicle-Row-Receipt'))
+                if bad_retry and len([u for u, _ in sent if u == url]) == 2:
+                    return bad_retry
+                return {'acceptedIds': [body[0]['id']], 'settingsVersion': 7}
+            self.assertNotIn('X-Chronicle-Row-Receipt', headers)
             return 1
 
+        headers = {'X-Chronicle-Collection-Version': '7', 'X-Chronicle-Collection-Decision': '1'} if decision else {}
         with patch.object(client, 'request', answer), patch.object(client, 'UPLOAD_RETRY_INTERVAL_SECONDS', 0):
-            client.upload_batches(None, 'https://public/enrollment', {}, '2026-12-02T12:00:00+00:00',
+            client.upload_batches(None, 'https://public/enrollment', headers, '2026-12-02T12:00:00+00:00',
                                   server_release=server_release)
         return sent
+
+    def test_dedicated_rows_require_the_same_id_on_retry_after_a_collection_decision(self):
+        self.uploads(decision=True)
+        for reply in (1, {'acceptedIds': ['other'], 'settingsVersion': 7}):
+            with self.subTest(reply=reply), self.assertRaisesRegex(RuntimeError, 'connectivity-state upload receipt mismatch'):
+                self.uploads(decision=True, bad_retry=reply)
 
     def test_usage_retries_do_not_repeat_route_identity(self):
         batches = [body for url, body in self.uploads() if url.endswith('/android')]
         self.assertEqual(2, len(batches))
         self.assertEqual(*batches)
         event, = json.loads(batches[0])
-        self.assertFalse({"studyId", "participantId", "randomDeviceId"} & event.keys())
+        self.assertFalse({"studyId", "participantId", "randomDeviceId", "user"} & event.keys())
+        self.assertEqual(1, event["eventType"])
         self.assertEqual("Smoke", event["applicationLabel"])
 
     def test_a_negative_zero_sample_goes_through_the_receipt_route_and_its_retry(self):

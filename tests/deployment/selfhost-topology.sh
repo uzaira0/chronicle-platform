@@ -100,7 +100,15 @@ if [[ ${TOPOLOGY_SOURCE_PRESERVING:-false} == true ]]; then
   TOPOLOGY_LB_UID=0
   export TOPOLOGY_TRANSPARENT_CLIENTS=$TOPOLOGY_PUBLIC_PREFIX.0/24
   transport_options=(--ipv4)
-  perl -pi -e 's/\n\z/ source 0.0.0.0 usesrc clientip\n/ if /server chronicle /' "$TOPOLOGY_FIXTURE/lb/lb.cfg"
+  # The bridge gateway belongs to the host. Only remote phones have a transparent return route.
+  perl -pi -e '
+    print "    use_backend launcher if { src $ENV{TOPOLOGY_PUBLIC_PREFIX}.1 }\n" if /default_backend pool$/;
+    if (/server chronicle /) {
+      my $launcher = $_;
+      $launcher =~ s/ check check-sni .*$//;
+      s/\n\z/ source 0.0.0.0 usesrc clientip\n\nbackend launcher\n$launcher/;
+    }
+  ' "$TOPOLOGY_FIXTURE/lb/lb.cfg"
 fi
 POOL_BIND=$TOPOLOGY_POOL_PREFIX.1
 MANAGEMENT_BIND=$TOPOLOGY_VPN_PREFIX.1
@@ -314,9 +322,18 @@ done
 [[ $(remote_curl phone-a -s --noproxy '*' --cacert /fixture/client-ca.crt --max-time 10 -o /dev/null -w '%{http_code}' \
   -H "X-Forwarded-For: $TOPOLOGY_PEER_PREFIX.10" -H "X-Real-IP: $TOPOLOGY_PEER_PREFIX.10" "$management/chronicle/") == 200 ]]
 # A body over the ingress limit is rejected before the application sees a valid batch.
-clients exec -T phone-a python3 -c 'import sys; open("/fixture/oversized.json","w").write("["+" "*(int(sys.argv[1])-1)+"]")' "$TOPOLOGY_BODY_LIMIT"
+clients exec -T phone-a python3 - "$TOPOLOGY_BODY_LIMIT" <<'PY_OVERSIZED'
+import sys
+
+blocks, tail = divmod(int(sys.argv[1]) - 1, 65536)
+with open("/fixture/oversized.json", "wb") as body:
+    body.write(b"[")
+    for _ in range(blocks):
+        body.write(b" " * 65536)
+    body.write(b" " * tail + b"]")
+PY_OVERSIZED
 [[ $(remote_curl phone-a -s --cacert /fixture/client-ca.crt --max-time 30 -o /dev/null -w '%{http_code}' \
-  -H 'Content-Type: application/json' --data-binary @/fixture/oversized.json "$public/chronicle/v4/study/x/upload") == 413 ]]
+  -H 'Content-Type: application/json' -X POST --upload-file /fixture/oversized.json "$public/chronicle/v4/study/x/upload") == 413 ]]
 rm "$TOPOLOGY_FIXTURE/client/oversized.json"
 # Expired leaves and missing intermediate chains are rejected by the separate phone.
 cp "$TOPOLOGY_FIXTURE/lb/lb.pem" "$RUN/pki/valid-lb.pem"
@@ -425,8 +442,8 @@ postgres_sql(container, "UPDATE public.selfhost_restore_probe SET value = 'after
 result = subprocess.run(['./chronicle', 'restore', '--yes', '--no-start', '--trusted-sha256=' + digest,
                          '/backups/' + backup.name], text=True, capture_output=True)
 assert result.returncode == 0, result.stdout + result.stderr
-assert 'withdrawal and erasure continuity checkpoint captured' in result.stdout + result.stderr, result.stdout + result.stderr
-assert 'Startup remains blocked until the server consumes the continuity checkpoint' in result.stdout + result.stderr
+assert postgres_sql(container, 'SELECT count(*) FROM chronicle_restore_continuity.checkpoint') == '1'
+assert 'before Chronicle accepts uploads again' in result.stdout + result.stderr, result.stdout + result.stderr
 assert postgres_sql(container, 'SELECT value FROM public.selfhost_restore_probe') == 'before-backup'
 assert not (stack / '.chronicle-restore.lock').exists()
 assert digest == file_sha256(backup)

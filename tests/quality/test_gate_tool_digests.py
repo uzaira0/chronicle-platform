@@ -41,6 +41,37 @@ def bash(script, env, cwd):
                           timeout=60, check=False, cwd=cwd, env=dict(os.environ, GATE_SCRIPT=str(GATE), **env))
 
 
+class MigrationLintTests(unittest.TestCase):
+    def test_only_the_reviewed_v18_bytes_and_diagnostics_are_accepted(self):
+        path = 'src/main/resources/db/migration/V18__separated_types.sql'
+        sql = (ROOT / 'chronicle-server' / path).read_bytes()
+        approved = (ROOT / 'scripts/squawk-v18.gcc').read_text()
+        self.assertEqual(len(approved.splitlines()), 5)
+        script = ('ROOT_DIR="$FIXTURE"\n'
+                  'squawk() { printf "%s" "$REPORT"; return "$CODE"; }\n'
+                  'lint_migration "$MIGRATION"\n')
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/squawk-v18.gcc').write_text(approved)
+            migration = root / 'chronicle-server' / path
+            migration.parent.mkdir(parents=True)
+            for label, source, report, code, name in (
+                ('approved', sql, approved, 1, path),
+                ('edited', sql + b'-- edited', approved, 1, path),
+                ('extra', sql, approved + 'another warning\n', 1, path),
+                ('missing', sql, '', 1, path),
+                ('moved', sql, approved.replace(':8:38:', ':9:38:'), 1, path),
+                ('failed', sql, approved, 2, path),
+                ('other', sql, approved, 1, path.replace('V18', 'V19')),
+            ):
+                with self.subTest(label=label):
+                    (root / 'chronicle-server' / name).write_bytes(source)
+                    result = bash(script, {'FIXTURE': work, 'MIGRATION': name, 'REPORT': report,
+                                           'CODE': str(code)}, root)
+                    self.assertEqual(result.returncode == 0, label == 'approved', result.stderr)
+
+
 class DownloadVerificationTests(unittest.TestCase):
     """download_asset_with_checksum against a fixture manifest and fixture release files."""
 

@@ -124,6 +124,9 @@ RETIRED_DEFAULTS = {
     "METRICS_MIN_FREE_DISK_BYTES": (
         "2147483648", str(DEFAULT_MIN_FREE_DISK_GIB * GIB + UPDATE_PEAK_BYTES),
         "VictoriaMetrics now stops writing while an update still has room (MIN_FREE_DISK_GIB plus 3 GiB)"),
+    "LOGS_RETENTION": (
+        "14d", "365d",
+        "the log store's size limit (LOGS_MAX_DISK_BYTES) now decides how far back the cleaned logs go"),
 }
 
 

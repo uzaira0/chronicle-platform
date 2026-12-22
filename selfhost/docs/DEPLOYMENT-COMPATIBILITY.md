@@ -1,10 +1,10 @@
 # Supported deployment combinations
 
-**Private PostgreSQL 19 candidate for new installations only.** Start with
-a new project, an independent state directory and empty data and keyring
-volumes. Leave existing installations and their backups intact. This
-candidate cannot upgrade them or import their data. See the
-[installation boundary](UPGRADE-ROLLBACK.md).
+**In-place updates start at 2026.12.20.** Verify the encrypted backup and
+follow [upgrade and rollback](UPGRADE-ROLLBACK.md). For earlier versions,
+preserve the original installation and its backups. Start a new project
+with an independent state directory and empty data and keyring volumes.
+This release cannot import backups from those versions.
 
 ## Components and status
 
@@ -139,21 +139,38 @@ The dashboard is the frontend image of the same release; it is never mixed acros
 
 | Server release | Android app | Dashboard | Install path |
 |---|---|---|---|
-| Android usage identity V2 (this release) | Minimum versionCode **101**, versionName `2026.12.5-internal.open.5`, Play **internal** track. Usage uploads require a build that sends device-scoped usage identity V2. | The frontend image of the same release | Fresh PostgreSQL 19 installation only |
+| Separated data types | Minimum versionCode **106**, versionName `2026.12.20-internal.open.1`. The Play **internal** track is for testing. The server offers build **107** at `/download-app`. | The frontend image of the same release | In-place updates from 2026.12.20 and later. Earlier versions need a fresh PostgreSQL 19 installation. |
 
-Build 101 is the minimum for usage identity V2. That version check says
-nothing about how long a phone keeps an accepted upload. The Play-signed
-build 102 can delete accepted records before
-the server has verified a backup. Losing the server in that interval can
-lose those records.
+Android enrollment requires build **106** or newer. The server rejects earlier
+builds before consuming the invitation.
+Builds through 104 lack the separate upload paths for the new data types.
+Keep older phones on their original server until their pending uploads are safe.
+Build 102 can delete accepted records before the server has verified a backup.
 
-Build 103, available at `/download-app`, requests row receipts with `X-Chronicle-Row-Receipt: 1`
-for the ten dedicated streams, including connectivity and device settings.
-The server still returns a count to clients that omit the header. If a new
-client receives only a count, a partial reply or no backup acceptance mark,
-the batch stays queued. Preserve the app's data and check that the server
-supports row receipts and the proxy forwards Chronicle headers in both
-directions.
+Before enrolling anyone, [check the file your server offers](../README.md#check-the-android-file-your-server-offers).
+Send participants to `https://your-server/download-app` on your own domain.
+They do not need to join a Play testing track to use that download.
+
+Android and iPhone currently require server `2026.12.20` or later. This is the
+provisional minimum for the separated data types. Before distribution, check
+that the minimum named by each app is a published release that accepts its
+uploads. Keep the iPhone research profile separate from the App Store build.
+
+For uploads that request row receipts with `X-Chronicle-Row-Receipt: 1`,
+the phone keeps the batch queued if it receives only a count, a partial reply
+or no backup acceptance mark. Preserve the app's data and check that the
+proxy forwards Chronicle headers in both directions.
+
+The approved download is Android build **107** (`2026.12.20-internal.open.2`).
+The enrollment minimum remains build **106**.
+
+| Value to check | SHA-256 |
+|---|---|
+| Universal APK file | `7a7b4c7bfe1da00cdc23ca810e16a3419147aa3c90dcb812b016f2f6aaf10fad` |
+| Play signing certificate | `553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90` |
+
+Verify both values before sharing the download link. See
+[Check the Android file your server offers](../README.md#check-the-android-file-your-server-offers).
 
 For studies that require a phone copy until backup confirmation, keep
 enrollment closed until a compatible signed build has demonstrated that

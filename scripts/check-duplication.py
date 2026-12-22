@@ -5,6 +5,7 @@ import csv
 import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,22 @@ def import_header_end(path):
     return end
 
 
+def contract_tables():
+    """Repeated rows are data. Only omit tables that match the ontology byte for byte."""
+    generator = runpy.run_path(str(ROOT / "scripts/generate-chronicle-contracts.py"))
+    schema = generator["load_schema"]()
+    tables = generator["research_export_outputs"](schema)
+    for path, kind in generator["OUTPUTS"].items():
+        if kind == "typescript":
+            tables[path] = generator["render_typescript"](schema)
+    for path, content in tables.items():
+        if path.read_bytes() != content.encode():
+            raise ValueError(f"Stale generated table: {path}")
+    return tables.keys()
+
+
 def scan():
+    tables = contract_tables()
     android = sorted((ROOT / "chronicle").glob("*/src/main"))
     sources = {
         "kotlin": ([ROOT / "chronicle-server/src/main", *android], {".kt"}),
@@ -41,7 +57,7 @@ def scan():
     for language, (directories, extensions) in sources.items():
         files = sorted(
             path for directory in directories for path in directory.rglob("*")
-            if path.is_file() and path.suffix in extensions
+            if path.is_file() and path.suffix in extensions and path not in tables
             and not (language == "typescript" and (
                 {"test", "tests", "__tests__", "__mocks__"}.intersection(path.parts)
                 or ".test." in path.name or ".spec." in path.name

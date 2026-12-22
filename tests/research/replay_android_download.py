@@ -40,6 +40,19 @@ def session_instant(value: str, zone: ZoneInfo) -> datetime:
     return (local if offset else local.replace(tzinfo=zone)).astimezone(timezone.utc)
 
 
+def check_combined_usage(rows: list[dict[str, str]]) -> None:
+    contract = FIXTURES.parents[1] / "generated/domain-contracts/chronicle-domain-contracts.json"
+    exports = json.loads(contract.read_bytes())["contracts"]["researchExports"]
+    fields = [field["name"] for field in exports["AndroidCombinedUsage"]["fields"]]
+    if not rows:
+        raise SystemExit("The combined Android usage download contains no events")
+    if list(rows[0]) != fields:
+        raise SystemExit("The downloader must return the combined Android usage columns in contract order")
+    # Neither pilot uploads In-App Sections or Shared Device Use rows. Never infer either from App Usage.
+    if any(row["username"] or row["activity_class"] for row in rows):
+        raise SystemExit("Unexpected device-user or in-app section in a usage-only replay")
+
+
 def check_raw_order(rows: list[dict[str, str]], event_ids: list[str], one_phone: bool) -> None:
     """The download in the export's own order (capture instant, then device, then receipt); for one phone, exactly the
     order of the event IDs the test gives, which is capture order."""
@@ -176,6 +189,7 @@ def main() -> None:
     asyncio.run(downloader.download_all())
     export, = args.output.glob("*.csv")
     rows = read_rows(export)
+    check_combined_usage(rows)
     if sorted(row["client_event_id"] for row in rows) != sorted(args.event_ids):
         raise SystemExit("Downloaded CSV event IDs differ from the Android replay fixture")
     check_raw_order(rows, args.event_ids, one_phone=not args.usage_identity)

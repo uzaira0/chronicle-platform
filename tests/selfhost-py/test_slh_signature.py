@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from chronicle_ops import slh_signature, update
+from chronicle_ops import release, slh_signature, update
 from slh_fixture import slh_keygen, slh_sign
 from update_fixture import prepare_update
 
@@ -67,8 +67,9 @@ class SlhSignatureTests(unittest.TestCase):
     def test_ed25519_alone_cannot_stage_a_release(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            package = prepare_update(root, '2026.11.29')
-            (package.release / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.11.28'}))
+            package = prepare_update(root, '2099.1.2')
+            (package.release / 'release-manifest.json').write_text(json.dumps(
+                {'release_version': release.UPGRADE_FROM_MINIMUM}))
             catalog = json.loads((root / 'http/latest.json').read_bytes())[0]
             archive = package.checksum.name.removesuffix('.sha256')
             second = Path(str(package.checksum) + '.slh-dsa')

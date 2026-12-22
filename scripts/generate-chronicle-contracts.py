@@ -31,9 +31,11 @@ ANDROID_FLAVOUR_REGISTRIES = {flavour: ROOT / f"chronicle/app/src/{flavour}/asse
 ANDROID_REGISTRY_KEYS = ("fields", "permissions", "retention", "destinations", "upload", "deletion")
 SOURCE_ID_RULE = ROOT / "tests/security/ast-grep/collection-source-id-no-raw-string.yml"
 COLLECTION_PLATFORMS = {"android": "AndroidCollectionSource", "ios": "IosCollectionSource"}
-# Upload paths under /participant/{participantId}/<platform>/ that belong to no single source.
+# Upload paths under /participant/{participantId}/<platform>/ that belong to no single selectable source. The hardware
+# sensor list is reported only while a study has at least one hardware sensor on (it is no longer a setting).
 OPERATIONAL_UPLOADS = {
-    "ios-upload-diagnostics": ("ios/upload-diagnostics", "IosUploadDiagnostics", "ios_upload_diagnostics", "upload_diagnostics"),
+    "android-sensor-availability": ("android/sensors/availability", "AndroidDeviceSensorAvailability",
+                                    "android_sensor_availability", "android_device_sensor_availability"),
     "android-release-diagnostics": ("android/release-diagnostics", "AndroidReleaseDiagnostics",
                                     "android_upload_diagnostics", "release_spans"),
 }
@@ -113,7 +115,12 @@ TS_EXPORT_NAMES = {
     "IosCollectionSource": "IOS_COLLECTION_SOURCES",
     "AndroidSensorType": "ANDROID_SENSOR_TYPES",
     "StudyFeature": "STUDY_FEATURES",
+    "CollectionPreset": "COLLECTION_PRESETS",
+    "SharedDeviceUseAnswer": "SHARED_DEVICE_USE_ANSWER_KEYS",
+    "DeviceSharingStatus": "DEVICE_SHARING_STATUS_KEYS",
 }
+# Enums whose values cross the wire as a different string (annotation wireValue): rendered as key-to-value objects.
+WIRE_VALUE_ENUMS = {"SharedDeviceUseAnswer": "SHARED_DEVICE_USE_ANSWER", "DeviceSharingStatus": "DEVICE_SHARING_STATUS"}
 
 
 def upload_limit_bytes(schema: dict) -> int:
@@ -142,6 +149,7 @@ def render_kotlin_constants(schema: dict) -> str:
         *(f"    public const val {code}_TYPE: String = {json.dumps(problem_type(code))}"
           for code in sorted(json.loads(PROBLEM_TYPES.read_text()))),
         f"    public const val UPLOAD_ROW_REJECTED_CODE: String = \"{schema['constants']['UPLOAD_ROW_REJECTED_CODE']['value']}\"",
+        f"    public const val SERVER_UPDATE_REQUIRED_CODE: String = \"{schema['constants']['SERVER_UPDATE_REQUIRED_CODE']['value']}\"",
         "}", "",
     ])
 
@@ -317,12 +325,17 @@ def study_enum_outputs(schema: dict) -> dict[Path, str]:
     for name, package in (("StudySettingType", "study"), ("AppUsageFrequency", "settings"), ("BrowserErrorKind", "observability"),
                           ("AndroidUploadIssueCode", "collection"), ("WithdrawalMode", "study"),
                           ("AppUsageDayState", "survey"), ("AppUsageDayConflict", "survey")):
-        parameter = {"StudySettingType": "(public val lockedAfterEnrollment: Boolean)",
+        parameter = {"StudySettingType": "(\n    public val lockedAfterEnrollment: Boolean,\n"
+                                         "    /** The setting keys fixed at the first enrollment; empty fixes the whole setting. */\n"
+                                         "    public val lockedFields: Set<String> = emptySet(),\n)",
                      "AndroidUploadIssueCode": "(public val category: String)"}.get(name, "")
         lines = generated_header("//") + ["", f"package com.openlattice.chronicle.{package}", "",
             f"public enum class {name}{parameter} {{"]
         for value, body in enum_value_bodies(schema, name):
-            argument = (f"({str(value in enrollment_locked_fields(schema)).lower()})" if name == "StudySettingType"
+            locked_keys = annotation_value(body, "lockedFields") or []
+            argument = ((f"({str(value in enrollment_locked_fields(schema)).lower()}"
+                         + (", setOf(" + ", ".join(kotlin_string(key) for key in locked_keys) + ")" if locked_keys else "")
+                         + ")") if name == "StudySettingType"
                         else f"({kotlin_string(annotation(body, 'category'))})" if name == "AndroidUploadIssueCode" else "")
             lines.append(f"    {value}{argument},")
         lines.extend(["}", ""])
@@ -478,6 +491,8 @@ SOURCE_CONTRACT_FIELDS = (
     ("rows", "string | null"), ("exportType", "ParticipantDataType | null"), ("privacyClass", "CollectionPrivacyClass"),
     ("consentGated", "boolean"), ("defaultEnabled", "boolean"), ("intervalGated", "boolean"), ("active", "boolean"),
     ("deviceDependent", "boolean"), ("permission", "string"), ("options", "readonly CollectionSourceOption[]"),
+    ("label", "string | null"), ("labelEs", "string | null"), ("descriptionEs", "string | null"),
+    ("presets", "readonly CollectionPreset[]"),
 )
 PLATFORM_TS = {"android": ("Android", "ANDROID", "flavours", "AndroidFlavour"), "ios": ("Ios", "IOS", "builds", "IosBuild")}
 
@@ -594,6 +609,7 @@ def render_typescript(schema: dict) -> str:
     lines.append(f"export const PARTICIPANT_ID_PATTERN = {ts_string(schema['constants']['PARTICIPANT_ID_PATTERN']['value'])} as const;")
     lines.append(f"export const PARTICIPANT_ALREADY_REGISTERED_CODE = {ts_string(schema['constants']['PARTICIPANT_ALREADY_REGISTERED_CODE']['value'])} as const;")
     lines.append(f"export const PARTICIPANT_SUBMISSION_CONFLICT_CODE = {ts_string(schema['constants']['PARTICIPANT_SUBMISSION_CONFLICT_CODE']['value'])} as const;")
+    lines.append(f"export const PARTICIPANT_LIMIT_REACHED_CODE = {ts_string(schema['constants']['PARTICIPANT_LIMIT_REACHED_CODE']['value'])} as const;")
     for name in header_fields(schema):
         lines.append(f"export const {name} = {ts_string(schema['constants'][name]['value'])} as const;")
     categories = {code: annotation(body, "category") for code, body in enum_value_bodies(schema, "AndroidUploadIssueCode")}
@@ -606,6 +622,19 @@ def render_typescript(schema: dict) -> str:
         rendered = str(value).lower() if type(value) is bool else value if type(value) is int else ts_string(value)
         lines.append(f"export const {name} = {rendered} as const;")
     lines.append(f"export const SESSION_IDLE_WINDOW_MS_FIELD = {ts_string(schema['constants']['SESSION_IDLE_WINDOW_MS_FIELD']['value'])} as const;")
+    for enum_name, object_name in WIRE_VALUE_ENUMS.items():
+        lines.append(f"export const {object_name} = {{")
+        lines += [f"  {key}: {ts_string(annotation(body, 'wireValue'))}," for key, body in enum_value_bodies(schema, enum_name)]
+        lines.append("} as const;")
+        lines.append(f"export type {enum_name}Value = (typeof {object_name})[keyof typeof {object_name}];")
+    lines.append("export const SHARED_DEVICE_USE_ANSWER_LABELS_ES = {")
+    lines += [f"  {key}: {ts_string(annotation(body, 'labelEs'))},"
+              for key, body in enum_value_bodies(schema, "SharedDeviceUseAnswer")]
+    lines.append("} as const;")
+    lines.append("export const ENROLLMENT_LOCKED_SETTING_KEYS = {")
+    lines += [f"  {name}: {ts_value(annotation_value(body, 'lockedFields') or [])},"
+              for name, body in enum_value_bodies(schema, "StudySettingType") if name in enrollment_locked_fields(schema)]
+    lines.append("} as const;")
     locked_fields = enrollment_locked_fields(schema)
     lines += ["export const ENROLLMENT_LOCKED_SETTING_FIELDS = {",
               *[f"  {name}: {ts_string(value)}," for name, value in locked_fields.items()], "} as const;", ""]
@@ -707,6 +736,9 @@ def annotation_list(body: dict[str, Any], key: str) -> list[str]:
     return list(value)
 
 
+# Downloads that no single collection source owns: the combined usage files, the study and participant files the
+# server writes from its own records, and the hardware-sensor list.
+PRODUCERS = ("combined", "server", "hardware_sensors")
 SOURCE_REQUIRED = ("api", "privacyClass", "consentGated", "defaultEnabled", "intervalGated", "active", "deviceDependent",
                    "permission", "options")
 SOURCE_ROW_FIELDS = ("uploadPath", "requestSchema", "table", "exportType")
@@ -731,6 +763,10 @@ def collection_sources(schema: dict, platform: str) -> list[dict[str, Any]]:
             "enumName": source_enum_name(platform, identifier),
             "platform": platform,
             "description": str(body.get("description") or ""),
+            "label": annotation(body, "label"),
+            "labelEs": annotation(body, "labelEs"),
+            "descriptionEs": annotation(body, "descriptionEs"),
+            "presets": annotation_value(body, "presets") or [],
             "api": annotation(body, "api"),
             **{field: annotation(body, field) for field in SOURCE_ROW_FIELDS},
             "rows": annotation(body, "rows"),
@@ -853,8 +889,27 @@ def validate_collection_sources(schema: dict, sources: list[dict[str, Any]]) -> 
                                           or len({source["rows"] for source in group}) != len(group)):
                 problems.append(f"{field} {value} is shared by {names}; each must name its own part in `rows`")
     source_exports = {source["exportType"] for source in sources if source["exportType"]}
+    produced_by = {value: annotation(body, "producedBy") for value, body in enum_value_bodies(schema, "ParticipantDataType")}
     for data_type in sorted(data_types - source_exports - {"AppUsageSurvey"}):
-        problems.append(f"ParticipantDataType {data_type} has no collection source")
+        if produced_by[data_type] not in PRODUCERS:
+            problems.append(f"ParticipantDataType {data_type} has no collection source and no producedBy "
+                            f"({', '.join(PRODUCERS)})")
+    for data_type, body in enum_value_bodies(schema, "ParticipantDataType"):
+        if data_type in source_exports and produced_by[data_type]:
+            problems.append(f"ParticipantDataType {data_type} has a collection source and producedBy")
+        combines = annotation_value(body, "combines")
+        if (combines is not None) != (produced_by[data_type] == "combined"):
+            problems.append(f"ParticipantDataType {data_type}: combines is set exactly on combined files")
+        for source_id in combines or []:
+            if source_id not in {source["id"] for source in sources if source["active"]}:
+                problems.append(f"ParticipantDataType {data_type} combines unknown source {source_id}")
+    preset_names = {value for value, _ in enum_values(schema, "CollectionPreset")}
+    for source in sources:
+        if source["active"] and not all((source["label"], source["labelEs"], source["description"],
+                                         source["descriptionEs"])):
+            problems.append(f"{source['id']}: an active source needs label, labelEs, description and descriptionEs")
+        if not set(source["presets"]) <= preset_names or (source["presets"] and not source["active"]):
+            problems.append(f"{source['id']}: presets {source['presets']} must be CollectionPreset values on an active source")
     # Consent and delivery diagnostics are operational, never selectable study modules.
     source_paths = {source["uploadPath"] for source in sources if source["uploadPath"]}
     for path, operations in api["paths"].items():
@@ -935,6 +990,7 @@ def domain_contract(schema: dict) -> dict[str, Any]:
             "decisionUnknownType": problem_type("DECISION_UNKNOWN"),
             "requestTooLargeType": problem_type("REQUEST_TOO_LARGE"),
             "participantDeviceAlreadyEnrolledCode": schema["constants"]["PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE"]["value"],
+            "participantLimitReachedCode": schema["constants"]["PARTICIPANT_LIMIT_REACHED_CODE"]["value"],
             "collectionPlatforms": [value for value, _ in enum_values(schema, "CollectionPlatform")],
             **platform_contract(sources, "android", schema),
             **platform_contract(sources, "ios", schema),
@@ -998,6 +1054,9 @@ def research_exports(schema: dict, sources: list[dict[str, Any]]) -> dict[str, A
         exports[dataset] = {
             "rangeField": range_field,
             "filters": annotation_value(body, "filters") or [],
+            "producedBy": annotation(body, "producedBy"),
+            "combines": annotation_value(body, "combines") or [],
+            "conditionalFields": annotation_value(body, "conditionalFields") or {},
             "sources": [source["id"] for source in sources if source["exportType"] == dataset],
             "fields": fields,
             "typedOnlyFields": typed_only,
@@ -1075,29 +1134,30 @@ def research_export_outputs(schema: dict) -> dict[Path, str]:
         ")",
         "",
         "internal object ResearchExportContracts {",
-        "    private val projections = mapOf(",
+        "    fun projection(type: ParticipantDataType): ResearchExportProjection = researchExportProjections.getValue(type)",
+        "}",
+        "",
+        "private fun exportFields(vararg fields: Pair<String, ResearchFieldType>): List<ResearchExportField> =",
+        "    fields.map { (name, type) -> ResearchExportField(name, type) }",
+        "",
+        "// One projection per data type, kept at file level: the table grows with the ontology, the object does not.",
+        "private val researchExportProjections = mapOf(",
     ]
     for dataset, export in research_exports(schema, all_collection_sources(schema)).items():
         lines.extend([
-            f"        ParticipantDataType.{dataset} to ResearchExportProjection(",
-            f"            rangeField = {kotlin_string(export['rangeField'])},",
+            f"    ParticipantDataType.{dataset} to ResearchExportProjection(",
+            f"        rangeField = {kotlin_string(export['rangeField'])},",
         ])
         for key in ("fields", "typedOnlyFields"):
             if not export[key]:
                 continue
-            lines.append(f"            {key} = exportFields(")
+            lines.append(f"        {key} = exportFields(")
             for field in export[key]:
-                lines.append(f"                {kotlin_string(field['name'])} to ResearchFieldType.{field['type'].upper()},")
-            lines.append("            ),")
-        lines.append("        ),")
+                lines.append(f"            {kotlin_string(field['name'])} to ResearchFieldType.{field['type'].upper()},")
+            lines.append("        ),")
+        lines.append("    ),")
     lines.extend([
-        "    )",
-        "",
-        "    private fun exportFields(vararg fields: Pair<String, ResearchFieldType>): List<ResearchExportField> =",
-        "        fields.map { (name, type) -> ResearchExportField(name, type) }",
-        "",
-        "    fun projection(type: ParticipantDataType): ResearchExportProjection = projections.getValue(type)",
-        "}",
+        ")",
         "",
     ])
     return {ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle/generated/ResearchExportContracts.kt":
@@ -1163,7 +1223,8 @@ def render_source_enum(schema: dict, platform: str, sources: list[dict[str, Any]
         "import com.fasterxml.jackson.annotation.JsonValue"]
     if platform == "android":
         lines.append("import com.openlattice.chronicle.android.AndroidSensorType")
-    lines += ["import com.openlattice.chronicle.study.ParticipantDataType", "",
+    lines += ["import com.openlattice.chronicle.study.CollectionPreset",
+              "import com.openlattice.chronicle.study.ParticipantDataType", "",
         *kdoc(str(schema["enums"][name].get("description") or "")),
         f"public enum class {name}(",
         "    @get:JsonValue override val id: String,",
@@ -1179,7 +1240,17 @@ def render_source_enum(schema: dict, platform: str, sources: list[dict[str, Any]
         "    override val table: String?,",
         "    override val exportType: ParticipantDataType?,",
         f"    /** The {membership} whose {label} app collects this source; empty for a reserved id. */",
-        f"    public val {membership}: Set<{membership_enum}>,"]
+        f"    public val {membership}: Set<{membership_enum}>,",
+        "    /** The name participants and researchers see, in English Title Case; null for a reserved id. */",
+        "    public val label: String?,",
+        "    /** The same name in formal Latin American Spanish; null for a reserved id. */",
+        "    public val labelEs: String?,",
+        "    /** What the data type records, in English, as consent and Details text say it. */",
+        "    public val description: String,",
+        "    /** The same description in Spanish; null for a reserved id. */",
+        "    public val descriptionEs: String?,",
+        "    /** The study presets that turn this source on, each as Required. */",
+        "    public val presets: Set<CollectionPreset>,"]
     if platform == "android":
         lines += ["    /** The hardware sensor this source samples; `null` for every other source. */",
                   "    public val sensorType: AndroidSensorType?,"]
@@ -1199,7 +1270,12 @@ def render_source_enum(schema: dict, platform: str, sources: list[dict[str, Any]
             f"        requestSchema = {kotlin_nullable_string(source['requestSchema'])},",
             f"        table = {kotlin_nullable_string(source['table'])},",
             "        exportType = " + (f"ParticipantDataType.{source['exportType']}" if source["exportType"] else "null") + ",",
-            f"        {membership} = {kotlin_set(source[membership], membership_enum)},"]
+            f"        {membership} = {kotlin_set(source[membership], membership_enum)},",
+            f"        label = {kotlin_nullable_string(source['label'])},",
+            f"        labelEs = {kotlin_nullable_string(source['labelEs'])},",
+            f"        description = {kotlin_string(source['description'])},",
+            f"        descriptionEs = {kotlin_nullable_string(source['descriptionEs'])},",
+            f"        presets = {kotlin_set(source['presets'], 'CollectionPreset')},"]
         if platform == "android":
             lines.append("        sensorType = " + (f"AndroidSensorType.{source['androidSensorType']}"
                                                     if source["androidSensorType"] else "null") + ",")
@@ -1228,7 +1304,7 @@ def render_source_enum(schema: dict, platform: str, sources: list[dict[str, Any]
 
 
 def render_simple_enum(schema: dict, enum_name: str, package: str, *, wire_property: str | None = None,
-                       creator: str = "from",
+                       creator: str = "from", wire_annotation: str | None = None,
                        parameters: tuple[tuple[str, str, Callable[[str, dict], str]], ...] = (),
                        imports: tuple[str, ...] = (), constant: Callable[[str, dict], str] | None = None) -> str:
     """A generated Kotlin enum: one constant per ontology value, with optional properties rendered per value."""
@@ -1243,7 +1319,8 @@ def render_simple_enum(schema: dict, enum_name: str, package: str, *, wire_prope
     lines.append(f"public enum class {enum_name}" + ("(\n" + "\n".join(signature) + "\n) {" if signature else " {"))
     for value, body in enum_value_bodies(schema, enum_name):
         name = constant(value, body) if constant else (annotation(body, "enumName") or value)
-        arguments = ([kotlin_string(value)] if wire_property else []) + [render(value, body) for _, _, render in parameters]
+        wire = annotation(body, wire_annotation) if wire_annotation else value
+        arguments = ([kotlin_string(wire)] if wire_property else []) + [render(value, body) for _, _, render in parameters]
         lines += kdoc(str(body.get("description") or ""), "    ")
         lines.append(f"    {name}" + (f"({', '.join(arguments)})" if arguments else "") + ",")
     lines.append("    ;")
@@ -1403,6 +1480,100 @@ EXCEPT SELECT code_list, code, name FROM public.code_values;
 """
 
 
+def usage_event_sources(schema: dict) -> tuple[str, str]:
+    """Generate the routing of every Android usage-log entry and Chronicle-recorded row to the one data type that owns
+    it (work order 19 Dec, section 2), and the stream-status grouping of chronicle_usage_events."""
+    log, original, rows, combined = {}, {}, {}, {}
+    class_types: dict[str, list[int]] = {}
+    for _, name, body in storage_entries(schema, ("AndroidCollectionSource",)):
+        for key, target in (("usageLogTypes", log), ("originalChronicleUsageLogTypes", original),
+                            ("chronicleRowTypes", rows), ("combinedFileRowTypes", combined)):
+            types = annotation_value(body, key)
+            if types is None:
+                continue
+            if not isinstance(types, list) or not types or not annotation_bool(body, "consentGated"):
+                raise ValueError(f"Invalid {key} for {name}: {types!r}")
+            for code in types:
+                if type(code) is not int or not 0 <= code <= 2147483647 or code in target:
+                    raise ValueError(f"Invalid or repeated {key} code for {name}: {code!r}")
+                if key != "combinedFileRowTypes" and key != "originalChronicleUsageLogTypes" and code in log | rows:
+                    raise ValueError(f"Code {code} of {name} already has an owner")
+                target[code] = name
+        for key in ("serviceClassUsageLogTypes", "activityClassUsageLogTypes", "standbyBucketUsageLogTypes"):
+            if annotation_value(body, key) is not None:
+                class_types[key] = list(annotation_value(body, key))
+    if sorted(log) != list(range(32)) or sorted(original) != list(range(32)):
+        raise ValueError("Every usage-log type 0-31 needs exactly one owner, with and without the Original Chronicle switch")
+    if any(code < 0x10000 for code in rows) or any(code >= 0x10000 for code in log):
+        raise ValueError("Usage-log types are below 0x10000; Chronicle's own row codes are at or above it")
+    for code, name in combined.items():
+        if (log.get(code) if code < 0x10000 else rows.get(code)) != name:
+            raise ValueError(f"Combined-file code {code} of {name} is not owned by {name}")
+    if set(class_types["serviceClassUsageLogTypes"]) - {c for c, n in log.items() if n == "android_usage_events"}:
+        raise ValueError("Service class types must be App Usage types")
+
+    def enum(name: str) -> str:
+        return "AndroidCollectionSource." + source_enum_name("android", name)
+
+    def grouped(mapping: dict[int, str], indent: str) -> list[str]:
+        owners: dict[str, list[int]] = {}
+        for code, name in sorted(mapping.items()):
+            owners.setdefault(name, []).append(code)
+        return [f"{indent}{', '.join(map(str, codes))} -> {enum(name)}" for name, codes in owners.items()]
+
+    def int_set(codes: list[int]) -> str:
+        return "setOf(" + ", ".join(map(str, sorted(codes))) + ")"
+
+    combined_by_source: dict[str, list[int]] = {}
+    for code, name in sorted(combined.items()):
+        combined_by_source.setdefault(name, []).append(code)
+    kotlin = "\n".join(generated_header("//") + [
+        "", "package com.openlattice.chronicle.collection", "",
+        "/** Usage-log types (UsageEvents.Event types) whose class name is the foreground service class. */",
+        f"public val SERVICE_CLASS_USAGE_LOG_TYPES: Set<Int> = {int_set(class_types['serviceClassUsageLogTypes'])}", "",
+        "/** Usage-log types whose class name is the In-App Sections value (the activity class). */",
+        f"public val ACTIVITY_CLASS_USAGE_LOG_TYPES: Set<Int> = {int_set(class_types['activityClassUsageLogTypes'])}", "",
+        "/** Usage-log types whose App Usage row keeps the standby bucket (UsageEvents.Event.getAppStandbyBucket). */",
+        f"public val STANDBY_BUCKET_USAGE_LOG_TYPES: Set<Int> = {int_set(class_types['standbyBucketUsageLogTypes'])}", "",
+        "/**",
+        " * The one data type that owns a usage-log entry of [type], or null when it is not stored: a type Android adds",
+        " * later (above 31) stays off until reviewed. With [originalChronicle] every type 0-31 belongs to App Usage, as",
+        " * previous Chronicle collected it.",
+        " */",
+        "public fun usageLogSource(type: Int, originalChronicle: Boolean): AndroidCollectionSource? =",
+        "    if (originalChronicle) {",
+        "        when (type) {", *grouped(original, "            "), "            else -> null", "        }",
+        "    } else {",
+        "        when (type) {", *grouped(log, "            "), "            else -> null", "        }",
+        "    }", "",
+        "/** The data type that owns a row Chronicle records itself (package `android`, code 0x10000 and above). */",
+        "public fun usageSnapshotSource(packageName: String, type: Int): AndroidCollectionSource? =",
+        '    if (packageName != "android") null else when (type) {',
+        *grouped(rows, "        "), "        else -> null", "    }", "",
+        "/** The row types of each data type that the combined Android usage file carries. */",
+        "public val COMBINED_FILE_ROW_TYPES: Map<AndroidCollectionSource, Set<Int>> = mapOf(",
+        *[f"    {enum(name)} to {int_set(codes)}," for name, codes in combined_by_source.items()], ")", "",
+        "/**",
+        " * The class name an App Usage row keeps: the foreground service class on types 19 and 20, except under the",
+        " * Original Chronicle switch; null on every other type (the activity class belongs to In-App Sections).",
+        " */",
+        "public fun appUsageServiceClass(type: Int, className: String?, originalChronicle: Boolean): String? =",
+        "    if (!originalChronicle && type in SERVICE_CLASS_USAGE_LOG_TYPES) className?.takeIf { it.isNotEmpty() } else null",
+        "",
+        "/** The In-App Sections value of a usage-log entry: its activity class on types 1, 2 and 23 while In-App Sections is on. */",
+        "public fun inAppSection(type: Int, className: String?, inAppSectionsOn: Boolean): String? =",
+        "    if (inAppSectionsOn && type in ACTIVITY_CLASS_USAGE_LOG_TYPES) className?.takeIf { it.isNotEmpty() } else null",
+        "",
+    ])
+    status = "\n".join([
+        "", "-- Stream status only. chronicle_usage_events holds App Usage rows alone; every other data type has its table.",
+        "CREATE OR REPLACE FUNCTION public.chronicle_usage_source(package_name text, event_code integer)",
+        "RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$",
+        "SELECT 'android_usage_events'::text", "$$;", "",
+    ])
+    return kotlin, status
+
+
 def storage_outputs(schema: dict) -> dict[Path, str]:
     codes, families = [], set()
     for enum in STORAGE_CODE_LISTS:
@@ -1420,11 +1591,13 @@ def storage_outputs(schema: dict) -> dict[Path, str]:
         active = str(annotation_bool(body, "active")).lower()
         sensor = str(annotation(body, "androidSensorType") is not None).lower()
         sources.append(f"    ({code}, '{name}', {active}, {sensor})")
-    # Operational stream only. It is never offered as a selectable study source.
-    sources.append("    (110, 'ios_upload_diagnostics', true, false)")
+    # Operational stream only: the hardware-sensor list, reported while a hardware sensor is on. Never a setting.
+    sources.append("    (6, 'android_sensor_availability', true, false)")
     header = "\n".join(generated_header("--")) + "\n\n"
     records = record_codes(json.loads(STORAGE_RECORD_VALUES.read_text()))
+    usage_consent, usage_status = usage_event_sources(schema)
     return {
+        MODELS_KOTLIN / "collection/UsageEventConsent.kt": usage_consent,
         ROOT / "chronicle-server/src/main/proto/sensor_upload.proto": burst_contract(schema),
         ROOT / "chronicle-server/src/main/proto/ios_battery_upload.proto": ios_battery_contract(schema),
         ROOT / "chronicle/app/src/main/proto/sensor_upload.proto": burst_contract(schema),
@@ -1439,7 +1612,7 @@ ON existing.source_id = incoming.source_id AND existing.name = incoming.name
 WHEN MATCHED AND existing.is_active <> incoming.is_active THEN UPDATE SET is_active = incoming.is_active
 WHEN NOT MATCHED THEN INSERT (source_id, name, is_active, is_sensor)
     VALUES (incoming.source_id, incoming.name, incoming.is_active, incoming.is_sensor);
-""",
+""" + usage_status,
     }
 
 
@@ -1467,6 +1640,14 @@ def collection_source_outputs(schema: dict) -> dict[Path, str]:
         parameters=(("defaultEnabled", "Boolean", lambda value, body: str(annotation_bool(body, "defaultEnabled")).lower()),))
     outputs[MODELS_KOTLIN / "study/ParticipantDataType.kt"] = render_simple_enum(
         schema, "ParticipantDataType", "study")
+    outputs[MODELS_KOTLIN / "study/CollectionPreset.kt"] = render_simple_enum(schema, "CollectionPreset", "study")
+    outputs[MODELS_KOTLIN / "study/SharedDeviceUseAnswer.kt"] = render_simple_enum(
+        schema, "SharedDeviceUseAnswer", "study", wire_property="wireValue", creator="fromWireValue",
+        wire_annotation="wireValue",
+        parameters=(("labelEs", "String", lambda value, body: kotlin_string(annotation(body, "labelEs"))),))
+    outputs[MODELS_KOTLIN / "study/DeviceSharingStatus.kt"] = render_simple_enum(
+        schema, "DeviceSharingStatus", "study", wire_property="wireValue", creator="fromWireValue",
+        wire_annotation="wireValue")
     outputs.update(android_registry_outputs(sources))
     outputs[SOURCE_ID_RULE] = render_source_id_rule(sources)
     return outputs
@@ -1545,7 +1726,7 @@ def consent_policy_outputs(schema: dict) -> dict[Path, str]:
         "public object EnrollmentAttemptContracts {"]
     attempts += [f"    public const val {name}: String = {json.dumps(schema['constants'][name]['value'])}"
                  for name in ("ENROLLMENT_CANCELLED_CODE", "ENROLLMENT_CODE_ALREADY_USED_CODE", "ENROLLMENT_STUDY_CHANGED_CODE",
-                              "PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE")]
+                              "PARTICIPANT_DEVICE_ALREADY_ENROLLED_CODE", "PARTICIPANT_LIMIT_REACHED_CODE")]
     attempts += ["}", ""]
     metadata = generated_header("//") + ["", "package com.openlattice.chronicle.generated", "",
         "public object SessionMetadataFields {",
@@ -1594,7 +1775,8 @@ def api_constraint_outputs(schema: dict) -> dict[Path, str]:
     # Every iOS source record carries the collector version under the one BatterySample constraint.
     for source in all_collection_sources(schema):
         record = source["requestSchema"]
-        if source["platform"] != "ios" or not record or record == "ScreenTimeUsageEnvelope":
+        # Envelopes carry rows, not one record; the diagnostics envelope's events are Chronicle's own, not collected.
+        if source["platform"] != "ios" or not record or record in ("ScreenTimeUsageEnvelope", "IosUploadDiagnostics"):
             continue
         if (schemas[record]["properties"].get("producerVersion") or {}).get("allOf") != [
             {"$ref": "#/components/schemas/BatterySample/properties/producerVersion"}
@@ -1700,7 +1882,11 @@ def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
         for name in fixture["fixtureFiles"]:
             if not (ROOT / "chronicle-models" / name).is_file():
                 raise ValueError(f"Missing fixture {name}")
-        if len(owners.get(handler, [])) != 1:
+        # A route the contract defines before the server lane builds its handler names the class it will add.
+        pending = fixture.get("handlerPending") is True
+        if pending and owners.get(handler):
+            raise ValueError(f"{handler} exists; remove handlerPending from {family}")
+        if not pending and len(owners.get(handler, [])) != 1:
             raise ValueError(f"Missing or ambiguous upload handler {handler}")
         if family in OPERATIONAL_UPLOADS:
             endpoint, schema, source, expected_table = OPERATIONAL_UPLOADS[family]
@@ -1720,7 +1906,9 @@ def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
             exports = sorted({x["exportType"] for x in by_table})
         count = len(fixture["fixtureFiles"])
         lines.append(f"| {code} {family} | {', '.join(names) or 'Device enrollment'} | {', '.join(operations) or 'Enrollment'} "
-                     f"| [{handler}](../../{owners[handler][0].relative_to(ROOT)}) | {table} | {', '.join(exports) or '—'} | {count} |")
+                     + (f"| {handler} (not built yet) " if pending else
+                        f"| [{handler}](../../{owners[handler][0].relative_to(ROOT)}) ")
+                     + f"| {table} | {', '.join(exports) or '—'} | {count} |")
     unmapped = [x["id"] for x in sources if x["uploadPath"] and x["id"] not in covered]
     if unmapped:
         raise ValueError(f"Upload sources without a storage path: {unmapped}")

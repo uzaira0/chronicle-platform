@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SELFHOST = ROOT / "selfhost"
 sys.path.insert(0, str(SELFHOST))
 from chronicle_ops.release import ANDROID_COMPATIBILITY, PLATFORM_KEY, RELEASE_PLATFORM, RELEASE_SIGNER, UPGRADE_FROM_MINIMUM, UPGRADE_FLOOR_KEY, parse_version, read_manifest, require_migration_inventory
-from chronicle_ops.migrations import MIGRATIONS_KEY, require_database_volume_continuity, require_immutable_migrations
+from chronicle_ops.migrations import MIGRATIONS_KEY, require_database_volume_continuity, require_release_migrations
 from chronicle_ops import slh_signature, ui
 from chronicle_ops.image_signatures import KINDS as SIGNATURE_KINDS, SIGNATURES_KEY, verify_release_images
 from chronicle_ops.images import IMAGE_INPUTS_KEY, INPUTS_TREE_LABEL, SOURCE_IMAGES, archive_source, bundle_images, source_inputs_tree
@@ -369,18 +369,19 @@ def copy_release_file(source: Path, target: Path, mode: int) -> None:
 
 
 # The download can be newer than the oldest client supported by the server.
-ANDROID_APK_CODE = 103
-ANDROID_APK_VERSION = "2026.12.16-internal.open.1"
+ANDROID_APK_CODE = 107
+ANDROID_APK_VERSION = "2026.12.20-internal.open.2"
 DEFAULT_ANDROID_APK = Path(
     os.environ.get("CHRONICLE_PUBLIC_ANDROID_APK") or Path.home() / ".config/chronicle" / f"chronicle-{ANDROID_APK_CODE}.apk"
 )
 # Pin only after a browser download, install and launch on Android.
-ANDROID_APK_SHA256 = "8fecdc212d1da5976dd24d43578f137f577dfc24277ade54fe240466efd2bbb3"
+ANDROID_APK_SHA256 = "7a7b4c7bfe1da00cdc23ca810e16a3419147aa3c90dcb812b016f2f6aaf10fad"
 # The Play app signing key in chronicle/store/play/privacy.properties is different from the upload key.
 PLAY_SIGNING_SHA256 = "553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90"
 
 
-def verify_android_apk(path: Path) -> None:
+def verify_android_apk(path: Path) -> int:
+    """Check the approved APK and return the versionCode read from it."""
     if not ANDROID_APK_SHA256:
         fail("no Android APK has passed direct-install and launch verification")
     if ANDROID_APK_CODE < ANDROID_COMPATIBILITY["minimum_version_code"]:
@@ -411,6 +412,7 @@ def verify_android_apk(path: Path) -> None:
     if (not badging.startswith(package) or " split=" in badging or "uses-split:" in badging
             or "application-debuggable" in badging):
         fail("expected the compatible, non-debug universal Chronicle Android APK")
+    return int(re.match(r"package: name='com\.bcm\.chronicle' versionCode='(\d+)'", badging)[1])
 
 
 def include_android_download(bundle: Path, source: Path) -> None:
@@ -423,7 +425,9 @@ def include_android_download(bundle: Path, source: Path) -> None:
     target = directory / "chronicle.apk"
     copy_release_file(source, target, 0o644)
     # Check the bytes going into the signed inventory, even if the input changed since the preflight check.
-    verify_android_apk(target)
+    build = verify_android_apk(target)
+    if not isinstance(build, int) or build <= 0:
+        fail("the Android download's build number was not read from the APK")
     snippets = caddy / "snippets.caddy"
     text = snippets.read_text()
     disabled = "respond /download-app/chronicle.apk 404"
@@ -434,6 +438,7 @@ def include_android_download(bundle: Path, source: Path) -> None:
 		Content-Disposition "attachment; filename=chronicle.apk"
 		Cache-Control no-store
 		X-Chronicle-Version "{ANDROID_APK_VERSION}"
+		X-Chronicle-Android-Build {build}
 		X-Chronicle-SHA256 {ANDROID_APK_SHA256}
 	}}
 	file_server /download-app/chronicle.apk {{
@@ -667,7 +672,7 @@ def render_bundle(bundle, args, images, normalized_version):
         "schema_version": 1,
         "android_compatibility": ANDROID_COMPATIBILITY,
         # Installed updaters enforce this signed field before handing off to our launcher.
-        UPGRADE_FLOOR_KEY: normalized_version,
+        UPGRADE_FLOOR_KEY: UPGRADE_FROM_MINIMUM,
         MIGRATIONS_KEY: args.migrations,
         "release_version": normalized_version,
         "source_revision": args.source_revision,
@@ -816,7 +821,7 @@ def main() -> None:
         require_changelog(source_root / "CHANGELOG.md", normalized_version)
         if parse_version(normalized_version, 'release') < parse_version(UPGRADE_FROM_MINIMUM, 'reset floor'):
             fail('new release predates the reset upgrade floor')
-        args.migrations = require_immutable_migrations(ROOT, source_root)
+        args.migrations = require_release_migrations(ROOT, source_root)
         try:
             require_database_volume_continuity(ROOT, source_root)
         except ValueError as error:

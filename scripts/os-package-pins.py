@@ -161,6 +161,12 @@ def propose_apk(call: os_packages.HelperCall, now: dt.datetime) -> tuple[list[st
         pins, upgrades, problems = os_packages.apk_proposal(wanted, base, index, is_aged)
     except LookupError as error:
         return [], {}, [str(error)]
+    # Never erase an existing upgrade just because the next build is still in its waiting period.
+    proposed = {os_packages.split_pin(word)[0] for word in upgrades}
+    for word in call.sections['upgrade']:
+        name, pinned = os_packages.split_pin(word)
+        if name in base and name not in proposed and base[name]['V'] != pinned:
+            problems.append(f'{word} would be dropped without an aged replacement; check the base image')
     return [branch], {'add': wanted, 'pin': pins, 'upgrade': upgrades}, problems
 
 
@@ -245,15 +251,19 @@ def propose_dnf(call: os_packages.HelperCall, now: dt.datetime) -> tuple[list[st
     for base in os_packages.UBI_REPOSITORIES.get(release, ()):
         for (name, version, rel), times in os_packages.parse_primary(base, fetch).items():
             current.setdefault(name, (f'{version}-{rel}', max(times)))
-    upgrades = []
+    upgrades, problems = [], []
     for word in call.sections['upgrade']:
         name, pinned = os_packages.split_pin(word)
         newest = current.get(name)
-        if newest and newest[0] != pinned and aged(now, pinned, newest[0], dt.datetime.fromtimestamp(newest[1], dt.UTC)):
-            upgrades.append(f'{name}={newest[0]}')
-        else:
-            upgrades.append(word)
-    return [release], {'upgrade': upgrades}, []
+        if not newest:
+            problems.append(f'{word} is missing from the {release} repositories')
+        elif newest[0] != pinned:
+            if aged(now, pinned, newest[0], dt.datetime.fromtimestamp(newest[1], dt.UTC)):
+                upgrades.append(f'{name}={newest[0]}')
+                continue
+            problems.append(f'{word} is unavailable and its replacement {newest[0]} has not aged')
+        upgrades.append(word)
+    return [release], {'upgrade': upgrades}, problems
 
 
 # ---------------------------------------------------------------- rewrite

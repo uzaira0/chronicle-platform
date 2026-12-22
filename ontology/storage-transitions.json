@@ -92,6 +92,19 @@
   },
   {
     "section": "Capture",
+    "from": "Answer sent",
+    "to": "Stored",
+    "when": "A phone retries a silence form or a shared-phone answer after losing the response",
+    "effect": "Keep one history row per form on that participant's device. Reject changed answers under the same form ID. Shared-phone changes use the answer and its time to recognize a retry.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/ParticipantHistoryRepository.kt",
+    "anchor": "private fun historyId(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/FreshSeparatedTypesTest.kt",
+      "anchor": "fun participantHistoryRetriesKeepOneAnswerPerDeviceAndRejectChangedForms"
+    }
+  },
+  {
+    "section": "Capture",
     "from": "Stored",
     "to": "Accepted",
     "when": "Commit confirmed",
@@ -227,7 +240,7 @@
     "when": "Storage floor reached",
     "effect": "Release eligible accepted copies by rank and age. Record the affected spans separately from confirmed loss.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/BackupHolds.kt",
-    "anchor": "internal fun releasePage(",
+    "anchor": "internal fun ChronicleDb.releasePage(",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "rankBeforeAgeAndConservativePolicyAcrossBothChanges"
@@ -308,7 +321,7 @@
     "anchor": "connection.rollback()",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/StorageColumnContract.kt",
-      "anchor": "check(catalog(connection) == before)"
+      "anchor": "check(catalog(connection) == catalogBefore)"
     }
   },
   {
@@ -988,13 +1001,26 @@
     "section": "Database selection",
     "from": "Connected",
     "to": "Fresh",
-    "when": "An encrypted PG19 installation has its baseline and no archive",
+    "when": "An encrypted PG19 installation has its baseline, the separated data types and no archive",
     "effect": "Use the PG19 layout without registering the former observation tables.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/StorageLayout.kt",
     "anchor": "val expected = if (converted)",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/StorageLayoutTest.kt",
       "anchor": "fun distinguishesFreshConvertedAndIncompleteTargets"
+    }
+  },
+  {
+    "section": "Database selection",
+    "from": "Installed baseline",
+    "to": "Refused",
+    "when": "Startup finds a PG19 baseline marker but the database lacks a required separated Android or iPhone field",
+    "effect": "Stop before serving requests. Keep the existing database intact and direct the operator to a fresh installation with an empty database.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/StorageLayout.kt",
+    "anchor": "fun verifyForStartup(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/FreshSeparatedTypesTest.kt",
+      "anchor": "fun startupRequiresSeparatedTypesEvenWithTheOriginalPg19Marker"
     }
   },
   {
@@ -1146,8 +1172,8 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageIngest.kt",
     "anchor": "AND r.occurrence_count < i.occurrence_count",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkDiagnosticRetries"
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
+      "anchor": "fun checkDiagnosticRetries"
     }
   },
   {
@@ -1373,6 +1399,19 @@
   },
   {
     "section": "Study reporting",
+    "from": "Open Android app session",
+    "to": "Survey day",
+    "when": "A phone shuts down or restarts during or around the requested survey day",
+    "effect": "Close usage at shutdown on that phone. If startup has no recorded shutdown, discard the unbounded interval. Keep the other phones' sessions independent.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/AppUsageSurveyStore.kt",
+    "anchor": "FROM public.export_android_system_events",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/surveys/FreshSurveyStorageTest.kt",
+      "anchor": "fun checkSeparatedRestarts("
+    }
+  },
+  {
+    "section": "Study reporting",
     "from": "Diary",
     "to": "Summarized",
     "when": "The survey combines usage on both platforms",
@@ -1510,8 +1549,8 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageIngest.kt",
     "anchor": "private fun jdbcInstant",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkConvertedEquivalence"
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
+      "anchor": "fun checkConvertedEquivalence"
     }
   },
   {
@@ -1523,7 +1562,7 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "fun StorageIngest.matchScreenTime",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
       "anchor": "private fun checkScreenLabels"
     }
   },
@@ -1679,8 +1718,8 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "fun StorageIngest.matchScreenTime",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkScreenClockCollision"
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
+      "anchor": "fun checkScreenClockCollision"
     }
   },
   {
@@ -1926,7 +1965,7 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "\"screen_time_updated_offset_seconds\" ->",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
       "anchor": "record.copy(screenTimeUpdatedAt = record.screenTimeUpdatedAt!!"
     }
   },
@@ -2109,7 +2148,7 @@
     "anchor": "require(slots.add(start to answer.code))",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "submit(activity.copy(response"
+      "anchor": "diary.submit(diary.activity.copy(response"
     }
   },
   {
@@ -2122,7 +2161,7 @@
     "anchor": "auditingManager.recordEvents(connection, listOf(tudSubmissionEvent",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "val failure = assertThrows(SQLException::class.java) { submit() }"
+      "anchor": "val failure = assertThrows(SQLException::class.java) { diary.submit() }"
     }
   },
   {
@@ -2135,7 +2174,7 @@
     "anchor": "auditingManager.recordEvents(connection, listOf(tudSubmissionEvent",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "assertEquals(id, submit())"
+      "anchor": "assertEquals(id, diary.submit())"
     }
   },
   {
@@ -2923,12 +2962,12 @@
     "from": "Fresh PG19",
     "to": "Research downloads",
     "when": "Researchers request files from the fresh service fixtures",
-    "effect": "Verify all 79 saved files by name and content after the session copy. Check typed time zone provenance for Android usage and iOS Screen Time. Preserve default Screen Time JSON and CSV bytes. Pin the published hashes and compare answers in the corrected questionnaire YAML to the published JSON.",
+    "effect": "Check all 79 published reference files and the fresh separated downloads. Verify time zone provenance, preserve default Screen Time JSON and CSV bytes, and compare questionnaire answers with the published JSON. Check the combined and Original Chronicle layouts in the preprocessing app.",
     "file": "tests/deployment/storage-preprocessing-fresh.sh",
     "anchor": "STORAGE_PUBLISHED_DIR=",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshResearchExportTest.kt",
-      "anchor": "private fun comparePublished("
+      "anchor": "private fun writeReference("
     }
   },
   {
@@ -2980,20 +3019,20 @@
     "anchor": "private fun insertAcknowledgment(",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "val enrollmentReplay = record(decision)"
+      "anchor": "val enrollmentReplay = run.record(run.decision)"
     }
   },
   {
     "section": "Study reporting",
     "from": "Fresh PG19",
     "to": "Raw diary downloads",
-    "when": "A diary is submitted without an externally computed summary",
-    "effect": "Check the study and participant downloads for raw answers. Keep the published summary header without inventing metrics.",
+    "when": "A diary is submitted",
+    "effect": "The server writes the diary's summary row in the same transaction. Check the study and participant downloads for raw answers and one summarized row per diary. The three screen proportions divide screen minutes by eating, play and nap minutes.",
     "file": "tests/deployment/storage-preprocessing-fresh.sh",
     "anchor": "com.openlattice.chronicle.services.timeusediary.FreshTimeUseDiaryExportTest",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshTimeUseDiaryExportTest.kt",
-      "anchor": "fun submittedDiaryHasRawDownloadsAndOnlyTheSummaryHeader("
+      "anchor": "fun submittedDiaryHasRawAndSummarizedDownloads("
     }
   },
   {
@@ -3084,7 +3123,7 @@
     "anchor": "fun loadVerified(",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "assertTrue(active.verify(receipt,"
+      "anchor": "assertTrue(run.active.verify(receipt,"
     }
   },
   {
@@ -3354,7 +3393,7 @@
     "when": "The upload cites a missing decision and a missing revision",
     "effect": "Enforce current restrictions first. For an active participant, hold the entire batch without writing it. A known decision alone cannot authorize a missing revision.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
-    "anchor": "sequence !in history.acknowledgedSequences",
+    "anchor": "decisionSeq !in history.acknowledgedSequences",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionHaltWriteAtomicityTest.kt",
       "anchor": "fun anUnrecordedCaptureDecisionDefersTheEntireBatchUntilItsAcknowledgmentArrives()"
@@ -3513,7 +3552,7 @@
     "anchor": "require(active.verify(original.receipt",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "val recovered = active.recovery.open(carried"
+      "anchor": "val recovered = run.active.recovery.open(carried"
     }
   },
   {
@@ -3796,7 +3835,7 @@
     "when": "A participant has an existing form session and an unresolved required choice",
     "effect": "Keep the session intact and respond with HTTP 503 and a five-second retry interval. Do not pass the request to the form.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilter.kt",
-    "anchor": "} catch (_: com.openlattice.chronicle.services.studies.CollectionHistoryIncomplete)",
+    "anchor": "} catch (_: CollectionHistoryIncomplete)",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilterTest.kt",
       "anchor": "fun incompleteHistoryDefersFormAccessWithoutInvalidatingTheSession("
@@ -4383,8 +4422,8 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/IosDiagnostics.kt",
     "anchor": "internal fun StorageIngest.persistDiagnostics(",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkIosDiagnostics("
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
+      "anchor": "fun checkIosDiagnostics("
     }
   },
   {
@@ -4445,7 +4484,7 @@
     "to": "Eligible complete burst",
     "when": "A size refusal is eligible for another attempt",
     "effect": "Preserve original authorization and burst membership across pages. If any member is withheld, keep the whole burst archived.",
-    "file": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/CaptureWindowQueue.kt",
+    "file": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/CaptureHoldRelease.kt",
     "anchor": "private fun completeBurst(",
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorBurst413Test.kt",
@@ -5161,7 +5200,7 @@
     "when": "The same enrollment and presentation attempt still own the hold",
     "effect": "Require a new upload acceptance at this destination. Earlier coverage cannot release the capture.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/DecisionRecovery.kt",
-    "anchor": "BackupHolds(this, server).retryDecision(sequence)",
+    "anchor": "BackupHolds(db, server).retryDecision(hold.sequence)",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun onlyFreshProofBoundAuthorizationPermitsAnOrdinaryRetry("
@@ -5319,7 +5358,7 @@
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploadService.kt",
     "anchor": "internal fun uploadAndroidRelease(",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
       "anchor": "private fun checkAndroidRelease("
     }
   },
@@ -5756,10 +5795,10 @@
     "section": "Backup",
     "from": "Backup status requested",
     "to": "Backup status acquired",
-    "when": "Consent publication releases the shared lock within 60 seconds of a status or keyring check",
+    "when": "Consent publication releases the shared lock within 60 seconds of status, keyring, primary integrity or backup verification checks",
     "effect": "Acquire the exclusive lock before inspecting the repository. Continue all identity and receipt checks.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
+    "anchor": "retries = 600 if checking and not secondary else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it("
@@ -5772,7 +5811,7 @@
     "when": "The backup lock is still held after 600 retries at 100 ms intervals",
     "effect": "Stop without reading the repository or granting coverage. Other commands retain their lock behavior.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
+    "anchor": "retries = 600 if checking and not secondary else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it("
@@ -5798,7 +5837,7 @@
     "when": "The phone receives a response for a batch with string record IDs",
     "effect": "Require exactly the submitted IDs, capture revision, database lineage and acceptance LSN. Keep the batch queued if the response lacks any of them.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
-    "anchor": "reply.validate(submitted.map(stream::rowId), capture.settingsVersion)",
+    "anchor": "reply.validate(submitted.map(stream::rowId), version)",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/collection/device/ExpansionQuarantineSerializationTest.kt",
       "anchor": "fun incompleteReceiptKeepsTheEntireBatchForRetry()"
@@ -5808,13 +5847,13 @@
     "section": "Replay checks",
     "from": "Signed Android bundle",
     "to": "Play upload held",
-    "when": "The published server rejects the signed client's usage fixture",
-    "effect": "Stop before opening a Play edit. Keep the current download unchanged. Decoding with the fresh server alone cannot establish compatibility for enrolled testers.",
+    "when": "The pinned candidate server rejects a request from the signed Android build",
+    "effect": "Stop before opening a Play edit. The candidate must accept the full Android replay. Study promotion separately requires a published floor and compatibility with every published release from that floor.",
     "file": "chronicle/scripts/play-upload.py",
-    "anchor": "    check_usage_upload_contract(metadata)",
+    "anchor": "    check_candidate_upload_contract(metadata)",
     "check": {
-      "file": "tests/security/AndroidUsageWireContract.java",
-      "anchor": "mapper.readValue(Path.of(args[0]).toFile(), ChronicleData.class)"
+      "file": "chronicle/scripts/test-play-upload.py",
+      "anchor": "    def test_upload_refuses_when_its_pinned_server_rejects_a_separated_upload(self):"
     }
   }
 ]

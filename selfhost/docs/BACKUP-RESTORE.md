@@ -4,6 +4,11 @@ PostgreSQL 19 uses encrypted restic sets. On a new installation run
 `./chronicle passwords setup` before the first start. Save both passwords
 separately and protect the repository. Each password can open the backup.
 
+Keep backups made before 2026.12.20 with their original installation.
+This includes earlier PostgreSQL 19 trials. Restore those backups with the
+matching version of Chronicle. Start the separated data types with a new
+project, empty volumes and a new keyring. See [upgrade and rollback](UPGRADE-ROLLBACK.md).
+
 The SQL dump instructions below apply to older V17 installations.
 **The dumps contain unencrypted study data.** PostgreSQL decrypts data for
 `pg_dump` before compression. Protect `${CHRONICLE_STATE_DIR:-.}/backups`
@@ -17,8 +22,10 @@ and runs `restic check`. It compares the encrypted keyring at each
 reachable location with the active keyring. If the check finds no matching
 keyring at either location, preserve the active keyring and verify the
 destination before restarting. Both doctor and verify report failure.
-If a check cannot run, for example during a backup, the primary check
-fails and the optional one warns. Retry after the backup finishes.
+Primary integrity checks and test restores wait up to 60 seconds for
+the backup lock. If a check cannot run, for example during a backup,
+the primary check fails and the optional one warns. Retry after the
+backup finishes.
 
 On fresh PG19, a scheduled backup closes earlier sensor receipt weeks
 at Sunday 00:00 UTC before taking its snapshot. Closure alone does not
@@ -66,14 +73,15 @@ again for the next batch.
 If the service cannot verify the active generation, or the consent writer
 holds the lock, the request returns HTTP 503. Keep the decision queued
 and retry after synchronization. The consent worker checks for interrupted
-publication every 15 seconds, even when no events are queued. Check the db-backup logs and the
+publication one second after each check finishes, even when no events are queued.
+Check the db-backup logs and the
 required repository if this persists. Do not copy a key into the backend.
 
 For a fresh PG19 installation, the private signing bundle also holds an
 independent 256-bit recovery key. Rotation carries that key forward to
 open earlier phone receipts. Keep it with the encrypted signing history.
-A retired public signing key alone cannot open a receipt. Earlier private
-test bundles without this key are outside the fresh-install scope.
+A retired public signing key alone cannot open a receipt. Test bundles that
+lack this key cannot recover earlier receipts.
 Do not add a key to an existing bundle by hand.
 
 Phones requesting `X-Chronicle-Decision-Receipt: v1` receive an opaque
@@ -85,7 +93,7 @@ history of the required encrypted repository and the exact published
 revision. An undrained decision provides no independent approval.
 The server uses the verified envelope’s event, study and participant IDs
 to request the digest over the private receipt socket. A missing or
-ambiguous match keeps the decision on hold. The private rehearsal
+ambiguous match keeps the decision on hold. The recovery test
 restores one missing decline after key rotation.
 Restoring it cannot create another approval.
 An enrolled Android or iOS client can present a saved receipt to its
@@ -181,7 +189,7 @@ For an interrupted replacement, repeat the original recovery
 request against the unchanged target. A different database or changed
 contents block completion. Never delete the pending file to force a start.
 
-The private recovery rehearsal checks whether a stale copy can reproduce
+The recovery rehearsal checks whether a stale copy can reproduce
 later withdrawals and key revocations in an isolated database. It verifies the
 subject, original request time and collection state before the first withdrawal.
 If the participant was still enrolled, the cutoff must match that request time.
@@ -343,7 +351,7 @@ Repeat an interrupted command with the identical inputs. Preserve the
 containers, disks, passwords and journals. A missing container after
 initialization requires investigation. Never delete a journal to force startup.
 
-### Private rehearsal on an empty PostgreSQL 19 target
+### Recovery rehearsal on an empty PostgreSQL 19 target
 
 The backup image provides `python3 /restic_set.py recover-empty MANIFEST_ID TARGET_SYSTEM_ID`
 inside the isolated rehearsal. Use the full scheduled manifest ID and the
@@ -371,7 +379,7 @@ cannot authorize signing. Preserve all independent records for reconciliation.
 
 ### Planned handoff between disposable PG19 databases
 
-Only use the private `tests/security/storage-postgres19.sh --planned-handoff`
+Only use the `tests/security/storage-postgres19.sh --planned-handoff`
 fixture with a test distribution and its matching images. It uses two separate
 clusters without external connectivity. **Sealing disables connections to
 the source database.** Never use this drill on a running study.
@@ -870,6 +878,10 @@ companions, with its producing release version. Keep the encryption state and cr
 listed below with your recovery materials.
 
 ## Recover onto a fresh host
+
+**Only for older V17 installations with SQL dumps.** These commands cannot
+restore a PostgreSQL 19 encrypted backup. After losing a PostgreSQL 19 host,
+keep the replacement isolated. See the [replacement procedure and its limits](#installed-replacement-commands-for-a-disposable-rehearsal).
 
 Install and verify the same signed release on an isolated replacement host with fresh
 volumes. Follow Quick start only through extraction: **do not run `up` before restore**.

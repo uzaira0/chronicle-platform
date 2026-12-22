@@ -121,10 +121,10 @@ define(
 )
 define(
     "update.fresh-install-required", "This installed version is too old to update", state="action", calm=True,
-    lead=("To use the new version, you need a new installation of Chronicle. Versions before the reset of "
-          "October 2026 cannot be updated in place.",),
-    steps=("Read the section on versions from before the reset in [file]{selfhost}/docs/UPGRADE-ROLLBACK.md[/].",
-           "Ask your IT contact to plan the new installation with you."),
+    lead=("To move from your current version to the new one, you need a fresh installation of Chronicle. "
+          "This applies even if the other software on your server is up to date.",),
+    steps=("Keep the existing installation, data, keys and backups intact.",
+           "Read the fresh installation instructions in [file]{selfhost}/docs/UPGRADE-ROLLBACK.md[/]."),
     why=(NOTHING_CHANGED_WHY,),
 )
 define(

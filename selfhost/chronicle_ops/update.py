@@ -685,6 +685,8 @@ def update(check=False, version=None, recovery_key=None):
             raise OperatorError("update.not-a-release", detail=f'missing current release manifest: {manifest}')
         current = json.loads(manifest.read_text()).get('release_version')
         current_key = version_key(current)
+        if not check and current_key < version_key(UPGRADE_FROM_MINIMUM):
+            raise OperatorError("update.fresh-install-required", selfhost=selfhost, detail=FRESH_INSTALL_REQUIRED)
         env_file = selfhost / '.env'
         if not env_file.is_file() or env_file.is_symlink():
             raise OperatorError("update.env-missing", path=env_file)
@@ -694,8 +696,6 @@ def update(check=False, version=None, recovery_key=None):
         settings = read_env(env_file)
         state = state_directory(selfhost, settings)
         if not check:
-            if current_key < version_key(UPGRADE_FROM_MINIMUM):
-                raise OperatorError("update.fresh-install-required", selfhost=selfhost, detail=FRESH_INSTALL_REQUIRED)
             descriptor = acquire_operation_lock(state)
             from .reconcile import UPGRADE_LOCK, RECOVERY_FILE
             recovery = state / UPGRADE_LOCK / RECOVERY_FILE

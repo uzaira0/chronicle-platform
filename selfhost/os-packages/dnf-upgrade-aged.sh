@@ -8,12 +8,8 @@
 # NAME must already be installed. scripts/check-dependency-age.py ages each changed pin by the UBI
 # repository metadata (primary.xml) and scripts/os-package-pins.py proposes newer builds once aged.
 #
-# The UBI repositories keep only the current build of a package, so a pinned build disappears once
-# Red Hat replaces it; that upgrade is then skipped and the base version stays (as old as the base
-# image digest, which the age gate checks). Fails closed: after the upgrade, every package must be at
-# its base version or at a pinned one; anything else the upgrade pulled in fails the build. Repository
-# metadata that does not load, or a query that fails, exits 2 (indeterminate): only a build the loaded
-# metadata lacks keeps the base version.
+# Exact pins already installed pass. Missing pins and ineffective upgrades fail. A query failure is
+# indeterminate (exit 2). Every changed package must have been explicitly pinned.
 #
 # The package manager is microdnf: percona-distribution-postgresql 18.7.1-1 has no dnf, and 18.6.1-4 had
 # both. A base without microdnf exits 1 before anything else, so a missing tool is never reported as
@@ -45,8 +41,20 @@ for pin in "$@"; do
   case "$pin" in *=*-*) ;; *) usage ;; esac
   name=${pin%%=*}
   pins="$pins $pin"
-  grep -q "^$name=" "$work/before" || { echo "dnf-upgrade-aged: $name is not installed in the base image" >&2; exit 1; }
+  current=''
+  while IFS='=' read -r package version; do
+    if [ "$package" = "$name" ]; then current=$version; break; fi
+  done < "$work/before"
+  [ -n "$current" ] || { echo "dnf-upgrade-aged: $name is not installed in the base image" >&2; exit 1; }
   grep -qxF "$pin" "$work/before" && continue
+  # Compare RPM version-release pairs using the base's own comparator. Pass data outside the macro.
+  comparison=$(INSTALLED="$current" TARGET="${pin#*=}" rpm --eval \
+    '%{lua:print(rpm.vercmp(os.getenv("INSTALLED"),os.getenv("TARGET")))}') || comparison=''
+  case "$comparison" in
+    -1) ;;
+    1) echo "dnf-upgrade-aged: refusing downgrade from $current to $pin" >&2; exit 1 ;;
+    *) echo "dnf-upgrade-aged: cannot compare $pin with $current" >&2; exit 2 ;;
+  esac
   build="$name-${pin#*=}"
   microdnf repoquery --available "$build" > "$work/query" ||
     { echo "dnf-upgrade-aged: the repository query for $pin failed" >&2; exit 2; }
@@ -55,8 +63,8 @@ for pin in "$@"; do
   if grep -qxF "$build" "$work/builds"; then
     upgrade="$upgrade $build"
   else
-    echo "dnf-upgrade-aged: $pin is no longer in the repositories; keeping the base image's" \
-      "$(grep "^$name=" "$work/before")" >&2
+    echo "dnf-upgrade-aged: $pin is no longer in the repositories; refresh the upgrade after its replacement ages" >&2
+    exit 1
   fi
 done
 if [ -n "$upgrade" ]; then
@@ -65,12 +73,18 @@ if [ -n "$upgrade" ]; then
 fi
 microdnf clean all
 
+installed > "$work/after"
+for pin in $pins; do
+  grep -qxF "$pin" "$work/after" ||
+    { echo "dnf-upgrade-aged: required $pin was not installed" >&2; exit 1; }
+done
+
 unexpected=''
-for line in $(installed); do
+while IFS= read -r line; do
   grep -qxF "$line" "$work/before" && continue
   case " $pins " in *" $line "*) continue ;; esac
   unexpected="$unexpected $line"
-done
+done < "$work/after"
 rm -r "$work"
 if [ -n "$unexpected" ]; then
   echo "dnf-upgrade-aged: installed versions that are neither the base image's nor pinned:$unexpected" >&2

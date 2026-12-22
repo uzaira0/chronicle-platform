@@ -430,6 +430,56 @@ class ConsentCheckpointTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify()
 
+    def test_publication_lists_snapshots_twice_and_reads_the_signing_bundle_once(self):
+        # Every Restic command derives the repository key again; enrollment waits for this publication.
+        path = str(self.repo.path)
+        bundle = b"k" * 32
+        signing = "5" * 64
+        binding = {"required": path, "signing_sha256": hashlib.sha256(bundle).hexdigest(),
+                   "membership": {path: {"repository_id": self.repo.identity(), "key1_id": "a", "key2_id": "b"}}}
+        stored = {signing: bundle}
+        snapshots = []
+        reads = []
+
+        def save(name, tag, *args, data):
+            locator = hashlib.sha256(data).hexdigest()
+            stored[locator] = data
+            snapshots.append({"id": locator, "tags": [tag, *(a for a in args if a.startswith("after-"))]})
+            return locator
+
+        def dump(command, locator, name):
+            self.assertEqual("dump", command)
+            reads.append((locator, name))
+            return stored[locator]
+
+        self.repo.backup.side_effect = save
+        self.repo.snapshots.side_effect = lambda: list(snapshots)
+        self.repo.run.side_effect = dump
+        chain = str(uuid.uuid4())
+        history = {"chain": chain, "repository": self.repo.identity(), "head": [0, consent.GENESIS],
+                   "records": [], "bundles": {path: signing}}
+        event = json.dumps(["ENROLLMENT", "e"])
+        outbox = json.dumps([[chain, 0, consent.GENESIS], "123", 1, [[event, hashlib.sha256(event.encode()).hexdigest()]]])
+        self.psql.side_effect = lambda database, sql, *acknowledge: "" if acknowledge else outbox
+        source = {"system_identifier": "123", "timeline": 1, "database": "db"}
+        with tempfile.TemporaryDirectory(dir=ROOT / ".work") as folder, \
+             patch.dict(os.environ, CHRONICLE_CONSENT_AUTHORITY_DIR=folder), \
+             patch.object(consent, "authority", return_value=binding):
+            consent.commit_head(self.repo, binding, history)
+            first = snapshots[-1]["id"]
+            self.repo.snapshots.reset_mock()
+            reads.clear()
+            consent._sync_primary(self.repo, "db", source, False, False)
+            head = snapshots[-1]
+            self.assertEqual(["required-head", "after-" + first], head["tags"])
+            self.assertEqual(head["id"], json.loads(consent.pin_path().read_text())["snapshot"])
+            self.assertEqual(2, self.repo.snapshots.call_count)
+            self.assertEqual(1, reads.count((signing, "/consent-signing")))
+            # The new head is still read back from the repository before its pin is published.
+            self.assertEqual([(first, "/current-consent"), (signing, "/consent-signing"), (head["id"], "/current-consent")],
+                             reads)
+            self.assertFalse(consent.pin_path().with_name("publishing.json").exists())
+
     def test_rejects_wrong_repository_wrong_chain_and_truncated_history(self):
         history = self.history()
         checkpoint = self.checkpoint()

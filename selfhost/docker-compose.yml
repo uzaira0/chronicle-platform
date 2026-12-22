@@ -54,6 +54,17 @@ x-logging: &default-logging
     max-size: "${LOG_MAX_SIZE:-10m}"
     max-file: "${LOG_MAX_FILES:-5}"
 
+# backend and web write a line for every request (and the backend one scheduled-job line every 10
+# seconds), so 10m x 5 held under a week of a six-phone study. They keep 50m x 16 = 800 MB each;
+# Docker compresses each finished file and `docker logs` still reads it. Measurement and arithmetic:
+# README, "How long logs are kept". With overlays/monitoring.yml these two go to VictoriaLogs instead.
+x-request-logging: &request-logging
+  driver: json-file
+  options:
+    max-size: "${REQUEST_LOG_MAX_SIZE:-50m}"
+    max-file: "${REQUEST_LOG_MAX_FILES:-16}"
+    compress: "true"
+
 # CPU ceilings are CFS quotas (cpu_quota / cpu_period, in CPUs), not `cpus`: Docker refuses `cpus`
 # above the host's CPU count at container create, which would stop a 2-vCPU pilot host, while a
 # quota above it simply never binds. Go services also set GOMAXPROCS to their ceiling and the JVM
@@ -123,7 +134,7 @@ services:
       GRAFANA_BIND: ${GRAFANA_BIND:-127.0.0.1}
       GRAFANA_PORT: ${GRAFANA_PORT:-3000}
       METRICS_RETENTION: ${METRICS_RETENTION:-30d}
-      LOGS_RETENTION: ${LOGS_RETENTION:-14d}
+      LOGS_RETENTION: ${LOGS_RETENTION:-365d}
       METRICS_DISK_BUDGET_BYTES: ${METRICS_DISK_BUDGET_BYTES:-5368709120}
       LOGS_MAX_DISK_BYTES: ${LOGS_MAX_DISK_BYTES:-5368709120}
       METRICS_MIN_FREE_DISK_BYTES: ${METRICS_MIN_FREE_DISK_BYTES:-8589934592}
@@ -310,7 +321,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       # POSTGRES_PASSWORD and POSTGRES_APP_PASSWORD come from secrets-init's files (db-init.sh).
       CHRONICLE_SECRETS_DIR: /run/secrets/chronicle
       # init-tde.sh rewrites whole tables; never cut it off with the server's timeouts.
@@ -375,7 +386,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       # POSTGRES_PASSWORD comes from the operator services' file (restore.sh).
       CHRONICLE_SECRETS_DIR: /run/secrets/chronicle
       # A large table's COPY can run for many minutes; a timeout mid-restore after the schema
@@ -423,7 +434,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       # Read by the image entrypoint (file_env) at initdb, and by `docker exec` callers
       # (chronicle_ops.release.postgres_password); secrets-init writes it.
       POSTGRES_PASSWORD_FILE: /run/secrets/chronicle/postgres-password
@@ -582,7 +593,7 @@ services:
       # final PostgreSQL start before accepting connections. On slower disks that can exceed
       # the five normal retries even though initialization is healthy and progressing.
       # The temporary initdb server accepts local sockets before the final TCP listener starts.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-chronicle} -d ${POSTGRES_DB:-chronicle}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-chronicle_owner} -d ${POSTGRES_DB:-chronicle}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -597,7 +608,7 @@ services:
     dns: *no-external-dns
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       POSTGRES_SSL_ROOT_CERT: /etc/postgres-tls/postgres.crt
       POSTGRES_MIGRATION_PROFILE: selfhost
       # POSTGRES_PASSWORD comes from secrets-init's file (backend-entrypoint.sh --migrate).
@@ -623,7 +634,7 @@ services:
   backend:
     image: ${BACKEND_IMAGE:?set BACKEND_IMAGE to the digest-pinned release image from .env.example}
     restart: unless-stopped
-    logging: *default-logging
+    logging: *request-logging
     # Internal only: no route off the host and no external DNS. Study webhooks, the backend's
     # one outbound feature, are refused on self-host for this reason (docs/NETWORK-EGRESS.md).
     # core carries web's requests; database carries PostgreSQL, which web cannot reach.
@@ -779,7 +790,7 @@ services:
     # under Caddy as PID 1 each one stayed a zombie, filling pids_limit in about two hours
     # (unhealthy web, then no thread for Caddy).
     init: true
-    logging: *default-logging
+    logging: *request-logging
     # Internal networks only, in every mode: core reaches the backend from the one address it
     # trusts, and web-forward, which holds the published ports, reaches web over ingress. web is not
     # on the database network, so the TLS edge cannot open a connection to PostgreSQL, and it
@@ -929,7 +940,7 @@ volumes:
   caddy_data:
   caddy_config:
   # Audit trail. Separate from the container's log stream on purpose: `docker logs` is
-  # capped and rotated (LOG_MAX_SIZE x LOG_MAX_FILES), which is fine for diagnostics and
+  # capped and rotated (LOG_MAX_SIZE x LOG_MAX_FILES, REQUEST_LOG_* for backend and web), which is fine for diagnostics and
   # wrong for a record you may have to produce later.
   audit_logs:
   # Credential files written by secrets-init, one volume per consumer.

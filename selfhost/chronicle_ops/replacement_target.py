@@ -153,7 +153,7 @@ def maintenance(target, sql):
     # release.postgres_sql connects to the application name, which is absent during recovery.
     return run(['docker', 'exec', '-i', target['container'], '/bin/bash', '-ceu',
                 'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" exec psql -X -v ON_ERROR_STOP=1 '
-                '-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d postgres -tAq -f -'],
+                '-h 127.0.0.1 -U "${POSTGRES_USER:-chronicle_owner}" -d postgres -tAq -f -'],
                capture=True, check=True, timeout=30, input=f"""
         SET search_path = pg_catalog;
         DO $$ BEGIN

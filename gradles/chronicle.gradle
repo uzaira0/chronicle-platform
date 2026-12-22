@@ -85,7 +85,7 @@ configurations.all {
     force 'org.apache.commons:commons-lang3:3.19.0'
     force 'org.apache.logging.log4j:log4j-core:2.25.5'
     // Checkstyle's documentation helpers otherwise select older HTTP/Plexus releases.
-    force 'org.apache.httpcomponents.client5:httpclient5:5.6.3'
+    force 'org.apache.httpcomponents.client5:httpclient5:5.6.4'
     force 'org.codehaus.plexus:plexus-utils:3.6.1'
     force "org.bouncycastle:bcpg-jdk18on:${bouncycastle_version}"
     force "org.bouncycastle:bcpkix-jdk18on:${bouncycastle_version}"
@@ -194,7 +194,6 @@ ext.spongy_castle_version='1.51.0.0'
 ext.spotbugs_annotations_version='4.9.8'
 ext.spotbugs_version='4.9.8'
 ext.spring_security_version='7.0.7'
-ext.twilio_version='7.34.1'
 ext.uuid_version='3.4'
 ext.jakarta_servlet='6.1.0'
 ext.jakarta_servlet_jsp='4.0.0'

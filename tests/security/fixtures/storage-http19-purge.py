@@ -24,7 +24,7 @@ if (preview["studyId"], preview["participantId"], preview["usageEventsCount"], p
     raise RuntimeError("purge preview did not account for the seeded usage and survey rows")
 operation, = api["request"](browser, base + "/participants/purge", "POST",
                             {"participantId": "fixture", "confirmationToken": preview["confirmationToken"]}, headers)
-for kind in ("AndroidUsageEvents", "AppUsageSurvey"):
+for kind in ("AndroidAppUsage", "AppUsageSurvey"):
     try:
         _, _, rows = api["usage_export"](browser, base, headers, "fixture", kind)
     except urllib.error.HTTPError as error:

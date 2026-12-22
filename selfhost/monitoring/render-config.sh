@@ -75,7 +75,7 @@ scrape_configs:
     metric_relabel_configs:
       # Dashboard-login refusals use the API error counter; retain endpoint/method/status labels.
       - source_labels: [__name__]
-        regex: 'chronicle_(api_errors_total|enrollment_total|upload_total|upload_errors_total|sensor_materialization_runs_total|sensor_materialized_samples_total|sensor_materialization_quarantined_rows_total|sensor_materialization_duration_seconds(_bucket|_count|_sum)?|api_request_duration_seconds(_bucket|_count|_sum)?|participant_form_access_total|participant_form_submission_total|data_deletion_operations_total|data_deletion_operation_duration_seconds(_bucket|_count|_sum)?|active_requests|studies_retention_expired|operator_operation_timestamp_seconds|background_task_failures_total|browser_errors_total|api_key_usage_total)'
+        regex: 'chronicle_(api_errors_total|enrollment_total|upload_total|upload_errors_total|upload_requests_refused_total|sensor_materialization_runs_total|sensor_materialized_samples_total|sensor_materialization_quarantined_rows_total|sensor_materialization_duration_seconds(_bucket|_count|_sum)?|api_request_duration_seconds(_bucket|_count|_sum)?|participant_form_access_total|participant_form_submission_total|data_deletion_operations_total|data_deletion_operation_duration_seconds(_bucket|_count|_sum)?|active_requests|studies_retention_expired|operator_operation_timestamp_seconds|background_task_failures_total|browser_errors_total|api_key_usage_total)'
         action: keep
       - regex: '(study_ref|study_id|participant_id|random_device_id|user_id|source_ip|client_ip|key_name|key_prefix|instance)'
         action: labeldrop

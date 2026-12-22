@@ -158,7 +158,7 @@ exit 91
              patch.object(consent, "pin_path", return_value=self.root / "head.json"), \
              patch.object(consent, "read_identity", side_effect=read_pin), \
              patch.object(consent, "authority", return_value=binding), \
-             patch.object(consent, "load_head", side_effect=lambda *_: json.loads(json.dumps(history))), \
+             patch.object(consent, "load_head", side_effect=lambda *_, **__: json.loads(json.dumps(history))), \
              patch.object(consent, "check_member"), patch.object(consent, "commit_head") as commit, \
              patch.object(backup.Repository, "identity", return_value="primary"), \
              patch.object(backup.Repository, "run", side_effect=[b"bundle", json.dumps(history)]), \

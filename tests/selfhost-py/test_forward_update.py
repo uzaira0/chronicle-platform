@@ -124,7 +124,7 @@ class ForwardPolicyTests(unittest.TestCase):
                  patch.object(upgrade, 'run', side_effect=FakeStack().run), \
                  patch('chronicle_ops.update.show_changelog'), \
                  patch.object(upgrade, 'check_running_database', return_value=('postgres-1', 18)), \
-                 patch.object(operation, 'dc', side_effect=ConfigStageReached), \
+                 patch.object(operation, 'dc', side_effect=[SimpleNamespace(stdout='{}'), ConfigStageReached]), \
                  self.assertRaises(ConfigStageReached):
                 operation.prepare()
         finally:
@@ -610,6 +610,8 @@ class MigrationGateTests(unittest.TestCase):
             (root / 'CHANGELOG.md').write_text('## [' + release.UPGRADE_FROM_MINIMUM + ']\n\nFixture\n')
             record_publication(root, dict(release_version=release.UPGRADE_FROM_MINIMUM,
                                           migrations=migration_hashes(root)))
+            private = migrations / 'V18__separated_types.sql'
+            private.write_bytes((repository / private.relative_to(root)).read_bytes())
             def archive(_root, _revision, _context, output, *, submodules):
                 self.assertIn('chronicle-server', submodules)
                 self.assertNotIn('chronicle', submodules)
@@ -631,6 +633,10 @@ class MigrationGateTests(unittest.TestCase):
                 with patch.dict(builder['main'].__globals__, dict(copy_bundle_inputs=after_guard)):
                     with self.assertRaises(GuardPassed):
                         builder['main']()
+                private.unlink()
+                with self.assertRaisesRegex(ValueError, 'V18__separated_types'):
+                    builder['main']()
+                private.write_bytes((repository / private.relative_to(root)).read_bytes())
                 baseline.write_text('SELECT 2;\n')
                 for gate in (builder['main'],):
                     with self.subTest(gate=gate.__module__), self.assertRaisesRegex(ValueError, 'published migration changed'):
@@ -855,6 +861,7 @@ class FakeStack:
         self.running, self.exited, self.logs = ['postgres'], '', ''
         self.failures = {}
         self.host = dict(engine='29.8.2', containerd='2.2.10', runc='1.3.6', kernel='6.12.95')
+        self.owner = 'chronicle'
         self.volume_suffix, self.previous_release, self.database_bytes = '', None, '1048576'
         # ./chronicle verify: FAIL lines the previous release prints, and checks the candidate fails.
         self.previous_failures, self.candidate_failures, self.verifies = [], [], []
@@ -882,7 +889,7 @@ class FakeStack:
             suffix = self.volume_suffix if Path(directory).parent.name != self.previous_release else ''
             suffix = next((self.overlay_volumes[name] for name in names if name in self.overlay_volumes), suffix)
             keyring = dict(type='volume', source='postgres_tde_keyring', target='/var/lib/postgresql/tde-keyring')
-            postgres = dict(image=self.image, volumes=[
+            postgres = dict(image=self.image, environment={'POSTGRES_USER': self.owner}, volumes=[
                 dict(type='volume', source='postgres_data', target='/data/db'),
                 keyring,
                 dict(type='volume', source='postgres_tls', target='/etc/postgres-tls')])
@@ -1129,6 +1136,44 @@ class UpgradeTransactionTests(unittest.TestCase):
         from chronicle_ops.reconcile import UPGRADE_LOCK
         self.assertFalse((self.state / UPGRADE_LOCK).exists())
         self.assertFalse(fence_path(self.state).exists())
+
+    def test_private_install_migration_drift_refuses_before_pull_or_stop(self):
+        installed = self.previous.parent / 'release-manifest.json'
+        manifest = json.loads(installed.read_text())
+        manifest[release.MIGRATIONS_KEY]['V999__private.sql'] = 'a' * 64
+        installed.write_text(json.dumps(manifest))
+        status, output, errors = self.upgrade()
+        self.assertEqual(1, status, output + errors)
+        self.assertIn('V999__private.sql', output + errors)
+        self.assertFalse([args for _, args in self.stack.calls if args[0] in ('pull', 'stop', 'down')])
+        self.assertFalse(self.dumps)
+        self.assert_previous_running_again()
+
+    @patch('chronicle_ops.key_readiness.check_keys')
+    def test_first_pg19_update_keeps_the_effective_owner(self, _keys):
+        self.stack.server_version = '190001'
+        for configured, default in ((None, 'chronicle'), ('', 'chronicle_owner'), (None, 'custom_owner'),
+                                    ('chronicle_owner', 'chronicle'), ('custom_owner', 'chronicle')):
+            with self.subTest(configured=configured, default=default):
+                self.stack.owner = default
+                settings = self.previous / '.env'
+                base = settings.read_text()
+                if configured is not None:
+                    settings.write_text(base + f'POSTGRES_USER={configured}\n')
+                with patch('chronicle_ops.upgrade.Upgrade.pull_images', side_effect=ValueError('stop after render')):
+                    status, output, errors = self.upgrade()
+                self.assertEqual(1, status)
+                self.assertIn('stop after render', output + errors)
+                self.assertEqual(configured or default, release.envfile.read_env(self.candidate / '.env')['POSTGRES_USER'])
+                settings.write_text(base)
+
+    @patch('chronicle_ops.key_readiness.check_keys')
+    def test_missing_pg19_owner_refuses_before_pull_or_stop(self, _keys):
+        self.stack.server_version, self.stack.owner = '190001', None
+        status, output, errors = self.upgrade()
+        self.assertEqual(1, status)
+        self.assertIn('installed PostgreSQL owner', output + errors)
+        self.assertFalse([args for _, args in self.stack.calls if args[0] in ('pull', 'stop', 'down')])
 
     def test_pg19_missing_keys_refuse_before_pull_or_stop(self):
         from chronicle_ops.ui import OperatorError

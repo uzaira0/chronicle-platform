@@ -1029,6 +1029,12 @@ reason = "Optional platform binary used by TypeScript 7 to run both web compiler
 
 [[addition]]
 ecosystem = "npm"
+name = "@typescript/typescript-android-arm64"
+reviewer = "Chronicle TypeScript 7.1.2 toolchain review, 2026-12-21"
+reason = "Optional compiler binary restricted to Android arm64 build hosts. The dashboard and the participant APK do not include it."
+
+[[addition]]
+ecosystem = "npm"
 name = "@typescript/typescript-darwin-arm64"
 reviewer = "Chronicle web TypeScript 7 dependency review, 2026-12-06"
 reason = "Optional platform binary used by TypeScript 7 to run both web compiler projects."
@@ -1236,3 +1242,9 @@ ecosystem = "maven"
 name = "com.google.protobuf:protoc"
 reviewer = "Chronicle sensor build dependency review, 2026-12-15"
 reason = "Android and server generateSensorBursts use the nontransitive 3.25.5 compiler for sensor uploads. The server also generates iOS battery upload classes. Gradle pins SHA-256 for the POM and four Linux and macOS compiler binaries."
+
+[[addition]]
+ecosystem = "maven"
+name = "com.android.tools:r8"
+reviewer = "Chronicle Android build review, 2026-12-20"
+reason = "Use the standalone Google R8 9.1.57 release to read Kotlin 2.4 metadata with AGP 9.0.1. The POM declares no transitive dependencies. Gradle verified the JAR and POM against the SHA-256 values from Google Maven."

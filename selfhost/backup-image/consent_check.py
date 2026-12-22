@@ -153,11 +153,23 @@ def check_member(repo, entries):
     return keys
 
 
-def load_head(repo, binding, pin):
-    return verified_head(repo, binding, pin)[0]
+def load_head(repo, binding, pin, *, read=None):
+    return verified_head(repo, binding, pin, read=read)[0]
 
 
-def verified_head(repo, binding, pin):
+def snapshot_reader(repo):
+    """Read each snapshot file once per publication. A restic snapshot ID is the hash of its content."""
+    seen = {}
+
+    def read(locator, name):
+        if (locator, name) not in seen:
+            seen[locator, name] = repo.run("dump", locator, name)
+        return seen[locator, name]
+    return read
+
+
+def verified_head(repo, binding, pin, *, read=None):
+    read = read or (lambda locator, name: repo.run("dump", locator, name))
     if pin["authority"] != binding:
         raise ValueError("consent authority changed")
     for field in ("snapshot", "signing"):
@@ -165,8 +177,8 @@ def verified_head(repo, binding, pin):
             raise ValueError("invalid consent snapshot")
     if required_tip(repo) != pin["snapshot"]:
         raise ValueError("stale consent pin")
-    history = json.loads(repo.run("dump", pin["snapshot"], "/current-consent"))
-    initial = repo.run("dump", pin["signing"], "/consent-signing")
+    history = json.loads(read(pin["snapshot"], "/current-consent"))
+    initial = read(pin["signing"], "/consent-signing")
     if (digest(history) != pin["digest"] or history["authority"] != binding
             or set(history["bundles"]) != set(binding["membership"])
             or history["bundles"][binding["required"]] != pin["signing"]
@@ -279,7 +291,7 @@ def rotate_receipts(repo, database, source, expected_generation):
             commit_head(repo, binding, history, confirm_rotation=confirm)
 
 
-def commit_head(repo, binding, history, *, preparing=None, transfer=None, confirm_rotation=None):
+def commit_head(repo, binding, history, *, preparing=None, transfer=None, confirm_rotation=None, parent=None, read=None):
     history = dict(history, authority=binding)
     if "bundles" not in history:
         # Generation one must be recoverable at every enrolled location before activation.
@@ -289,7 +301,9 @@ def commit_head(repo, binding, history, *, preparing=None, transfer=None, confir
         history["bundles"] = store_bundles(repo, binding, bundle)
     if preparing is not None:
         write_json(preparing, history)
-    parent = required_tip(repo)
+    # A writer still holding consent_lock may pass the tip load_head verified under that lock.
+    if parent is None:
+        parent = required_tip(repo)
     tags = []
     raw = read_identity(pin_path(), limit=16384)
     if (json.loads(raw)["snapshot"] if raw is not None else None) != parent:
@@ -304,7 +318,7 @@ def commit_head(repo, binding, history, *, preparing=None, transfer=None, confir
     locator = repo.backup("current-consent", "required-head", *tags, "--stdin", data=json.dumps(history).encode())
     if confirm_rotation:
         confirm_rotation()
-    publish_pin(repo, binding, history, locator)
+    publish_pin(repo, binding, history, locator, read=read)
     if parent:
         pending.unlink()
         sync_directory(pending.parent)
@@ -353,9 +367,9 @@ def publication_pin(binding, history, locator):
             "digest": digest(history)}
 
 
-def publish_pin(repo, binding, history, locator):
+def publish_pin(repo, binding, history, locator, *, read=None):
     pin = publication_pin(binding, history, locator)
-    load_head(repo, binding, pin)
+    load_head(repo, binding, pin, read=read)
     write_json(pin_path(), pin)
     if json.loads(read_identity(pin_path(), limit=16384)) != pin:
         raise ValueError("consent head readback failed")
@@ -523,7 +537,10 @@ def _sync_primary(repo, database, source, initialize, snapshot_only, *, rotation
         require_active_source(history)
         return history, active
     resume_publication(repo, binding)
-    history = load_head(repo, binding, json.loads(read_identity(path, limit=16384)))
+    pin = json.loads(read_identity(path, limit=16384))
+    # Each Restic command derives the repository key again (about 0.8 s). Reuse what this lock already verified.
+    read = snapshot_reader(repo)
+    history = load_head(repo, binding, pin, read=read)
     validate_history(repo, cursor, history)
     pending = read_identity(path.with_name("publishing.json"), limit=16384)
     if pending and (snapshot_only or len(events) <= len(history["records"]) - sequence):
@@ -556,7 +573,7 @@ def _sync_primary(repo, database, source, initialize, snapshot_only, *, rotation
             records.append([len(records) + 1, previous, event])
             previous = digest(records[-1])
         history["head"] = [len(records), previous]
-        commit_head(repo, binding, history)
+        commit_head(repo, binding, history, parent=pin.get("snapshot"), read=read)
     if (not re.fullmatch("[0-9a-f-]{36}", chain) or type(sequence) is not int
             or not re.fullmatch("[a-f0-9]{64}", cursor[2]) or not re.fullmatch("[1-9][0-9]*", source["system_identifier"])
             or type(source["timeline"]) is not int or any(not re.fullmatch("[a-f0-9]{64}", h) for _, h in events)):

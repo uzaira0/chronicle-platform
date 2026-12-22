@@ -42,8 +42,11 @@ STORAGE_ENTRYPOINT = ['/bin/bash', '/storage-entrypoint.sh']
 RESTORE_RESERVATION = RESERVATION + r'(?: keyring-([0-9a-f]{64}|plain))?'
 PINNED_CONTAINER = 'CHRONICLE_OPS_POSTGRES_CONTAINER'
 HINT = ('Check .chronicle-database/system-id, the Docker context and docker volume inspect for the original volume. '
-        'Use ./chronicle update from a healthy legacy installation. Otherwise preserve backups and '
-        'follow docs/BACKUP-RESTORE.md for ./chronicle restore.')
+        'Preserve the original volume, keyring and backups while checking the installation.')
+
+
+class PostgresNotReady(ValueError):
+    pass
 
 
 def store_identity(state, identity, *, restoring=False):
@@ -576,9 +579,17 @@ def verify_mount(container, config, directory=None):
 def live_identity(container, config, *, directory=None, origin=None, initial=False):
     health = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', container],
                  capture=True, check=True, timeout=15).stdout.strip()
+    if health == 'starting':
+        raise PostgresNotReady('PostgreSQL is still starting')
     require(health == 'healthy', 'PostgreSQL is not healthy enough to record its identity')
     verify_mount(container, config, directory)
-    actual = postgres_sql(container, 'SELECT system_identifier FROM pg_control_system()')
+    try:
+        actual = postgres_sql(container, 'SELECT system_identifier FROM pg_control_system()')
+    except subprocess.CalledProcessError as error:
+        # Docker health can lag shutdown. psql exits 2 on a lost connection.
+        if error.returncode == 2 or postgres_container() != container:
+            raise PostgresNotReady('PostgreSQL disconnected during identity verification') from error
+        raise
     require(actual == volume_identity(config, directory=directory, origin=origin, initial=initial, container=container),
             f'PostgreSQL is running from a different volume. {HINT}')
     return actual
@@ -636,8 +647,10 @@ def postgres_container(*, stopped=False):
                    capture=True, check=True, timeout=15).stdout.strip()
 
 
-def running_cluster(state, config, *, target=None, pin=None):
+def running_cluster(state, config, *, target=None, pin=None, allow_stopped=False):
     container = postgres_container()
+    if not container and allow_stopped:
+        return check(state, config)
     require(container, f'No running PostgreSQL cluster to verify. {HINT}')
     require((pin is None or pin == container) and os.environ.get(PINNED_CONTAINER, container) == container,
             f'PostgreSQL container changed. {HINT}')
@@ -1132,6 +1145,16 @@ def command(state, action):
                 print(result)
         elif action == 'reserve':
             raise ValueError('PostgreSQL is already initialized')
+        elif action == 'check':
+            # After interrupted recreation, reselect the container and reprove its identity on every attempt.
+            for attempt in range(31):
+                try:
+                    running_cluster(state, config, allow_stopped=True)
+                    break
+                except PostgresNotReady:
+                    if attempt == 30:
+                        raise ValueError('PostgreSQL is still unavailable. Check its logs and retry ./chronicle up.') from None
+                    time.sleep(1)
         elif action in ('backup', 'keyring') or postgres_container():
             if action == 'keyring':
                 verify_keyring(config)

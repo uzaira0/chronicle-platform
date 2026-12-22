@@ -24,6 +24,25 @@ def bundle_paths(text):
 
 
 class SmokeBundlePathTests(unittest.TestCase):
+    def test_android_download_matches_the_candidate_and_requires_separated_types(self):
+        builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
+        compatibility = builder['ANDROID_COMPATIBILITY']
+        minimum = compatibility['minimum_version_code']
+        self.assertGreaterEqual(minimum, 106)
+        self.assertGreaterEqual(builder['ANDROID_APK_CODE'], minimum)
+        controller = ROOT / 'chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/StudyV4Controller.kt'
+        self.assertIn(f'private const val MIN_ANDROID_ENROLLMENT_BUILD = {minimum}', controller.read_text().splitlines())
+        api = ' '.join((ROOT / 'chronicle-api/chronicle.yaml').read_text().split())
+        self.assertIn(f'android/<versionCode> header with a decimal build number of at least {minimum}.', api)
+        gradle = {line.strip() for line in (ROOT / 'chronicle/app/build.gradle').read_text().splitlines()}
+        self.assertIn(f"versionCode {builder['ANDROID_APK_CODE']}", gradle)
+        self.assertIn(f'versionName "{builder["ANDROID_APK_VERSION"]}"', gradle)
+        properties = (ROOT / 'chronicle/store/play/privacy.properties').read_text().splitlines()
+        self.assertIn(f"version_code={builder['ANDROID_APK_CODE']}", properties)
+        self.assertIn(f"version_name={builder['ANDROID_APK_VERSION']}", properties)
+        if builder['ANDROID_APK_CODE'] == compatibility['minimum_version_code']:
+            self.assertEqual(compatibility['version_name'], builder['ANDROID_APK_VERSION'])
+
     def test_every_bundle_path_in_the_smoke_ships_or_is_created_at_run_time(self):
         paths = bundle_paths(SMOKE.read_text())
         self.assertIn('monitoring/grafana-dashboards', paths)
@@ -42,7 +61,7 @@ class SmokeBundlePathTests(unittest.TestCase):
             apk = bundle / 'fixture.apk'
             apk.write_bytes(b'fixture')
             with patch.dict(include.__globals__, verify_android_apk=lambda path: self.assertEqual(
-                    apk.read_bytes(), path.read_bytes())):
+                    apk.read_bytes(), path.read_bytes()) or include.__globals__['ANDROID_APK_CODE']):
                 include(bundle, apk)
             self.assertIn('caddy/download-app/chronicle.apk', paths)
             missing = [path for path in paths if not path.startswith(CREATED_AT_RUN_TIME)

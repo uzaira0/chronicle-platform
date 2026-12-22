@@ -338,6 +338,7 @@ esac
 
     def test_status_renders_compose_json_and_surfaces_unreadable_states(self):
         fixture = self.doctor_fixture()
+        fixture.register_backup_overlay()
         backend = {'Service': 'backend', 'State': 'running', 'Health': 'healthy'}
         migrate = {'Service': 'migrate', 'State': 'exited', 'ExitCode': 0}
         cases = (
@@ -508,7 +509,7 @@ route = args[-1].removeprefix(os.environ['BASE_URL'] + '/chronicle/v3/')
 if route.endswith('/participants'):
     assert 'Authorization: Bearer A-only' in headers
     print(os.environ['STATUS_A'] if route.startswith('study/study-a/') else os.environ['STATUS_B'], end='')
-elif route in ('study/study-b/participants/data?dataType=AndroidUsageEvents&participantId=participant-b&responseType=csv',
+elif route in ('study/study-b/participants/data?dataType=AndroidAppUsage&participantId=participant-b&responseType=csv',
                'study/study-b/participants/purge'):
     if 'Authorization: Bearer A-only' not in headers:
         print('401', end='')
@@ -546,12 +547,22 @@ else:
             for name in ('.chronicle-stopped', 'reconcile.sh', 'reconcile.log'):
                 path = root / name; path.touch(mode=0o600)
             shipped = root / 'entrypoint.sh'; shipped.write_text('# fixture'); shipped.chmod(0o644)
+            module = root / 'chronicle_ops/reconcile.py'
+            module.parent.mkdir()
+            module.parent.chmod(0o755)
+            module.touch(mode=0o600)
             script = source_launcher_in(root) + '''dc() { :; }; foreign_project() { :; }; ok() { :; }; warn() { :; }
 bad() { [[ -z "${permission_repair:-}" ]] || printf "%s" "$permission_repair"; }
 preflight_environment
 '''
             result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.startswith('find '))
+            subprocess.run(['bash', '-eu', '-c', result.stdout], cwd=root, check=True, timeout=10)
+            self.assertEqual(module.stat().st_mode & 0o777, 0o644)
+            module.unlink()
+            module.symlink_to(lock)
+            result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=10)
             self.assertEqual(result.stdout, '')
             shipped.chmod(0o600)
             result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=10)
@@ -562,6 +573,8 @@ preflight_environment
                 self.assertEqual(saved.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
             self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
+            for name in ('reconcile.sh', 'reconcile.log'):
+                self.assertEqual((root / name).stat().st_mode & 0o777, 0o600)
 
     def test_permission_scan_and_repair_leave_the_local_edits_an_update_saved_private(self):
         # An update saves each edited bundled file under <state>/local-edits before it changes
@@ -839,6 +852,7 @@ cmd_down down
         with tempfile.TemporaryDirectory() as folder, \
              patch.dict(os.environ, CHRONICLE_OPS_BACKUPS=str(Path(folder) / 'not-created')), \
              patch('chronicle_ops.verify.run', return_value=SimpleNamespace(returncode=1, stdout='')), \
+             patch('chronicle_ops.verify.enrolled_backup_identity', return_value='123'), \
              patch('chronicle_ops.verify.verified_backup'), patch('sys.stdout', io.StringIO()) as output:
             report, failed, _ = reporter()
             verify_configured_backups({'COMPOSE_FILE': 'docker-compose.yml:overlays/backups.yml'}, report)
@@ -1141,7 +1155,8 @@ cmd_down down
         original = Path.read_text
         # Each consumer loses a recognized code in its own syntax. The wire field accepts future codes;
         # the generated web catalog describes the codes this server recognizes.
-        removals = {"AndroidUploadIssueCode.kt": "COLLECTION_ACCESS_MISSING", "V1__fresh_schema.sql": "'COLLECTION_ACCESS_MISSING',",
+        # V18 replaces the issue_code constraint from V1. Mutate the effective SQL list.
+        removals = {"AndroidUploadIssueCode.kt": "COLLECTION_ACCESS_MISSING", "V18__separated_types.sql": "'COLLECTION_ACCESS_MISSING',",
                     "LocalUploadDiagnosticsStore.kt": "COLLECTION_ACCESS_MISSING", "chronicle-contracts.ts": "  'COLLECTION_ACCESS_MISSING',"}
         mutations = [(target, old, "", "missing ['COLLECTION_ACCESS_MISSING']") for target, old in removals.items()]
         mutations += [
@@ -1162,7 +1177,7 @@ cmd_down down
             drift.failures.clear()
             with self.subTest(target=target, old=old, new=new), patch.object(Path, "read_text", changed):
                 drift.check_upload_diagnostics(ROOT, copy.deepcopy(spec))
-            self.assertIn(expected, "\n".join(drift.failures))
+                self.assertIn(expected, "\n".join(drift.failures))
 
     def test_writable_container_root_requires_justified_exemption(self):
         from host_tools import modern_bash

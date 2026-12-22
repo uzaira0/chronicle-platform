@@ -267,10 +267,12 @@ class RestoreTests(unittest.TestCase):
         self.assertIn(("chmod", self.lock + "/.phase.123", 0o600), self.fs.history)
 
     def test_a_bundle_install_tells_the_restore_container_its_release(self):
+        from chronicle_ops.dump import backup_release_header
+        from chronicle_ops.release import UPGRADE_FROM_MINIMUM
         # restore.sh refuses a dump from a newer release; in a bundle it learns the installed one from the manifest.
-        self.fs.files["/bundle/release-manifest.json"] = json.dumps({"release_version": "2026.10.31"}).encode()
+        self.fs.files["/bundle/release-manifest.json"] = json.dumps({"release_version": UPGRADE_FROM_MINIMUM}).encode()
         # Every post-reset producer stamps its release first.
-        self.fs.files[self.dump_path] = gzip.compress(b"-- Chronicle release: 2026.10.31\n", mtime=0) + gzip.compress(DUMP, mtime=0)
+        self.fs.files[self.dump_path] = gzip.compress(backup_release_header(UPGRADE_FROM_MINIMUM), mtime=0) + gzip.compress(DUMP, mtime=0)
         self.operation.digest = self.digest()
         read_text = Path.read_text
         with patch.object(Path, "cwd", return_value=Path("/bundle/selfhost")), \
@@ -278,7 +280,7 @@ class RestoreTests(unittest.TestCase):
                           if str(path) in self.fs.files else read_text(path, **kw)):
             self.assertEqual(self.operation.execute(), 0, self.err.getvalue())
         self.assertEqual(self.args()[4], ["dc", "--profile", "restore", "run", "--rm", "--no-deps", "-e",
-                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "CHRONICLE_RESTORE_TARGET=123", "-e", "RELEASE_VERSION=2026.10.31", "-e",
+                                         "CHRONICLE_RESTORE_ORCHESTRATED=true", "-e", "CHRONICLE_RESTORE_TARGET=123", "-e", f"RELEASE_VERSION={UPGRADE_FROM_MINIMUM}", "-e",
                                          "CHRONICLE_RESTORE_TRUSTED_SHA256=" + self.digest(),
                                          "-e", "RESTORE_FILE=/backups/.reviewed-restore.fixture.sql.gz", "restore"])
 
@@ -1237,10 +1239,11 @@ class RestoreTests(unittest.TestCase):
     def test_release_header_is_checked_before_any_service_or_database_change(self):
         from chronicle_ops.dump import backup_release_header
         from chronicle_ops.release import FRESH_INSTALL_REQUIRED, UPGRADE_FROM_MINIMUM
-        self.operation.target_version = "2026.10.30"
+        self.operation.target_version = UPGRADE_FROM_MINIMUM
         for header, message in ((b"", FRESH_INSTALL_REQUIRED),
                                 (backup_release_header("2026.10.9"), FRESH_INSTALL_REQUIRED),
-                                (backup_release_header("2026.11.1"), "newer release")):
+                                (backup_release_header("2026.12.15-pg19.private"), FRESH_INSTALL_REQUIRED),
+                                (backup_release_header("2027.1.1"), "newer release")):
             with self.subTest(header=header):
                 self.err.seek(0)
                 self.err.truncate()

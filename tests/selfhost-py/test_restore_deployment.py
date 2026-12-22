@@ -30,11 +30,12 @@ SANTIAGO = ZoneInfo("America/Santiago")
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 PILOT_STUDY = "5a1e0000-0000-4000-8000-000000000001"
 PILOT_MODULES = ("usage_events", "in_app_activity_class", "device_lifecycle", "user_identification",
-                 "upload_telemetry", "sensor_availability", "battery_telemetry")
+                 "upload_telemetry", "sensor_light", "battery_telemetry")
+# The light sensor enables the hardware inventory stream. Inventory itself has no consent setting.
 # The same seven as the Android source ids a participant's decision names since V11 (each module's source in
 # chronicle_collection_source_id_map_v3), all collected by the open build.
 PILOT_SOURCES = ("android_usage_events", "android_usage_events_activity_class", "android_device_lifecycle",
-                 "android_user_identification", "android_upload_diagnostics", "android_sensor_availability",
+                 "android_user_identification", "android_upload_diagnostics", "android_sensor_light",
                  "android_battery")
 PILOT_BUILD = "open"
 DOMAIN_CONTRACTS = ROOT / "generated/domain-contracts/chronicle-domain-contracts.json"
@@ -211,6 +212,7 @@ def pilot_copy_sql(rows):
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")
         for row in rows[table]:
+            assert len(columns) == len(row), f"{table}: expected {len(columns)} values, got {len(row)}"
             writer.writerow([copy_value(kind, value) for (_, kind), value in zip(columns, row)])
         script.append(f"COPY public.{table} ({', '.join(name for name, _ in columns)}) FROM STDIN WITH (FORMAT csv);\n"
                       + buffer.getvalue() + "\\.")

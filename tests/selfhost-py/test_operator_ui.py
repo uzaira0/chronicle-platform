@@ -165,11 +165,13 @@ summary, fields = screen([
 if sys.argv[1] == 'rich':
     print(ui.export(summary, 40, **fields)[0])
     print(ui.export('doctor.passwords.restore', 40, summary='Missing')[0])
+    print(ui.export('doctor.passwords.server', 40, summary='Unverified')[0])
     print(ui.export('storage.data', 40)[0])
     print(ui.export('passwords.confirm', 40, first='one.txt', second='two.txt')[0])
 else:
     ui.show(summary, **fields)
     ui.show('doctor.passwords.restore', summary='Missing')
+    ui.show('doctor.passwords.server', summary='Unverified')
     ui.show('storage.data')
     ui.show('passwords.confirm', first='one.txt', second='two.txt')
 for key in ('passwords.consent-unconfirmed', 'passwords.consent-matched', 'doctor.keys.unsafe'):
@@ -188,6 +190,10 @@ for key in ('passwords.consent-unconfirmed', 'passwords.consent-matched', 'docto
                 self.assertIn('Carpeta' if language == 'es' else 'studydata', words)
                 lines = [line.strip() for line in SGR.sub('', result.stdout).splitlines()]
                 self.assertEqual(1, lines.count('chronicle passwords restore 1'))
+                self.assertIn(compact('misma cuenta' if language == 'es' else 'same account'), words)
+                self.assertIn('sudo -v', lines)
+                self.assertIn('chronicle doctor', lines)
+                self.assertNotIn('chroniclepasswordscheck', words)
                 self.assertEqual(1, lines.count('chronicle keys restore-from-backup'))
                 self.assertNotIn('chronicleup', words)
                 self.assertIn(compact('Resuelve la alarma de recuperación' if language == 'es'

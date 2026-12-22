@@ -28,6 +28,11 @@ rules:
           fun $METHOD(..., @Valid @RequestBody $PARAM: List<$TYPE>, ...): $RET { ... }
       - pattern-not: |
           fun $METHOD(..., @RequestBody @Valid $PARAM: List<$TYPE>, ...): $RET { ... }
+      # Jakarta container element validation, with the size constraint on this same body.
+      - pattern-not: |
+          fun $METHOD(..., @RequestBody @Size(max = MAX_UPLOAD_ROWS) $PARAM: List<@Valid $TYPE>, ...): $RET { ... }
+      - pattern-not: |
+          fun $METHOD(..., @RequestBody @Size(max = 10_000) $PARAM: List<@Valid $TYPE>, ...): $RET { ... }
     message: >
       @RequestBody parameter without @Valid annotation. Request body inputs
       should be validated with @Valid to enforce Bean Validation constraints
@@ -108,7 +113,7 @@ rules:
       - pattern-not-inside: |
           $URI = getReloadableConfigurationUri(...);
           ...
-    paths:
+    paths: &server_paths
       # Request input reaches file paths only on the server (/src/main relative to its submodule root); Android builds names from constants and hashes.
       include:
         - "/src/main/**"
@@ -120,7 +125,40 @@ rules:
       This may allow path traversal attacks (e.g., "../../etc/passwd") if the
       input is not sanitized. Validate and canonicalize file paths before use,
       and ensure the resolved path stays within the expected directory.
-    languages: [java, kotlin]
+    languages: [java]
+    severity: WARNING
+    metadata:
+      cwe: CWE-434
+      owasp: "A01:2021"
+      category: security
+      confidence: MEDIUM
+
+  - id: chronicle-unsafe-file-path-kotlin
+    patterns:
+      - pattern-either:
+          - pattern: |
+              Paths.get($BASE + $USER_INPUT)
+          - pattern: |
+              Paths.get($BASE, $USER_INPUT)
+          - pattern: |
+              Path.of($BASE + $USER_INPUT)
+          - pattern: |
+              Path.of($BASE, $USER_INPUT)
+          - pattern: |
+              File($BASE + $USER_INPUT)
+          - pattern: |
+              File($BASE, $USER_INPUT)
+      # Fixed native library beside the installed jar. A variable library name or parent still flags.
+      - pattern-not-inside: |
+          val $JAR = File(javaClass.protectionDomain.codeSource.location.toURI())
+          val $LIB = File($JAR.parentFile, System.mapLibraryName("chronicle_sensor"))
+    paths: *server_paths
+    message: >
+      File path constructed using string concatenation or user-supplied input.
+      This may allow path traversal attacks (e.g., "../../etc/passwd") if the
+      input is not sanitized. Validate and canonicalize file paths before use,
+      and ensure the resolved path stays within the expected directory.
+    languages: [kotlin]
     severity: WARNING
     metadata:
       cwe: CWE-434

@@ -1,0 +1,16 @@
+diff --git a/chronicle_bulk_data_downloader/core/downloader.py b/chronicle_bulk_data_downloader/core/downloader.py
+index 80949c700bd68dd09a7e32548510f5fac3cb91e5..bdaf2d0c529620264207250c799e16c4419cfb69 100644
+--- a/chronicle_bulk_data_downloader/core/downloader.py
++++ b/chronicle_bulk_data_downloader/core/downloader.py
+@@ -64,4 +64,5 @@ LOGGER = logging.getLogger(__name__)
+ # and no column takes a type from whatever its first rows happen to hold.
++_ANDROID_USAGE_EXPORT = "AndroidCombinedUsage"
+ _CONTRACT_SECTIONS: dict[ChronicleDownloadDataType, tuple[str, str, str]] = {
+-    ChronicleDownloadDataType.RAW: ("researchExports", "AndroidUsageEvents", "fields"),
++    ChronicleDownloadDataType.RAW: ("researchExports", _ANDROID_USAGE_EXPORT, "fields"),
+     ChronicleDownloadDataType.SURVEY: ("researchExports", "AppUsageSurvey", "fields"),
+@@ -553,3 +554,3 @@ class ChronicleDownloader:
+             if data_type == ChronicleDownloadDataType.RAW:
+-                wire_type = "AndroidUsageEvents"
++                wire_type = _ANDROID_USAGE_EXPORT
+             elif data_type in (ChronicleDownloadDataType.PREPROCESSED, ChronicleDownloadDataType.IOSSENSOR):

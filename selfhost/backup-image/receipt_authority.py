@@ -91,6 +91,8 @@ def serve_batch(server, database):
         clients = [stack.enter_context(server.accept()[0])]
         signal.alarm(24)
         stack.callback(signal.alarm, 0)
+        # The signing process survives database password rotation.
+        restic_set.refresh_postgres_password()
         source = restic_set.consent_source(database)
         # Freeze membership before verification. No key or repository identity survives the batch.
         while len(clients) < 8 and select.select([server], [], [], 0)[0]:

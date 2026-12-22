@@ -9,10 +9,8 @@
 # already has. scripts/os-package-pins.py writes both lists from the APK index, choosing only versions
 # whose build time (`t:`) is older than the wait, and the age gate checks every changed one.
 #
-# Alpine's index holds one version per package, so a pinned version disappears once Alpine replaces
-# it. An --upgrade whose version has gone is skipped and the base version stays (it is as old as the
-# base image digest, which the age gate checks). A --pin has no such fallback: the build fails until
-# os-package-pins.py proposes a replacement that has aged.
+# A replaced upgrade can leave an older, vulnerable base package installed. Require every
+# pin at the end, even when apk reports success. Refresh missing pins once a replacement ages.
 #
 # Fails closed: --pin names must be absent from the base and --upgrade names present, and after the
 # install every package must be at its base version or at a pinned one; anything else apk pulled in
@@ -46,7 +44,7 @@ fi
 installed() { awk -F: '/^P:/ { name = $2 } /^V:/ { print name "=" $2 }' /lib/apk/db/installed | sort; }
 work=$(mktemp -d)
 installed > "$work/before"
-in_base() { grep -q "^$1=" "$work/before"; }
+in_base() { awk -F= -v pkg="$1" '$1 == pkg {found = 1} END {exit !found}' "$work/before"; }
 
 for name in $wanted; do
   case " $pins " in
@@ -80,12 +78,22 @@ done
 install=''
 for pin in $pins $upgrades; do
   name=${pin%%=*}
-  grep -qx "$pin" "$work/before" && continue
-  if apk search --exact "$name" | grep -x "$name-${pin#*=}" >/dev/null; then
+  grep -qxF "$pin" "$work/before" && continue
+  if in_base "$name"; then
+    current=$(awk -F= -v pkg="$name" '$1 == pkg {print $2}' "$work/before")
+    case "$(apk version -t "$current" "${pin#*=}")" in
+      '<') ;;
+      '>') echo "apk-install-aged: refusing downgrade from $current to $pin" >&2; exit 1 ;;
+      *) echo "apk-install-aged: cannot compare $pin with $current" >&2; exit 2 ;;
+    esac
+  fi
+  apk search --exact "$name" > "$work/query" ||
+    { echo "apk-install-aged: the index query for $pin failed" >&2; exit 2; }
+  if grep -qxF "$name-${pin#*=}" "$work/query"; then
     install="$install $pin"
   elif in_base "$name"; then
-    echo "apk-install-aged: $pin is no longer in the $branch index; keeping the base image's" \
-      "$(grep "^$name=" "$work/before")" >&2
+    echo "apk-install-aged: $pin is no longer in the $branch index; refresh the upgrade after its replacement ages" >&2
+    exit 1
   else
     echo "apk-install-aged: $pin is no longer in the $branch index and the base lacks $name;" \
       'rerun scripts/os-package-pins.py --write once a replacement has aged' >&2
@@ -98,12 +106,18 @@ if [ -n "$install" ]; then
 fi
 rm -rf /var/cache/apk/*
 
+installed > "$work/after"
+for pin in $pins $upgrades; do
+  grep -qxF "$pin" "$work/after" ||
+    { echo "apk-install-aged: required $pin was not installed" >&2; exit 1; }
+done
+
 unexpected=''
-for line in $(installed); do
-  grep -qx "$line" "$work/before" && continue
+while IFS= read -r line; do
+  grep -qxF "$line" "$work/before" && continue
   case " $pins $upgrades " in *" $line "*) continue ;; esac
   unexpected="$unexpected $line"
-done
+done < "$work/after"
 rm -r "$work"
 if [ -n "$unexpected" ]; then
   echo "apk-install-aged: installed versions that are neither the base image's nor pinned:$unexpected;" \

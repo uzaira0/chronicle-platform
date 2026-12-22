@@ -197,10 +197,11 @@ operator sequence.
 
 ## Installing another release
 
-Use a new, empty PostgreSQL 19 project for this private candidate. Preserve
-the original server and its backups. Do not reuse its state directory, database
-or keyring volumes. See [upgrade and rollback](UPGRADE-ROLLBACK.md) and
-[encrypted backup and recovery](BACKUP-RESTORE.md).
+From 2026.12.20 or later, verify your [encrypted backup](BACKUP-RESTORE.md)
+and follow [upgrade and rollback](UPGRADE-ROLLBACK.md) to update in place.
+Keep the existing project, state directory, database and keyring volumes.
+For earlier versions, preserve the original server and its backups. Start a
+separate PostgreSQL 19 project with a new state directory and empty volumes.
 
 ## Verify the public mobile path
 

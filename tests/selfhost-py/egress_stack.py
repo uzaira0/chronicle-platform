@@ -11,24 +11,33 @@ images(): the local first-party builds this checkout produces, built when missin
 import ipaddress
 import json
 import os
-from pathlib import Path
 import secrets
 import shutil
-from contextlib import ExitStack
 import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
+from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'selfhost'))
+sys.path.insert(0, str(ROOT / 'tests/smoke'))
 
-from chronicle_ops.envfile import set_env_values  # noqa: E402
+from chronicle_ops import database_identity as db  # noqa: E402
+from chronicle_ops.envfile import read_env, set_env_values  # noqa: E402
+from chronicle_ops.envfile import value as env_value  # noqa: E402
 from chronicle_ops.images import SOURCE_IMAGES  # noqa: E402
-from selfhost_fixture import (anonymous_volumes_removed, context_sources, fixture_address_conflict,  # noqa: E402
-                              fixture_image, initialize_postgres)
+from selfhost_fixture import (  # noqa: E402
+    anonymous_volumes_removed,
+    context_sources,
+    fixture_address_conflict,
+    fixture_image,
+    initialize_postgres,
+)
+from selfhost_release_setup import register_fixture_backups  # noqa: E402
 
 OVERLAYS = 'docker-compose.yml:overlays/mode-behind-proxy-internal.yml:overlays/backups.yml:overlays/monitoring.yml'
 FIXTURE_OVERLAY = 'fixture-networks.json'
@@ -145,8 +154,8 @@ def fixture_networks(bundle, prefix):
                          for name, subnet in zip(automatic, subnets)}}
 
 
-def settings(bundle, project, image_tags):
-    """The .env for this project: .env.example with generated secrets and non-colliding host resources."""
+def network_settings(bundle, project):
+    """Refresh only host resources on a retry, preserving backup registration."""
     def select(*arguments):
         return subprocess.run([sys.executable, str(bundle / 'network-subnet.py'), *arguments], check=True,
                               capture_output=True, text=True, timeout=60).stdout.strip()
@@ -155,18 +164,24 @@ def settings(bundle, project, image_tags):
     fixture_prefix = select('select-core', f'{core}.0/24', project)
     (bundle / FIXTURE_OVERLAY).write_text(json.dumps(fixture_networks(bundle, fixture_prefix)))
     gateway = subnet.split('/')[0].rsplit('.', 1)[0] + '.1'
+    http, internal, grafana, fluent_bit = free_ports(4)
+    return {
+        'CHRONICLE_SUBNET': subnet, 'CHRONICLE_CORE_PREFIX': core,
+        'CADDY_TRUSTED_PROXIES': gateway + '/32', 'DASHBOARD_ALLOWED_IPS': f'{gateway}/32 127.0.0.1/32 ::1/128',
+        'HTTP_PORT': http, 'INTERNAL_PORT': internal, 'GRAFANA_PORT': grafana, 'FLUENT_BIT_FORWARD_PORT': fluent_bit,
+    }
+
+
+def settings(bundle, project, image_tags):
     password_hash = subprocess.run(
         ['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only', '--entrypoint', 'caddy',
          image_tags['CADDY_IMAGE'], 'hash-password'], input=DASHBOARD_PASSWORD + '\n', capture_output=True,
         text=True, check=True, timeout=120).stdout.strip()
-    http, internal, grafana, fluent_bit = free_ports(4)
-    values = dict(image_tags,
-                  COMPOSE_PROJECT_NAME=project, COMPOSE_FILE=OVERLAYS, DOMAIN='egress-fixture.chronicle-selfhost.net',
-                  CHRONICLE_SUBNET=subnet, CHRONICLE_CORE_PREFIX=core,
-                  CADDY_TRUSTED_PROXIES=gateway + '/32', DASHBOARD_ALLOWED_IPS=f'{gateway}/32 127.0.0.1/32 ::1/128',
+    values = dict(image_tags, **network_settings(bundle, project),
+                  COMPOSE_PROJECT_NAME=project, COMPOSE_FILE=OVERLAYS,
+                  DOMAIN='egress-fixture.chronicle-selfhost.net', CHRONICLE_BACKUP_ENGINE='restic',
                   CHRONICLE_RECONCILE_ENABLED='false', START_WAIT_TIMEOUT_SECONDS='600',
-                  HTTP_PORT=http, INTERNAL_PORT=internal, GRAFANA_PORT=grafana,
-                  FLUENT_BIT_FORWARD_PORT=fluent_bit, DASHBOARD_PASSWORD_HASH=password_hash,
+                  DASHBOARD_PASSWORD_HASH=password_hash,
                   POSTGRES_PASSWORD=secrets.token_urlsafe(32), POSTGRES_APP_PASSWORD=secrets.token_urlsafe(32),
                   JWT_SECRET=secrets.token_urlsafe(48), CHRONICLE_INTERNAL_WEB_SECRET=secrets.token_urlsafe(48),
                   METRICS_PASSWORD=secrets.token_urlsafe(48), GRAFANA_ADMIN_PASSWORD=secrets.token_urlsafe(48),
@@ -175,12 +190,24 @@ def settings(bundle, project, image_tags):
     return set_env_values((bundle / '.env.example').read_text(), values, require_existing=False)
 
 
+def fixture_environment(project):
+    # A developer's exported directories and image names must not override the disposable bundle.
+    environment = {key: val for key, val in os.environ.items()
+                   if not key.startswith(('COMPOSE_', 'CHRONICLE_')) and not key.endswith('_IMAGE')}
+    return dict(environment, COMPOSE_PROJECT_NAME=project, CHRONICLE_HOST_UID=str(os.getuid()),
+                CHRONICLE_HOST_GID=str(os.getgid()), CHRONICLE_RECONCILE_ENABLED='false')
+
+
 def compose(bundle, project, *arguments, log=None, timeout=900, postgres_image=None):
-    environment = {key: val for key, val in os.environ.items() if not key.startswith('COMPOSE_')}
-    environment.update(CHRONICLE_HOST_UID=str(os.getuid()), CHRONICLE_HOST_GID=str(os.getgid()))
-    files = [arg for name in OVERLAYS.split(':') for arg in ('-f', name)]
+    environment = fixture_environment(project)
+    # A failed registration can create the password volume before saving the overlay.
+    overlays = env_value(read_env(bundle / '.env'), 'COMPOSE_FILE').split(':')
+    if arguments[0] == 'down' and 'overlays/restic.yml' not in overlays:
+        overlays.append('overlays/restic.yml')
+    # Keep the test network file out of the operator's validated COMPOSE_FILE.
     if (bundle / FIXTURE_OVERLAY).is_file():
-        files += ['-f', FIXTURE_OVERLAY]
+        overlays.append(FIXTURE_OVERLAY)
+    files = [arg for name in overlays for arg in ('-f', name)]
     if arguments[0] == 'up':
         result = initialize_postgres(bundle, project, '600', files=files, environment=environment, log=log,
                                      local_image=postgres_image)
@@ -201,9 +228,14 @@ def up(run_dir, source_root, project, log=None):
         (bundle / folder).mkdir(mode=0o700, exist_ok=True)
     env = bundle / '.env'
     tags = images(source_root, log)
+    env.write_text(settings(bundle, project, tags))
+    env.chmod(0o600)
+    db.setup(bundle)
+    db.setup_keyring(bundle, project)
+    register_fixture_backups(bundle, fixture_environment(project))
     for attempt in range(3):
-        env.write_text(settings(bundle, project, tags))
-        env.chmod(0o600)
+        if attempt:
+            env.write_text(set_env_values(env.read_text(), network_settings(bundle, project), require_existing=True))
         with tempfile.TemporaryFile(mode='w+') as output:
             try:
                 result = compose(bundle, project, 'up', '-d', '--wait', '--no-recreate', '--wait-timeout', '600',
@@ -214,17 +246,16 @@ def up(run_dir, source_root, project, log=None):
                 (log or sys.stderr).write(diagnostic)
         if result.returncode == 0 or not fixture_address_conflict(diagnostic) or attempt == 2:
             break
-        if down(run_dir, project, log=log):
-            break
-        # The disposable volume is gone. The next attempt must initialize its own cluster.
-        (bundle / '.chronicle-database/system-id').unlink(missing_ok=True)
+        # Preserve the named database, keyring and password volumes across network retries.
+        with anonymous_volumes_removed(project):
+            if compose(bundle, project, 'down', '--remove-orphans', '-t', '5', log=log).returncode:
+                break
     if result.returncode:
         compose(bundle, project, 'logs', '--tail', '40', 'config-guard', log=log, timeout=30)
     return result.returncode
 
 
 def down(run_dir, project, log=None):
-    from chronicle_ops import database_identity as db
     bundle = Path(run_dir) / 'selfhost'
     # `down -v` leaves the anonymous volumes of every container `up` recreated; this removes them too.
     with anonymous_volumes_removed(project):

@@ -2,8 +2,8 @@
 
 After a verified update, the operator's original selfhost/chronicle forwards to the release that
 owns the deployment (state/.chronicle-owner), so `./chronicle update` is the only command an
-operator ever needs. The first update to this release is staged and executed by an installed
-2026.11.2, so the handoff is checked against 2026.11.2's own update.py from its git tag."""
+operator ever needs. Exercise the handoff with 2026.11.2's updater from its git tag,
+using a synthetic installation at the supported upgrade floor."""
 
 import io
 import json
@@ -62,7 +62,8 @@ class FrontDoorTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
-        self.version = '2026.11.12'
+        from test_forward_update import next_version
+        self.version = next_version(release.UPGRADE_FROM_MINIMUM)
         self.fixture = prepare_update(self.root, self.version)
         self.host = self.fixture.host
         self.state = self.root / 'deployment-state'

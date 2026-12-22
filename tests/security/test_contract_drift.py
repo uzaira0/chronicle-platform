@@ -143,6 +143,94 @@ class ContractDriftTest(unittest.TestCase):
             self.assertEqual(("2026.12.7", revision), usage["published_server"]())
         self.assertIn("chronicle-image-sboms-2026.12.7.json", github.call_args.args)
 
+    def test_android_wire_rejects_incomplete_separated_replay_and_wrong_release_headers(self):
+        wire = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            client = Path(directory)
+            api = client / "chronicle/app/src/main/java/com/openlattice/chronicle/api/ChronicleStudyApi.kt"
+            api.parent.mkdir(parents=True)
+            api.write_text("fun uploadAndroidInAppSections()")
+            floor = "2026.12.20"
+            (client / "chronicle" / wire["FLOOR_FILE"]).write_text(floor)
+            names = ("system-events", "notifications", "in-app-sections", "shared-device-use",
+                     "device-sharing", "silence-form", "sensors", "sensor-bursts")
+            requests = []
+            for name in names:
+                path = "/sensors/receipt" if name in {"sensors", "sensor-bursts"} else "/" + name
+                media = "Application/X-Protobuf" if name == "sensor-bursts" else "Application/JSON; charset=UTF-8"
+                headers = {"Content-Type": media, "X-Chronicle-Min-Server-Release": floor, "X-Chronicle-App-Build": "android/106"}
+                requests.append(dict(name=name, method="POST", path=path, headers=headers, body=name + ".body"))
+
+            def validate(rows, build="106"):
+                (client / "requests.json").write_text(json.dumps(rows))
+                wire["validate_replay"](client, client)
+                wire["validate_play_build"](client, build)
+
+            validate(requests)
+            for index, name in enumerate(names):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                    validate(requests[:index] + requests[index + 1:])
+            with self.assertRaisesRegex(ValueError, "105"):
+                validate(requests, "105")
+            with self.assertRaisesRegex(ValueError, "sensor-bursts"):
+                validate(requests[:-1] + [dict(requests[-1], headers=requests[-2]["headers"])])
+            del requests[0]["headers"]["X-Chronicle-Min-Server-Release"]
+            with self.assertRaisesRegex(ValueError, "minimum server release"):
+                validate(requests)
+
+    def test_play_104_adapter_is_test_only_and_bound_to_signed_pins(self):
+        wire = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))
+        install = wire["install_play_104_fixture"]
+        platform, android = wire["PLAY_104_PLATFORM"], wire["PLAY_104_ANDROID"]
+        with tempfile.TemporaryDirectory() as directory:
+            client = Path(directory)
+            for pins in ((platform, "f" * 40), ("e" * 40, android)):
+                with self.assertRaisesRegex(ValueError, "signed APK source pins"):
+                    install(client, *pins)
+            install(client, platform, android)
+            self.assertEqual([client / "chronicle" / wire["FIXTURE_TEST"]], list(client.rglob("*.kt")))
+            with self.assertRaises(FileExistsError):
+                install(client, platform, android)
+            (client / "requests.json").write_text(json.dumps([{"name": "usage"}]))
+            with self.assertRaisesRegex(ValueError, "19 Open requests"):
+                wire["validate_play_build"](client, "104")
+
+    def test_signed_android_replay_does_not_fall_back_to_usage_only(self):
+        check = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))["check"]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            check.__globals__, git=Mock(return_value="/repo/.git"), checkout=Mock(),
+            client_source=Mock(return_value=("candidate", "android")), write_requests=Mock(side_effect=AssertionError)
+        ):
+            with self.assertRaisesRegex(ValueError, "full Android replay"):
+                check("candidate", Path(directory), "android", "tree", "api", "models", server_revision="candidate")
+
+    def test_android_wire_lists_published_releases_oldest_first_without_drafts(self):
+        wire = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))
+        pages = [[{"tag_name": "2026.12.12", "draft": False}, {"tag_name": "2026.12.19", "draft": True},
+                  {"tag_name": "not-a-release", "draft": False}],
+                 [{"tag_name": "2026.12.7", "draft": False}, {"tag_name": "2027.1.2", "draft": False},
+                  {"tag_name": "2026.12.9"}]]
+        with patch.dict(wire["published_releases"].__globals__, github_json=Mock(return_value=pages)):
+            # Number by number: 2026.12.12 is newer than 2026.12.7; a draft or an unflagged row is never a server.
+            self.assertEqual(["2026.12.7", "2026.12.12", "2027.1.2"], wire["published_releases"]())
+
+    def test_android_wire_promotion_replays_every_published_release_from_the_floor(self):
+        select = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))["releases_from_floor"]
+        published = ["2026.12.7", "2026.12.12", "2026.12.19", "2027.1.2"]
+        self.assertEqual(["2026.12.12", "2026.12.19", "2027.1.2"], select("2026.12.12", published))
+        self.assertEqual(["2027.1.2"], select("2027.1.2", published))
+        self.assertEqual(published, select("2026.12.7", published))
+
+    def test_android_wire_promotion_refuses_a_floor_that_is_not_published(self):
+        select = runpy.run_path(str(ROOT / "tests/security/android-wire-contract.py"))["releases_from_floor"]
+        # The 16 Dec failure: the build needed a server no study could install yet.
+        with self.assertRaisesRegex(ValueError, r"needs server release 2026\.12\.19 .*not published .*newest published: 2026\.12\.12"):
+            select("2026.12.19", ["2026.12.7", "2026.12.12"])
+        with self.assertRaisesRegex(ValueError, "newest published: none"):
+            select("2026.12.19", [])
+        with self.assertRaisesRegex(ValueError, "does not name a server release"):
+            select("next", ["2026.12.12"])
+
     def test_android_usage_wire_validates_the_bundle_against_the_pinned_client(self):
         usage = runpy.run_path(str(ROOT / "tests/security/android-usage-wire-contract.py"))
         source = usage["client_source"]

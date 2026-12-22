@@ -61,6 +61,51 @@ class PatchOverrideReviewTests(unittest.TestCase):
         with mock.patch.object(self.module.subprocess, "run", return_value=mock.Mock(stdout="")):
             return self.module.inventory(root)
 
+    def test_component_metadata_pin_belongs_to_the_selected_dependency(self):
+        rule = """dependencies.components.all { details ->
+    details.allVariants { variant ->
+        variant.withDependencies { deps ->
+            deps.findAll { it.group == 'org.apache.commons' && it.name == 'commons-lang3' &&
+                it.versionConstraint.requiredVersion == '3.16.0' }.each { dep ->
+                dep.version { require('3.20.0') }
+                dep.because('Keep detached tools aligned')
+            }
+        }
+    }
+}"""
+        with tempfile.TemporaryDirectory(dir=self.work_root) as directory:
+            root, _, _ = self.fixture(directory)
+            name = "chronicle/build.gradle"
+            (root / name).parent.mkdir()
+            key = name + "::org.apache.commons:commons-lang3"
+
+            def pins(text):
+                (root / name).write_text(text)
+                with mock.patch.object(self.module.subprocess, "run", return_value=mock.Mock(stdout=name + "\0")):
+                    return {k: v for k, v in self.module.inventory(root).items() if k.startswith(name + "::")}
+
+            self.assertEqual({key: "3.20.0"}, pins(rule))
+            self.assertEqual({key: "3.20.0"}, pins("exclude 'META-INF/*.txt'\n" + rule + "\n/* end */"))
+            self.assertEqual({key: "3.21.0"}, pins(rule.replace("3.20.0", "3.21.0").replace("'", '"')))
+            self.assertEqual({name + "::example:tools": "3.20.0"},
+                             pins(rule.replace("org.apache.commons", "example").replace("commons-lang3", "tools")))
+            for unrelated in (
+                "classpath 'org.apache.commons:commons-lang3:3.20.0'\nrequire('3.20.0')",
+                "/*\n" + rule + "\n*/",
+                'def example = """\n' + rule + '\n"""',
+                "// " + rule,
+                rule.replace("dependencies.components.all", "other.all"),
+                rule.replace("it.name ==", "it.name !="),
+                rule.replace("&&", "||"),
+                rule.replace("dep.version", "other.version"),
+                rule.replace("require('3.20.0')", "require(computed)"),
+                rule.replace("require('3.20.0')", "") + "\nrequire('3.20.0')",
+            ):
+                with self.subTest(source=unrelated):
+                    self.assertEqual({}, pins(unrelated))
+            with self.assertRaisesRegex(ValueError, "duplicate override"):
+                pins(rule + "\n" + rule)
+
     def test_grafana_replace_reads_its_arg_version(self):
         # Since 2026-11-07 Dockerfile.grafana quotes the replace and takes the version from an annotated ARG.
         with tempfile.TemporaryDirectory(dir=self.work_root) as directory:

@@ -152,7 +152,7 @@ class ScheduledPartitionTests(unittest.TestCase):
         self.assertTrue(self.marker.exists())
 
     def test_budget_expiry_cannot_commit_daily_success(self):
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=[0, 1, 241]), \
+        with patch('chronicle_ops.startup.monotonic', side_effect=[0, 1, 241]), \
                 self.assertRaisesRegex(ValueError, 'timed out'):
             partitions.scheduled()
         self.assertFalse(self.marker.exists())

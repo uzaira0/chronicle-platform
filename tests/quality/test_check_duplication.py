@@ -36,6 +36,17 @@ class CheckDuplicationTests(unittest.TestCase):
             written = [tuple(entry[:2]) + (tuple(entry[2]),) for entry in map(json.loads, path.read_text().splitlines())]
         return status, output.getvalue(), written
 
+    def test_only_identical_generated_tables_are_exempt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = Path(folder) / 'example.kt'
+            table.write_text("generated")
+            generator = {"load_schema": dict, "research_export_outputs": lambda _: {table: "generated"}, "OUTPUTS": {}}
+            with patch.object(duplication.runpy, "run_path", return_value=generator):
+                self.assertEqual({table}, set(duplication.contract_tables()))
+                table.write_text("generated plus manual code")
+                with self.assertRaisesRegex(ValueError, "Stale generated table"):
+                    duplication.contract_tables()
+
     def test_matching_baseline_passes(self):
         self.assertEqual(0, self.run_gate([KEPT], [KEPT])[0])
 

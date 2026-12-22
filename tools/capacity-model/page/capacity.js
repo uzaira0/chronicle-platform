@@ -450,5 +450,4 @@ async function startCapacity() {
 
 startCapacity().catch(error => {
   $('#loadState').textContent = `Study results unavailable. ${error.message}`;
-  console.error(error);
 });

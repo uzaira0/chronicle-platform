@@ -1103,6 +1103,79 @@
           }
         },
         {
+          "uid": "upload-requests-refused",
+          "title": "Chronicle refused whole upload requests",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "chronicle-victoriametrics",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "chronicle-victoriametrics"
+                },
+                "expr": "sum(increase(chronicle_upload_requests_refused_total[30m]))",
+                "instant": true,
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "expression": "A",
+                "reducer": "last",
+                "refId": "B",
+                "type": "reduce"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "model": {
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "expression": "$B > 0",
+                "refId": "C",
+                "type": "math"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Alerting",
+          "for": "600s",
+          "annotations": {
+            "summary": "Chronicle refused whole upload requests; the study dashboard names the devices",
+            "runbook_url": "/public/runbooks/index.html#upload-requests-refused"
+          },
+          "labels": {
+            "service": "ingestion",
+            "severity": "warning",
+            "scope": "selfhost"
+          }
+        },
+        {
           "uid": "database-rollbacks",
           "title": "Chronicle has sustained transaction rollbacks",
           "condition": "C",

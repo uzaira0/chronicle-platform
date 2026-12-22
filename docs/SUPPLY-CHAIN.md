@@ -224,17 +224,17 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
 
 ## Android download in the self-host bundle
 
-The bundle includes the Play-signed universal APK for build 103. A USB update
-over build 102 on a Samsung SM-X210 preserved the original installation date
-and opened Chronicle. Browser installation remains a separate check.
-The Play listing is currently restricted to internal testers.
+The separated data types require Android build 106 or newer. The approved
+download is the Play-signed universal APK for build 107 (`2026.12.20-internal.open.2`).
+The [compatibility guide](../selfhost/docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions)
+lists the file checksum and signing certificate fingerprint. Verify both before distribution.
 
 For a replacement, obtain the Play-signed universal APK without the installer
 check. Verify the setting for the specific release before uploading. On a physical
 Android device, download the APK in Chrome and install it over the Play build.
 Confirm the app launches without redirecting to Play and retains its enrollment.
 
-Keep the verified file on the release machine at `~/.config/chronicle/chronicle-103.apk`
+Keep the verified file on the release machine at `~/.config/chronicle/chronicle-107.apk`
 or set `CHRONICLE_PUBLIC_ANDROID_APK` to its absolute path outside Git. The build
 requires this file and looks for `apksigner` and `aapt2` on PATH, then in SDK Build
 Tools 36.0.0 under `ANDROID_HOME` (default `~/Library/Android/sdk`). Study servers
@@ -246,8 +246,10 @@ the release inventory and signatures are created. Caddy serves only that APK fro
 read-only mount. The normal server update replaces the app file with the bundle.
 A new build requires explicit approval for direct distribution, a fresh universal APK,
 and matching `ANDROID_APK_CODE`, `ANDROID_APK_VERSION` and `ANDROID_APK_SHA256` in
-`scripts/build-selfhost-release.py`. The minimum supported version in
-`selfhost/chronicle_ops/release.py` can stay at 101 while offering 103.
+`scripts/build-selfhost-release.py`. Record the approved APK checksum in the
+[compatibility guide](../selfhost/docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions)
+before enabling downloads. Keep the minimum supported version in
+`selfhost/chronicle_ops/release.py` at or above 106.
 Never use an upload-key build, an individual split APK or an app bundle as the download.
 
 ## OS packages in images
@@ -263,7 +265,7 @@ bind-mounted into the `RUN` that uses them:
 |---|---|---|---|
 | `apk-install-aged.sh BRANCH [--add N...] [--pin N=V...] [--upgrade N=V...]` | backend, frontend, caddy, grafana runtime stages | `--pin`: each added package and each dependency the base lacks; `--upgrade`: newer versions of base packages | the APK index build time `t:` (`dl-cdn.alpinelinux.org/alpine/<branch>/{main,community}/x86_64/APKINDEX.tar.gz`) |
 | `apt-install-aged.sh DISTRO SNAPSHOT [--https] [--download] [--add N...] [--pin N=V...] [--upgrade N=V...]` | backend builder (Ubuntu), backup builder (Debian), fluentbit's Debian stage (`--download`); the dependency sandbox images `scripts/sandbox/Dockerfile.{deps,gate}` (Debian) and `Dockerfile.jdk` (Ubuntu) | the full resolved closure, exact versions | Debian: `first_seen` of the amd64 (or all) binary from `snapshot.debian.org/mr/binary/<pkg>/<ver>/binfiles?fileinfo=1`; Ubuntu: `date_published` from Launchpad `getPublishedBinaries` (amd64) |
-| `dnf-upgrade-aged.sh RELEASE --upgrade N=V-R...` | backup and postgres (Percona/UBI 9), when the base lacks a fixed RHEL build; at present the six glibc packages at 2.34-290.el9_9.2 (CVE-2026-136270; see below) | each fixed RHEL build, exact | UBI 9 `repodata/*-primary.xml.gz` `<time file= build=>`: the later of the two |
+| `dnf-upgrade-aged.sh RELEASE --upgrade N=V-R...` | backup and postgres (Percona/UBI 9), when the base lacks a fixed RHEL build | each fixed RHEL build, exact | UBI 9 `repodata/*-primary.xml.gz` `<time file= build=>`: the later of the two |
 
 `scripts/check-dependency-age.py` reads these pins from every Dockerfile (module `scripts/os_packages.py`)
 as `apk:v3.24/<name>`, `deb:debian/<name>` / `deb:ubuntu/<name>` and `rpm:el9/<name>` entries and
@@ -311,14 +313,15 @@ backend builder's against the arm64 index of the same snapshot and requires the 
 - **Alpine keeps one version per package.** The v3.24 `main` x86_64 APKINDEX lists 5961 packages
   and none of them twice; `community` lists 22699, five of them more than once, and those five are
   .NET subpackages built by three different .NET versions side by side, not older releases. A plain `name=version` pin stops installing the
-  moment Alpine replaces that version, and there is no Alpine snapshot service. So an `--upgrade`
-  whose version has left the index is skipped and the base version stays (it is as old as the
-  base image digest, which the age gate checks); only an added package (`--pin`) has no fallback,
-  and its image fails to build until `os-package-pins.py` proposes a replacement that has aged.
-  The trade: a distribution fix can be absent for up to its wait, and the trivy gate then fails
-  instead of shipping an unaged package.
+  moment Alpine replaces that version, and there is no Alpine snapshot service.
+  The helper requires every `--pin` and `--upgrade` at its exact version after installation.
+  It refuses downgrades. If an upgrade disappears while the base still has an older build,
+  the build fails until a replacement has aged and the pins are refreshed. The proposal tool
+  flags an existing upgrade that would disappear during the wait.
 - **UBI keeps one build per package too.** On 2026-11-06 the UBI 9 baseos `primary.xml` listed exactly
-  one `python3` build (3.9.25-7.el9_8.6), so the RPM helper has the same skip-and-keep-the-base rule.
+  one `python3` build (3.9.25-7.el9_8.6). The RPM helper refuses downgrades and checks
+  every required upgrade after installation. Both helpers report failed index queries as
+  indeterminate (exit 2) and missing versions in a loaded index as a build failure (exit 1).
   The file times of the five builds pinned then were 2026-10-20 to 2026-10-23; the build times are up
   to two days earlier. The build time is the builder's own header, so the gate takes the later file time.
 - **The Percona base decides whether the RPM helper has anything to do.** `percona-distribution-postgresql`

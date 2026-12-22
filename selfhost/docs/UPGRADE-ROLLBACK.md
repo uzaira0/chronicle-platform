@@ -2,17 +2,20 @@
 
 ## PostgreSQL 18 to 19
 
-**This candidate supports fresh installations only.** Keep the existing
-PostgreSQL 18 server running. Preserve its data, keyring, settings and
-backups. Do not point PostgreSQL 19 at its volumes or use a historical
-dump to initialize a new project.
+**Chronicle 2026.12.20 requires a fresh installation.** This also applies
+to earlier PostgreSQL 19 trials such as `2026.12.15-pg19.private`. Those
+databases store several data types together. The new app and server store
+them separately.
 
-Use an isolated project and empty storage for the rehearsal. See the
-[setup guide](../README.md) and [encrypted recovery guide](BACKUP-RESTORE.md).
-The upgrade and rollback procedures below do not apply to moving an
-existing server onto this candidate.
+Keep your existing server running. Preserve its data, keyring, settings and
+backups. Do not point the new server at its volumes or use a historical
+backup to initialize a new project.
 
-### Maintenance during the private rehearsal
+For installations older than 2026.12.20, use a separate project and empty
+storage. See the [setup guide](../README.md) and [encrypted recovery guide](BACKUP-RESTORE.md).
+For 2026.12.20 or later, see [Upgrade a post-reset installation](#upgrade-a-post-reset-installation).
+
+### Maintenance on an isolated copy
 
 Keep the original backup until the restored data and every stored relation
 pass the encryption checks. In Chronicle’s encrypted partition test,
@@ -28,6 +31,12 @@ copy using the release’s actual migration runner and lock settings.
 
 ## Upgrade a post-reset installation
 
+These steps apply to installations running 2026.12.20 or later. Verify the
+[encrypted backup](BACKUP-RESTORE.md) first. The target release must be at least
+as new as the installed release and its signed manifest must allow updates
+from the installed version. An available update shown by `--check` does
+not establish that you can install it in place.
+
 From the active release's `selfhost/` directory:
 
 Check for a release first (exit 3 means one is available):
@@ -41,6 +50,7 @@ Then run the update and its checks:
 ```bash
 (
   set -euo pipefail
+  ./chronicle verify
   ./chronicle update
   ./chronicle verify
   ./chronicle doctor --json
@@ -160,9 +170,10 @@ if unset, `START_WAIT_TIMEOUT_SECONDS` as one cumulative startup budget for
 PostgreSQL, initialization, migration, writers and backup launch. The update
 does not wait for the first scheduled dump to finish.
 
-The signed manifest sets `upgrade_from_minimum` to this candidate’s own version.
-Older clients can discover the bundle but refuse the upgrade before handoff.
-Use fresh volumes and a new keyring. PostgreSQL 18 dumps cannot initialize this release.
+The signed manifest sets `upgrade_from_minimum` to `2026.12.20`. Installations
+at or above that version can update in place with their existing volumes and keyring.
+Earlier installations refuse the upgrade before handoff and require a separate
+project with fresh volumes and a new keyring. PostgreSQL 18 dumps cannot initialize this release.
 Keep required exports and independent recovery copies before retiring the old installation.
 See [Quick start](../README.md#quick-start).
 

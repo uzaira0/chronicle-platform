@@ -72,9 +72,11 @@ define("passwords.consent-unconfirmed", translated(
     "Verifica los consentimientos y retiros antes de recuperar los datos de esta copia. La prueba no pudo confirmarlos."),
     form="text")
 define("passwords.status", translated(
-    "Location {number}. Chronicle tested server password 1 ({first}). The entry for password 2 ({second}) is {registration}. "
+    "Location {number}. The backup service opened the repository with password 1 ({first}). "
+    "The entry for password 2 ({second}) is {registration}. "
     "{change}Chronicle cannot see your saved copies or where you keep them.",
-    "Destino {number}. Chronicle probó la contraseña 1 ({first}) del servidor. La entrada de la contraseña 2 ({second}) está {registration}. "
+    "Destino {number}. El servicio de copias de seguridad abrió el repositorio con la contraseña 1 ({first}). "
+    "La entrada de la contraseña 2 ({second}) está {registration}. "
     "{change}Chronicle no puede ver los archivos guardados ni dónde están."), form="text")
 define("passwords.changed", translated("The entries differ from setup. Ask your administrator to check access. ",
                                        "Las entradas cambiaron desde la configuración. Pide al administrador que revise el acceso. "),
@@ -86,6 +88,13 @@ define("doctor.dump.unread", translated("Check that backup location {number} is 
                                         "Revisa el montaje y los permisos del destino {number}. Chronicle no pudo comprobar si hay copias sin cifrar."),
        form="line")
 define("doctor.backup-disk", "{summary}", form="line", steps=(("", "chronicle storage"),))
+define("doctor.passwords.server", "{summary}", form="line", steps=(
+    (translated("If you use sudo, renew your session in this terminal. Otherwise, ask an administrator to check access.",
+                "Si usas sudo, renueva la sesión en esta terminal. Si no, pídele a un administrador que revise el acceso."),
+     "sudo -v"),
+    (translated("Keep the password files private. Repeat the check from the same account.",
+                "Mantén privados los archivos de contraseñas. Repite la revisión desde la misma cuenta."),
+     "chronicle doctor")))
 define("doctor.passwords", "{summary}", form="line", steps=(
     (translated("Test each saved copy separately.", "Prueba cada copia por separado."), "chronicle passwords check 1"),
     (translated("Test the other copy.", "Prueba la otra copia."), "chronicle passwords check 2")))

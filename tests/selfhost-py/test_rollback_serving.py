@@ -190,7 +190,7 @@ class RollbackStepFailureTests(unittest.TestCase):
                     budget, stage = active_startup.get()
                     self.assertEqual(('PostgreSQL', 60), (stage, budget.limit))
                     clock[0] += elapsed
-                with self.subTest(spent=spent), patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: clock[0]), \
+                with self.subTest(spent=spent), patch('chronicle_ops.startup.monotonic', side_effect=lambda: clock[0]), \
                         patch('chronicle_ops.database_identity.verify_recovery', probe), \
                         patch('chronicle_ops.upgrade.start_release') as start:
                     if spent == 60:

@@ -1,8 +1,15 @@
 # Chronicle self-hosting guide
 
-**Private PostgreSQL 19 candidate for new installations only.** Use a new project,
-empty data and keyring volumes, and a separate state directory. Leave any existing
-installation running. Keep its data, configuration, keyring and backups intact.
+**Already running Chronicle?** From 2026.12.20 or later, verify your encrypted
+backup and follow [upgrade and rollback](docs/UPGRADE-ROLLBACK.md) to update in
+place. Keep your project, state directory, database and keyring together.
+Earlier versions require a separate project, a new state directory and empty
+data and keyring volumes. Preserve the old installation and its backups.
+
+**Before enrolling participants**, plan for host loss. The backup check verifies
+a temporary restore. If the original host is lost, a replacement restored from
+the encrypted backup stays closed to application traffic. See the
+[recovery limits](docs/BACKUP-RESTORE.md#installed-replacement-commands-for-a-disposable-rehearsal).
 
 Chronicle is a research data-collection platform: participants install a mobile app
 (Android/iOS) that uploads sensor and app-usage data to a server you control, and
@@ -191,7 +198,7 @@ installation. Stop if the identity or migration directory already exists.
   set -euo pipefail
   state=/absolute/state/directory
   test -d "$state" && test ! -e "$state/.chronicle-database" || exit 1
-  identifier="$(./chronicle compose exec -T postgres bash -ceu 'export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" && psql -XAt -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -c "SELECT system_identifier FROM pg_control_system()"')"
+  identifier="$(./chronicle compose exec -T postgres bash -ceu 'export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" && psql -XAt -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" -c "SELECT system_identifier FROM pg_control_system()"')"
   [[ "$identifier" =~ ^[1-9][0-9]{0,19}$ ]]
   umask 077
   mkdir "$state/.chronicle-legacy-source"
@@ -221,7 +228,7 @@ Update by exact gitlinks and let the operator command build the new revision:
 )
 ```
 
-Do not run this candidate over an existing installation. See
+Use these setup steps only for a new installation. For an existing server, see
 [upgrade and rollback](docs/UPGRADE-ROLLBACK.md) for the database boundary.
 
 Run `./chronicle setup` on every new installation, including automated installs.
@@ -561,7 +568,9 @@ seconds. See [backup and restore](docs/BACKUP-RESTORE.md).
 Monitoring binds Grafana to `127.0.0.1:3000` by default. Use `GRAFANA_PORT` to avoid a
 local collision or `GRAFANA_BIND` for one reviewed private interface; startup refuses a
 wildcard bind. Reach the loopback default through an SSH tunnel. VictoriaMetrics retains
-30 days and VictoriaLogs retains 14 days by default; each has a 5 GiB budget. The overlay
+30 days and has a 5 GiB budget. VictoriaLogs keeps the cleaned logs until its store reaches 5 GiB
+(`LOGS_MAX_DISK_BYTES`), then removes the oldest day; it also removes anything older than
+`LOGS_RETENTION` (365 days by default). See [how long logs are kept](#how-long-logs-are-kept). The overlay
 provisions immutable System, Application, Database and Storage, Containers, Operational
 Events, and sanitized Operational Logs dashboards plus dashboard-visible alerts. It keeps
 running when the application or configuration guard fails.
@@ -810,43 +819,111 @@ product data or removing an installation; those are deliberately different opera
 
 ## Mobile apps
 
-**Build 102 can remove accepted records before the server backs them up.**
-If your study requires phones to keep a copy until backup confirmation,
-update to build 103 and verify backup confirmation before enrollment. See
+**This server requires Android build 106 or newer.** The release bundle includes
+the Play-signed universal APK for build 107. Before opening enrollment, verify
+the download and confirm that the app receives backup confirmation. Build
+102 can remove accepted records before the server backs them up. See
 [server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions).
 
-Participants need a Chronicle app pointed at *your* server. The `open` build, which Google
-Play ships and which you can also sideload, accepts any valid public-HTTPS Chronicle server:
+Participants need a Chronicle app pointed at *your* server. The `open` build accepts any
+valid public-HTTPS Chronicle server. Follow the instructions for your distribution method.
 
-- Android from Google Play (enrolled internal testers only): open the one-time enrollment link issued by your dashboard.
+- For Android from Google Play, use Internal only on test devices. Keep study accounts
+  off Internal so they cannot receive a test build while collecting data. Wait until
+  the compatible server is published and the verified build reaches the closed
+  study track. Then install the app and open the one-time link issued by your dashboard.
   The link supplies your server URL, which remains visible on the enrollment screen for the
   participant to verify before continuing.
-- Android from your server: share `https://your-server/download-app`. Anyone with the
-  link can open the page. A fresh release bundle serves the Play-signed
-  APK automatically. The QR code carries no invitation. Tap **Download APK**,
+- Android from your server: [check the file](#check-the-android-file-your-server-offers)
+  before you share `https://your-server/download-app`. Anyone with the link can open
+  the page. The QR code carries no invitation. Tap **Download APK**,
   open the downloaded file, follow the install prompts, then
   return to the original invitation and tap **Open Chronicle for Android**. If an
   update fails, keep the current app and contact the study team to protect unsent data.
   If you run a reverse proxy, forward `/download-app`, `/download-app/*` and
-  `/chronicle/*` to the public listener over HTTPS. Allow GET and HEAD. Releases
-  include build 103 for direct download. Existing Play installations of build 101 remain
-  supported. No Play credentials belong on the server.
+  `/chronicle/*` to the public listener over HTTPS. Allow GET and HEAD.
+  No Play credentials belong on the server.
 - Android developer sideload: build the `open` product flavor from the `chronicle/` submodule. A
   release build needs `app/signing.properties` and a non-debug keystore first (copy
   `app/signing.properties.example` and point it at your keystore), then
   `cd chronicle && ./gradlew :app:assembleOpenRelease` and
   `adb install -r app/build/outputs/apk/open/release/app-open-release.apk`.
-  It is the same build Play ships and trusts any `https` server using the device system
-  trust store (`ALLOW_ANY_SERVER`).
+  Use a separate test device for a locally signed APK. It cannot update a Play-signed
+  installation. Keep the installed app and any unsent data.
 - iOS: set `CHRONICLE_ALLOW_ANY_SERVER = YES` in `Chronicle.local.xcconfig` and build.
+
+### Check the Android file your server offers
+
+Do this after a fresh installation and after each supported `chronicle update`, before you share the download link. It confirms that
+your server offers the Chronicle app that the release names. If you skip it, a wrong or damaged
+file on the server would stay unnoticed until a participant's installation fails.
+
+1. Ask your server which file it offers. On any computer, run this command with your server's
+   address in place of `your-server`:
+
+   ```bash
+   curl -sI https://your-server/download-app/chronicle.apk
+   ```
+
+   The reply contains the build number and the checksum of the file. Capital and small letters
+   in the names can differ from this example:
+
+   ```text
+   X-Chronicle-Android-Build: <build number>
+   X-Chronicle-Sha256: <64 letters and digits>
+   ```
+
+   The page `https://your-server/download-app` shows the same two values under
+   **File Checksum (SHA-256)**.
+
+2. Compare both values with the release. They are in
+   [server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions), in the folder
+   of the release you installed. If the release lists no APK checksum, stop and keep the
+   link private. If either value differs, keep the link private and check which
+   release your web server is serving. Correct the installation or reverse proxy
+   and repeat this check. Never point a new installation at an older database.
+
+3. Download the file:
+
+   ```bash
+   curl -sO https://your-server/download-app/chronicle.apk
+   ```
+
+   Then calculate its checksum yourself:
+
+   ```bash
+   sha256sum chronicle.apk
+   ```
+
+   On a Mac, use `shasum -a 256 chronicle.apk`. The result must equal the checksum from step 1.
+   If it differs, something between the server and your computer changed the file, for example a
+   reverse proxy. Do not share the link until the two values are equal.
+
+4. Check who signed the file. This step needs `apksigner` from the Android SDK Build Tools:
+
+   ```bash
+   apksigner verify --print-certs chronicle.apk
+   ```
+
+   The line `Signer #1 certificate SHA-256 digest:` must end with
+   `553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90`. That is the Chronicle Play app
+   signing certificate. If the value differs, the file is not the released Chronicle app. Do not
+   share the link.
+
+Participants do not need to do any of this. Android refuses to install an update over Chronicle
+when the update is signed with a different certificate.
 
 ### Which Android build
 
-Google Play ships the `open` build for Android 8.0 or newer. It supports the pilot's
-app-usage, activity-class, device-lifecycle, user-identification, upload, sensor-availability
-and battery telemetry modules. Accessibility interaction, notification-listener and audio
-collectors are excluded. It trusts publicly trusted CAs plus CAs the phone owner installed
-(so the local trial CA works). The sideloaded `open` APK is the same build.
+The `open` build supports Android 8.0 or newer. Build 106 separates App Usage,
+In-App Sections, System Events, Settings History, Battery, Connection Status,
+Chronicle Diagnostics and Shared Device Use. Notifications has its own study
+setting and consent choice. It records views and interruptions from Android’s
+usage log, including the app and time, without the notification title or text.
+The `open` build excludes the accessibility, notification listener and audio collectors.
+
+The app trusts publicly trusted CAs plus CAs the phone owner installed
+(so the local trial CA works).
 
 The battery dialog opens Android's general battery settings list. On Android 8 to 14 that is
 **Battery optimization**: select **All apps** if necessary, choose **Chronicle**, select
@@ -1023,10 +1100,12 @@ password opens the repository. Treat each password as confidential.
 Use `./chronicle verify` to check the latest restore result. Registering the
 passwords alone does not prove recovery.
 
-**Private rehearsal limit.** The restore check rebuilds the data in a temporary
-database. This build cannot yet promote an encrypted backup to a replacement
-installation after host loss. Keep the original installation, its recovery
-material and the separate consent history. Do not migrate a study to this build.
+**Recovery after host loss.** The restore check rebuilds the data in a temporary
+database. Chronicle cannot yet bring a replacement installation online from an
+encrypted backup after host loss. Keep the original installation, its recovery
+material and the separate consent history. Do not migrate studies from releases before
+2026.12.20. Use the [replacement commands](docs/BACKUP-RESTORE.md#installed-replacement-commands-for-a-disposable-rehearsal)
+only on disposable test projects.
 
 Keep `ENABLE_ENCRYPTION=true`. The PostgreSQL 19 image initializes a
 dedicated WAL key before the first restart. The database job creates a
@@ -1104,8 +1183,8 @@ Also:
 
 ## Support
 
-Use this candidate only for an isolated fresh-install rehearsal. Continue to follow
-the published support instructions for existing installations.
+Only the latest post-reset release receives security and bug fixes.
+Check [upgrade eligibility](docs/UPGRADE-ROLLBACK.md) before changing an existing installation.
 
 - Bugs: open an issue on the public repository's GitHub issue tracker. Include
   `./chronicle doctor --json` output; it contains no secrets.
@@ -1119,8 +1198,9 @@ Which database? Use the pinned Percona PostgreSQL 19 image. Keep the
 offline owner separate from `chronicle_app` and the historical `chronicle`
 role. The defaults use `chronicle_owner` for the offline owner.
 
-Already running PostgreSQL 18? Preserve the original volume and keyring.
-This candidate does not upgrade that installation or import its backups.
+Running a Chronicle version before 2026.12.20, including an early PostgreSQL 19 trial?
+Preserve the original volumes and keyring. Start a separate installation with
+empty volumes. You cannot import backups from those versions.
 Follow [upgrade and rollback](docs/UPGRADE-ROLLBACK.md). Never point a
 PostgreSQL 19 container at the original data directory.
 
@@ -1207,8 +1287,56 @@ planner will pick index scans that cost more than a sequential read.
 Query parallelism is off (`max_parallel_workers_per_gather=0`) because a parallel scan over
 an encrypted table crashes Postgres. Leave it off for all PostgreSQL 19 deployments.
 
-Container logs are capped at `LOG_MAX_SIZE=10m` × `LOG_MAX_FILES=5` per service. Docker
-does not rotate logs by default, so removing these lets a chatty service fill the disk.
+#### How long logs are kept
+
+Docker keeps each service's output in rotating files. Docker does not rotate logs by default,
+so removing these settings lets a chatty service fill the disk.
+
+| Services | Settings | Default | Most space used |
+|---|---|---|---|
+| `backend` and `web` | `REQUEST_LOG_MAX_SIZE` × `REQUEST_LOG_MAX_FILES` | 50 MB × 16 files | 800 MB each |
+| every other service | `LOG_MAX_SIZE` × `LOG_MAX_FILES` | 10 MB × 5 files | 50 MB each |
+
+`backend` and `web` write a line for every request, so they keep more. Docker compresses each of
+their finished files. `chronicle logs backend` and `chronicle logs web` read them as before.
+A default installation has 11 services, so all log files together can use 2.05 GB at most
+(2 × 800 MB and 9 × 50 MB). With the earlier default they could use 0.55 GB.
+With the defaults, a study with 6 phones keeps about 107 days of `backend` lines and about 154
+days of `web` lines. With the earlier default of 10 MB × 5 files the same study kept about 6 days.
+
+How these numbers were measured (19 December 2026, a server built from the 2026.12.18 line,
+6.8 hours of its logs, sizes as Docker stores them):
+
+- `backend` wrote 5.3 MB a day before any phone uploaded. Most of it is one scheduled-job line
+  every 10 seconds.
+- Each upload the server accepts adds one `backend` line of about 0.7 kB. Each upload request the
+  server refuses adds one line; 1 kB is allowed for it here.
+- `web` writes one line of about 1.7 kB for every request.
+- The Android app starts an upload run every 15 minutes: 96 runs a day for each phone, 576 a day
+  for 6 phones. The arithmetic assumes five requests in each run: three accepted uploads, one
+  refused request and one settings request. The number of recorded events does not change the
+  log size, because the server writes one line for an upload, not one line for an event.
+- `backend`: 576 × (3 × 0.7 kB + 1 kB) = 1.7 MB a day, plus 5.3 MB, is 7.0 MB a day.
+- `web`: 576 × 5 × 1.7 kB = 4.9 MB a day.
+- Docker removes the oldest file when it starts a new one, so 15 of the 16 files (750 MB) are
+  always readable: 750 ÷ 7.0 = 107 days for `backend`, 750 ÷ 4.9 = 154 days for `web`.
+
+Each additional phone adds about 0.3 MB a day to `backend` and 0.8 MB a day to `web`.
+
+To keep logs for longer:
+
+1. Work out the number of files: days you want × MB a day ÷ 50, plus 1. For 50 phones and
+   90 days of `backend` lines: 90 × (5.3 + 50 × 0.3) ÷ 50 + 1 = 38 files, which can use 1.9 GB.
+2. Check that the disk has that much room. If logs fill the disk, the database stops.
+3. Open `.env` and set `REQUEST_LOG_MAX_FILES` to that number.
+4. Run `chronicle up`. Chronicle restarts `backend` and `web` with the new setting. Lines already
+   written stay readable. If you skip this step, the old setting stays in use.
+
+With `overlays/monitoring.yml`, `backend`, `web` and `postgres` send their lines to the
+monitoring log store instead of Docker's files. The store keeps them until it reaches
+`LOGS_MAX_DISK_BYTES` (5 GiB by default) and then removes the oldest day. It also removes
+anything older than `LOGS_RETENTION` (365 days by default). Raise `LOGS_MAX_DISK_BYTES` to keep
+more.
 
 Measured on a test deployment (Android phones + tablets, on-disk including
 indexes):

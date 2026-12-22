@@ -29,7 +29,7 @@ export function prepareEnrollment(study, mobile, participant, device, headers, d
   const preview = control(http.get(`${mobile}/enrollment-preview?platform=android`, { headers: enrollHeaders }), 'preview invitation');
   const random = randomHex();
   const apiKey = `ck_${random.slice(0, 8)}_${random}`;
-  Object.assign(enrollHeaders, { [MOBILE_HEADERS.manifestDigest]: preview.manifestDigest,
+  Object.assign(enrollHeaders, { 'X-Chronicle-App-Build': 'android/106', [MOBILE_HEADERS.manifestDigest]: preview.manifestDigest,
     [MOBILE_HEADERS.enrollmentAttemptId]: newNonce(), [MOBILE_HEADERS.proposedApiKey]: apiKey });
   const body = JSON.stringify(deviceInfo || { '@class': 'com.openlattice.chronicle.sources.AndroidDevice',
     sdkVersion: '36', osVersion: '16', device: 'synthetic', model: 'synthetic', codename: 'synthetic', brand: 'synthetic', product: 'synthetic' });
@@ -107,7 +107,6 @@ export function generateUsageEventBatch(count) {
       usageIdentityVersion: 2,
       uncertainReread: false,
       timezone: 'America/New_York',
-      user: 'user0',
       applicationLabel: packages[i % packages.length].split('.').pop(),
     });
   }

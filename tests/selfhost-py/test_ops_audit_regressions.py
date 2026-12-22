@@ -187,7 +187,7 @@ printf '%s\\n' setup-network-policy-complete >>"$PROMPT_LOG"
     def test_current_android_compatibility_matches_release_metadata(self):
         from chronicle_ops.release import ANDROID_COMPATIBILITY
         guide = (ROOT / 'selfhost/docs/DEPLOYMENT-COMPATIBILITY.md').read_text()
-        [current] = [line for line in guide.splitlines() if line.startswith('| Android usage identity V2 (this release) |')]
+        [current] = [line for line in guide.splitlines() if line.startswith('| Separated data types |')]
         self.assertIn('versionCode **' + str(ANDROID_COMPATIBILITY['minimum_version_code']) + '**', current)
         self.assertIn(ANDROID_COMPATIBILITY['version_name'], current)
         self.assertIn('Play **' + ANDROID_COMPATIBILITY['play_track'] + '** track', current)

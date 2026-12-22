@@ -165,6 +165,33 @@
    ")"
   ]
  },
+ "10e5b3a8e687bbe3167289e49a265c3a_5": {
+  "rule": "python_lang_os_command_injection",
+  "file": "scripts/build-selfhost-release.py",
+  "above": [
+   "tools = sdk / \"build-tools/36.0.0\"",
+   "try:"
+  ],
+  "statement": [
+   "signatures = subprocess.check_output(",
+   "[shutil.which(\"apksigner\") or tools / \"apksigner\", \"verify\", \"--print-certs\", str(path)],",
+   "text=True, timeout=120",
+   ")"
+  ]
+ },
+ "10e5b3a8e687bbe3167289e49a265c3a_6": {
+  "rule": "python_lang_os_command_injection",
+  "file": "scripts/build-selfhost-release.py",
+  "above": [
+   "text=True, timeout=120",
+   ")"
+  ],
+  "statement": [
+   "badging = subprocess.check_output(",
+   "[shutil.which(\"aapt2\") or tools / \"aapt2\", \"dump\", \"badging\", str(path)], text=True, timeout=120",
+   ")"
+  ]
+ },
  "1429fc6c47c3fa1bdb2fcb009dea9931_0": {
   "rule": "python_lang_os_command_injection",
   "file": "scripts/diff-coverage.py",
@@ -265,6 +292,28 @@
    "tracked = subprocess.run(['git', '-C', str(root), 'ls-files'], capture_output=True, text=True, check=True).stdout"
   ]
  },
+ "2d58513e556e115b191d365870ce70f5_0": {
+  "rule": "python_lang_code_injection",
+  "file": "selfhost/chronicle_ops/run.py",
+  "above": [
+   "sys.argv = [\"-c\", *sys.argv[2:]]",
+   "try:"
+  ],
+  "statement": [
+   "exec(compile(code, \"<chronicle>\", \"exec\"), {\"__name__\": \"__main__\"})  # noqa: S102 - the launcher's own code"
+  ]
+ },
+ "37a9b6e2232fc8dc3128bb27de4726ed_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "tools/capacity-model/driver/proposal/compare_calc.py",
+  "above": [
+   "fh.write(toml_dump(d) + \"\\n\")",
+   "args = [BIN, \"predict\", f] + ([\"--coef\", coef] if coef else [])"
+  ],
+  "statement": [
+   "return json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)"
+  ]
+ },
  "3f423e53bc78e24bb4b165c54c266d43_0": {
   "rule": "python_lang_os_command_injection",
   "file": "scripts/web_dependency_age.py",
@@ -276,6 +325,17 @@
    "result = subprocess.run([*CURL, family, url], capture_output=True, timeout=120, check=False)"
   ]
  },
+ "4478201f3181d018eb5be5c638caa766_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "tools/capacity-model/driver/diag/btree_fill.py",
+  "above": [
+   "\"time-1200-k3-b30-d6-r120\"]",
+   "def sh(args):"
+  ],
+  "statement": [
+   "return subprocess.run(args, check=True, capture_output=True, text=True)"
+  ]
+ },
  "493785f99993eee4eec2d5571028c345_0": {
   "rule": "go_gosec_filesystem_filereadtaint",
   "file": "selfhost/caddy/forward/connect.go",
@@ -285,6 +345,65 @@
   ],
   "statement": [
    "data, err := os.ReadFile(path)"
+  ]
+ },
+ "515c288f887c460b2f7ab8d334ad0fd6_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/restic_set.py",
+  "above": [
+   "checksum = hashlib.sha256()",
+   "size = 0"
+  ],
+  "statement": [
+   "with subprocess.Popen(command, stdout=subprocess.PIPE) as producer:"
+  ]
+ },
+ "515c288f887c460b2f7ab8d334ad0fd6_1": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/restic_set.py",
+  "above": [
+   "def _restic_output(command, *, pass_fds, stdin=None, data=None):",
+   "# check_output sends SIGKILL on a Python alarm, stranding Restic's repository lock."
+  ],
+  "statement": [
+   "with subprocess.Popen(command, stdin=subprocess.PIPE if data is not None else stdin,",
+   "stdout=subprocess.PIPE, pass_fds=pass_fds) as child:"
+  ]
+ },
+ "515c288f887c460b2f7ab8d334ad0fd6_2": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/restic_set.py",
+  "above": [
+   "def snapshot(database, *, checking=False):",
+   "env = dict(os.environ, PGOPTIONS=os.environ[\"PGOPTIONS\"] + \" -c idle_in_transaction_session_timeout=0\")"
+  ],
+  "statement": [
+   "with subprocess.Popen(psql_command(database), stdin=subprocess.PIPE, stdout=subprocess.PIPE,",
+   "text=True, env=env) as owner:"
+  ]
+ },
+ "515c288f887c460b2f7ab8d334ad0fd6_3": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/restic_set.py",
+  "above": [
+   "# Only this session may attach partitioned parents with no access method.",
+   "sql = guard + \"SET pg_tde.enforce_encryption=off;\""
+  ],
+  "statement": [
+   "with subprocess.Popen(psql_command(selfcheck.SCRATCH) + [\"-c\", sql, \"-f\", \"-\"], stdin=subprocess.PIPE,",
+   "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as target:"
+  ]
+ },
+ "515c288f887c460b2f7ab8d334ad0fd6_4": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/restic_set.py",
+  "above": [
+   "\"\"\"",
+   "# EOF on the private pipe releases the session lock even if this worker dies."
+  ],
+  "statement": [
+   "with subprocess.Popen(psql_command(database), stdin=subprocess.PIPE, stdout=subprocess.PIPE,",
+   "text=True, env=dict(os.environ, PGCONNECT_TIMEOUT=\"10\")) as owner:"
   ]
  },
  "5324a6b0bfa9a9b4315b83c48225ed5d_0": {
@@ -420,6 +539,29 @@
   ],
   "statement": [
    "subprocess.run([*clone, str(source), str(target)], check=True)"
+  ]
+ },
+ "5ab8b88273109fec074b2d4e880d6326_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/handoff.py",
+  "above": [
+   "# Use live quoted names only. Hold all parent and leaf locks until the handoff step commits.",
+   "maintenance = \"PERFORM pg_advisory_xact_lock_shared(83411, 0);\" if granting else \"\""
+  ],
+  "statement": [
+   "with subprocess.Popen(backup.psql_command(database), stdin=subprocess.PIPE,",
+   "stdout=subprocess.PIPE, text=True) as owner:"
+  ]
+ },
+ "6d22bfa71b2412feb0e7f186e839d7e2_0": {
+  "rule": "python_lang_weak_random",
+  "file": "tools/capacity-model/driver/diag/btree_fill.py",
+  "above": [
+   "# UUIDv7-shaped: 48-bit milliseconds, then random bits; time-ordered within a stream",
+   "import uuid as U"
+  ],
+  "statement": [
+   "vals = [U.UUID(int=(int(r[1].timestamp() * 1000) << 80) | (0x7 << 76) | (rnd.getrandbits(62) | (2 << 62)) | (rnd.getrandbits(12) << 64)) for r in rows]"
   ]
  },
  "6ea4e1d347b4f159a1639fafb41f8f6e_0": {
@@ -613,6 +755,19 @@
    "capture_output=True, check=True).stdout"
   ]
  },
+ "9b44027ff39fad261cc7bf1539f091f2_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "statement = pgsql.SQL(\"CREATE DATABASE {}\").format(pgsql.Identifier(DB))",
+   "admin.execute(statement)"
+  ],
+  "statement": [
+   "subprocess.run([\"docker\", \"exec\", NAME, \"psql\", \"-X\", \"-q\", \"-v\", \"ON_ERROR_STOP=1\", \"-U\", \"chronicle\", \"-d\", DB, \"-v\",",
+   "f\"keyname=bench_key_{DB}_{os.getpid()}_{int(time.time())}\",  # pg_tde keys cannot be recreated in a file provider",
+   "\"-f\", \"/sql/tde-init.sql\"], check=True, capture_output=True)"
+  ]
+ },
  "9d1c72b9c453b90b76de13b72b700376_0": {
   "rule": "python_lang_os_command_injection",
   "file": "scripts/check-detekt-waiver-source.py",
@@ -678,6 +833,29 @@
   ],
   "statement": [
    "with subprocess.Popen(command, stdout=subprocess.PIPE, **kwargs) as dump:"
+  ]
+ },
+ "b14eb21384848ea7a9e9027739b4a315_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "tools/capacity-model/page/check_page.py",
+  "above": [
+   "worker.join()",
+   "def invoke(cli, *args):"
+  ],
+  "statement": [
+   "return json.loads(subprocess.check_output([cli, *args], text=True))"
+  ]
+ },
+ "bd07af24bb1e37c3505c74beccea96a1_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/key_transition.py",
+  "above": [
+   "# Leave inherited Restic credentials, cache and debugging options out of this process.",
+   "env = {key: os.environ[key] for key in ('PATH', 'TMPDIR', 'TZ', 'LANG') if key in os.environ}"
+  ],
+  "statement": [
+   "result = subprocess.run(command, input=(password + '\\n').encode('ascii'), env=env, capture_output=True,",
+   "pass_fds=(*repo._consent_fds, lock, *extra_fds), timeout=120, check=False)"
   ]
  },
  "cb3d607ae5ae5eeb17faec2d752cb378_0": {
@@ -803,6 +981,29 @@
    "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
   ]
  },
+ "de7c718d17a3b72d66090dbb05204bae_0": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/consent_check.py",
+  "above": [
+   "\"\"\"",
+   "expected = [database, binding[\"system_identifier\"], binding[\"timeline\"], history[\"chain\"], *history[\"head\"], False]"
+  ],
+  "statement": [
+   "with subprocess.Popen(rotation_session(database), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as owner:"
+  ]
+ },
+ "de7c718d17a3b72d66090dbb05204bae_1": {
+  "rule": "python_lang_os_command_injection",
+  "file": "selfhost/backup-image/consent_check.py",
+  "above": [
+   "ROLLBACK;",
+   "\"\"\""
+  ],
+  "statement": [
+   "result = subprocess.run([\"psql\", \"-XqAt\", \"-v\", \"ON_ERROR_STOP=1\", \"-d\", database], input=sql,",
+   "text=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)"
+  ]
+ },
  "e055cef74d63fbbe464da5313953f5ff_0": {
   "rule": "python_lang_os_command_injection",
   "file": "scripts/check-runtime-images.py",
@@ -836,6 +1037,61 @@
   ],
   "statement": [
    "status = subprocess.run(command, env=os.environ).returncode or status"
+  ]
+ },
+ "e43d7b5b80a19416f2ca2464a54834a9_0": {
+  "rule": "python_lang_sql_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "w0 = snap(conn)",
+   "t = time.perf_counter()"
+  ],
+  "statement": [
+   "conn.execute(sql)"
+  ]
+ },
+ "e43d7b5b80a19416f2ca2464a54834a9_1": {
+  "rule": "python_lang_sql_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "for part in tb.parts:",
+   "statement = pgsql.SQL(\"ALTER TABLE {} SET ({})\").format(pgsql.Identifier(part), pgsql.SQL(STORAGE))"
+  ],
+  "statement": [
+   "conn.execute(statement)"
+  ]
+ },
+ "e43d7b5b80a19416f2ca2464a54834a9_2": {
+  "rule": "python_lang_sql_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "conn.execute(statement)",
+   "statement = pgsql.SQL(\"CREATE INDEX ON {} (stream_id, capture_seq)\").format(pgsql.Identifier(tb.t))"
+  ],
+  "statement": [
+   "conn.execute(statement)"
+  ]
+ },
+ "e43d7b5b80a19416f2ca2464a54834a9_3": {
+  "rule": "python_lang_sql_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "if has_pages(conn, part):",
+   "statement = pgsql.SQL(\"VACUUM (FREEZE, ANALYZE) {}\").format(pgsql.Identifier(part))"
+  ],
+  "statement": [
+   "conn.execute(statement)"
+  ]
+ },
+ "e43d7b5b80a19416f2ca2464a54834a9_4": {
+  "rule": "python_lang_sql_injection",
+  "file": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py",
+  "above": [
+   "else:",
+   "statement = pgsql.SQL(\"ALTER SYSTEM SET vacuum_freeze_min_age = {}\").format(pgsql.Literal(min_age))"
+  ],
+  "statement": [
+   "conn.execute(statement)"
   ]
  },
  "e7eaa4690a312bd574a08f04b68266ca_0": {
@@ -927,6 +1183,17 @@
    "capture_output=True,",
    "text=True,",
    ").stdout"
+  ]
+ },
+ "fc4f17d44dd646f688455d27dea09e51_0": {
+  "rule": "python_lang_file_permissions",
+  "file": "selfhost/chronicle_ops/storage.py",
+  "above": [
+   "fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+   "return"
+  ],
+  "statement": [
+   "root.chmod(0o700)"
   ]
  },
  "ff16809942cc066a6facf1923f5f9970_0": {

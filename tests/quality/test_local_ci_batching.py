@@ -46,6 +46,34 @@ class LocalCiBatchingTests(unittest.TestCase):
             text=True, capture_output=True, timeout=30, check=False,
         )
 
+    def test_play_replay_requires_a_pin_for_each_recorded_build(self):
+        path = "chronicle/store/play/privacy.properties"
+        command = """require_jdk21() { :; }
+git() { echo candidate; }
+python3() { echo "REPLAY $*"; }
+job_android_play_builds
+"""
+        for build, pin in (("maximum_uploaded_version_code", "uploaded_platform_commit"),
+                           ("study_track_version_code", "study_track_platform_commit")):
+            with self.subTest(build=build):
+                self.write(path, f"{build}=104\n{pin}=\n")
+                result = self.shell(command)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("104", result.stderr)
+                self.assertIn(pin, result.stderr)
+                self.assertNotIn("REPLAY", result.stdout)
+        self.write(path, "maximum_uploaded_version_code=104\nuploaded_platform_commit=" + "a" * 40 + "\n")
+        result = self.shell(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("REPLAY"), 1)
+        self.assertIn("--client-revision " + "a" * 40, result.stdout)
+        self.assertIn("--server-revision candidate", result.stdout)
+        self.assertIn("--play-build 104", result.stdout)
+        self.write(path, "")
+        result = self.shell(command)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no recorded Android build", result.stderr)
+
     def test_bun_install_hints_follow_the_manifest(self):
         yq = shutil.which("yq")
         if yq is None:

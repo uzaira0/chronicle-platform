@@ -1,6 +1,7 @@
 // Fixtures for `semgrep --test --config cwe-comprehensive.yaml cwe-comprehensive.java`.
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.UUID;
 import org.apache.logging.log4j.core.pattern.LogEventPatternConverter;
 
 class HardcodedPasswordFixtures {
@@ -49,5 +50,17 @@ final class LogOnlyConverterFixture extends LogEventPatternConverter {
         for ( StackTraceElement frame : failure.getStackTrace() ) {
             log.append( frame );
         }
+    }
+}
+
+class IdentifierFixtures {
+    UUID token(byte[] input) {
+        // ruleid: chronicle-uuid-from-string-java
+        return UUID.nameUUIDFromBytes(input);
+    }
+
+    UUID fresh() {
+        // ok: chronicle-uuid-from-string-java
+        return UUID.randomUUID();
     }
 }

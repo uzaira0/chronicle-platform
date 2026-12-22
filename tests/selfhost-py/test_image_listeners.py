@@ -58,19 +58,19 @@ def docker_available():
 class ImageListenerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.folder = Path(tempfile.mkdtemp(prefix='listener-guard-'))
+        temporary = tempfile.TemporaryDirectory(prefix='listener-guard-')
+        cls.addClassCleanup(temporary.cleanup)
+        cls.folder = Path(temporary.name)
         (cls.folder / 'main.go').write_text(PROGRAM)
         (cls.folder / 'go.mod').write_text('module listener\n\ngo 1.27.3\n')
         machine = subprocess.run(['docker', 'info', '--format', '{{.Architecture}}'], capture_output=True, text=True,
                                  check=True, timeout=60).stdout.strip()
         architecture = {'aarch64': 'arm64', 'arm64': 'arm64'}.get(machine, 'amd64')
-        subprocess.run(['go', 'build', '-o', str(cls.folder / 'listen'), '.'], cwd=cls.folder, check=True,
+        # Only this generated file belongs to the fixture. Building "." also asks Go to
+        # stamp the unrelated enclosing checkout when TMPDIR is inside a worktree.
+        subprocess.run(['go', 'build', '-o', str(cls.folder / 'listen'), 'main.go'], cwd=cls.folder, check=True,
                        env=dict(os.environ, GOOS='linux', GOARCH=architecture, CGO_ENABLED='0'),
-                       capture_output=True, timeout=600)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.folder, ignore_errors=True)
+                       timeout=600)
 
     def image(self, entrypoint, expose=()):
         context = self.folder / uuid.uuid4().hex

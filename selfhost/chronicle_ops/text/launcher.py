@@ -553,16 +553,16 @@ define(
 )
 define("launcher.setup.metrics-prompt", "Keep the charts for how many days, for example 30d [{default}]: ",
        form="text")
-define("launcher.setup.logs-prompt", "Keep the cleaned logs for how many days, for example 14d [{default}]: ",
+define("launcher.setup.logs-prompt", "Keep the cleaned logs for how many days, for example 365d [{default}]: ",
        form="text")
 define("launcher.setup.metrics-days-invalid", "Setup needs a number of whole days, such as 30d", state="action",
        lead=("To finish setup, you need to say how long to keep the charts, as whole days followed by d, for "
              "example 30d.",),
        steps=(("Run setup again:", "chronicle setup"),),
        why=(("Why", "Chronicle reads the number of days exactly."),))
-define("launcher.setup.logs-days-invalid", "Setup needs a number of whole days, such as 14d", state="action",
+define("launcher.setup.logs-days-invalid", "Setup needs a number of whole days, such as 365d", state="action",
        lead=("To finish setup, you need to say how long to keep the cleaned logs, as whole days followed by d, for "
-             "example 14d.",),
+             "example 365d.",),
        steps=(("Run setup again:", "chronicle setup"),),
        why=(("Why", "Chronicle reads the number of days exactly."),))
 define("launcher.setup.webhook", "Optional: an HTTPS address that receives alerts", form="question",

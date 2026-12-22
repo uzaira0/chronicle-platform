@@ -3,36 +3,19 @@
   <ManuallySuppressedIssues>
   </ManuallySuppressedIssues>
   <CurrentIssues>
-    <ID>ComplexCondition:EnrollmentSettings.kt$EnrollmentSettings$currentSettings.getStudyId() == studyId &amp;&amp; currentSettings.getParticipantId() == participantId &amp;&amp; (current == null || current.studyId != studyId.toString() || current.participantId != participantId)</ID>
-    <ID>ComplexCondition:LayoutChecks.kt$LayoutChecks$underTop || underBottom || underLeft || underRight</ID>
-    <ID>ComplexCondition:LayoutChecks.kt$LayoutChecks$view is TextView &amp;&amp; view !is EditText &amp;&amp; !actionBarTitle &amp;&amp; view.text.isNotEmpty()</ID>
     <ID>ComplexCondition:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager$digest == null || recorded == null || recorded == "unknown" || recorded == digest</ID>
-    <ID>ComplexCondition:LocalUploadDiagnosticsStore.kt$RoomUploadDiagnosticsPersistence$current == null || current.id != expected.id || current.createdAt != expected.createdAt || current.studyId != expected.studyId || current.participantId != expected.participantId || current.sourceRandomDeviceId != expected.sourceRandomDeviceId</ID>
-    <ID>ComplexCondition:LocalUploadDiagnosticsStore.kt$RoomUploadDiagnosticsPersistence$row.studyId != scope.study || row.participantId != scope.participant || row.randomDeviceId != scope.device || row.enrollmentEpoch != scope.epoch</ID>
-    <ID>ComplexCondition:LocalUploadDiagnosticsStore.kt$RoomUploadDiagnosticsPersistence$server != null &amp;&amp; server.studyId == study &amp;&amp; server.participantId == participant &amp;&amp; server.sourceRandomDeviceId.isNotBlank()</ID>
     <ID>ComplexCondition:SingleEnrollmentPolicy.kt$!enrolled.enabled &amp;&amp; !enrolled.enrollmentSetupComplete &amp;&amp; enrolled.enrollmentIssuedAtEpochMillis == null &amp;&amp; enrolled.apiKey == null</ID>
     <ID>ComplexCondition:SingleEnrollmentPolicy.kt$sameIdentity &amp;&amp; !enrolled.enabled &amp;&amp; !enrolled.enrollmentSetupComplete &amp;&amp; enrolled.enrollmentIssuedAtEpochMillis == null</ID>
     <ID>ComplexCondition:SsrfValidator.kt$SsrfValidator$address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress</ID>
-    <ID>ComplexCondition:StorageAdmission.kt$StorageAdmission$decisionGeneration == generation &amp;&amp; !paused &amp;&amp; prefs.getString(SCOPE, null) == scope &amp;&amp; prefs.getBoolean(PAUSED, false) &amp;&amp; prefs.getBoolean(EPISODE_RECORDED, false)</ID>
     <ID>ComplexCondition:StudyModuleAuthorization.kt$scheme != "https" || host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null || (!uri.path.isNullOrEmpty() &amp;&amp; uri.path != "/") || (uri.port != -1 &amp;&amp; uri.port !in 1..65535)</ID>
     <ID>ComplexCondition:TargetUserRouterLockOrderTest.kt$TargetUserRouterLockOrderTest$Thread.currentThread().name == "fresh-router" &amp;&amp; method.name == "getString" &amp;&amp; args?.get(0) == STUDY_ID &amp;&amp; hooked.compareAndSet(false, true)</ID>
     <ID>CyclomaticComplexMethod:ConcurrentEditFilter.kt$ConcurrentEditFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>CyclomaticComplexMethod:InteractionCollectionService.kt$InteractionCollectionService$override fun onAccessibilityEvent(event: AccessibilityEvent?)</ID>
     <ID>CyclomaticComplexMethod:InteractionCollectionService.kt$InteractionCollectionService$private fun scrollKinematics( eventType: InteractionEventType, scrollDeltaX: Int?, scrollDeltaY: Int?, dwellMillisSincePrev: Long?, ): ScrollKinematics</ID>
-    <ID>CyclomaticComplexMethod:LayoutChecks.kt$LayoutChecks$private fun checkView(view: View, root: View, bars: Rect, issues: MutableList&lt;String&gt;)</ID>
     <ID>CyclomaticComplexMethod:ParticipantFormAccessFilter.kt$ParticipantFormAccessFilter$private fun target(request: HttpServletRequest): Target?</ID>
     <ID>CyclomaticComplexMethod:PgTapSuiteTest.kt$PgTapSuiteTest$private fun checkFunctionsAndWriteCoverage(connection: Connection): List&lt;String&gt;</ID>
-    <ID>CyclomaticComplexMethod:ResearchPersistenceGate.kt$ResearchPersistenceGate$internal fun stop(operation: PrivacyOperation?, completed: () -&gt; Boolean = { true }, resolved: (() -&gt; Boolean)? = null, stopAction: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>CyclomaticComplexMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
-    <ID>CyclomaticComplexMethod:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
-    <ID>CyclomaticComplexMethod:StorageAdmission.kt$StorageAdmission$fun allowed(context: Context, usableBytes: Long): Boolean</ID>
-    <ID>CyclomaticComplexMethod:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
-    <ID>CyclomaticComplexMethod:Utils.kt$Utils$@JvmStatic fun normalizeTrustedServerUrl(url: String): String?</ID>
-    <ID>DestructuringDeclarationWithTooManyEntries:ScreenLayoutTest.kt$ScreenLayoutTest$val (l, t, r, b) = device.bars.map { (it * density).toInt() }</ID>
-    <ID>EmptyElseBlock:AndroidSweepReworkRegressionTest.kt$AndroidSweepReworkRegressionTest$if (fail) error("transient authorization query")</ID>
-    <ID>EmptyElseBlock:AndroidSweepReworkRegressionTest.kt$AndroidSweepReworkRegressionTest.&lt;no name provided&gt;$if (fail) error("transient origin validation")</ID>
-    <ID>EmptyElseBlock:EnrollmentFailureAuditTest.kt$EnrollmentFailureAuditTest$if (condition()) return</ID>
     <ID>EmptyElseBlock:RuntimeOperationsAuditTest.kt$RuntimeOperationsAuditTest$if(check())return</ID>
     <ID>EmptyElseBlock:RuntimeOperationsAuditTest.kt$RuntimeOperationsAuditTest.&lt;no name provided&gt;$if(name==Context.ALARM_SERVICE)throw SecurityException("unique-alarm-sentinel")</ID>
     <ID>EmptyWhileBlock:ReminderLinkActivityTest.kt$ReminderLinkActivityTest${}</ID>
@@ -42,9 +25,7 @@
     <ID>ForbiddenComment:UploadPolicy.kt$UploadPolicy$// TODO: Add wifi-only check (respect user preference for metered data)</ID>
     <ID>FunctionOnlyReturningConstant:AppNetworkEnrollmentPersistenceTest.kt$AppNetworkEnrollmentPersistenceTest.EmptyStats$@Implementation fun hasNextBucket(): Boolean</ID>
     <ID>InstanceOfCheckForException:DatabaseKeyManager.kt$DatabaseKeyManager$e is LocalStoreRecoveryRequiredException</ID>
-    <ID>InstanceOfCheckForException:SensorDataContractTest.kt$SensorDataContractTest$e !is T</ID>
     <ID>LargeClass:HazelcastAuthorizationService.kt$HazelcastAuthorizationService : AuthorizationManager</ID>
-    <ID>LargeClass:SensorRuntimeControllerTest.kt$SensorRuntimeControllerTest</ID>
     <ID>LongMethod:CreateReceiptFilterTest.kt$CreateReceiptFilterTest$@Test fun lostCreateResponsesReplayAcrossFilterInstancesWithoutIssuingAnotherCredential()</ID>
     <ID>LongMethod:HzAuthzTest.kt$HzAuthzTest$@Test fun expiredAceIsExcludedFromEveryAuthorizationReadAndOwnerPath()</ID>
     <ID>LongMethod:InteractionCollectionService.kt$InteractionCollectionService$override fun onAccessibilityEvent(event: AccessibilityEvent?)</ID>
@@ -57,36 +38,25 @@
     <ID>LongMethod:RestoreContinuityFixture.kt$RestoreContinuityFixture$fun createContinuitySchema(connection: Connection)</ID>
     <ID>LongMethod:RestoreContinuityFixture.kt$RestoreContinuityFixture$fun seedContinuityCheckpoint()</ID>
     <ID>LongMethod:RestoreContinuityReconciler.kt$RestoreContinuityReconciler$internal fun reconcile(): RestoreContinuityResult?</ID>
-    <ID>LongMethod:RestoreContinuityReconciler.kt$RestoreContinuityReconciler$private fun applyRestoredAuthorities(checkpoint: RestoreContinuityCheckpoint)</ID>
-    <ID>LongMethod:RestoreContinuityReconciler.kt$RestoreContinuityReconciler$private fun restoreCompletedErasureOfAbsentSubject(operation: RestoredDeletionOperation)</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `expired checkpoint key markers override public markers and are swept before checkpoint consumption`()</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `older restore cannot roll back collection authority or resurrect enrollment invitations`()</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>LongMethod:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
     <ID>LongMethod:RuntimePermissionBreakpointTest.kt$RuntimePermissionBreakpointTest$@Test fun platformPermissionStateMatchesCapabilityState()</ID>
-    <ID>LongMethod:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
-    <ID>LongMethod:StorageAdmission.kt$StorageAdmission$fun allowed(context: Context, usableBytes: Long): Boolean</ID>
-    <ID>LongMethod:StudyControllerTest.kt$StudyControllerTest$@Test fun testPausedAndCompletedBatchUploadsReachPerRecordAdmission()</ID>
     <ID>LongMethod:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `study finalization completes while another study holds a sensor writer lock`()</ID>
     <ID>LongMethod:StudyLifecycleService.kt$StudyLifecycleService$public open fun cloneStudy(studyId: UUID, userId: String, request: StudyCloneRequest): UUID</ID>
-    <ID>LongMethod:StudyService.kt$StudyService$override fun registerParticipant(connection: Connection, studyId: UUID, participant: Participant): UUID</ID>
-    <ID>LongMethod:TwilioPoolTest.kt$TwilioPoolTest$@Test fun `enabled sms uses the job connection for its study phone lookup`()</ID>
-    <ID>LongMethod:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
     <ID>LongMethod:WebhookService.kt$WebhookService$@Suppress("TooGenericExceptionCaught") private fun deliverWebhook(claim: ClaimedDelivery): DeliveryOutcome</ID>
     <ID>LongMethod:WebhookService.kt$WebhookService$private fun deliverWebhook(connection: Connection, claim: ClaimedDelivery, httpUrl: HttpUrl, client: OkHttpClient): DeliveryOutcome</ID>
     <ID>LongParameterList:ChronicleStudyApi.kt$ChronicleStudyApi$( @Path(STUDY_ID) studyId: UUID, @Path(PARTICIPANT_ID) participantId: String, @Header(RANDOM_DEVICE_ID_HEADER) randomDeviceId: String, @Body datasource: SourceDevice, @Header(ChronicleHeaders.ENROLLMENT_CODE_HEADER) enrollmentCode: String? = null, @Header(ChronicleHeaders.MANIFEST_DIGEST_HEADER) manifestDigest: String? = null, @Header(ChronicleHeaders.ENROLLMENT_ATTEMPT_ID_HEADER) enrollmentAttemptId: String? = null, @Header(ChronicleHeaders.PROPOSED_API_KEY_HEADER) proposedApiKey: String? = null, )</ID>
     <ID>LongParameterList:ParticipantFormAccessService.kt$ParticipantFormAccessService$( studyId: UUID, participantId: String, formKind: ParticipantFormKind, resourceId: UUID?, logicalDate: LocalDate?, requestedExpiresAt: OffsetDateTime?, issuerType: ParticipantAccessCodeIssuerType, issuedBy: String, )</ID>
-    <ID>LongParameterList:SensorRuntimeController.kt$SensorRuntimeController$( private val gateway: SensorGateway, private val settings: SensorRuntimeSettings, private val sink: SensorSampleWriter, private val scheduler: SensorRuntimeScheduler, private val collectionGate: (AndroidSensorType) -&gt; Boolean = { true }, private val collectionAdmission: () -&gt; Boolean = { true }, private val prepareCollection: () -&gt; Boolean = collectionAdmission, private val sampleLease: (() -&gt; Unit) -&gt; Unit = { it() }, private val retainOnStop: Boolean = false, private val observationAdmission: (AndroidSensorType) -&gt; CollectionPersistenceGuard = { CollectionPersistenceGuard.ALLOW }, /** Redacted count of already-collected samples affected by a local loss path. */ private val reportLoss: (String, Int) -&gt; Unit = { _, _ -&gt; }, /** Direct-boot capacity refusal has already been counted in its encrypted journal. */ private val zeroWrittenIsCountedLoss: Boolean = false, )</ID>
     <ID>LongParameterList:StudyApi.kt$StudyApi$( @Path(STUDY_ID) studyId: UUID, @Query("participantId") participantId: String? = null, @Query("randomDeviceId") randomDeviceId: UUID? = null, @Query("from") fromDay: LocalDate? = null, @Query("to") toDay: LocalDate? = null, @Query("moduleFamily") moduleFamily: String? = null, @Query("issueCode") issueCode: String? = null, @Query("cursor") cursor: String? = null, @Query("limit") limit: Int = 50, )</ID>
     <ID>LongParameterList:StudyService.kt$StudyService$( private val storageResolver: StorageResolver, private val authorizationService: AuthorizationManager, private val candidateService: CandidateManager, private val enrollmentService: EnrollmentManager, private val surveysManager: SurveysManager, private val idGenerationService: HazelcastIdGenerationService, private val studyLimitsMgr: StudyLimitsManager, override val auditingManager: AuditingManager, hazelcast: HazelcastInstance, private val participantStatsCache: ParticipantStatsCache, private val webhookService: WebhookService, )</ID>
     <ID>LongParameterList:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, )</ID>
-    <ID>LoopWithTooManyJumpStatements:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$for</ID>
     <ID>MaxLineLength:EnrollmentDecisionTest.kt$EnrollmentDecisionTest$assertEquals("", activity.findViewById&lt;com.google.android.material.textfield.TextInputEditText&gt;(R.id.participantIdText).text.toString())</ID>
     <ID>MaxLineLength:EnrollmentResponseDeserializerTest.kt$EnrollmentResponseDeserializerTest$val json = """{"chronicleId":"550e8400-e29b-41d4-a716-446655440000","enrollmentId":"4d254a0f-7840-49c6-995d-28082ceb5a59","apiKey":"ck_abc12345_xyzkeyvalue"}"""</ID>
     <ID>MaxLineLength:ServerSweepConcurrencyTest.kt$ServerSweepConcurrencyTest$ VALUES ('</ID>
     <ID>MaxLineLength:TestChronicleDataSerialization.kt$TestChronicleDataSerialization$val json = """[{"@class":"${ExtractedUsageEvent::class.java.name}","appPackageName":"com.example.app","interactionType":"Activity Resumed","timestamp":"2026-07-09T12:34:56Z","timezone":"UTC","user":"0","applicationLabel":"Example"}]"""</ID>
     <ID>NestedBlockDepth:AuthTokenControllerTest.kt$AuthTokenControllerTest$@Test fun logoutRejectsCapturedCookieAndBearerReplay()</ID>
-    <ID>NestedBlockDepth:ChronicleContractTestSchema.kt$ChronicleContractTestSchema$fun waitForQueryReady(container: PostgreSQLContainer&lt;*&gt;, timeout: Duration = Duration.ofMinutes(2))</ID>
     <ID>NestedBlockDepth:ChronicleDataAssetRegistryTest.kt$ChronicleDataAssetRegistryTest$@Test fun purgeObservationExpressionsMatchPersistedColumns()</ID>
     <ID>NestedBlockDepth:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$private fun claimPendingDeletionAuditEvent(): ClaimedDeletionAuditEvent?</ID>
     <ID>NestedBlockDepth:DatabaseKeyManager.kt$DatabaseKeyManager$private fun verifyRecoveryArtifact(artifact: File, key: SecretKey): ByteArray</ID>
@@ -108,21 +78,14 @@
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `older backup preserves manual pause completion and study archive`()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `purge replay preserves its original watermark and accepts captures before restore`()</ID>
     <ID>NestedBlockDepth:RestoreContinuityReconcilerTest.kt$RestoreContinuityReconcilerTest$@Test fun `shared erasure predicate distinguishes every mode and lifecycle status`()</ID>
-    <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun flushUnderLease(): ModuleResult</ID>
-    <ID>NestedBlockDepth:SensorRuntimeController.kt$SensorRuntimeController$private fun runScheduledFlush()</ID>
     <ID>NestedBlockDepth:ServerSweepConcurrencyTest.kt$ServerSweepConcurrencyTest$@Test fun filteredAppsReadAndReloadRespectDurableStudyErasure()</ID>
     <ID>NestedBlockDepth:StorageResolver.kt$StorageResolver$public fun resolveDataSourceName(studyId: UUID): String</ID>
-    <ID>NestedBlockDepth:StudyControllerTest.kt$StudyControllerTest$@Test fun testPausedAndCompletedBatchUploadsReachPerRecordAdmission()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `a study arriving after the fence census waits for the next drain`()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$@Test fun `study finalization completes while another study holds a sensor writer lock`()</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$private fun awaitFinalizationBarrier(connection: Connection, applicationName: String)</ID>
     <ID>NestedBlockDepth:StudyErasureFinalizerConcurrencyTest.kt$StudyErasureFinalizerConcurrencyTest$private fun awaitQueryLock(connection: Connection, applicationName: String, queryPattern: String)</ID>
     <ID>NestedBlockDepth:StudyService.kt$StudyService$override fun getStudyId(studyId: UUID): UUID?</ID>
     <ID>NestedBlockDepth:StudyService.kt$StudyService$override fun getStudySettings(studyId: UUID): Map&lt;StudySettingType, StudySetting&gt;</ID>
-    <ID>NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$@Test fun drainCensusFencesAtMostOneBatchOfEligibleStudies()</ID>
-    <ID>NestedBlockDepth:SweepRevisionRegressionTest.kt$SweepRevisionRegressionTest$private fun awaitBlocked(name: String)</ID>
-    <ID>NestedBlockDepth:UploadDiagnosticsQueryService.kt$UploadDiagnosticsQueryService$public fun getPage( studyId: UUID, participantId: String? = null, randomDeviceId: UUID? = null, fromDay: LocalDate? = null, toDay: LocalDate? = null, moduleFamily: String? = null, issueCode: String? = null, cursor: String? = null, limit: Int = 50, ): AndroidDiagnosticsPage</ID>
-    <ID>NestedBlockDepth:WebhookService.kt$WebhookService$public fun getDeliveries(studyId: UUID, webhookId: UUID): List&lt;WebhookDeliveryInfo&gt;</ID>
     <ID>ReturnCount:ConcurrentEditFilter.kt$ConcurrentEditFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:CreateReceiptFilter.kt$CreateReceiptFilter$internal fun guarded(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)</ID>
     <ID>ReturnCount:DataDeletionOrchestrator.kt$DataDeletionOrchestrator$@Suppress("TooGenericExceptionCaught") public open fun publishPendingDeletionAuditEvents(limit: Int = MAX_AUDIT_PUBLISH_BATCH): Int</ID>
@@ -140,17 +103,10 @@
     <ID>SwallowedException:BatterySampleMappingTest.kt$BatterySampleMappingTest$e: Exception</ID>
     <ID>SwallowedException:BatterySampleMappingTest.kt$BatterySampleMappingTest$e: IllegalArgumentException</ID>
     <ID>SwallowedException:CreateReceiptFilter.kt$CreateReceiptFilter$denied: com.geekbeast.controllers.exceptions.ForbiddenException</ID>
-    <ID>SwallowedException:DashboardDataRepository.kt$DashboardDataRepository$e: Exception</ID>
-    <ID>SwallowedException:Enrollment.kt$Enrollment$error: IllegalArgumentException</ID>
-    <ID>SwallowedException:Enrollment.kt$Enrollment$error: SingleEnrollmentConflictException</ID>
     <ID>SwallowedException:ExternalLinks.kt$ExternalLinks$e: ActivityNotFoundException</ID>
-    <ID>SwallowedException:HardwareSensorService.kt$HardwareSensorService$e: IllegalArgumentException</ID>
     <ID>SwallowedException:PackageLabels.kt$PackageLabels$e: Exception</ID>
-    <ID>SwallowedException:ParticipantWithdrawalManager.kt$WithdrawalStateStore$error: IllegalArgumentException</ID>
-    <ID>SwallowedException:PermissionActivity.kt$e: PackageManager.NameNotFoundException</ID>
     <ID>SwallowedException:ReminderLinkActivity.kt$ReminderLinkActivity$e: ActivityNotFoundException</ID>
     <ID>SwallowedException:SensorSettings.kt$SensorSettings$e: IllegalArgumentException</ID>
-    <ID>SwallowedException:Utils.kt$Utils$e: IllegalArgumentException</ID>
     <ID>SwallowedException:WebhookService.kt$WebhookService$ex: SSLException</ID>
     <ID>ThrowsCount:DatabaseKeyManager.kt$DatabaseKeyManager$fun getPassphrase(context: Context, allowCreate: Boolean): ByteArray</ID>
     <ID>ThrowsCount:HazelcastIdGenerationService.kt$HazelcastIdGenerationService$public open fun getNextId(): UUID</ID>
@@ -171,32 +127,13 @@
     <ID>TooGenericExceptionCaught:BasePostgresIterable.kt$PreparedStatementHolderSupplier$cleanup: Throwable</ID>
     <ID>TooGenericExceptionCaught:BasePostgresIterable.kt$PreparedStatementHolderSupplier$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:BatteryCollectionWorker.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:BatteryUploadWorker.kt$BatteryUploadWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:BatteryUploadWorker.kt$BatteryUploadWorkerDelegate$statsError: Exception</ID>
-    <ID>TooGenericExceptionCaught:ChronicleDb.kt$ChronicleDb.Companion$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:ChronicleSyncWorker.kt$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:CollectionLoopCoordinator.kt$CollectionLoopCoordinator$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:CollectionLoopCoordinator.kt$CollectionLoopCoordinator.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:CollectionLoopStore.kt$CollectionGate$e: Exception</ID>
     <ID>TooGenericExceptionCaught:CollectionSettingsSyncWorker.kt$CollectionSettingsSyncWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:DashboardDataRepository.kt$DashboardDataRepository$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:DashboardDataRepository.kt$DashboardDataRepository$error: Exception</ID>
     <ID>TooGenericExceptionCaught:DatabaseKeyManager.kt$DatabaseKeyManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:DatabaseKeyManager.kt$DatabaseKeyManager$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:DeviceLifecycleEvents.kt$DeviceLifecycleEventRecorder$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:DeviceLifecycleEvents.kt$DeviceLifecycleEventRecorder$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:DeviceUnlockMonitoringService.kt$UnlockMonitoringRuntimeStatus$error: Exception</ID>
     <ID>TooGenericExceptionCaught:DirectBootSnapshotWriter.kt$DirectBootSnapshotWriter$e: Exception</ID>
     <ID>TooGenericExceptionCaught:EncryptedPrefsHelper.kt$EncryptedPrefsHelper$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:Enrollment.kt$Enrollment$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:EnrollmentMonitoringWorker.kt$EnrollmentMonitoringWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:EnrollmentRecoveryManager.kt$EnrollmentRecoveryManager$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:EnrollmentSettings.kt$EnrollmentSettings$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:EnrollmentSettings.kt$EnrollmentSettings$error: RuntimeException</ID>
     <ID>TooGenericExceptionCaught:ExpansionCollectionWorker.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:ExpansionUploadWorker.kt$ExpansionUploadWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:HardwareSensorService.kt$HardwareSensorService$error: Exception</ID>
     <ID>TooGenericExceptionCaught:HazelcastIdGenerationService.kt$HazelcastIdGenerationService$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:HealthConnectUploadLeaseRegressionTest.kt$HealthConnectUploadLeaseRegressionTest$error: Exception</ID>
     <ID>TooGenericExceptionCaught:HealthMetricCollectionModule.kt$HealthMetricCollectionModule$e: Exception</ID>
@@ -209,37 +146,18 @@
     <ID>TooGenericExceptionCaught:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager$error: Exception</ID>
     <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$error: RuntimeException</ID>
-    <ID>TooGenericExceptionCaught:NotificationDismissedReceiver.kt$NotificationDismissedReceiver$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:NotificationsWorker.kt$NotificationsWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:NotificationsWorker.kt$NotificationsWorker$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:NotificationsWorker.kt$error: Exception</ID>
     <ID>TooGenericExceptionCaught:PackageLabels.kt$PackageLabels$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ParticipantStatsMapstore.kt$ParticipantStatsMapstore$guardFailure: Exception</ID>
-    <ID>TooGenericExceptionCaught:ParticipantWithdrawalManager.kt$ParticipantWithdrawalManager$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:ParticipantWithdrawalManager.kt$ParticipantWithdrawalWorker$error: RuntimeException</ID>
-    <ID>TooGenericExceptionCaught:ParticipantWithdrawalManager.kt$WithdrawalStateStore$error: RuntimeException</ID>
-    <ID>TooGenericExceptionCaught:ProcessExitDiagnostics.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:QuestionnaireCollectionModule.kt$QuestionnaireCollectionModule$e: Exception</ID>
     <ID>TooGenericExceptionCaught:QuestionnaireModuleHolder.kt$QuestionnaireModuleHolder.AlarmManagerQuestionnaireScheduler$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:ResearchPersistenceGate.kt$ResearchPersistenceGate$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:SensorAvailabilityReporter.kt$SensorAvailabilityReporter$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:SensorDataContractTest.kt$SensorDataContractTest$e: Throwable</ID>
-    <ID>TooGenericExceptionCaught:SensorRuntimeController.kt$SensorRuntimeController$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:SensorRuntimeController.kt$SensorRuntimeController$error: RuntimeException</ID>
-    <ID>TooGenericExceptionCaught:ServerEnrollmentActivity.kt$ServerEnrollmentActivity$error: Exception</ID>
     <ID>TooGenericExceptionCaught:SleepActivityCaptureController.kt$SleepActivityCaptureController$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SleepActivityReceiver.kt$SleepActivityReceiver$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StartOnBoot.kt$StartOnBoot$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:StorageAdmission.kt$StorageAdmission$error: Exception</ID>
     <ID>TooGenericExceptionCaught:StorageFailureBoundary.kt$error: Exception</ID>
     <ID>TooGenericExceptionCaught:StorageResolver.kt$StorageResolver$exception: Exception</ID>
     <ID>TooGenericExceptionCaught:StudyLifecycleService.kt$StudyLifecycleService$ex: Exception</ID>
     <ID>TooGenericExceptionCaught:StudyService.kt$StudyService$ex: Exception</ID>
-    <ID>TooGenericExceptionCaught:SurveyNotificationsReceiver.kt$SurveyNotificationsReceiver$error: Exception</ID>
     <ID>TooGenericExceptionCaught:SurveysService.kt$SurveysService$failure: Exception</ID>
-    <ID>TooGenericExceptionCaught:TargetUserRouter.kt$TargetUserRouter$error: Exception</ID>
-    <ID>TooGenericExceptionCaught:UploadDiagnosticsUploader.kt$UploadDiagnosticsUploader$error: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageCollectionDelegateBase.kt$UsageCollectionDelegateBase$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$error: Exception</ID>
@@ -248,27 +166,12 @@
     <ID>TooGenericExceptionCaught:WebhookService.kt$WebhookService$ex: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkSchedulingStatus.kt$WorkSchedulingStatus$error: Exception</ID>
     <ID>TooGenericExceptionThrown:BatteryTelemetryCollectionModuleTest.kt$BatteryTelemetryCollectionModuleTest.FakeBatterySampleDao$throw RuntimeException("battery_samples insert boom")</ID>
-    <ID>TooGenericExceptionThrown:FakeDaos.kt$FakeSensorSampleDao$throw RuntimeException("simulated sensor_samples write failure")</ID>
-    <ID>TooGenericExceptionThrown:FakeDaos.kt$FakeStorageQueue$throw RuntimeException("simulated dataQueue write failure")</ID>
-    <ID>TooGenericExceptionThrown:FakeDaos.kt$FakeUploadStatsDao$throw RuntimeException("simulated upload_stats write failure")</ID>
     <ID>TooGenericExceptionThrown:FakeTargetUserStore.kt$FakeTargetUserStore$throw RuntimeException("simulated userQueue write failure")</ID>
-    <ID>TooManyFunctions:AndroidSweepReworkRegressionTest.kt$AndroidSweepReworkRegressionTest</ID>
-    <ID>TooManyFunctions:ChronicleStudyApi.kt$ChronicleStudyApi</ID>
-    <ID>TooManyFunctions:EnrollmentManager.kt$EnrollmentManager</ID>
-    <ID>TooManyFunctions:EnrollmentSettings.kt$EnrollmentSettings</ID>
     <ID>TooManyFunctions:LocalStoreRecoveryManager.kt$LocalStoreRecoveryManager</ID>
-    <ID>TooManyFunctions:SensorRuntimeController.kt$SensorRuntimeController : Discardable</ID>
-    <ID>TooManyFunctions:SensorRuntimeControllerTest.kt$SensorRuntimeControllerTest</ID>
-    <ID>TooManyFunctions:SensorSampleDao.kt$SensorSampleDao : BoundedQueueWriter</ID>
     <ID>TooManyFunctions:SleepActivityCaptureController.kt$SleepActivityCaptureController</ID>
     <ID>TooManyFunctions:SsrfException.kt$SsrfException$Companion</ID>
-    <ID>TooManyFunctions:StorageQueue.kt$StorageQueue : BoundedQueueWriter</ID>
-    <ID>TooManyFunctions:StudyManager.kt$StudyManager</ID>
-    <ID>TooManyFunctions:UploadDiagnosticDao.kt$LocalDataQuarantineDao</ID>
-    <ID>TooManyFunctions:UploadDiagnosticDao.kt$UploadDiagnosticDao : BoundedQueueWriter</ID>
     <ID>TooManyFunctions:UploadServerDao.kt$UploadServerDao</ID>
     <ID>TooManyFunctions:UploadStatsDao.kt$UploadStatsDao</ID>
-    <ID>TooManyFunctions:Utils.kt$Utils</ID>
     <ID>UnusedParameter:HazelcastAuthorizationOwnerLockTest.kt$HazelcastAuthorizationOwnerLockTest$aclKey: AclKey</ID>
     <ID>WildcardImport:HealthCheckpointAuditTest.kt$import androidx.work.*</ID>
   </CurrentIssues>

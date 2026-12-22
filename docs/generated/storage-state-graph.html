@@ -193,7 +193,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "protobufRetryPreservesBurstIdentityBitsAndBackupUntilStrictCoverage",
-      "line": 396
+      "line": 430
     },
     "line": 65
   },
@@ -208,7 +208,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "protobufRetryPreservesBurstIdentityBitsAndBackupUntilStrictCoverage",
-      "line": 396
+      "line": 430
     },
     "line": 65
   },
@@ -238,9 +238,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorBurstWriterTest.kt",
       "anchor": "writesOnceAcrossWorkersAndWeeks",
-      "line": 21
+      "line": 25
     },
-    "line": 161
+    "line": 153
   },
   {
     "section": "Capture",
@@ -255,7 +255,22 @@ header .wrap{padding:18px 0 24px}
       "anchor": "retriesCompareRawBitsAcrossCodecs",
       "line": 122
     },
-    "line": 117
+    "line": 128
+  },
+  {
+    "section": "Capture",
+    "from": "Answer sent",
+    "to": "Stored",
+    "when": "A phone retries a silence form or a shared-phone answer after losing the response",
+    "effect": "Keep one history row per form on that participant's device. Reject changed answers under the same form ID. Shared-phone changes use the answer and its time to recognize a retry.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/ParticipantHistoryRepository.kt",
+    "anchor": "private fun historyId(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/FreshSeparatedTypesTest.kt",
+      "anchor": "fun participantHistoryRetriesKeepOneAnswerPerDeviceAndRejectChangedForms",
+      "line": 240
+    },
+    "line": 91
   },
   {
     "section": "Capture",
@@ -270,7 +285,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "onlyTheCommitOwnerSuppliesTheAcceptanceMark",
       "line": 91
     },
-    "line": 35
+    "line": 36
   },
   {
     "section": "Capture",
@@ -285,7 +300,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "onlyTheCommitOwnerSuppliesTheAcceptanceMark",
       "line": 91
     },
-    "line": 33
+    "line": 34
   },
   {
     "section": "Phone",
@@ -300,7 +315,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun unknownDecisionRequiresTheExactProblemTypeAndMatchingStatus(",
       "line": 37
     },
-    "line": 368
+    "line": 407
   },
   {
     "section": "Phone",
@@ -315,7 +330,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testUnknownDecisionRequiresTheExactProblemTypeAndMatchingStatus(",
       "line": 29
     },
-    "line": 893
+    "line": 904
   },
   {
     "section": "Phone",
@@ -328,9 +343,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "crashAtEveryWriteRollsBackAndRetryCountsOnce",
-      "line": 402
+      "line": 425
     },
-    "line": 151
+    "line": 188
   },
   {
     "section": "Phone",
@@ -358,9 +373,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/androidTestOpen/java/com/openlattice/chronicle/services/upload/BackupHoldDeviceTest.kt",
       "anchor": "restoredTimelineAndDelayedReplyKeepTheUncoveredBytesAcrossReopens",
-      "line": 159
+      "line": 167
     },
-    "line": 261
+    "line": 302
   },
   {
     "section": "Phone",
@@ -403,9 +418,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "strictCoverageScopedByDestinationAndTimeline",
-      "line": 128
+      "line": 147
     },
-    "line": 234
+    "line": 272
   },
   {
     "section": "Phone",
@@ -414,13 +429,13 @@ header .wrap{padding:18px 0 24px}
     "when": "Storage floor reached",
     "effect": "Release eligible accepted copies by rank and age. Record the affected spans separately from confirmed loss.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/BackupHolds.kt",
-    "anchor": "internal fun releasePage(",
+    "anchor": "internal fun ChronicleDb.releasePage(",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "rankBeforeAgeAndConservativePolicyAcrossBothChanges",
-      "line": 378
+      "line": 401
     },
-    "line": 253
+    "line": 293
   },
   {
     "section": "Backup",
@@ -450,7 +465,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "assert status[\"receipt\"][\"phone_coverage_published\"] is False",
       "line": 113
     },
-    "line": 616
+    "line": 633
   },
   {
     "section": "Backup",
@@ -493,7 +508,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/StorageColumnContract.kt",
       "anchor": "check(controls.size == 447",
-      "line": 84
+      "line": 62
     },
     "line": 65
   },
@@ -507,10 +522,10 @@ header .wrap{padding:18px 0 24px}
     "anchor": "connection.rollback()",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/upgrades/StorageColumnContract.kt",
-      "anchor": "check(catalog(connection) == before)",
-      "line": 92
+      "anchor": "check(catalog(connection) == catalogBefore)",
+      "line": 70
     },
-    "line": 89
+    "line": 67
   },
   {
     "section": "Conversion",
@@ -534,9 +549,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/records.sql",
       "anchor": "ASSERT next_order > 10000;",
-      "line": 411
+      "line": 417
     },
-    "line": 329
+    "line": 353
   },
   {
     "section": "Update",
@@ -551,7 +566,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_interrupted_before_migration_restarts_previous_and_releases_fence(",
       "line": 271
     },
-    "line": 528
+    "line": 536
   },
   {
     "section": "Update",
@@ -564,9 +579,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_lost_volume_after_prepare_never_starts_postgres_or_replays_dump(",
-      "line": 1252
+      "line": 1297
     },
-    "line": 728
+    "line": 736
   },
   {
     "section": "Update",
@@ -579,9 +594,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_recovery_records_the_major_transition_after_a_kill_at_commit(",
-      "line": 2055
+      "line": 2100
     },
-    "line": 595
+    "line": 603
   },
   {
     "section": "Update",
@@ -594,9 +609,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_restart_after_a_committed_update_finishes_on_the_candidate(",
-      "line": 2151
+      "line": 2196
     },
-    "line": 737
+    "line": 745
   },
   {
     "section": "History",
@@ -656,7 +671,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "Pending withdrawal erased data",
       "line": 51
     },
-    "line": 232
+    "line": 234
   },
   {
     "section": "Withdrawal",
@@ -671,7 +686,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "counts := public.chronicle_erase_storage",
       "line": 67
     },
-    "line": 321
+    "line": 323
   },
   {
     "section": "Storage",
@@ -684,9 +699,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_storage.py",
       "anchor": "def test_changed_destination_mount_stops_before_btrfs_configuration",
-      "line": 266
+      "line": 288
     },
-    "line": 646
+    "line": 654
   },
   {
     "section": "Storage",
@@ -701,7 +716,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun restoresOriginalOrderAcrossRollbackAndTrimWithoutRebasing(",
       "line": 36
     },
-    "line": 23
+    "line": 9
   },
   {
     "section": "Phone",
@@ -714,9 +729,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "fun delayedAcceptancePreservesInterveningRequiredRevision(",
-      "line": 547
+      "line": 570
     },
-    "line": 68
+    "line": 100
   },
   {
     "section": "Phone",
@@ -761,7 +776,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testOfflineBatteryPeerDoesNotRepeatHealthyDeliveries(",
       "line": 4
     },
-    "line": 320
+    "line": 334
   },
   {
     "section": "Storage",
@@ -774,9 +789,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/FreshConcurrentReplayTest.kt",
       "anchor": "fun firstSensorUploadsAcrossStudies(",
-      "line": 31
+      "line": 50
     },
-    "line": 173
+    "line": 172
   },
   {
     "section": "Storage",
@@ -791,7 +806,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "PASS sensor 503 and Retry-After, two replicas retained three readings in one encrypted leaf",
       "line": 243
     },
-    "line": 2310
+    "line": 2509
   },
   {
     "section": "Storage",
@@ -834,9 +849,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/security/fixtures/storage-http19-replay.py",
       "anchor": "PASS closed week refused JSON and protobuf sensor writes with Retry-After",
-      "line": 247
+      "line": 248
     },
-    "line": 2327
+    "line": 2526
   },
   {
     "section": "Backup",
@@ -849,7 +864,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_first_replacement_backup_resumes_after_save_and_after_coverage(",
-      "line": 504
+      "line": 515
     },
     "line": 1140
   },
@@ -879,7 +894,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/security/fixtures/storage-http19-replay.py",
       "anchor": "PASS two sensor partition creators waited on the same study lock",
-      "line": 200
+      "line": 201
     },
     "line": 38
   },
@@ -894,7 +909,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/security/fixtures/storage-http19-replay.py",
       "anchor": "PASS closed partition reused after duplicate and replaced after new reading",
-      "line": 227
+      "line": 228
     },
     "line": 564
   },
@@ -909,7 +924,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_reuse_requires_same_timeline(",
-      "line": 678
+      "line": 689
     },
     "line": 589
   },
@@ -926,7 +941,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "Worker deleted after waiting past lease expiry",
       "line": 50
     },
-    "line": 255
+    "line": 257
   },
   {
     "section": "Storage",
@@ -939,9 +954,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorBurstWriterTest.kt",
       "anchor": "assertEquals(4, readings.size)",
-      "line": 99
+      "line": 123
     },
-    "line": 177
+    "line": 179
   },
   {
     "section": "Phone",
@@ -984,9 +999,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "V17 usage transition, replay, export and erasure passed",
-      "line": 253
+      "line": 293
     },
-    "line": 72
+    "line": 77
   },
   {
     "section": "Conversion",
@@ -999,9 +1014,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalSensorImportTest.kt",
       "anchor": "fun originalIdentitiesSurviveCompressionAndReplay()",
-      "line": 14
+      "line": 19
     },
-    "line": 50
+    "line": 61
   },
   {
     "section": "Conversion",
@@ -1014,9 +1029,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalSensorImportTest.kt",
       "anchor": "DELETE FROM public.v17_sensor_evidence WHERE original_position = 1",
-      "line": 27
+      "line": 46
     },
-    "line": 90
+    "line": 65
   },
   {
     "section": "Conversion",
@@ -1044,9 +1059,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalSensorImportTest.kt",
       "anchor": "UPDATE public.participant_purge_cutoffs SET cutoff_at",
-      "line": 57
+      "line": 71
     },
-    "line": 97
+    "line": 71
   },
   {
     "section": "Record import",
@@ -1059,9 +1074,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "missing battery evidence",
-      "line": 40
+      "line": 43
     },
-    "line": 323
+    "line": 351
   },
   {
     "section": "Record import",
@@ -1074,7 +1089,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "unknown charging state",
-      "line": 63
+      "line": 66
     },
     "line": 117
   },
@@ -1089,9 +1104,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "V17 export changed for",
-      "line": 86
+      "line": 122
     },
-    "line": 304
+    "line": 332
   },
   {
     "section": "Record import",
@@ -1104,9 +1119,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "changed upload receipt",
-      "line": 108
+      "line": 150
     },
-    "line": 249
+    "line": 277
   },
   {
     "section": "Record import",
@@ -1136,7 +1151,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "A richer retry changed receipt provenance",
       "line": 191
     },
-    "line": 231
+    "line": 233
   },
   {
     "section": "Record import",
@@ -1164,9 +1179,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "ASSERT NOT EXISTS (SELECT FROM chronicle_v17.mapped_records m",
-      "line": 237
+      "line": 277
     },
-    "line": 215
+    "line": 217
   },
   {
     "section": "Record import",
@@ -1194,9 +1209,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "missing capture clock",
-      "line": 46
+      "line": 49
     },
-    "line": 207
+    "line": 218
   },
   {
     "section": "Record import",
@@ -1209,9 +1224,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/record-transition.sql",
       "anchor": "ASSERT public.chronicle_migrate_record(battery, bid) = assigned;",
-      "line": 101
+      "line": 143
     },
-    "line": 331
+    "line": 359
   },
   {
     "section": "Archive erasure",
@@ -1224,9 +1239,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "Archive erasure accepted an invalid lease",
-      "line": 184
+      "line": 224
     },
-    "line": 232
+    "line": 234
   },
   {
     "section": "Archive erasure",
@@ -1239,9 +1254,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "ASSERT (removed->'chronicle_v17'->>'battery_telemetry')::integer = 3;",
-      "line": 198
+      "line": 238
     },
-    "line": 304
+    "line": 306
   },
   {
     "section": "Archive erasure",
@@ -1254,9 +1269,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "Missing archived family did not roll back",
-      "line": 190
+      "line": 230
     },
-    "line": 300
+    "line": 302
   },
   {
     "section": "Archive erasure",
@@ -1269,9 +1284,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/docker/storage/usage-transition.sql",
       "anchor": "count(*) = 22 AND sum(value::integer) = 0",
-      "line": 209
+      "line": 249
     },
-    "line": 318
+    "line": 320
   },
   {
     "section": "Database selection",
@@ -1286,13 +1301,13 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun predecessorKeepsFlyway",
       "line": 15
     },
-    "line": 23
+    "line": 56
   },
   {
     "section": "Database selection",
     "from": "Connected",
     "to": "Fresh",
-    "when": "An encrypted PG19 installation has its baseline and no archive",
+    "when": "An encrypted PG19 installation has its baseline, the separated data types and no archive",
     "effect": "Use the PG19 layout without registering the former observation tables.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/StorageLayout.kt",
     "anchor": "val expected = if (converted)",
@@ -1301,7 +1316,22 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun distinguishesFreshConvertedAndIncompleteTargets",
       "line": 24
     },
-    "line": 37
+    "line": 70
+  },
+  {
+    "section": "Database selection",
+    "from": "Installed baseline",
+    "to": "Refused",
+    "when": "Startup finds a PG19 baseline marker but the database lacks a required separated Android or iPhone field",
+    "effect": "Stop before serving requests. Keep the existing database intact and direct the operator to a fresh installation with an empty database.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/StorageLayout.kt",
+    "anchor": "fun verifyForStartup(",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/FreshSeparatedTypesTest.kt",
+      "anchor": "fun startupRequiresSeparatedTypesEvenWithTheOriginalPg19Marker",
+      "line": 69
+    },
+    "line": 40
   },
   {
     "section": "Database selection",
@@ -1316,7 +1346,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "CREATE TABLE public.streams",
       "line": 37
     },
-    "line": 33
+    "line": 66
   },
   {
     "section": "Database selection",
@@ -1331,7 +1361,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "VALUES ('v17-converted')",
       "line": 48
     },
-    "line": 40
+    "line": 73
   },
   {
     "section": "Database selection",
@@ -1370,7 +1400,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_storage.py",
       "anchor": "def test_thin_pool_can_be_full_with_free_filesystem_blocks(",
-      "line": 174
+      "line": 196
     },
     "line": 168
   },
@@ -1460,7 +1490,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_converted_baseline_must_have_exact_approval_and_archive",
-      "line": 666
+      "line": 677
     },
     "line": 1000
   },
@@ -1473,11 +1503,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageIngest.kt",
     "anchor": "AND r.occurrence_count \u003c i.occurrence_count",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkDiagnosticRetries",
-      "line": 461
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
+      "anchor": "fun checkDiagnosticRetries",
+      "line": 144
     },
-    "line": 310
+    "line": 328
   },
   {
     "section": "Storage",
@@ -1490,9 +1520,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
       "anchor": "private fun checkSensorRetries",
-      "line": 307
+      "line": 335
     },
-    "line": 31
+    "line": 37
   },
   {
     "section": "Storage",
@@ -1520,9 +1550,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "fun replayCarriesOneWholeBurst",
-      "line": 477
+      "line": 500
     },
-    "line": 120
+    "line": 177
   },
   {
     "section": "Phone",
@@ -1535,9 +1565,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ApiClientUploadTests.swift",
       "anchor": "func testUploadWaitExpiresWhen",
-      "line": 1691
+      "line": 1702
     },
-    "line": 607
+    "line": 611
   },
   {
     "section": "Phone",
@@ -1565,9 +1595,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/ConsentRecoveryTest.kt",
       "anchor": "fun studyWorkerIncludesStorage",
-      "line": 42
+      "line": 45
     },
-    "line": 231
+    "line": 233
   },
   {
     "section": "Storage move",
@@ -1597,7 +1627,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "RENAME TO missing_archive",
       "line": 52
     },
-    "line": 32
+    "line": 65
   },
   {
     "section": "Database selection",
@@ -1610,7 +1640,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/ids/IdMapstoreLayoutTest.kt",
       "anchor": "fun legacyRangesSurvive",
-      "line": 21
+      "line": 24
     },
     "line": 117
   },
@@ -1625,9 +1655,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
       "anchor": "private fun checkCompliance",
-      "line": 837
+      "line": 389
     },
-    "line": 139
+    "line": 141
   },
   {
     "section": "Study reporting",
@@ -1642,7 +1672,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun settingsAuditRequiresOwnership",
       "line": 24
     },
-    "line": 880
+    "line": 926
   },
   {
     "section": "Study reporting",
@@ -1655,9 +1685,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/SensorBurstExportTest.kt",
       "anchor": "fun directCursorAndParquet",
-      "line": 63
+      "line": 74
     },
-    "line": 217
+    "line": 242
   },
   {
     "section": "Study reporting",
@@ -1672,7 +1702,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def verify(shard):",
       "line": 109
     },
-    "line": 217
+    "line": 242
   },
   {
     "section": "Study reporting",
@@ -1715,7 +1745,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/auditing/FreshAuditTest.kt",
       "anchor": "fun checkDownloads(",
-      "line": 119
+      "line": 127
     },
     "line": 47
   },
@@ -1730,9 +1760,24 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/auditing/FreshAuditTest.kt",
       "anchor": "fun checkDownloads(",
-      "line": 119
+      "line": 127
     },
     "line": 52
+  },
+  {
+    "section": "Study reporting",
+    "from": "Open Android app session",
+    "to": "Survey day",
+    "when": "A phone shuts down or restarts during or around the requested survey day",
+    "effect": "Close usage at shutdown on that phone. If startup has no recorded shutdown, discard the unbounded interval. Keep the other phones' sessions independent.",
+    "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/AppUsageSurveyStore.kt",
+    "anchor": "FROM public.export_android_system_events",
+    "check": {
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/surveys/FreshSurveyStorageTest.kt",
+      "anchor": "fun checkSeparatedRestarts(",
+      "line": 92
+    },
+    "line": 82
   },
   {
     "section": "Study reporting",
@@ -1745,9 +1790,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/surveys/FreshSurveyStorageTest.kt",
       "anchor": "fun surveyAndDiaryBindings",
-      "line": 40
+      "line": 58
     },
-    "line": 114
+    "line": 77
   },
   {
     "section": "Study reporting",
@@ -1760,7 +1805,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/StudyControlLayoutTest.kt",
       "anchor": "fun studyCoordinatesLimitsAndWebhookLabelsSurviveCutover",
-      "line": 41
+      "line": 44
     },
     "line": 6
   },
@@ -1775,7 +1820,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_consent_advancing_after_capture",
-      "line": 587
+      "line": 598
     },
     "line": 1025
   },
@@ -1792,7 +1837,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_locations_and_disk_table",
       "line": 31
     },
-    "line": 539
+    "line": 547
   },
   {
     "section": "Storage setup",
@@ -1807,7 +1852,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_each_encrypted_backup_candidate_at_both_locations",
       "line": 150
     },
-    "line": 712
+    "line": 720
   },
   {
     "section": "Replay checks",
@@ -1865,7 +1910,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/FreshConcurrentReplayTest.kt",
       "anchor": "fun onlyUploadIdsAdvanceOnSecondConcurrentReplay()",
-      "line": 92
+      "line": 278
     },
     "line": 54
   },
@@ -1880,9 +1925,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/androidTestOpen/java/com/openlattice/chronicle/services/upload/BackupHoldDeviceTest.kt",
       "anchor": "fun encryptedBurstSpansPagesAfterAPolicyHold",
-      "line": 226
+      "line": 279
     },
-    "line": 120
+    "line": 177
   },
   {
     "section": "Replay checks",
@@ -1893,11 +1938,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageIngest.kt",
     "anchor": "private fun jdbcInstant",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkConvertedEquivalence",
-      "line": 667
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
+      "anchor": "fun checkConvertedEquivalence",
+      "line": 142
     },
-    "line": 324
+    "line": 342
   },
   {
     "section": "Replay checks",
@@ -1908,11 +1953,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "fun StorageIngest.matchScreenTime",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
       "anchor": "private fun checkScreenLabels",
-      "line": 735
+      "line": 221
     },
-    "line": 90
+    "line": 100
   },
   {
     "section": "Replay checks",
@@ -1925,9 +1970,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreStorageLayoutTest.kt",
       "anchor": "fun checkpointRoundTrip",
-      "line": 37
+      "line": 39
     },
-    "line": 293
+    "line": 268
   },
   {
     "section": "Storage setup",
@@ -1985,7 +2030,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_operator_ui.py",
       "anchor": "def test_recovery_alarm_distinguishes_missing_keys",
-      "line": 238
+      "line": 244
     },
     "line": 210
   },
@@ -2000,7 +2045,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_doctor_reports_missing_local_password_even_with_service_offline",
-      "line": 897
+      "line": 903
     },
     "line": 569
   },
@@ -2015,7 +2060,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_local_password_conflict_cannot_hide_a_dump_or_start_a_repair",
-      "line": 878
+      "line": 884
     },
     "line": 743
   },
@@ -2060,9 +2105,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalMigrationResends.kt",
       "anchor": "internal fun verifyConvertedResends",
-      "line": 33
+      "line": 36
     },
-    "line": 143
+    "line": 194
   },
   {
     "section": "Replay checks",
@@ -2075,9 +2120,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
       "anchor": "private fun checkNativeRetries",
-      "line": 251
+      "line": 279
     },
-    "line": 173
+    "line": 210
   },
   {
     "section": "Replay checks",
@@ -2088,11 +2133,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "fun StorageIngest.matchScreenTime",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkScreenClockCollision",
-      "line": 581
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
+      "anchor": "fun checkScreenClockCollision",
+      "line": 56
     },
-    "line": 90
+    "line": 100
   },
   {
     "section": "Phone",
@@ -2105,9 +2150,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "fun replayChecksTheWireSize",
-      "line": 471
+      "line": 486
     },
-    "line": 13
+    "line": 40
   },
   {
     "section": "Phone",
@@ -2120,9 +2165,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun missingReplayAcceptanceKeepsBothQueues",
-      "line": 517
+      "line": 523
     },
-    "line": 484
+    "line": 579
   },
   {
     "section": "Capture",
@@ -2135,9 +2180,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorDeviceReplayTest.kt",
       "anchor": "fun encryptedQueueToEncryptedArchive",
-      "line": 22
+      "line": 25
     },
-    "line": 117
+    "line": 128
   },
   {
     "section": "Capture",
@@ -2150,7 +2195,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorDeviceReplayTest.kt",
       "anchor": "fun hourOfSensorCallbacks",
-      "line": 74
+      "line": 77
     },
     "line": 43
   },
@@ -2165,7 +2210,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/auditing/AuditRetirementTest.kt",
       "anchor": "private fun verifyConcurrentReplay",
-      "line": 137
+      "line": 150
     },
     "line": 24
   },
@@ -2180,7 +2225,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testARowLeavesTheQueueOnlyWhenEveryDestinationAcceptedOrDiscardedIt",
-      "line": 816
+      "line": 818
     },
     "line": 36
   },
@@ -2195,9 +2240,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testGenericBadRequestLeavesTheEntireBatchQueued",
-      "line": 1091
+      "line": 1093
     },
-    "line": 627
+    "line": 647
   },
   {
     "section": "Phone",
@@ -2212,7 +2257,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testNamedScreenTimeRefusalsQuarantineOnlyAddressedRows",
       "line": 1309
     },
-    "line": 878
+    "line": 904
   },
   {
     "section": "Replay checks",
@@ -2240,9 +2285,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_android_download.py",
       "anchor": "def test_rejects_upload_key_and_wrong_or_split_builds",
-      "line": 78
+      "line": 107
     },
-    "line": 405
+    "line": 406
   },
   {
     "section": "Android download",
@@ -2255,9 +2300,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_android_download.py",
       "anchor": "def test_only_the_compatible_play_signed_apk_is_served",
-      "line": 63
+      "line": 64
     },
-    "line": 416
+    "line": 418
   },
   {
     "section": "Android download",
@@ -2270,7 +2315,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-web/src/modern/routes/download-app-page.test.tsx",
       "anchor": "public Android download uses only a fixed same-origin path",
-      "line": 21
+      "line": 22
     },
     "line": 13
   },
@@ -2285,9 +2330,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_android_download.py",
       "anchor": "def test_download_must_meet_server_minimum",
-      "line": 53
+      "line": 54
     },
-    "line": 386
+    "line": 387
   },
   {
     "section": "Study reporting",
@@ -2300,9 +2345,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshStorageExportTest.kt",
       "anchor": "fun exportPreprocessingInputs()",
-      "line": 49
+      "line": 56
     },
-    "line": 261
+    "line": 309
   },
   {
     "section": "Study reporting",
@@ -2315,9 +2360,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/storage-preprocessing.mjs",
       "anchor": "assert.deepEqual(fresh, old, file + \" \" + mode",
-      "line": 309
+      "line": 370
     },
-    "line": 261
+    "line": 309
   },
   {
     "section": "Study reporting",
@@ -2332,7 +2377,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "assert before == after",
       "line": 46
     },
-    "line": 261
+    "line": 309
   },
   {
     "section": "Study reporting",
@@ -2345,9 +2390,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/storage-preprocessing.mjs",
       "anchor": "assert(old.fromSurvey,",
-      "line": 315
+      "line": 377
     },
-    "line": 218
+    "line": 266
   },
   {
     "section": "Study reporting",
@@ -2360,7 +2405,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private fun checkScreenTimeRevisions",
-      "line": 357
+      "line": 433
     },
     "line": 156
   },
@@ -2373,11 +2418,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/StorageScreenTime.kt",
     "anchor": "\"screen_time_updated_offset_seconds\" ->",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestConvertedChecks.kt",
       "anchor": "record.copy(screenTimeUpdatedAt = record.screenTimeUpdatedAt!!",
-      "line": 750
+      "line": 249
     },
-    "line": 103
+    "line": 113
   },
   {
     "section": "Conversion",
@@ -2390,7 +2435,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalMigrationTest.kt",
       "anchor": "private fun verifyAuditReplay(",
-      "line": 138
+      "line": 170
     },
     "line": 24
   },
@@ -2407,7 +2452,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_scheduled_optional_locks_primary_reads_but_allows_pending_during_copy",
       "line": 115
     },
-    "line": 422
+    "line": 436
   },
   {
     "section": "Study reporting",
@@ -2420,9 +2465,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/storage-preprocessing-browser.py",
       "anchor": "assert old == new, (file, kind)",
-      "line": 44
+      "line": 51
     },
-    "line": 48
+    "line": 64
   },
   {
     "section": "Study reporting",
@@ -2435,9 +2480,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private fun resendSession(",
-      "line": 318
+      "line": 393
     },
-    "line": 192
+    "line": 183
   },
   {
     "section": "Study reporting",
@@ -2450,9 +2495,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private fun checkUndatedSurvey(",
-      "line": 268
+      "line": 343
     },
-    "line": 602
+    "line": 652
   },
   {
     "section": "Study reporting",
@@ -2465,9 +2510,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/surveys/FreshSurveyRetryTest.kt",
       "anchor": "fun committedAppUsageRetryReplaysOnlyTheOriginalKey(",
-      "line": 56
+      "line": 57
     },
-    "line": 382
+    "line": 379
   },
   {
     "section": "Study reporting",
@@ -2480,9 +2525,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshResearchExportTest.kt",
       "anchor": "private fun questionnaireV2(",
-      "line": 373
+      "line": 417
     },
-    "line": 494
+    "line": 532
   },
   {
     "section": "Study reporting",
@@ -2495,7 +2540,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private fun checkInterruptedYaml(",
-      "line": 295
+      "line": 370
     },
     "line": 14
   },
@@ -2510,9 +2555,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private val openRanges =",
-      "line": 57
+      "line": 66
     },
-    "line": 360
+    "line": 408
   },
   {
     "section": "Study reporting",
@@ -2525,9 +2570,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/SurveyControllerTest.kt",
       "anchor": "fun questionnaireDownloadsAcceptTheRequestedFormatOnGetAndPost(",
-      "line": 459
+      "line": 461
     },
-    "line": 607
+    "line": 604
   },
   {
     "section": "Study reporting",
@@ -2540,7 +2585,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
       "anchor": "submit(date = day.minusDays(1))",
-      "line": 102
+      "line": 100
     },
     "line": 209
   },
@@ -2555,7 +2600,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/surveys/FreshSurveyStorageTest.kt",
       "anchor": "assertTrue(cache.getValue(study).isEmpty())",
-      "line": 113
+      "line": 184
     },
     "line": 42
   },
@@ -2570,9 +2615,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshResearchExportTest.kt",
       "anchor": "val expected = listOf(\"NaN\", \"Infinity\", \"-Infinity\")",
-      "line": 182
+      "line": 200
     },
-    "line": 101
+    "line": 103
   },
   {
     "section": "Study reporting",
@@ -2584,8 +2629,8 @@ header .wrap{padding:18px 0 24px}
     "anchor": "require(slots.add(start to answer.code))",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "submit(activity.copy(response",
-      "line": 106
+      "anchor": "diary.submit(diary.activity.copy(response",
+      "line": 104
     },
     "line": 104
   },
@@ -2599,8 +2644,8 @@ header .wrap{padding:18px 0 24px}
     "anchor": "auditingManager.recordEvents(connection, listOf(tudSubmissionEvent",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "val failure = assertThrows(SQLException::class.java) { submit() }",
-      "line": 113
+      "anchor": "val failure = assertThrows(SQLException::class.java) { diary.submit() }",
+      "line": 111
     },
     "line": 196
   },
@@ -2614,8 +2659,8 @@ header .wrap{padding:18px 0 24px}
     "anchor": "auditingManager.recordEvents(connection, listOf(tudSubmissionEvent",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshDiaryAuditTest.kt",
-      "anchor": "assertEquals(id, submit())",
-      "line": 119
+      "anchor": "assertEquals(id, diary.submit())",
+      "line": 117
     },
     "line": 196
   },
@@ -2705,9 +2750,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_successful_conversion_still_requires_independent_cutover_approval(",
-      "line": 1764
+      "line": 1809
     },
-    "line": 440
+    "line": 448
   },
   {
     "section": "Update",
@@ -2720,9 +2765,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/HistoricalMigrationTest.kt",
       "anchor": "if (System.getenv(\"STORAGE_MIGRATION_TEST\") == \"11\")",
-      "line": 48
+      "line": 40
     },
-    "line": 45
+    "line": 46
   },
   {
     "section": "Database selection",
@@ -2735,9 +2780,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_first_start_accepts_only_the_initialized_wal_keyring(",
-      "line": 676
+      "line": 698
     },
-    "line": 460
+    "line": 463
   },
   {
     "section": "Backup",
@@ -2765,7 +2810,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_pg19_converted_archive_refuses_before_closing_ingress_or_stopping_writers(",
-      "line": 1144
+      "line": 1189
     },
     "line": 691
   },
@@ -2780,9 +2825,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_pg19_update_is_held_before_registration_or_outage(",
-      "line": 1626
+      "line": 1671
     },
-    "line": 215
+    "line": 216
   },
   {
     "section": "Update",
@@ -2810,7 +2855,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_restic_retention_and_hooks_require_a_live_publisher_and_prior_success(",
-      "line": 326
+      "line": 337
     },
     "line": 1055
   },
@@ -2842,7 +2887,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "Unrelated recovery password refused by the encrypted repository.",
       "line": 320
     },
-    "line": 1352
+    "line": 1356
   },
   {
     "section": "Backup",
@@ -2870,9 +2915,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/StorageExportTransitionTest.kt",
       "anchor": "private fun checkOfflineBatteries(",
-      "line": 119
+      "line": 116
     },
-    "line": 288
+    "line": 316
   },
   {
     "section": "Backup",
@@ -2887,7 +2932,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "for selected in \"$previous\" \"$manifest\"; do",
       "line": 332
     },
-    "line": 613
+    "line": 630
   },
   {
     "section": "Backup",
@@ -2902,7 +2947,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "No coverage on the replacement.",
       "line": 351
     },
-    "line": 617
+    "line": 634
   },
   {
     "section": "Backup",
@@ -2915,7 +2960,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_password_recovery_needs_separate_consent_confirmation(",
-      "line": 1124
+      "line": 1133
     },
     "line": 627
   },
@@ -2960,9 +3005,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/quality/test_selfhost_smoke_parallel.py",
       "anchor": "def test_encrypted_backup_needs_a_new_matching_primary_receipt_and_completed_health_check(",
-      "line": 635
+      "line": 640
     },
-    "line": 313
+    "line": 324
   },
   {
     "section": "Backup",
@@ -2992,7 +3037,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_only_exact_durable_prefix_permits_rehearsal(",
       "line": 183
     },
-    "line": 583
+    "line": 600
   },
   {
     "section": "Backup",
@@ -3007,7 +3052,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "rehearse-restrictions \"$previous\"",
       "line": 341
     },
-    "line": 1366
+    "line": 1370
   },
   {
     "section": "Backup",
@@ -3022,7 +3067,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "refused([withdrawal, change(revoke, 4,",
       "line": 177
     },
-    "line": 710
+    "line": 727
   },
   {
     "section": "Backup",
@@ -3035,9 +3080,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_rehearsal_refuses_missing_or_changed_rows_and_phone_coverage(",
-      "line": 707
+      "line": 718
     },
-    "line": 1365
+    "line": 1369
   },
   {
     "section": "Backup",
@@ -3052,7 +3097,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "later.created_at > w.created_at",
       "line": 153
     },
-    "line": 728
+    "line": 745
   },
   {
     "section": "Backup",
@@ -3082,7 +3127,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "raise AssertionError(\"timestamp-free withdrawal accepted\")",
       "line": 218
     },
-    "line": 745
+    "line": 762
   },
   {
     "section": "Backup",
@@ -3125,9 +3170,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/security/test_storage_postgres19.py",
       "anchor": "def test_release_and_rehearsal_must_use_the_same_pinned_runtime(",
-      "line": 29
+      "line": 43
     },
-    "line": 42
+    "line": 45
   },
   {
     "section": "Backup",
@@ -3215,7 +3260,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_replacement_cannot_claim_an_already_transferred_consent_head(",
-      "line": 468
+      "line": 479
     },
     "line": 794
   },
@@ -3320,7 +3365,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restore.py",
       "anchor": "def test_exit_1_after_mutation_keeps_lock_and_services_stopped(",
-      "line": 368
+      "line": 370
     },
     "line": 715
   },
@@ -3337,7 +3382,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_release_smoke_enrolls_independent_consent_before_canary(",
       "line": 342
     },
-    "line": 1351
+    "line": 1362
   },
   {
     "section": "Backup",
@@ -3367,7 +3412,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_persisted_upload_receipts_reject_missing_and_duplicate_rows(",
       "line": 1178
     },
-    "line": 879
+    "line": 951
   },
   {
     "section": "Backup",
@@ -3382,7 +3427,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_pending_enrollment_retries_the_same_request_only_with_the_server_delay(",
       "line": 1198
     },
-    "line": 149
+    "line": 152
   },
   {
     "section": "Backup",
@@ -3425,9 +3470,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/test_selfhost_client.py",
       "anchor": "def test_authenticated_export_matches_each_inline_label_and_identity(",
-      "line": 626
+      "line": 731
     },
-    "line": 807
+    "line": 879
   },
   {
     "section": "Backup",
@@ -3440,9 +3485,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/test_selfhost_client.py",
       "anchor": "def test_restored_download_uses_original_study_participant_and_event(",
-      "line": 585
+      "line": 690
     },
-    "line": 1030
+    "line": 1102
   },
   {
     "section": "Backup",
@@ -3457,7 +3502,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_release_smoke_enrolls_independent_consent_before_canary(",
       "line": 342
     },
-    "line": 230
+    "line": 238
   },
   {
     "section": "Backup",
@@ -3470,9 +3515,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_consent_pin_precedes_sql_and_survives_interrupted_acknowledgment(",
-      "line": 771
+      "line": 782
     },
-    "line": 364
+    "line": 378
   },
   {
     "section": "Backup",
@@ -3500,7 +3545,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionAcknowledgmentReceiptTest.kt",
       "anchor": "fun loadsOpenSslKeysFromTheOperatorFormatWithoutAStoredPrivateFixture(",
-      "line": 195
+      "line": 213
     },
     "line": 31
   },
@@ -3515,22 +3560,22 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/storage-preprocessing-browser.py",
       "anchor": "assert sum(row[\"username\"]",
-      "line": 47
+      "line": 54
     },
-    "line": 26
+    "line": 36
   },
   {
     "section": "Study reporting",
     "from": "Fresh PG19",
     "to": "Research downloads",
     "when": "Researchers request files from the fresh service fixtures",
-    "effect": "Verify all 79 saved files by name and content after the session copy. Check typed time zone provenance for Android usage and iOS Screen Time. Preserve default Screen Time JSON and CSV bytes. Pin the published hashes and compare answers in the corrected questionnaire YAML to the published JSON.",
+    "effect": "Check all 79 published reference files and the fresh separated downloads. Verify time zone provenance, preserve default Screen Time JSON and CSV bytes, and compare questionnaire answers with the published JSON. Check the combined and Original Chronicle layouts in the preprocessing app.",
     "file": "tests/deployment/storage-preprocessing-fresh.sh",
     "anchor": "STORAGE_PUBLISHED_DIR=",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshResearchExportTest.kt",
-      "anchor": "private fun comparePublished(",
-      "line": 454
+      "anchor": "private fun writeReference(",
+      "line": 539
     },
     "line": 25
   },
@@ -3545,7 +3590,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_monitoring_startup.py",
       "anchor": "def test_enrolled_retry_cannot_start_without_consent_overlay(",
-      "line": 858
+      "line": 869
     },
     "line": 395
   },
@@ -3560,7 +3605,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_consent_pin_precedes_sql_and_survives_interrupted_acknowledgment(",
-      "line": 771
+      "line": 782
     },
     "line": 124
   },
@@ -3589,23 +3634,23 @@ header .wrap{padding:18px 0 24px}
     "anchor": "private fun insertAcknowledgment(",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "val enrollmentReplay = record(decision)",
-      "line": 138
+      "anchor": "val enrollmentReplay = run.record(run.decision)",
+      "line": 190
     },
-    "line": 593
+    "line": 607
   },
   {
     "section": "Study reporting",
     "from": "Fresh PG19",
     "to": "Raw diary downloads",
-    "when": "A diary is submitted without an externally computed summary",
-    "effect": "Check the study and participant downloads for raw answers. Keep the published summary header without inventing metrics.",
+    "when": "A diary is submitted",
+    "effect": "The server writes the diary's summary row in the same transaction. Check the study and participant downloads for raw answers and one summarized row per diary. The three screen proportions divide screen minutes by eating, play and nap minutes.",
     "file": "tests/deployment/storage-preprocessing-fresh.sh",
     "anchor": "com.openlattice.chronicle.services.timeusediary.FreshTimeUseDiaryExportTest",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshTimeUseDiaryExportTest.kt",
-      "anchor": "fun submittedDiaryHasRawDownloadsAndOnlyTheSummaryHeader(",
-      "line": 29
+      "anchor": "fun submittedDiaryHasRawAndSummarizedDownloads(",
+      "line": 31
     },
     "line": 31
   },
@@ -3620,9 +3665,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/timeusediary/FreshTimeUseDiaryExportTest.kt",
       "anchor": "assertEquals(expectedHours, lines.associate",
-      "line": 168
+      "line": 175
     },
-    "line": 447
+    "line": 448
   },
   {
     "section": "Backup",
@@ -3650,9 +3695,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/quality/test_local_ci_batching.py",
       "anchor": "def test_fresh_pg19_runs_the_gradle_gate_and_propagates_failure(",
-      "line": 93
+      "line": 121
     },
-    "line": 2703
+    "line": 2764
   },
   {
     "section": "Backup",
@@ -3667,7 +3712,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def reopen(expected, exercise=False):",
       "line": 172
     },
-    "line": 262
+    "line": 274
   },
   {
     "section": "Backup",
@@ -3680,9 +3725,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
       "anchor": "fun firstWriteAndBothRetryPathsReturnTheOriginalProof(",
-      "line": 81
+      "line": 84
     },
-    "line": 411
+    "line": 422
   },
   {
     "section": "Backup",
@@ -3695,7 +3740,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreStorageLayoutTest.kt",
       "anchor": "assertTrue(restored.verify(entry, invitation, apiKey, digest, publicKey))",
-      "line": 358
+      "line": 387
     },
     "line": 105
   },
@@ -3709,8 +3754,8 @@ header .wrap{padding:18px 0 24px}
     "anchor": "fun loadVerified(",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "assertTrue(active.verify(receipt,",
-      "line": 161
+      "anchor": "assertTrue(run.active.verify(receipt,",
+      "line": 109
     },
     "line": 92
   },
@@ -3755,9 +3800,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_consent_pin_precedes_sql_and_survives_interrupted_acknowledgment(",
-      "line": 771
+      "line": 782
     },
-    "line": 313
+    "line": 327
   },
   {
     "section": "Backup",
@@ -3770,7 +3815,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_replacement_cannot_claim_an_already_transferred_consent_head(",
-      "line": 468
+      "line": 479
     },
     "line": 712
   },
@@ -3800,7 +3845,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_publishing_child_receives_complete_history_before_it_starts(",
-      "line": 387
+      "line": 398
     },
     "line": 106
   },
@@ -3817,7 +3862,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "replacement lost receipt rotation",
       "line": 525
     },
-    "line": 192
+    "line": 204
   },
   {
     "section": "Backup",
@@ -3877,7 +3922,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_offline_transfer_allows_backup_but_refuses_startup_and_signing(",
       "line": 95
     },
-    "line": 488
+    "line": 502
   },
   {
     "section": "Backup",
@@ -3890,7 +3935,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_empty_replacement_keeps_verified_generation_before_rotation_publication(",
-      "line": 411
+      "line": 422
     },
     "line": 784
   },
@@ -3907,7 +3952,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "rotation ignored a pending withdrawal",
       "line": 122
     },
-    "line": 538
+    "line": 555
   },
   {
     "section": "Backup",
@@ -3922,7 +3967,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "decision did not fence rotation",
       "line": 201
     },
-    "line": 22
+    "line": 23
   },
   {
     "section": "Backup",
@@ -3952,7 +3997,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "rotation accepted a different consent head",
       "line": 297
     },
-    "line": 212
+    "line": 224
   },
   {
     "section": "Backup",
@@ -3967,7 +4012,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "published a pin without its PostgreSQL fence",
       "line": 342
     },
-    "line": 238
+    "line": 250
   },
   {
     "section": "Phone",
@@ -3997,7 +4042,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testStartOverReturnsToTheEnrollmentForm()",
       "line": 1060
     },
-    "line": 289
+    "line": 295
   },
   {
     "section": "Phone",
@@ -4021,13 +4066,13 @@ header .wrap{padding:18px 0 24px}
     "when": "The upload cites a missing decision and a missing revision",
     "effect": "Enforce current restrictions first. For an active participant, hold the entire batch without writing it. A known decision alone cannot authorize a missing revision.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/studies/ParticipantCollectionAcknowledgmentService.kt",
-    "anchor": "sequence !in history.acknowledgedSequences",
+    "anchor": "decisionSeq !in history.acknowledgedSequences",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionHaltWriteAtomicityTest.kt",
       "anchor": "fun anUnrecordedCaptureDecisionDefersTheEntireBatchUntilItsAcknowledgmentArrives()",
-      "line": 615
+      "line": 616
     },
-    "line": 321
+    "line": 708
   },
   {
     "section": "Capture",
@@ -4040,9 +4085,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/ChronicleServerExceptionHandlerTest.kt",
       "anchor": "fun missingDecisionIsDistinctFromPendingConsentCopy()",
-      "line": 121
+      "line": 137
     },
-    "line": 465
+    "line": 482
   },
   {
     "section": "Phone",
@@ -4055,9 +4100,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun unknownDecisionSurvivesRestartAndOnlyBlocksItsOriginalSequence()",
-      "line": 1010
+      "line": 1031
     },
-    "line": 350
+    "line": 411
   },
   {
     "section": "Phone",
@@ -4070,9 +4115,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testUnknownDecisionKeepsOnlyThatPeersCopiesUntilErasure()",
-      "line": 1210
+      "line": 1212
     },
-    "line": 417
+    "line": 434
   },
   {
     "section": "Phone",
@@ -4087,7 +4132,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testUnknownDecisionSurvivesRestartPeerCoverageAndUploadNowUntilErasure()",
       "line": 897
     },
-    "line": 863
+    "line": 889
   },
   {
     "section": "Backup",
@@ -4102,7 +4147,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "empty outbox prevented rotation recovery",
       "line": 365
     },
-    "line": 1340
+    "line": 1344
   },
   {
     "section": "Backup",
@@ -4115,9 +4160,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/ChronicleServerExceptionHandlerTest.kt",
       "anchor": "val pending = mvc.perform(post(route))",
-      "line": 132
+      "line": 148
     },
-    "line": 473
+    "line": 490
   },
   {
     "section": "Phone",
@@ -4130,9 +4175,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/androidTestOpen/java/com/openlattice/chronicle/services/upload/BackupHoldDeviceTest.kt",
       "anchor": "fun unknownDecisionSurvivesEncryptedReopenAndLaterCoverage()",
-      "line": 133
+      "line": 141
     },
-    "line": 243
+    "line": 281
   },
   {
     "section": "Backup",
@@ -4162,7 +4207,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def contend_with_acknowledgment(",
       "line": 90
     },
-    "line": 218
+    "line": 230
   },
   {
     "section": "Backup",
@@ -4192,7 +4237,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun decisionRecoveryRequiresExplicitOptInOnBothPlatforms()",
       "line": 81
     },
-    "line": 2104
+    "line": 2300
   },
   {
     "section": "Backup",
@@ -4204,8 +4249,8 @@ header .wrap{padding:18px 0 24px}
     "anchor": "require(active.verify(original.receipt",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
-      "anchor": "val recovered = active.recovery.open(carried",
-      "line": 174
+      "anchor": "val recovered = run.active.recovery.open(carried",
+      "line": 225
     },
     "line": 55
   },
@@ -4220,7 +4265,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/state/ConsentLaneRegressionTest.kt",
       "anchor": "fun pendingRemovalFailureRollsBackDeliveryAndAllowsTheSameDecisionToRetry()",
-      "line": 133
+      "line": 128
     },
     "line": 41
   },
@@ -4235,9 +4280,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/CollectionConsentTests.swift",
       "anchor": "func testDecisionReceiptPersistsBeforePendingClearsWithoutUnlockingAnUnknownDecision()",
-      "line": 822
+      "line": 830
     },
-    "line": 821
+    "line": 860
   },
   {
     "section": "Phone",
@@ -4250,7 +4295,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testUnknownDecisionBlocksLaterResearchCapturesAcrossSourcesOnlyAtThatPeer()",
-      "line": 1399
+      "line": 1401
     },
     "line": 218
   },
@@ -4265,9 +4310,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun aMonthOfflineDrainsThroughEveryFailureLosingAndChangingNothing()",
-      "line": 642
+      "line": 650
     },
-    "line": 86
+    "line": 47
   },
   {
     "section": "Backup",
@@ -4280,7 +4325,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_receipt_batch_checks_once_then_revalidates_new_arrivals(",
-      "line": 116
+      "line": 118
     },
     "line": 89
   },
@@ -4355,9 +4400,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testOtherSourceHoldsDecisionWhileResearchReplyIsInFlight(",
-      "line": 1380
+      "line": 1382
     },
-    "line": 517
+    "line": 536
   },
   {
     "section": "Phone",
@@ -4372,7 +4417,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testOtherSourceHoldsDecisionWhileScreenTimeReplyIsInFlight(",
       "line": 1891
     },
-    "line": 809
+    "line": 835
   },
   {
     "section": "Phone",
@@ -4400,9 +4445,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testSplitDecisionHoldPreservesBothHalvesAndContinuesOtherDeliveries(",
-      "line": 1264
+      "line": 1266
     },
-    "line": 518
+    "line": 537
   },
   {
     "section": "Phone",
@@ -4415,9 +4460,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testCancelledSecondaryLeavesHealthyPeersAndLaterDecisionsForNextUpload(",
-      "line": 1334
+      "line": 1336
     },
-    "line": 362
+    "line": 376
   },
   {
     "section": "Capture",
@@ -4430,9 +4475,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionHaltWriteAtomicityTest.kt",
       "anchor": "fun aLaterPartialDecisionCannotBridgeAMissingDecline(",
-      "line": 572
+      "line": 573
     },
-    "line": 324
+    "line": 712
   },
   {
     "section": "Capture",
@@ -4445,7 +4490,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionHaltWriteAtomicityTest.kt",
       "anchor": "fun optionalDeclineInAGapCanBecomeRequiredAfterCapture(",
-      "line": 539
+      "line": 540
     },
     "line": 60
   },
@@ -4460,7 +4505,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/CollectionHaltWriteAtomicityTest.kt",
       "anchor": "fun missingRequiredChoiceBlocksAdmissionUntilAnExplicitAnswer(",
-      "line": 492
+      "line": 493
     },
     "line": 54
   },
@@ -4477,7 +4522,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun `fresh discard requires an explicit optional decline under the cited capture evidence`(",
       "line": 360
     },
-    "line": 759
+    "line": 820
   },
   {
     "section": "Capture",
@@ -4492,7 +4537,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun `a settings only edit carries the last Android decision into a mixed capture`(",
       "line": 416
     },
-    "line": 751
+    "line": 808
   },
   {
     "section": "Capture",
@@ -4520,9 +4565,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
       "anchor": "fun firstWriteAndBothRetryPathsReturnTheOriginalProof(",
-      "line": 81
+      "line": 84
     },
-    "line": 329
+    "line": 340
   },
   {
     "section": "Capture",
@@ -4531,13 +4576,13 @@ header .wrap{padding:18px 0 24px}
     "when": "A participant has an existing form session and an unresolved required choice",
     "effect": "Keep the session intact and respond with HTTP 503 and a five-second retry interval. Do not pass the request to the form.",
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilter.kt",
-    "anchor": "} catch (_: com.openlattice.chronicle.services.studies.CollectionHistoryIncomplete)",
+    "anchor": "} catch (_: CollectionHistoryIncomplete)",
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/filters/ParticipantFormAccessFilterTest.kt",
       "anchor": "fun incompleteHistoryDefersFormAccessWithoutInvalidatingTheSession(",
-      "line": 242
+      "line": 243
     },
-    "line": 165
+    "line": 166
   },
   {
     "section": "Capture",
@@ -4565,7 +4610,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreStorageLayoutTest.kt",
       "anchor": "assertEquals(\"23505\", conflict.sqlState)",
-      "line": 175
+      "line": 224
     },
     "line": 107
   },
@@ -4580,9 +4625,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
       "anchor": "val restored = recovery.restoreDecision(target, carried, CollectionPlatform.android)",
-      "line": 247
+      "line": 354
     },
-    "line": 448
+    "line": 459
   },
   {
     "section": "Capture",
@@ -4595,7 +4640,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun missingReceiptKeepsTheHoldWithoutBorrowingAnotherRevisionOrSequence",
-      "line": 998
+      "line": 1007
     },
     "line": 90
   },
@@ -4625,9 +4670,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun restorePresentsOnlyTheOriginalDecisionAndNeverReleasesTheCapture",
-      "line": 817
+      "line": 825
     },
-    "line": 20
+    "line": 94
   },
   {
     "section": "Capture",
@@ -4640,9 +4685,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/androidTestOpen/java/com/openlattice/chronicle/services/upload/BackupHoldDeviceTest.kt",
       "anchor": "fun receiptPrecedesLater503AcrossEncryptedReopen()",
-      "line": 330
+      "line": 350
     },
-    "line": 76
+    "line": 82
   },
   {
     "section": "Capture",
@@ -4657,7 +4702,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "SELECT count(*) FROM participant_collection_acknowledgment",
       "line": 215
     },
-    "line": 263
+    "line": 264
   },
   {
     "section": "Capture",
@@ -4670,9 +4715,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ApiClientUploadTests.swift",
       "anchor": "func testRestorePresentsOnlyOriginalProofAndRequiresExactRetryDigest(",
-      "line": 928
+      "line": 937
     },
-    "line": 496
+    "line": 500
   },
   {
     "section": "Study reporting",
@@ -4687,7 +4732,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "dashboard_request --assert-usage",
       "line": 160
     },
-    "line": 1048
+    "line": 1120
   },
   {
     "section": "Capture",
@@ -4700,9 +4745,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
       "anchor": ".header(\"X-Chronicle-Decision-Receipt\", \"restore-v1\")",
-      "line": 342
+      "line": 465
     },
-    "line": 492
+    "line": 607
   },
   {
     "section": "Withdrawal",
@@ -4715,9 +4760,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/DataDeletionOrchestratorProxyTest.kt",
       "anchor": "fun ownerPurgeReleasesLeaseAndRetriesOnlyPendingConsentAsServiceUnavailable",
-      "line": 27
+      "line": 29
     },
-    "line": 456
+    "line": 486
   },
   {
     "section": "Withdrawal",
@@ -4745,7 +4790,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorPurgeTest.kt",
       "anchor": "fun durablePurgeRetainsExactRetryProjectionAcrossBothCodecs",
-      "line": 63
+      "line": 68
     },
     "line": 12
   },
@@ -4775,7 +4820,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_busy_maintenance_prevents_backup_before_capture(",
-      "line": 313
+      "line": 324
     },
     "line": 1076
   },
@@ -4805,7 +4850,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_server_password_copies_check_full_contents_and_private_regular_files(",
-      "line": 822
+      "line": 828
     },
     "line": 158
   },
@@ -4820,7 +4865,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_doctor_and_startup_check_both_server_copies_without_exposing_passwords(",
-      "line": 961
+      "line": 970
     },
     "line": 421
   },
@@ -4835,9 +4880,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1024
+      "line": 1046
     },
-    "line": 219
+    "line": 222
   },
   {
     "section": "Backup",
@@ -4850,7 +4895,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_loss_of_maintenance_session_stops_remaining_publication_steps(",
-      "line": 294
+      "line": 305
     },
     "line": 1060
   },
@@ -4867,7 +4912,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_lost_files_during_manifest_save_block_coverage_receipt_health_and_retention(",
       "line": 181
     },
-    "line": 1258
+    "line": 1262
   },
   {
     "section": "Backup",
@@ -4912,7 +4957,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_postgres_health_requires_the_final_tcp_listener(",
       "line": 35
     },
-    "line": 585
+    "line": 596
   },
   {
     "section": "Storage move",
@@ -4957,7 +5002,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_interrupted_repair_blocks_start_and_storage_move_until_original_retry(",
       "line": 276
     },
-    "line": 149
+    "line": 152
   },
   {
     "section": "Backup",
@@ -5015,7 +5060,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_key_recovery.py",
       "anchor": "def test_retirement_requires_all_proofs_and_resumes_without_republishing(",
-      "line": 174
+      "line": 175
     },
     "line": 75
   },
@@ -5032,7 +5077,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_replacement_blocks_start_original_repair_and_other_disks(",
       "line": 217
     },
-    "line": 149
+    "line": 152
   },
   {
     "section": "Backup",
@@ -5075,7 +5120,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_replacement.py",
       "anchor": "def test_lost_seal_reply_never_takes_another_backup(",
-      "line": 113
+      "line": 116
     },
     "line": 21
   },
@@ -5090,7 +5135,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_replacement.py",
       "anchor": "def test_loss_cannot_switch_to_planned_or_admit_access(",
-      "line": 102
+      "line": 105
     },
     "line": 40
   },
@@ -5105,7 +5150,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_replacement.py",
       "anchor": "def test_grant_resume_after_activation_and_wrong_approval(",
-      "line": 52
+      "line": 55
     },
     "line": 159
   },
@@ -5135,7 +5180,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_empty_replacement_keeps_verified_generation_before_rotation_publication(",
-      "line": 411
+      "line": 422
     },
     "line": 766
   },
@@ -5180,7 +5225,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_key_recovery.py",
       "anchor": "def test_stale_closing_retry_leaves_ingress_and_services_untouched(",
-      "line": 372
+      "line": 375
     },
     "line": 318
   },
@@ -5195,7 +5240,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_key_recovery.py",
       "anchor": "def test_restart_proof_and_consent_gate_service_resume(",
-      "line": 341
+      "line": 344
     },
     "line": 275
   },
@@ -5208,11 +5253,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/IosDiagnostics.kt",
     "anchor": "internal fun StorageIngest.persistDiagnostics(",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
-      "anchor": "private fun checkIosDiagnostics(",
-      "line": 356
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
+      "anchor": "fun checkIosDiagnostics(",
+      "line": 19
     },
-    "line": 17
+    "line": 18
   },
   {
     "section": "Recovery",
@@ -5242,7 +5287,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun mvcConversionReturns413ForStreamingMobileUploadOverflow(",
       "line": 62
     },
-    "line": 48
+    "line": 65
   },
   {
     "section": "Upload",
@@ -5257,7 +5302,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testServerSizeLimitRequiresTheMatchingTypedProblem(",
       "line": 12
     },
-    "line": 924
+    "line": 935
   },
   {
     "section": "Upload",
@@ -5280,14 +5325,14 @@ header .wrap{padding:18px 0 24px}
     "to": "Eligible complete burst",
     "when": "A size refusal is eligible for another attempt",
     "effect": "Preserve original authorization and burst membership across pages. If any member is withheld, keep the whole burst archived.",
-    "file": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/CaptureWindowQueue.kt",
+    "file": "chronicle/app/src/main/java/com/openlattice/chronicle/collection/state/CaptureHoldRelease.kt",
     "anchor": "private fun completeBurst(",
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorBurst413Test.kt",
       "anchor": "fun retryIncludesEveryMemberAcrossBothArchiveAndUploadPages(",
-      "line": 97
+      "line": 98
     },
-    "line": 406
+    "line": 123
   },
   {
     "section": "Storage",
@@ -5315,7 +5360,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_integrity_refuses_untracked_dump_inside_valid_repository(",
-      "line": 755
+      "line": 766
     },
     "line": 114
   },
@@ -5330,9 +5375,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_forward_update.py",
       "anchor": "def test_pg19_returning_optional_disk_waits_for_next_start(",
-      "line": 1170
+      "line": 1215
     },
-    "line": 346
+    "line": 354
   },
   {
     "section": "Storage setup",
@@ -5360,7 +5405,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorRetryAfterPageTest.kt",
       "anchor": "fun dueProxyBurstCannotDisplacePartOfTheDelayedRequest(",
-      "line": 482
+      "line": 490
     },
     "line": 70
   },
@@ -5375,9 +5420,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorRetryAfterPageTest.kt",
       "anchor": "fun oldOrMismatchedDecisionEchoHoldsEveryMemberWithoutCountingDeletionOrDelivery(",
-      "line": 438
+      "line": 446
     },
-    "line": 166
+    "line": 173
   },
   {
     "section": "Phone",
@@ -5390,9 +5435,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorRetryAfterPageTest.kt",
       "anchor": "fun terminalReplayDiscardAfterProxyHoldAlsoClearsThePendingBackupCopy(",
-      "line": 396
+      "line": 404
     },
-    "line": 220
+    "line": 258
   },
   {
     "section": "Phone",
@@ -5405,7 +5450,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testDiscardRequiresExactIdentifiersAndOriginalDecisionContext(",
-      "line": 893
+      "line": 895
     },
     "line": 34
   },
@@ -5420,7 +5465,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testBackupReplayAfterAllPeersAcceptedDoesNotRefreshDeliveryTime(",
-      "line": 946
+      "line": 948
     },
     "line": 510
   },
@@ -5437,7 +5482,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun olderProxyRetryCannotDisplaceTheLastUsageEventFromTheDelayedRequest(",
       "line": 72
     },
-    "line": 79
+    "line": 80
   },
   {
     "section": "Phone",
@@ -5450,7 +5495,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorRetryAfterPageTest.kt",
       "anchor": "fun interleavedSensorsRetryInOriginalWireOrder(",
-      "line": 377
+      "line": 385
     },
     "line": 80
   },
@@ -5465,9 +5510,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "fun settledHalfLeavesOnlyTheTransportFailureInTheDurableWait(",
-      "line": 152
+      "line": 168
     },
-    "line": 119
+    "line": 121
   },
   {
     "section": "Phone",
@@ -5482,7 +5527,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun erasurePrunesOnlyTheMatchingEventFromADelayedUsageRow(",
       "line": 91
     },
-    "line": 147
+    "line": 149
   },
   {
     "section": "Phone",
@@ -5510,9 +5555,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/RetryAfterTest.kt",
       "anchor": "fun throttlingAppliesToTheOperationAcrossIdsAndLeavesOtherRoutesAvailable(",
-      "line": 60
+      "line": 77
     },
-    "line": 47
+    "line": 60
   },
   {
     "section": "Phone",
@@ -5525,9 +5570,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ApiClientUploadTests.swift",
       "anchor": "func testLimitedEnrollmentAllowsStatusAndStatusOutageBlocksTheNextUpload(",
-      "line": 1589
+      "line": 1600
     },
-    "line": 560
+    "line": 564
   },
   {
     "section": "Phone",
@@ -5555,9 +5600,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/ChronicleServerExceptionHandlerTest.kt",
       "anchor": "fun databaseCauseClassificationReturnsClientAndRetryableStatusesWithoutPayload(",
-      "line": 498
+      "line": 514
     },
-    "line": 35
+    "line": 34
   },
   {
     "section": "Phone",
@@ -5570,9 +5615,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/RetryAfterTest.kt",
       "anchor": "fun typedOutageKeepsUsageAndPausesAllCallsOnlyOnItsOrigin(",
-      "line": 32
+      "line": 49
     },
-    "line": 58
+    "line": 71
   },
   {
     "section": "Phone",
@@ -5587,7 +5632,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun delayedAcceptanceAlsoSettlesEligibleCopiesFromOtherRows(",
       "line": 20
     },
-    "line": 91
+    "line": 92
   },
   {
     "section": "Phone",
@@ -5602,7 +5647,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun unreadableDelayedUsageCannotRollBackBatteryErasure(",
       "line": 33
     },
-    "line": 189
+    "line": 203
   },
   {
     "section": "Phone",
@@ -5617,7 +5662,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun timelineChangeCannotDisplaceAPreviouslyDelayedBackupCopy(",
       "line": 51
     },
-    "line": 69
+    "line": 96
   },
   {
     "section": "Phone",
@@ -5632,7 +5677,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun repeatedReleaseRetriesOnlyThePreviouslyBlockedUsageItem(",
       "line": 31
     },
-    "line": 73
+    "line": 110
   },
   {
     "section": "Phone",
@@ -5645,9 +5690,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "fun temporaryClockHoldAfter413ReleasePreservesTheEntireLiveBurst(",
-      "line": 302
+      "line": 318
     },
-    "line": 169
+    "line": 164
   },
   {
     "section": "Phone",
@@ -5660,9 +5705,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testGoogleServices/java/com/openlattice/chronicle/services/sensors/SensorUploadWorkerDelegateTest.kt",
       "anchor": "fun reaccepted413ReplayReplacesTheBackupMarkWithoutCountingANewCapture(",
-      "line": 257
+      "line": 273
     },
-    "line": 514
+    "line": 536
   },
   {
     "section": "Phone",
@@ -5675,9 +5720,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/state/ResumableStopCountTest.kt",
       "anchor": "fun publishedWindowsCannotConsumeTheTenCopiesBeforeCountingAndResumeReportsOnce(",
-      "line": 66
+      "line": 67
     },
-    "line": 92
+    "line": 94
   },
   {
     "section": "Phone",
@@ -5690,9 +5735,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/state/ResumableStopCountTest.kt",
       "anchor": "fun disablingTheConfiguredServerDoesNotTurnAResumableStopIntoATerminalWipe(",
-      "line": 81
+      "line": 82
     },
-    "line": 100
+    "line": 102
   },
   {
     "section": "Phone",
@@ -5705,9 +5750,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/state/ResumableStopCountTest.kt",
       "anchor": "fun unavailableCounterStorageCannotPreventThePrivacyClear(",
-      "line": 110
+      "line": 111
     },
-    "line": 122
+    "line": 124
   },
   {
     "section": "Phone",
@@ -5720,9 +5765,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploaderTest.kt",
       "anchor": "fun stopTotalExcludesOtherEnrollmentsAndOtherReasons(",
-      "line": 89
+      "line": 109
     },
-    "line": 89
+    "line": 97
   },
   {
     "section": "Phone",
@@ -5737,7 +5782,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "refused count commit retries the same pending identity without a count",
       "line": 48
     },
-    "line": 126
+    "line": 132
   },
   {
     "section": "Phone",
@@ -5750,9 +5795,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/EnrollmentFormTest.kt",
       "anchor": "fun terminalCountSurvivesStatusChangesAndClearsForNewEnrollment(",
-      "line": 74
+      "line": 139
     },
-    "line": 85
+    "line": 107
   },
   {
     "section": "Phone",
@@ -5765,7 +5810,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/directboot/DirectBootBufferTest.kt",
       "anchor": "fun delayedDrainAfterClosedStopCountsOnlyDefiniteOldReadingsOnceAcrossPartialDrains(",
-      "line": 126
+      "line": 128
     },
     "line": 90
   },
@@ -5780,7 +5825,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/collection/directboot/DirectBootBufferTest.kt",
       "anchor": "fun terminalInventoryAndDirectoryErasureBothRevokeOutstandingWriters(",
-      "line": 106
+      "line": 108
     },
     "line": 28
   },
@@ -5797,7 +5842,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun sourceWindowsRespectCadenceAndConfiguredThresholds(",
       "line": 41
     },
-    "line": 257
+    "line": 336
   },
   {
     "section": "Study reporting",
@@ -5812,7 +5857,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "## Physical Samsung NO_DATA test 361",
       "line": 1122
     },
-    "line": 359
+    "line": 387
   },
   {
     "section": "Study reporting",
@@ -5827,7 +5872,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun pageNeverSplitsSourcesAndKeepsLastContactSeparateFromLastData(",
       "line": 75
     },
-    "line": 188
+    "line": 268
   },
   {
     "section": "Archive erasure",
@@ -5840,7 +5885,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/delete/RestoreStorageLayoutTest.kt",
       "anchor": "private fun checkPurgeBinding(",
-      "line": 227
+      "line": 280
     },
     "line": 575
   },
@@ -5870,9 +5915,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/controllers/FreshStudyDevicesContractTest.kt",
       "anchor": "fun iosEnrollmentRetainsModelAndScrubsInstallationId(",
-      "line": 59
+      "line": 60
     },
-    "line": 666
+    "line": 712
   },
   {
     "section": "Phone",
@@ -5885,9 +5930,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testBatteryReplayPreservesBitsTimeZoneBuildAndFalsePresence(",
-      "line": 595
+      "line": 597
     },
-    "line": 560
+    "line": 579
   },
   {
     "section": "Capture",
@@ -5902,7 +5947,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun badRecordTargetsOnlyThatRecord(",
       "line": 69
     },
-    "line": 81
+    "line": 85
   },
   {
     "section": "Capture",
@@ -5915,9 +5960,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/storage/SensorPurgeTest.kt",
       "anchor": "fun batteryPurgeRejectsClockEditsAndRequiresCurrentEvidenceForNewRows(",
-      "line": 119
+      "line": 124
     },
-    "line": 112
+    "line": 122
   },
   {
     "section": "Phone",
@@ -5930,9 +5975,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testBatteryCutoffRetryUsesOnlyOriginalPeerEvidenceAfterRestart(",
-      "line": 716
+      "line": 718
     },
-    "line": 323
+    "line": 337
   },
   {
     "section": "Phone",
@@ -5945,9 +5990,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testNewBatteryReadingsSettleDuringTheSameRunWhenProofMatches(",
-      "line": 631
+      "line": 633
     },
-    "line": 449
+    "line": 466
   },
   {
     "section": "Phone",
@@ -5975,9 +6020,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testOfflineBatteryProofRetryKeepsTheChallengeAcrossRestart(",
-      "line": 682
+      "line": 684
     },
-    "line": 460
+    "line": 477
   },
   {
     "section": "Phone",
@@ -5990,7 +6035,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ResearchQueueTests.swift",
       "anchor": "func testSecondRestoreBetweenSavingAndSettlingFirstPeersConfirmation(",
-      "line": 491
+      "line": 511
     },
     "line": 163
   },
@@ -6005,7 +6050,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ResearchQueueTests.swift",
       "anchor": "func testRestoreReplaysOriginalOnlyToAcceptingPeerAfterAnotherRefused(",
-      "line": 432
+      "line": 452
     },
     "line": 197
   },
@@ -6035,7 +6080,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_storage.py",
       "anchor": "def test_mount_wide_owner_cannot_qualify_fat_for_postgres(",
-      "line": 130
+      "line": 152
     },
     "line": 153
   },
@@ -6095,9 +6140,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/studies/FreshCollectionAcknowledgmentReceiptTest.kt",
       "anchor": "reply.required(\"retryReceiptSha256\").asText()",
-      "line": 352
+      "line": 475
     },
-    "line": 492
+    "line": 503
   },
   {
     "section": "Capture",
@@ -6106,13 +6151,13 @@ header .wrap{padding:18px 0 24px}
     "when": "The same enrollment and presentation attempt still own the hold",
     "effect": "Require a new upload acceptance at this destination. Earlier coverage cannot release the capture.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/DecisionRecovery.kt",
-    "anchor": "BackupHolds(this, server).retryDecision(sequence)",
+    "anchor": "BackupHolds(db, server).retryDecision(hold.sequence)",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun onlyFreshProofBoundAuthorizationPermitsAnOrdinaryRetry(",
-      "line": 867
+      "line": 875
     },
-    "line": 80
+    "line": 86
   },
   {
     "section": "Capture",
@@ -6125,9 +6170,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "fun restoredDecisionNeedsFreshAcceptanceBeforeCoverageOrPressure(",
-      "line": 243
+      "line": 262
     },
-    "line": 183
+    "line": 221
   },
   {
     "section": "Capture",
@@ -6140,9 +6185,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadExecutorRegressionTest.kt",
       "anchor": "fun presentedProofCanLaterAuthorizeRetryButMissingMarksKeepTheCopyAcrossRestart(",
-      "line": 912
+      "line": 921
     },
-    "line": 243
+    "line": 281
   },
   {
     "section": "Capture",
@@ -6185,9 +6230,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testResearchRecoveryInvalidatesPartialAcceptanceWhileOtherPeerIsOffline(",
-      "line": 1114
+      "line": 1116
     },
-    "line": 245
+    "line": 258
   },
   {
     "section": "Capture",
@@ -6202,7 +6247,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testScreenTimeRecoveryInvalidatesPartialAcceptanceWhileOtherPeerIsOffline(",
       "line": 820
     },
-    "line": 612
+    "line": 635
   },
   {
     "section": "Capture",
@@ -6230,9 +6275,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "fun releaseOlderAcknowledgmentsAfterDiagnosticsWithoutTouchingPendingCopiesOrReceipts(",
-      "line": 316
+      "line": 345
     },
-    "line": 264
+    "line": 305
   },
   {
     "section": "Phone",
@@ -6260,9 +6305,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/BackupHoldsTest.kt",
       "anchor": "fun releaseAtZeroCoverageStillProducesADeliverableReport(",
-      "line": 116
+      "line": 135
     },
-    "line": 99
+    "line": 93
   },
   {
     "section": "Phone",
@@ -6277,7 +6322,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_release_diagnostic_list_elements_keep_their_wire_fields(",
       "line": 32
     },
-    "line": 104
+    "line": 108
   },
   {
     "section": "Phone",
@@ -6288,11 +6333,11 @@ header .wrap{padding:18px 0 24px}
     "file": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploadService.kt",
     "anchor": "internal fun uploadAndroidRelease(",
     "check": {
-      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestTest.kt",
+      "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/upload/StorageIngestDiagnosticChecks.kt",
       "anchor": "private fun checkAndroidRelease(",
-      "line": 429
+      "line": 112
     },
-    "line": 158
+    "line": 169
   },
   {
     "section": "Phone",
@@ -6307,7 +6352,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "PASS two replicas acknowledged one pressure release without doubling the counter",
       "line": 233
     },
-    "line": 64
+    "line": 76
   },
   {
     "section": "Phone",
@@ -6320,9 +6365,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/services/upload/UploadDiagnosticsUploaderTest.kt",
       "anchor": "fun releaseOnlyUploadRequiresBothReceiptAndMarkAndReplaysOnReplacement(",
-      "line": 101
+      "line": 130
     },
-    "line": 107
+    "line": 101
   },
   {
     "section": "Backup",
@@ -6337,7 +6382,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_doctor_checks_disk_overlap(",
       "line": 14
     },
-    "line": 476
+    "line": 484
   },
   {
     "section": "Backup",
@@ -6350,7 +6395,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_verify_rejects_a_foreign_secondary_key_even_when_primary_is_valid(",
-      "line": 1080
+      "line": 1089
     },
     "line": 380
   },
@@ -6365,9 +6410,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_optional_keyring_mismatch_is_not_an_offline_copy(",
-      "line": 1072
+      "line": 1081
     },
-    "line": 307
+    "line": 311
   },
   {
     "section": "Backup",
@@ -6397,7 +6442,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_doctor_checks_disk_overlap(",
       "line": 14
     },
-    "line": 476
+    "line": 484
   },
   {
     "section": "Phone",
@@ -6412,7 +6457,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "func testExactRetryAfterInterruptionAndLocalCleanupFailure(",
       "line": 1232
     },
-    "line": 449
+    "line": 462
   },
   {
     "section": "Phone",
@@ -6440,7 +6485,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/IosWireContractTests.swift",
       "anchor": "func testResumableStopCountsEachResearchCopyOnceAcrossRetries(",
-      "line": 1291
+      "line": 1293
     },
     "line": 599
   },
@@ -6470,9 +6515,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ApiClientUploadTests.swift",
       "anchor": "func testScreenTimePostCancellationRequiresTheOriginalEndpoint(",
-      "line": 848
+      "line": 857
     },
-    "line": 369
+    "line": 373
   },
   {
     "section": "Phone",
@@ -6545,9 +6590,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-ios/chronicleTests/ApiClientUploadTests.swift",
       "anchor": "func testEnrollmentReplayPreservesOriginalDeviceAcrossRelaunch(",
-      "line": 1463
+      "line": 1474
     },
-    "line": 207
+    "line": 213
   },
   {
     "section": "Backup",
@@ -6637,7 +6682,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun rejectsReadOnlyStatusesBeforeRevisionAndReturnsEmptySuccess(",
       "line": 22
     },
-    "line": 2846
+    "line": 3089
   },
   {
     "section": "Study reporting",
@@ -6650,9 +6695,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/deployment/test_selfhost_client.py",
       "anchor": "def test_fresh_dashboard_revisions_and_participant_status(",
-      "line": 144
+      "line": 145
     },
-    "line": 2839
+    "line": 3082
   },
   {
     "section": "Storage move",
@@ -6665,7 +6710,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1024
+      "line": 1046
     },
     "line": 68
   },
@@ -6680,9 +6725,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1024
+      "line": 1046
     },
-    "line": 216
+    "line": 219
   },
   {
     "section": "Study lifecycle",
@@ -6697,7 +6742,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun testStudyDeletionRequestWritesLifecycleStateInsideQuarantineTransaction(",
       "line": 410
     },
-    "line": 304
+    "line": 305
   },
   {
     "section": "Study lifecycle",
@@ -6712,7 +6757,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun testCancelScheduledDeletionRestoresArchivedStateInsideErasureTransaction(",
       "line": 502
     },
-    "line": 320
+    "line": 321
   },
   {
     "section": "Study lifecycle",
@@ -6727,7 +6772,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "- **Path 438.** The scheduler selected only the eligible study.",
       "line": 2499
     },
-    "line": 85
+    "line": 86
   },
   {
     "section": "Study lifecycle",
@@ -6742,7 +6787,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun oneStudyFailingToAutoArchiveIsCountedAndTheNextIsStillArchived()",
       "line": 583
     },
-    "line": 503
+    "line": 504
   },
   {
     "section": "Backup",
@@ -6755,7 +6800,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_replacement.py",
       "anchor": "def test_newer_consent_keeps_offline_copy_quarantined_on_retry(",
-      "line": 85
+      "line": 88
     },
     "line": 65
   },
@@ -6770,9 +6815,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_storage.py",
       "anchor": "def test_read_only_inspection_keeps_identity_and_write_guards(",
-      "line": 30
+      "line": 52
     },
-    "line": 476
+    "line": 484
   },
   {
     "section": "Backup",
@@ -6785,24 +6830,24 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_storage.py",
       "anchor": "def test_read_only_inspection_keeps_identity_and_write_guards(",
-      "line": 30
+      "line": 52
     },
-    "line": 476
+    "line": 484
   },
   {
     "section": "Backup",
     "from": "Backup status requested",
     "to": "Backup status acquired",
-    "when": "Consent publication releases the shared lock within 60 seconds of a status or keyring check",
+    "when": "Consent publication releases the shared lock within 60 seconds of status, keyring, primary integrity or backup verification checks",
     "effect": "Acquire the exclusive lock before inspecting the repository. Continue all identity and receipt checks.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
+    "anchor": "retries = 600 if checking and not secondary else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it(",
-      "line": 75
+      "line": 76
     },
-    "line": 1451
+    "line": 1456
   },
   {
     "section": "Backup",
@@ -6811,13 +6856,13 @@ header .wrap{padding:18px 0 24px}
     "when": "The backup lock is still held after 600 retries at 100 ms intervals",
     "effect": "Stop without reading the repository or granting coverage. Other commands retain their lock behavior.",
     "file": "selfhost/backup-image/restic_set.py",
-    "anchor": "retries = 600 if args in ([\"status\"], [\"keyring-check\"]) else 0",
+    "anchor": "retries = 600 if checking and not secondary else 0",
     "check": {
       "file": "tests/selfhost-py/test_restic_set.py",
       "anchor": "def test_status_waits_for_brief_consent_lock_but_never_skips_it(",
-      "line": 75
+      "line": 76
     },
-    "line": 1451
+    "line": 1456
   },
   {
     "section": "Replay checks",
@@ -6830,7 +6875,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/services/download/FreshStorageExportTest.kt",
       "anchor": "submit(events.drop(1).take(2), listOf(1, 2))",
-      "line": 145
+      "line": 189
     },
     "line": 71
   },
@@ -6841,28 +6886,28 @@ header .wrap{padding:18px 0 24px}
     "when": "The phone receives a response for a batch with string record IDs",
     "effect": "Require exactly the submitted IDs, capture revision, database lineage and acceptance LSN. Keep the batch queued if the response lacks any of them.",
     "file": "chronicle/app/src/main/java/com/openlattice/chronicle/services/upload/QueueUpload.kt",
-    "anchor": "reply.validate(submitted.map(stream::rowId), capture.settingsVersion)",
+    "anchor": "reply.validate(submitted.map(stream::rowId), version)",
     "check": {
       "file": "chronicle/app/src/test/java/com/openlattice/chronicle/collection/device/ExpansionQuarantineSerializationTest.kt",
       "anchor": "fun incompleteReceiptKeepsTheEntireBatchForRetry()",
       "line": 64
     },
-    "line": 283
+    "line": 301
   },
   {
     "section": "Replay checks",
     "from": "Signed Android bundle",
     "to": "Play upload held",
-    "when": "The published server rejects the signed client's usage fixture",
-    "effect": "Stop before opening a Play edit. Keep the current download unchanged. Decoding with the fresh server alone cannot establish compatibility for enrolled testers.",
+    "when": "The pinned candidate server rejects a request from the signed Android build",
+    "effect": "Stop before opening a Play edit. The candidate must accept the full Android replay. Study promotion separately requires a published floor and compatibility with every published release from that floor.",
     "file": "chronicle/scripts/play-upload.py",
-    "anchor": "    check_usage_upload_contract(metadata)",
+    "anchor": "    check_candidate_upload_contract(metadata)",
     "check": {
-      "file": "tests/security/AndroidUsageWireContract.java",
-      "anchor": "mapper.readValue(Path.of(args[0]).toFile(), ChronicleData.class)",
-      "line": 13
+      "file": "chronicle/scripts/test-play-upload.py",
+      "anchor": "    def test_upload_refuses_when_its_pinned_server_rejects_a_separated_upload(self):",
+      "line": 420
     },
-    "line": 415
+    "line": 562
   }
 ]</script>
 <script>

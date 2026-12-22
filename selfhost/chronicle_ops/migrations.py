@@ -14,6 +14,12 @@ SERVER_DIRECTORY = 'chronicle-server'
 MIGRATION_LEDGER = Path('selfhost/published-migrations.json')
 
 
+# Installed privately before the first public PG19 release. Never rewrite its Flyway checksum.
+PRIVATE_MIGRATIONS = {
+    'V18__separated_types.sql': '8eda8c31e7dff1bb1b242c5b5f0b09c4803ab0df1d04a7c60bd372f82e822477',
+}
+
+
 def migration_hashes(root):
     directory = Path(root) / SERVER_DIRECTORY / MIGRATION_DIRECTORY
     return {path.relative_to(directory).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -43,6 +49,12 @@ def require_immutable_migrations(root, source_root=None):
     candidate = migration_hashes(source_root or root)
     for hashes in published_migrations(root).values():
         require_published_migrations(hashes, candidate)
+    return candidate
+
+
+def require_release_migrations(root, source_root):
+    candidate = require_immutable_migrations(root, source_root)
+    require_published_migrations(PRIVATE_MIGRATIONS, candidate)
     return candidate
 
 

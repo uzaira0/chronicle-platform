@@ -212,7 +212,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-chronicle}
-      POSTGRES_USER: ${POSTGRES_USER:-chronicle}
+      POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}
       # probe.sh reads it at start; secrets-init writes it.
       POSTGRES_PASSWORD_FILE: /run/secrets/chronicle/postgres-password
       RELEASE_VERSION: ${RELEASE_VERSION:-development}
@@ -434,7 +434,10 @@ services:
       GOMAXPROCS: "2"
     command:
       - "-storageDataPath=/vldata"
-      - "-retentionPeriod=${LOGS_RETENTION:-14d}"
+      # VictoriaLogs applies both rules independently: it drops days older than the period, and the
+      # oldest day when the store passes the byte cap (it always keeps the last two days). The period
+      # is long so that the cap is what removes old logs.
+      - "-retentionPeriod=${LOGS_RETENTION:-365d}"
       - "-retention.maxDiskSpaceUsageBytes=${LOGS_MAX_DISK_BYTES:-5368709120}"
       - "-httpListenAddr=:9428"
     volumes:

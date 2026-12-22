@@ -25,7 +25,8 @@ def read_result(archive, columns):
 
 def main(dist, pairs):
     assert (dist / "index.html").is_file()
-    files = {"AndroidUsageEvents.csv": 2, "AndroidUsageEvents.session.csv": 4}
+    separated = pairs.name == "layouts"
+    files = {"AndroidUsageEvents.csv": 3 if separated else 2, "AndroidUsageEvents.session.csv": 4}
     handler = partial(SimpleHTTPRequestHandler, directory=str(dist))
     with TemporaryDirectory() as out, ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -41,6 +42,12 @@ def main(dist, pairs):
                 outputs.append(("screen", 32, 1, 62))
             for kind, columns, rows, duration in outputs:
                 old, new = (read_result(Path(out) / f"{side}-{kind}-{file}.zip", columns) for side in ("v17", "pg19"))
+                if separated and file == "AndroidUsageEvents.csv":
+                    # Original Chronicle renders the out-of-range interaction by its numeric code.
+                    legacy, = (row for row in old[1] if row["interaction_type"] == "Legacy label")
+                    legacy["interaction_type"] = "Unknown importance: 987"
+                if separated and file == "AndroidUsageEvents.session.csv":
+                    assert all(row["username"] == "Someone Else" for row in old[1])
                 assert old == new, (file, kind)
                 assert len(old[1]) == rows, (file, kind)
                 if file.startswith("survey-") and kind == "app":

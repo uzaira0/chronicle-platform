@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -11,15 +12,16 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 from contextlib import ExitStack
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = json.loads((ROOT / "generated/domain-contracts/chronicle-domain-contracts.json").read_text())["contracts"]
@@ -28,8 +30,9 @@ ROLES = {"research": "chronicle-research", "wire": "chronicle-research", "app_st
          "settings_change": "chronicle"}
 CAPTURE_TEST = "chronicleTests/LiveServerEnrollmentTests/testEnrollRecordAndUpload"
 SETTINGS_TEST = "chronicleTests/LiveServerEnrollmentTests/testShortcutReportsUnavailableSourcesAfterStudySettingsChange"
-EXPORTS = {projection["sources"][0]: (name, projection["fields"])
+EXPORTS = {projection["sources"][0]: (name, projection["fields"] + projection["typedOnlyFields"])
            for name, projection in CONTRACTS["researchExports"].items() if name.startswith("Ios")}
+DIAGNOSTICS = "ios_chronicle_diagnostics"
 
 
 def output(*args, cwd=ROOT):
@@ -62,7 +65,8 @@ def make_tls(work):
 def open_backend(stack, work, log, port, origin):
     secret = secrets.token_urlsafe(32)
     done = work / "backend.done"
-    environment = dict(os.environ, CHRONICLE_TEST_HTTP_PORT=str(port), CHRONICLE_INTERNAL_WEB_SECRET=secret,
+    environment = dict(os.environ, CHRONICLE_TEST_IOS_REPLAY="true",
+                       CHRONICLE_TEST_HTTP_PORT=str(port), CHRONICLE_INTERNAL_WEB_SECRET=secret,
                        CHRONICLE_TEST_PUBLIC_BASE_URL=origin)
     process = subprocess.Popen(["./gradlew", "--no-daemon", "-PdevelopmentMode=true", ":test",
                                 "--tests", "*PlaywrightBackendServer", "-Dchronicle.playwright.backend=true",
@@ -94,8 +98,10 @@ def open_backend(stack, work, log, port, origin):
 
     wait_for(process, ready, 300)
     api = base + "/chronicle/v3"
+    response: dict[str, str] = {}
     token = CLIENT["request"](browser, api + "/auth/testing-login", "POST", {"userId": "test_user1"},
-                              {"X-Chronicle-Internal-Web": secret})["authToken"]
+                              {"X-Chronicle-Internal-Web": secret}, response_headers=response)["authToken"]
+    assert response["x-chronicle-server-release"] == "development"
     return api, browser, {"Authorization": "Bearer " + token}
 
 
@@ -106,9 +112,9 @@ def settings(enabled):
                 for source in CONTRACTS["activeIosCollectionSources"]}}, "android": {"sources": {}}}
 
 
-def invite(browser, api, headers, role, server, ca, work):
+def invite(browser, api, headers, role, server, ca, work, *, sources):
     request = CLIENT["request"]
-    enabled = CONTRACTS["activeIosCollectionSources"] if role != "settings_change" else ("ios_screen_time", "ios_battery")
+    enabled = sources if role != "settings_change" else ("ios_screen_time", "ios_battery")
     fields = ("responsibleInstitution", "serverOperator", "researchContact", "purpose", "expectedDuration", "procedures",
               "foreseeableRisks", "expectedBenefits", "dataUseAndSharing", "retentionAndDeletion")
     policy = dict.fromkeys(fields, "Local synthetic collection replay")
@@ -133,12 +139,13 @@ def acknowledgments(browser, url, headers, participant):
             if row["participantId"] == participant and row["platform"] == "ios"]
 
 
-def publish_revision(browser, url, headers):
-    revision = {}
+def publish_revision(browser, url, headers, sources):
+    revision: dict[str, str] = {}
     request = CLIENT["request"]
     request(browser, url, headers=headers, response_headers=revision)
-    request(browser, url + "/settings/type/DataCollection", "PATCH", settings(CONTRACTS["activeIosCollectionSources"]),
+    request(browser, url + "/settings/type/DataCollection", "PATCH", settings(sources),
             {**headers, "If-Match": revision["etag"]})
+
 
 def publish_pause(browser, url, headers, participant):
     request = CLIENT["request"]
@@ -160,7 +167,36 @@ def same_instant(actual, sent):
     return abs((actual - sent).total_seconds()) <= 0.000001
 
 
-def verify_exports(browser, base, headers, role, study, participant, receipt_path):
+def verify_diagnostics(result, by_id, fields, role, legacy):
+    # The legacy Playwright database has no iOS diagnostics export. Only its study disables this source.
+    if legacy:
+        assert DIAGNOSTICS not in result["settingsRead"]["enabled"]
+        assert not result.get("diagnostics") and not by_id
+        return
+    assert DIAGNOSTICS in result["plan"]["accepted"]
+    if role not in ("app_store", "wire"):
+        return
+    event = result["diagnostics"]
+    assert (event["moduleFamily"], event["issueCode"], event["count"], event["clockShiftSeconds"]) == (
+        "APP_RUNTIME", "CLOCK_CHANGED", 1, -3600)
+    event_id = event["eventId"].lower()
+    assert event_id in by_id, (role, "missing clock change")
+    record = by_id[event_id]
+    columns = {"day": "diagnostic_day", "count": "occurrence_count"}
+    expected = {columns.get(key, re.sub(r"([A-Z])", r"_\1", key).lower()): value for key, value in event.items()}
+    for field in fields:
+        name = field["name"]
+        if name in ("study_id", "participant_id", "random_device_id", "event_id", "uploaded_at"):
+            continue
+        actual, sent = record[name], expected.get(name)
+        assert sent is not None or field.get("nullable"), (role, name)
+        if field["type"] == "instant":
+            assert same_instant(actual, sent), (role, name)
+        else:
+            assert actual == sent and type(actual) is type(sent), (role, name)
+
+
+def verify_exports(browser, base, headers, role, study, participant, receipt_path, *, legacy=False):
     result = json.loads(receipt_path.read_text())
     assert (result["studyId"].lower(), result["participantId"], result["pendingAcks"]) == (study, participant, 0)
     assert all(count == 0 for count in result.get("remaining", {}).values())
@@ -174,7 +210,7 @@ def verify_exports(browser, base, headers, role, study, participant, receipt_pat
         assert sorted(ack[server]) == sorted(result["plan"][phone]), (role, server)
     queued = result.get("queued", {})
     if role == "wire":
-        assert all(queued.get(source) for source in EXPORTS if source != "ios_screen_time")
+        assert all(queued.get(source) for source in EXPORTS if source not in ("ios_screen_time", DIAGNOSTICS))
     if role == "research":
         assert any(queued.values()), "the research collector recorded no rows"
     downloads = {}
@@ -186,12 +222,19 @@ def verify_exports(browser, base, headers, role, study, participant, receipt_pat
     for source, (data_type, fields) in EXPORTS.items():
         records = downloads[data_type]
         types = {field["name"]: field["type"] for field in fields}
-        by_id = {record["record_id"]: record for record in records}
+        id_field = "event_id" if source == DIAGNOSTICS else "record_id"
+        by_id = {record[id_field]: record for record in records}
         assert len(by_id) == len(records), (role, data_type)
         for record in records:
             assert set(record) == set(types) and record["study_id"] == study and record["participant_id"] == participant
-            assert record["random_device_id"] == registered_device_id, (role, data_type, record["record_id"])
+            assert record["random_device_id"] == registered_device_id, (role, data_type, record[id_field])
+        if source == DIAGNOSTICS:
+            verify_diagnostics(result, by_id, fields, role, legacy)
+            print(f"{role}: {data_type}, {len(records)} typed export rows verified", flush=True)
+            continue
         if source == "ios_screen_time" and role in ("wire", "app_store"):
+            provenance = "unknown" if legacy else "reported_at_read"
+            assert all(row["timezone_provenance"] == provenance for row in records), (role, "timezone_provenance")
             receipt = result["screenTime"]
             expected = set(receipt["ids"])
             if role == "wire":
@@ -223,9 +266,9 @@ def verify_exports(browser, base, headers, role, study, participant, receipt_pat
             received = by_id[row["recordId"].lower()]
             for name, value in sent.items():
                 if source == "ios_battery" and name == "recorded_at":
-                    expected = datetime.fromtimestamp(int(row["captureSeconds"]), UTC).replace(
+                    captured = datetime.fromtimestamp(int(row["captureSeconds"]), UTC).replace(
                         microsecond=int(row["captureNanos"]) // 1000)
-                    assert as_instant(received[name]) == expected, (source, name, expected, received[name])
+                    assert as_instant(received[name]) == captured, (source, name, captured, received[name])
                 elif types[name] == "instant":
                     assert same_instant(received[name], value), (source, name, value, received[name])
                 elif name == "record_id":
@@ -240,6 +283,44 @@ def verify_exports(browser, base, headers, role, study, participant, receipt_pat
         print(f"{role}: {data_type}, {len(records)} typed export rows verified", flush=True)
 
 
+def open_pg19(project):
+    """Use the existing local release-smoke project, including its two public CA files."""
+    setup = runpy.run_path(str(ROOT / "tests/smoke/selfhost_release_setup.py"))
+    if not setup["ISOLATED_PROJECT"].fullmatch(project):
+        raise ValueError("Expected an isolated release-smoke project")
+    backend = f"{project}-backend-1"
+    labels = ('{{index .Config.Labels "com.docker.compose.project"}}\n'
+              '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
+    actual, bundle = output("docker", "inspect", "--format", labels, backend).splitlines()
+    if actual != project or not Path(bundle).is_absolute():
+        raise ValueError("Wrong release-smoke project")
+    version = output("docker", "exec", f"{project}-postgres-1", "postgres", "--version")
+    if not version.startswith("postgres (PostgreSQL) 19."):
+        raise ValueError("The iOS diagnostics rehearsal requires PostgreSQL 19")
+    bind, port, origin = output("docker", "exec", backend, "printenv", "INTERNAL_BIND", "INTERNAL_PORT",
+                                "CHRONICLE_PUBLIC_BASE_URL").splitlines()
+    public = urlsplit(origin)
+    if (bind != "127.0.0.1" or not 1 <= int(port) <= 65535 or public.scheme != "https" or not public.hostname
+            or public.username is not None or public.port == 0 or public.netloc.endswith(":")
+            or origin != "https://" + public.netloc):
+        raise ValueError("Expected a loopback dashboard and a local HTTPS study endpoint")
+    if public.hostname != "localhost":
+        address = ipaddress.ip_address(public.hostname)
+        if not address.is_private or address.is_unspecified or address.is_link_local or address.is_multicast:
+            raise ValueError("Expected a local study address")
+    tls = Path(bundle) / "tls"
+    pem = (tls / "local-ca.crt").read_text()
+    if pem.count("-----BEGIN CERTIFICATE-----") != 1 or pem.count("-----END CERTIFICATE-----") != 1:
+        raise ValueError("Expected one public CA for the local study endpoint")
+    ca = ssl.PEM_cert_to_DER_cert(pem)
+    management = f"https://127.0.0.1:{int(port)}"
+    password = sys.stdin.readline().rstrip("\r\n")
+    if not password:
+        raise ValueError("Pass the disposable fixture's dashboard password on standard input")
+    browser, headers = CLIENT["dashboard_client"](management, str(tls / "dashboard-ca.crt"), password)
+    return management + CLIENT["DASHBOARD_API"], browser, headers, origin, base64.urlsafe_b64encode(ca).decode().rstrip("=")
+
+
 def replay(args):
     simulator = args.simulator_udid.upper()
     devices = json.loads(output("xcrun", "simctl", "list", "devices", "booted", "--json"))["devices"]
@@ -247,9 +328,12 @@ def replay(args):
                for runtime in devices.values() for device in runtime):
         raise SystemExit(f"Provide a booted iOS test simulator UDID, got {args.simulator_udid!r}")
 
+    fixture = open_pg19(args.pg19_fixture) if args.pg19_fixture is not None else None
     args.output.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="chronicle-ios-replay-", dir=args.output) as path, ExitStack() as stack:
         work = Path(path)
+        if fixture:
+            return replay_studies(args, work, *fixture)
         log = stack.enter_context((args.output / "backend.log").open("w"))
         tls = work / "tls"
         tls.mkdir()
@@ -268,57 +352,78 @@ def replay(args):
         origin = "https://localhost:" + tls_port
         api, browser, headers = open_backend(stack, work, log, port, origin)
 
-        export_checks = []
-        for role in (args.roles or ROLES):
-            base, study, participant = invite(browser, api, headers, role, origin, ca, work)
-            changes = role == "settings_change"
-            result_bundle = str(args.output / f"{role}.xcresult")
-            with (args.output / f"{role}.log").open("w") as test_log:
-                environment = dict(os.environ, TEST_RUNNER_CHRONICLE_E2E_DIR=str(work), TEST_RUNNER_CHRONICLE_E2E_ROLE=role)
-                with subprocess.Popen(["xcodebuild", "-project", "chronicle.xcodeproj", "-scheme", ROLES[role],
-                                       "-configuration", "Release-Research" if ROLES[role] == "chronicle-research" else "Release",
-                                       "-destination", f"id={simulator}", "-derivedDataPath", str(work / "derived"),
-                                       "ENABLE_TESTABILITY=YES", "ONLY_ACTIVE_ARCH=YES", "-collect-test-diagnostics", "never",
-                                       "-parallel-testing-enabled", "NO", "-resultBundlePath", result_bundle,
-                                       f"-only-testing:{SETTINGS_TEST if changes else CAPTURE_TEST}", "test"],
-                                      cwd=ROOT / "chronicle-ios", env=environment, stdout=test_log,
-                                      stderr=subprocess.STDOUT) as process:
-                    try:
-                        if changes:
-                            wait_for(process, partial(acknowledgments, browser, base, headers, participant), 420)
-                            publish_revision(browser, base, headers)
-                        if role == "wire":
-                            wait_for(process, (work / "wire-await-pause").is_file, 420)
-                            publish_pause(browser, base, headers, participant)
-                        if process.wait(timeout=540) != 0:
-                            raise RuntimeError(f"{role} failed; see {test_log.name}")
-                    finally:
-                        if process.poll() is None:
-                            process.terminate()
-                            try:
-                                process.wait(timeout=15)
-                            except subprocess.TimeoutExpired:
-                                process.kill()
-
-            summary = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result_bundle))
-            if summary["passedTests"] != 1 or summary["failedTests"] or summary["skippedTests"]:
-                raise RuntimeError(f"{role} did not run exactly one passing native test")
-            if changes:
-                trail = acknowledgments(browser, base, headers, participant)
-                assert sorted(row["settingsVersion"] for row in trail) == [1, 2]
-                print("settings_change: enrollment and Shortcut decisions verified", flush=True)
-            else:
-                receipt = args.output / f"result-{role}.json"
-                shutil.copyfile(work / receipt.name, receipt)
-                export_checks.append((base, role, study, participant, receipt))
-
-        for base, role, study, participant, receipt in export_checks:
-            verify_exports(browser, base, headers, role, study, participant, receipt)
+        replay_studies(args, work, api, browser, headers, origin, ca, legacy=True)
 
 
-if __name__ == "__main__":
+def replay_studies(args, work, api, browser, headers, origin, ca, *, legacy=False):
+    """Run native tests against a disposable study server and its authenticated dashboard session."""
+    simulator = args.simulator_udid.upper()
+    derived_data = args.derived_data or work / "derived"
+    sources = [source for source in CONTRACTS["activeIosCollectionSources"] if not legacy or source != DIAGNOSTICS]
+    for role in (args.roles or ROLES):
+        base, study, participant = invite(browser, api, headers, role, origin, ca, work, sources=sources)
+        changes = role == "settings_change"
+        result_bundle = str(args.output / f"{role}.xcresult")
+        with (args.output / f"{role}.log").open("w") as test_log:
+            environment = dict(os.environ, TEST_RUNNER_CHRONICLE_E2E_DIR=str(work), TEST_RUNNER_CHRONICLE_E2E_ROLE=role)
+            with subprocess.Popen(["xcodebuild", "-project", "chronicle.xcodeproj", "-scheme", ROLES[role],
+                                   "-disableAutomaticPackageResolution",
+                                   "-configuration", "Release-Research" if ROLES[role] == "chronicle-research" else "Release",
+                                   "-destination", f"id={simulator}", "-derivedDataPath", str(derived_data),
+                                   "ENABLE_TESTABILITY=YES", "ONLY_ACTIVE_ARCH=YES", "-collect-test-diagnostics", "never",
+                                   "-parallel-testing-enabled", "NO", "-resultBundlePath", result_bundle,
+                                   f"-only-testing:{SETTINGS_TEST if changes else CAPTURE_TEST}", "test"],
+                                  cwd=ROOT / "chronicle-ios", env=environment, stdout=test_log,
+                                  stderr=subprocess.STDOUT) as process:
+                try:
+                    if changes:
+                        # The dashboard can list a decision before the phone has the durable receipt.
+                        wait_for(process, (work / "settings-await-revision").is_file, 420)
+                        initial, = acknowledgments(browser, base, headers, participant)
+                        assert initial["settingsVersion"] == 1
+                        publish_revision(browser, base, headers, sources)
+                    if role == "wire":
+                        wait_for(process, (work / "wire-await-pause").is_file, 420)
+                        publish_pause(browser, base, headers, participant)
+                    if process.wait(timeout=540) != 0:
+                        raise RuntimeError(f"{role} failed; see {test_log.name}")
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+
+        summary = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result_bundle))
+        if summary["passedTests"] != 1 or summary["failedTests"] or summary["skippedTests"]:
+            raise RuntimeError(f"{role} did not run exactly one passing native test")
+        if changes:
+            trail = acknowledgments(browser, base, headers, participant)
+            assert sorted(row["settingsVersion"] for row in trail) == [1, 2]
+            print("settings_change: enrollment and Shortcut decisions verified", flush=True)
+        else:
+            receipt = args.output / f"result-{role}.json"
+            shutil.copyfile(work / receipt.name, receipt)
+            verify_exports(browser, base, headers, role, study, participant, receipt, legacy=legacy)
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--simulator-udid", required=True, help="UDID of an existing booted iOS test simulator")
     parser.add_argument("--output", required=True, type=lambda path: Path(path).resolve(), help="new report directory")
-    parser.add_argument("roles", choices=tuple(ROLES), nargs="*")
-    replay(parser.parse_args())
+    parser.add_argument("--derived-data", type=lambda path: Path(path).resolve(), help="shared Xcode build directory")
+    parser.add_argument("--pg19-fixture", metavar="PROJECT",
+                        help="running local PG19 release-smoke project, with its disposable dashboard password on stdin")
+    # Python 3.11 checks an omitted nargs="*" as if [] were one of the choices.
+    parser.add_argument("roles", metavar="ROLE", nargs="*", help="default: " + ", ".join(ROLES))
+    args = parser.parse_args(argv)
+    if any(role not in ROLES for role in args.roles):
+        parser.error("choose roles from " + ", ".join(ROLES))
+    if len(set(args.roles)) != len(args.roles):
+        parser.error("each role can run only once per output directory")
+    return args
+
+
+if __name__ == "__main__":
+    replay(parse_args())

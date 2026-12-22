@@ -28,7 +28,7 @@ fast_jobs=(engineering preflight architecture duplication migration-safety web w
 # shellcheck disable=SC2034 # job_group_members reads this array through indirect expansion.
 security_jobs=(engineering gitleaks dependency-age gradle-depcheck bun-audit deps-freshness detekt pmd bearer osv grype syft fuzz)
 # shellcheck disable=SC2034 # job_group_members reads this array through indirect expansion.
-containers_jobs=(selfhost dockerfile-lint iac-scan container-structure upload-body-limit-edge android-replay route-surface-edge fluent-bit-config)
+containers_jobs=(selfhost dockerfile-lint iac-scan container-structure upload-body-limit-edge android-replay android-play-builds route-surface-edge fluent-bit-config)
 # shellcheck disable=SC2034 # job_group_members reads this array through indirect expansion.
 all_jobs=(fast security containers contract-drift parity k6-benchmarks)
 # Run shared prerequisites once before the jobs that also invoke them.
@@ -107,6 +107,7 @@ Container/IaC jobs:
   image-gate            Release images as published (linux/amd64, committed HEAD): structure, SSH, listeners, image policy, trivy
   upload-body-limit-edge  Android maximum upload bodies through the shipped Caddy and server filters
   android-replay        Android-captured enrollment, uploads, identity labels and survey links into server, export and web
+  android-play-builds   Every request of the Android builds recorded on Play (study track, newest Internal upload) against this server
   http-smoke-stack      Disposable-host only: build/start smoke stack, HTTP/upload tests, tear down
   http-security         Upload, load smoke and race tests against a disposable self-host fixture
   selfhost-browser      Deployed archive journey; requires both listeners and dashboard password
@@ -1175,6 +1176,25 @@ job_duplication() {
   python3 "$ROOT_DIR/scripts/check-duplication.py" "${args[@]}"
 }
 
+lint_migration() (
+  local file="chronicle-server/$1" report code=0
+  cd "$ROOT_DIR" || return 2
+  if [[ "$1" != src/main/resources/db/migration/V18__separated_types.sql ]]; then
+    squawk --config .squawk.toml "$file"
+    return $?
+  fi
+
+  # V18 is installed. The owner approved only five diagnostics on these exact bytes.
+  # Squawk's gcc reporter uses zero-based line and column numbers.
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  sha256_check 8eda8c31e7dff1bb1b242c5b5f0b09c4803ab0df1d04a7c60bd372f82e822477 "$file" || return 1
+  report="$(squawk --config .squawk.toml --reporter gcc "$file" 2>&1)" || code=$?
+  printf '%s\n' "$report"
+  [[ "$code" == 1 ]] || return 1
+  diff -u scripts/squawk-v18.gcc - <<< "$report" || return 1
+  log "V18 matches all five approved Squawk warnings"
+)
+
 job_migration_lint() {
   require_cmd git
   require_cmd python3
@@ -1195,7 +1215,7 @@ job_migration_lint() {
     # An untracked replacement of a base migration is still an existing migration.
     if git -C "$server_dir" cat-file -e "$base:$file" 2>/dev/null; then continue; fi
     count=$((count + 1))
-    squawk --config "$ROOT_DIR/.squawk.toml" "$server_dir/$file" || status=1
+    lint_migration "$file" || status=1
   done <<< "$added"
   log "migration-lint: checked $count new migration(s) against $base"
   return "$status"
@@ -1231,6 +1251,7 @@ job_selfhost() {
   selfhost_python "$ROOT_DIR/tests/security/selfhost-monitoring.py" --alert-delivery || return $?
   run_job selfhost-python || return $?
   selfhost_python -m unittest discover -s "$ROOT_DIR/tests/deployment" -p test_selfhost_client.py -v || return $?
+  selfhost_python -m unittest discover -s "$ROOT_DIR/tests/research" -p test_replay_ios.py -v || return $?
   "$ROOT_DIR/tests/security/selfhost-release-bundle.sh"
 }
 
@@ -1543,6 +1564,8 @@ job_android_replay() (
   export CHRONICLE_ANDROID_REPLAY_PYTHON="$work/downloader-env/bin/python"
   export CHRONICLE_ANDROID_REPLAY_DOWNLOADER_SOURCE="$work/downloader"
   export CHRONICLE_ANDROID_REPLAY_RUNTIME="$work/preprocess"
+  # The replay environment supplies the hash-pinned PyArrow used by this offline fixture.
+  "$work/downloader-env/bin/python" -B "$ROOT_DIR/chronicle/scripts/test-verify-live-sensor-hour.py" || return $?
   (cd "$WEB_DIR" && bun test src/modern/routes/public-enrollment-page.test.tsx) || return $?
   (cd "$ROOT_DIR/chronicle" && ./gradlew --no-daemon :app:testOpenDebugUnitTest --rerun \
     --tests '*EnrollmentWireContractTest' --tests '*PilotUploadFixtureTest' --tests '*IdentityLabelUploadJourneyTest' \
@@ -1552,6 +1575,44 @@ job_android_replay() (
     ./gradlew --no-daemon -PdevelopmentMode=true :androidReplayTest) || return $?
   (cd "$WEB_DIR" && bun test src/modern/app/android-survey-replay.test.tsx)
 )
+
+# The phones a released server will meet run the Android builds recorded on Google Play, not the client this commit
+# pins: the build on the study track (study phones) and the newest Internal upload (test devices, which may be enrolled
+# on a released server). Each build's whole request list is replayed through this commit's routes and strict decoders
+# (tests/security/android-wire-contract.py); a server that refuses any of them must not be released. On 6 Dec 2026
+# Android 101 reached study phones while no published server read its usage rows, and on 17 Dec 103 and 104 did again.
+job_android_play_builds() {
+  require_jdk21
+  require_cmd python3 "install Python 3"
+  local properties="$ROOT_DIR/chronicle/store/play/privacy.properties" candidate label commit_key build_key commit build replayed=0
+  [[ -f "$properties" ]] || { echo "android-play-builds: $properties is missing" >&2; return 1; }
+  candidate="$(git -C "$ROOT_DIR" rev-parse HEAD)" || return $?
+  for label in study-track internal; do
+    case "$label" in
+      study-track) commit_key=study_track_platform_commit; build_key=study_track_version_code ;;
+      internal) commit_key=uploaded_platform_commit; build_key=maximum_uploaded_version_code ;;
+    esac
+    commit="$(sed -n "s/^${commit_key}=//p" "$properties" | tail -n 1)"
+    build="$(sed -n "s/^${build_key}=//p" "$properties" | tail -n 1)"
+    if [[ -z "$commit" && -z "$build" ]]; then
+      log "android-play-builds: no ${label} build recorded"
+      continue
+    fi
+    if [[ ! "$build" =~ ^[1-9][0-9]*$ || ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+      echo "android-play-builds: cannot verify ${label} build ${build:-unknown}; need $build_key and full $commit_key" >&2
+      return 1
+    fi
+    log "android-play-builds: Android ${build:-?} on the ${label} track (platform ${commit}) against this server (${candidate})"
+    python3 "$ROOT_DIR/tests/security/android-wire-contract.py" --client-revision "$commit" --server-revision "$candidate" \
+      --play-build "$build" || return $?
+    replayed=$((replayed + 1))
+  done
+  if ((replayed == 0)); then
+    echo "android-play-builds: no recorded Android build could be verified" >&2
+    return 1
+  fi
+  log "android-play-builds: ${replayed} recorded Android build(s) replayed against this server"
+}
 
 job_route_surface_edge() {
   require_cmd docker
@@ -2733,6 +2794,7 @@ dispatch_job() {
     image-gate) job_image_gate ;;
     upload-body-limit-edge) job_upload_body_limit_edge ;;
     android-replay) job_android_replay ;;
+    android-play-builds) job_android_play_builds ;;
     route-surface-edge) job_route_surface_edge ;;
     http-smoke-stack) job_http_smoke_stack ;;
     http-security) job_http_security ;;

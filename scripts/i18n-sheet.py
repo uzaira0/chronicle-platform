@@ -498,6 +498,11 @@ def import_sheet(root, lang, source):
     outputs = {}
     for surface, path in android_files(root):
         output = ET.Element("resources")
+        # Plural quantities the language needs and English does not (Spanish "many") have no workbook
+        # row; they are kept from the existing table.
+        existing_path = root / target_path(path, lang)
+        existing_plurals = ({element.get("name"): element for element in ET.parse(existing_path).getroot()
+                             if element.tag == "plurals"} if existing_path.exists() else {})
         for element in resources(trees[path]):
             entries = items(element)
             values = [translations.get((surface, path.as_posix(), key)) for key, _ in entries]
@@ -506,6 +511,15 @@ def import_sheet(root, lang, source):
                     print(f"Warning: omitted incomplete {element.tag} {path}:{element.get('name')}", file=sys.stderr)
                 continue
             translated = ET.SubElement(output, element.tag, element.attrib)
+            texts = {original.get("quantity"): value.replace("'", r"\'").replace('"', r'\"')
+                     for (_, original), value in zip(entries, values)}
+            if element.tag == "plurals":
+                for item in existing_plurals.get(element.get("name"), []):
+                    texts.setdefault(item.get("quantity"), item.text)
+                order = ("zero", "one", "two", "few", "many", "other")
+                for quantity in sorted(texts, key=lambda q: order.index(q) if q in order else len(order)):
+                    ET.SubElement(translated, "item", {"quantity": quantity}).text = texts[quantity]
+                continue
             for (_, original), value in zip(entries, values):
                 item = translated if element.tag == "string" else ET.SubElement(translated, "item", original.attrib)
                 item.text = value.replace("'", r"\'").replace('"', r'\"')

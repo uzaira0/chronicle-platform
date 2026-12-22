@@ -11,7 +11,7 @@
   date_published, UBI primary.xml) and the pin proposer's dependency closure, on fixtures.
 - With Docker, apk-install-aged.sh in the pinned Alpine base: a full closure installs; an unpinned
   dependency, a vanished --pin, a wrong branch and a misplaced --pin/--upgrade fail; a vanished
-  --upgrade keeps the base version.
+  --upgrade fails unless the base already provides the exact pin.
 """
 import contextlib
 import datetime as dt
@@ -366,6 +366,36 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(['busybox=1.37.0-r32'], upgrades)  # tzdata 2026f is two days old: the base version stays
         self.assertEqual([], problems)
 
+    def test_refresh_cannot_drop_a_pinned_upgrade_during_the_wait(self):
+        call = os_packages.helper_calls(
+            'FROM alpine:3.24\nRUN sh /usr/local/sbin/apk-install-aged.sh v3.24 --upgrade busybox=1.37.0-r32\n'
+        )[0]
+        files = {'/etc/alpine-release': '3.24.4',
+                 '/lib/apk/db/installed': apkindex({'P': 'busybox', 'V': '1.37.0-r31'})}
+        index = apkindex({'P': 'busybox', 'V': '1.37.0-r35', 't': 1793750400}).encode()
+        with mock.patch.object(pins_tool, 'image_files', return_value=files), \
+                mock.patch.object(pins_tool, 'fetch', return_value=index):
+            _, _, problems = pins_tool.propose_apk(call, dt.datetime(2026, 11, 6, tzinfo=dt.UTC))
+            self.assertTrue(any('busybox=1.37.0-r32' in problem for problem in problems), problems)
+            _, updated, problems = pins_tool.propose_apk(call, dt.datetime(2026, 11, 13, tzinfo=dt.UTC))
+            self.assertEqual([], problems)
+            self.assertEqual(['busybox=1.37.0-r35'], updated['upgrade'])
+
+    def test_dnf_reports_missing_and_held_builds_until_an_aged_upgrade_exists(self):
+        call = os_packages.helper_calls(
+            'FROM percona:19\nRUN sh /usr/local/sbin/dnf-upgrade-aged.sh el9 --upgrade glibc=2.34-290.el9_9.2\n'
+        )[0]
+        available = {('glibc', '2.34', '290.el9_9.3'): (1793750400, 1793750400)}
+        with mock.patch.object(os_packages, 'parse_primary') as lookup:
+            for index in ({}, available):
+                lookup.return_value = index
+                _, held, problems = pins_tool.propose_dnf(call, dt.datetime(2026, 11, 6, tzinfo=dt.UTC))
+                self.assertEqual(call.sections['upgrade'], held['upgrade'])
+                self.assertTrue(any('glibc=2.34-290.el9_9.2' in problem for problem in problems), problems)
+            _, updated, problems = pins_tool.propose_dnf(call, dt.datetime(2026, 11, 13, tzinfo=dt.UTC))
+            self.assertEqual([], problems)
+            self.assertEqual(['glibc=2.34-290.el9_9.3'], updated['upgrade'])
+
     def test_a_young_addition_is_a_problem(self):
         now = dt.datetime(2026, 4, 13, tzinfo=dt.UTC)
 
@@ -505,6 +535,68 @@ class ProposalTests(unittest.TestCase):
                          'among 20261109T000000Z, 20261125T000000Z resolves to exactly the pins', problem)
 
 
+class RequiredUpgradeTests(unittest.TestCase):
+    """Exercise both shell helpers offline, including a solver that reports success without upgrading."""
+
+    def run_upgrade(self, helper, mode):
+        fixture = r"""
+        mktemp() { echo .; }
+        rm() { :; }
+        rpm() {
+          case "$1" in
+            -E) echo 9 ;;
+            --eval) if [ "$mode" = downgrade ]; then echo 1; else echo -1; fi ;;
+            *) echo "example=$current" ;;
+          esac
+        }
+        microdnf() {
+          case "$1" in
+            repoquery) [ "$mode" != error ] || return 1
+                       if [ "$mode" != missing ]; then echo example-2-1.x86_64; fi ;;
+            -y) if [ "$mode" = install ]; then current=2-1; fi ;;
+          esac
+        }
+        apk() {
+          case "$1" in
+            version) if [ "$mode" = downgrade ]; then echo '>'; else echo '<'; fi ;;
+            search) [ "$mode" != error ] || return 1
+                    if [ "$mode" != missing ]; then echo example-2-1; fi ;;
+            add) if [ "$mode" = install ]; then echo 'P:example' > installed; echo 'V:2-1' >> installed; fi ;;
+          esac
+        }
+        current=1-1
+        mode=$1
+        shift
+        """
+        body = (ROOT / 'selfhost/os-packages' / helper).read_text()
+        body = body.replace('/etc/alpine-release', 'release').replace('/lib/apk/db/installed', 'installed')
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'release').write_text('3.24.4\n')
+            Path(folder, 'installed').write_text('P:example\nV:1-1\n')
+            release = 'v3.24' if helper.startswith('apk') else 'el9'
+            pin = 'ex.mple=2-1' if mode == 'literal' else 'example=2-1'
+            return subprocess.run(['sh', '-s', '--', mode, release, '--upgrade', pin],
+                                  input=fixture + body, cwd=folder, text=True, capture_output=True, timeout=10)
+
+    def test_downgrade_and_similar_package_name_are_rejected_before_install(self):
+        for helper in ('apk-install-aged.sh', 'dnf-upgrade-aged.sh'):
+            missing = 'ex.mple=2-1 names a package the base lacks' if helper.startswith('apk') else 'ex.mple is not installed'
+            for mode, reason in [('downgrade', 'refusing downgrade'), ('literal', missing)]:
+                with self.subTest(helper=helper, mode=mode):
+                    result = self.run_upgrade(helper, mode)
+                    self.assertEqual(1, result.returncode, result.stderr)
+                    self.assertIn(reason, result.stderr)
+
+    def test_missing_noop_query_error_and_success(self):
+        for helper in ('apk-install-aged.sh', 'dnf-upgrade-aged.sh'):
+            for mode, status in [('missing', 1), ('noop', 1), ('error', 2), ('install', 0)]:
+                with self.subTest(helper=helper, mode=mode):
+                    result = self.run_upgrade(helper, mode)
+                    self.assertEqual(status, result.returncode, result.stderr)
+                    if status:
+                        self.assertIn('example=2-1', result.stderr)
+
+
 def docker_ready() -> bool:
     return bool(shutil.which('docker')) and subprocess.run(['docker', 'info'], capture_output=True,
                                                            check=False).returncode == 0
@@ -543,13 +635,16 @@ class DnfHelperTests(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn('microdnf is not in the base image', result.stderr)
 
-    def test_a_build_the_repositories_lack_keeps_the_base_and_the_installed_build_is_left_alone(self):
+    def test_a_missing_build_fails_and_the_installed_build_is_left_alone(self):
         installed = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'rpm', self.image,
                                     '-q', '--qf', '%{VERSION}-%{RELEASE}', 'expat'],
                                    capture_output=True, text=True, timeout=300, check=True).stdout
         result = self.run_helper('el9', '--upgrade', 'expat=0.0.1-1.el9', network='bridge')
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn(f"keeping the base image's expat={installed}", result.stderr)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('refusing downgrade', result.stderr)
+        result = self.run_helper('el9', '--upgrade', 'expat=999.0-1.el9', network='bridge')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('expat=999.0-1.el9 is no longer in the repositories', result.stderr)
         result = self.run_helper('el9', '--upgrade', f'expat={installed}', network='bridge')
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertNotIn('keeping the base image', result.stderr)
@@ -637,13 +732,16 @@ class ApkHelperTests(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn('neither the base image', result.stderr)
 
-    def test_a_vanished_addition_fails_and_a_vanished_upgrade_keeps_the_base(self):
+    def test_a_vanished_addition_upgrade_and_downgrade_fail(self):
         result = self.run_helper('v3.24', '--add', 'su-exec', '--pin', 'su-exec=0.0.1-r0')
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn('base lacks su-exec', result.stderr)
+        result = self.run_helper('v3.24', '--upgrade', 'busybox=999.0-r0')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('busybox=999.0-r0 is no longer in the v3.24 index', result.stderr)
         result = self.run_helper('v3.24', '--upgrade', 'busybox=0.0.1-r0')
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("keeping the base image's busybox=", result.stderr)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('refusing downgrade', result.stderr)
 
     def test_misplaced_pins_and_a_wrong_branch_fail(self):
         self.assertIn('belongs under --upgrade', self.run_helper('v3.24', '--pin', 'busybox=1-r0').stderr)

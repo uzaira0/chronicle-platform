@@ -12,11 +12,19 @@ survey support file. The server fixture writes through the current ingest
 and survey services and reads the download service on a new encrypted
 database. No old database is needed.
 
-The Kotlin fixture checks 78 responses before writing them. The app checker
-also compares the session CSV. After copying the session CSV, the fresh
-runner checks every file on disk against the 79-file manifest digest from
-runs 459 and 507. Those runs had 62 exact matches to the original published
-files, 16 documented fixture differences and one corrected questionnaire YAML.
+The Kotlin fixture verifies every published hash and reconstructs the
+pre-separation reference from the published inputs and documented corrections
+under `research/reference`. The checker requires the exact 79-file digest from
+runs 459 and 507. This reference has 62 exact matches to the published files,
+16 documented fixture differences and one corrected questionnaire YAML.
+
+The current server produces 98 files under `research/pg19`. The checker
+compares the unchanged responses byte for byte with the reference. For every
+changed family, it checks CSV, JSON and typed JSON against explicit field
+changes. The screen dimensions move from Sensor Availability to Settings
+History. Shared Device Use answers and In-App Sections now have separate
+files. The gate verifies the full current file set, including all new sources,
+using a second digest reproduced on two independent fresh databases.
 To inspect a change, run this in each output directory and compare the lists.
 
 ```bash
@@ -54,15 +62,17 @@ Three more databases isolate the export fixtures.
 
 Build `schema-bench-pg19:19.0.1-3` as described in
 [the storage fixture](../../chronicle-server/src/test/docker/storage/README.md).
-Provide absolute paths to the built preprocessing app (`APP_ROOT`), the
-legacy preprocessing source and its Python interpreter (`LEGACY_ROOT`,
+Provide absolute paths to the built separated-types preprocessing app
+(`APP_ROOT`, tested at `15a8a817`), the pinned historical build
+(`BASELINE_APP_ROOT`, tested at `83f3b22a`), the legacy preprocessing source and its Python interpreter (`LEGACY_ROOT`,
 `LEGACY_PYTHON`) and the synthetic baseline (`PUBLISHED_CSV`). Use Node 24+
 and install the web project's Playwright dependencies and Chromium.
 Choose an unused absolute path for the export directory.
 The saved baseline directory must contain all 29 CSVs, 49 JSON files and
 the questionnaire YAML. The second isolated database supplies the research
-outputs. The runner checks both shared CSVs before adding the independently
-produced session CSV to `research/pg19`.
+outputs. The runner compares the two copies of App Usage and App Usage Survey
+before adding the independently produced Combined and Original Chronicle CSVs
+for the tied events and the timed session.
 
 A third isolated database receives a diary submission through the service.
 The study and participant downloads must include the raw answers. The
@@ -71,18 +81,42 @@ A successful download alone does not tell the researcher how many
 summaries are available.
 
 ```sh
-export APP_ROOT LEGACY_PYTHON LEGACY_ROOT PUBLISHED_CSV
+export APP_ROOT BASELINE_APP_ROOT LEGACY_PYTHON LEGACY_ROOT PUBLISHED_CSV
 export STORAGE_EXPORT_DIR="$PWD/.work/fresh-downloads"
 bash scripts/local-ci.sh fresh-pg19
 ```
 
-Three synthetic usage events now carry required UUIDs and explicit false
-reread flags. The checker derives the exact expected bytes from the published
-input and only those substitutions. Both runtimes receive the actual files.
-The Arrow lineage must contain its own input digest. For comparison only,
-the checker substitutes the published digest in memory and requires all
-other bytes to match. The last 14 records cover 12 paired processing cases
-and both time-correction settings for the undated survey.
+The historical app compares the published files with the pinned reference.
+The last 14 records of `results.jsonl` still match the original expected
+results. These cover 12 paired cases and both time-correction settings for
+the undated survey. The legacy Python checker also compares the actual new
+Combined download against the published CSV with just the shared-device
+answers updated to match their time interval.
+
+The current app reads both server layouts directly. The earlier tied rows
+fall outside the answer interval, and the timed session has the answer
+`Someone Else`. The session includes two activity classes joined by the
+original event IDs. The Arrow lineage must identify its input. For comparison
+the checker substitutes the first file's digest in memory and requires
+all other session bytes to match. Original Chronicle renders the tied
+fixture's legacy label as `Unknown importance: 987`. The new runtime keeps
+both distinct UUIDs for the simultaneous resumes, giving three app rows
+where the historical run had two. Chromium checks the 60-second app
+session, 62-second screen session, survey assignment and cleaning summaries.
+
+The same research fixture exports Study Dates, Enrolled Devices and Device
+Sharing to `research/support`. The Rust runtime uses these downloads with
+both session layouts and the seven-row Combined file. The study spans two
+days. The first has no participant activity and the second has no data.
+Compliance must report one shared Android device, one known minute for the
+session attributed to Someone Else and zero minutes for the tied rows.
+
+A separate Combined file joins App Usage to In-App Sections and includes
+System Events, Notifications and Connection Status. Both correction settings
+must account for all seven rows. The digest of `layouts.jsonl` pins both
+runtime output sets, including the two mixed-source runs. Review any output
+differences and reproduce them on a second fresh database before updating
+either the download or the runtime digest.
 
 ## Historical comparison reference
 
@@ -170,8 +204,9 @@ must include the full 60-second app session inside a 62-second screen session.
 python3 -IB tests/deployment/storage-preprocessing-browser.py "$APP_ROOT/web/dist" "$pairs"
 ```
 
-The browser build can have a different runtime from the source package.
-The test records the SHA-256 of the runtime Chromium fetched and requires
-the same bytes in every run. It also loads the sharing and survey files
+Node 22 and Node 26 can compress the same module differently. The test
+checks the bytes Chromium fetched against `runtime-wasm-transport.json`,
+then decompresses them and checks the same pinned SHA-256 as the Node replay.
+It also loads the sharing and survey files
 and requires exactly one session labeled `fixture (From Survey)` on each side.
 It does not exercise participant enrollment or server-side authorization.

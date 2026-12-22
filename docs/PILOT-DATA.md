@@ -1,13 +1,39 @@
 # Pilot exports
 
-The seven pilot modules use four export datasets. `AndroidUsageEvents` carries app usage,
-activity classes, device lifecycle events and user-identification labels together.
-`AndroidBattery`, `AndroidSensorAvailability` and `AndroidUploadDiagnostics` carry the other three modules.
-A fifth dataset, `AppUsageSurvey`, holds the daily app-usage survey answers of shared devices.
+Use `AndroidCombinedUsage` to reconstruct sessions across data types. For a
+file with only App Usage events in the older layout, use
+`AndroidOriginalChronicleUsage`. Both downloads join In-App Sections and
+Shared Device Use when matching records exist. Only the combined file
+includes service classes for foreground service starts and stops.
+
+Android build 106 records each type separately. A study can collect System
+Events or Notifications even when App Usage is off. The combined file
+includes the following rows and fields from enabled sources.
+
+| Study choice | Separate download | Contribution to the combined file |
+| --- | --- | --- |
+| App Usage | `AndroidAppUsage` | App and service events, interactions and shortcuts |
+| In-App Sections | `AndroidInAppSections` | Activity class for resume, pause and stop, matched by device and event ID |
+| Shared Device Use | `AndroidSharedDeviceUse` | User label for rows covered by an answer on that device |
+| System Events | `AndroidSystemEvents` | Screen and lock changes, startup, shutdown, user unlock and stop (15–18, 26–29) |
+| Notifications | `AndroidNotifications` | Notification views and interruptions, without the title or text |
+| Settings History | `AndroidSettingsHistory` | Configuration changes and Battery Saver switches |
+| Battery | `AndroidBattery` | Power connected or disconnected, battery low or okay |
+| Connection Status | `AndroidConnectionStatus` | Network available or lost and airplane mode changes |
+
+For low memory and other system events outside the listed codes, use
+`AndroidSystemEvents`. Settings History includes the screen dimensions and density.
+A hardware report in `AndroidSensorAvailability` requires consent to at least
+one hardware sensor enabled by the study. `AndroidChronicleDiagnostics` contains
+reports from participants who allowed Chronicle Diagnostics.
+The immediate Shared Device Use question accepts only `Study Participant`
+or `Someone Else`. The later daily or hourly survey has its own download,
+`AppUsageSurvey`.
 `AndroidSensor` exports Android sensor readings separately.
 
 Participant downloads are one dataset per download, streamed straight to the browser:
-CSV from the dashboard, CSV or JSON (`responseType=json`) from the API.
+CSV from the dashboard, CSV or JSON or PARQUET from the API. Use `responseType=json`
+for JSON. Only `AndroidSensor` on PostgreSQL 19 supports `responseType=parquet`.
 There are no server-side export jobs or stored export files. A download takes
 explicit participant IDs (`participantId`, one or more; a request with none is refused):
 select them on the Participants page. Select all picks the participants shown; the page
@@ -50,11 +76,14 @@ four columns and PostgreSQL array text.
 calendar day in the study time zone; the daily survey has one block, the whole day (the
 hourly survey has one per hour). A day the participant confirmed with nothing to review is
 one row at the start of the day with an empty `app_package_name`, no `application_label`
-and `users` `{}`. "I don't know" is stored in `users` like the other answers.
+and `users` `{}`. The study chooses the version in its App Usage Survey setting (Daily by
+default). Daily answers are `Study Participant`, `Someone Else`, `Study Participant With
+Someone Else` and the exclusive `I Don't Know`, stored in `users` like the other answers.
+Hourly stores `Study Participant` for each hour the answerer marked as the participant's (apps
+only the participant used, and the chosen hours of apps they shared) and `Someone Else` for
+every other listed hour. These strings are stored in English whatever language the form showed.
 
-The download type sets the column contract. App usage, device lifecycle and
-optional identity fields share `AndroidUsageEvents` so the preprocessing app can
-reconstruct sessions. `AndroidSensor` contains all Android sensor types and can be
+The download type sets the column contract. `AndroidSensor` contains all Android sensor types and can be
 filtered with `sensorTypes`. Collection settings control new collection.
 Authorized exports can still return retained rows after a source is disabled.
 
@@ -96,12 +125,13 @@ All datasets include `study_id` (study UUID) and `participant_id` (researcher-as
 
 | Dataset | Columns and values |
 | --- | --- |
-| AndroidUsageEvents | `app_package_name`: Android package; `application_label`: app label; `activity_class`: activity class when allowed; `interaction_type`: readable event label; `event_type`: numeric Chronicle/Android usage event code; `event_timestamp`: event time; `timezone`: captured IANA zone; `username`: selected user label on UsageStats events (`Study participant` or `Someone else`; rows from releases before 2026-10-29 say `Target child` or `Other`), empty before a selection, when identification is not consented, and on supplemental Device Lifecycle events; `uploaded_at`: server receipt time; `client_event_id`: phone-assigned retry identity; `random_device_id`: authenticated enrolled app instance, empty on rows stored before the server recorded the uploading device; `uncertain_reread`: `true`, `false` or empty in CSV and `true`, `false` or `null` in JSON, independently of `random_device_id`, as described above. |
-| AppUsageSurvey | `survey_date`: the answered survey day; `app_package_name` and `application_label`: the app asked about; `event_timestamp`: start of the answered block (the start of the day for the daily survey), not a usage event time; `timezone`: study time zone of the survey day; `users`: the selected answers as a PostgreSQL array string, for example `{"Parent alone","I don't know"}`; `submission_date`: server receipt instant shared by the submitted batch, not a calendar date; `answer_lag_seconds`: seconds from the end of the survey day to `submission_date`. |
+| AndroidCombinedUsage and AndroidOriginalChronicleUsage | `app_package_name`: Android package; `application_label`: app label; `activity_class`: activity class when allowed; `interaction_type`: readable event label; `event_type`: numeric Chronicle/Android usage event code; `event_timestamp`: event time; `timezone`: captured IANA zone; `username`: most recently answered Shared Device Use label covering the event time on this device, empty without a match; `uploaded_at`: server receipt time; `client_event_id`: phone-assigned retry identity; `random_device_id`: authenticated enrolled app instance, empty on rows stored before the server recorded the uploading device; `uncertain_reread`: `true`, `false` or empty in CSV and `true`, `false` or `null` in JSON, independently of `random_device_id`, as described above. |
+| AppUsageSurvey | `survey_date`: the answered survey day; `app_package_name` and `application_label`: the app asked about; `event_timestamp`: start of the answered block (the start of the day for the daily survey), not a usage event time; `timezone`: study time zone of the survey day; `users`: the selected answers as a PostgreSQL array string, for example `{"Study Participant","Someone Else"}`; `submission_date`: server receipt instant shared by the submitted batch, not a calendar date; `answer_lag_seconds`: seconds from the end of the survey day to `submission_date`. |
 | AndroidBattery | `sample_id`: phone-assigned retry identity; `sample_timestamp`: capture time; `timezone`: phone IANA zone; `level_percent`: 0–100; `charging_state`: UNKNOWN, CHARGING, DISCHARGING, NOT_CHARGING or FULL; `plug_type`: UNPLUGGED, AC, USB, WIRELESS or DOCK; `health`: UNKNOWN, GOOD, OVERHEAT, DEAD, OVER_VOLTAGE, UNSPECIFIED_FAILURE or COLD; `temperature_deci_c`: tenths of a degree Celsius; `voltage_millivolts`: millivolts; `uploaded_at`: server receipt time; `low_power_mode`: empty for Android pilot samples; `random_device_id`: authenticated enrolled app instance; `device_type`: Android or Ios; `producer_version`: collector build recorded with the sample at capture. Historic source metadata and versions that older collectors did not record are empty, never inferred from the current app or enrollment version. |
-| AndroidSensorAvailability | `random_device_id`: enrolled app instance; `available_sensors`: every modeled sensor type the device has, checked whether or not any sensor module is enabled (a modeled type missing from the list is one the device lacks); `reported_at`: latest server receipt time. The schema also has `screen_width_pixels`, `screen_height_pixels`, `screen_density_dpi` (Android's density bucket), `screen_xdpi` and `screen_ydpi` (exact physical pixels per inch along each axis, nullable reals), `display_rotation` and `interaction_pointer_capture_capability`. From Android 95 the app fills the screen fields (width, height, density, `screen_xdpi`, `screen_ydpi` and rotation), read from the default display in its current rotation when the report is sent; `interaction_pointer_capture_capability` stays empty. Reports from Android 94 and earlier leave all of them empty. Each value is stored and exported as sent. The `android_sensor_availability` module toggle decides whether the report is sent. There is one latest snapshot per participant/device, rather than one row per refresh. |
+| AndroidSensorAvailability | The latest report per enrolled device (`random_device_id`). `available_sensors` lists the modeled sensor types present on that phone. `reported_at` is the time the server received the report. `interaction_pointer_capture_capability` is empty. |
+| AndroidSettingsHistory | Each settings sample has a timestamp and trigger. Its display fields include `screen_width_pixels`, `screen_height_pixels`, `screen_density_dpi`, `screen_xdpi`, `screen_ydpi` and `display_rotation`. |
 | AndroidSensor | `sample_id`: phone-assigned retry identity; `sensor_type`: sensor name; `sample_timestamp`: capture time; `timezone`: device IANA zone; `random_device_id`: enrolled app instance; `x`, `y`, `z`, `w`: axis values where the sensor defines them; `values`: complete reading as a JSON array in schema version 2 and a serialized JSON array in legacy exports; `accuracy`: Android-reported accuracy; `uploaded_at`: server receipt time. For light readings, `x` and `values[0]` both contain illuminance in lux. |
-| AndroidUploadDiagnostics | `random_device_id`: enrolled app instance; `event_id`: diagnostic retry identity; `diagnostic_day`: phone-local occurrence day; `module_family`: affected collection family; `issue_code`: closed failure category; `occurrence_count`: equivalent failures at one observation time; `first_occurred_at` and `last_occurred_at`: that instant (always equal); `http_status`: response code when available; `error_type`: redacted exception class when available; `uploaded_at`: server receipt time; `capture_hold_reason`: closed reason for a reported Android capture hold when available. Credentials, URLs, exception messages and stack traces are excluded. |
+| AndroidChronicleDiagnostics | `random_device_id`: enrolled app instance; `event_id`: diagnostic retry identity; `diagnostic_day`: phone-local occurrence day; `module_family`: affected collection family; `issue_code`: closed failure category; `occurrence_count`: equivalent failures at one observation time; `first_occurred_at` and `last_occurred_at`: that instant (always equal); `http_status`: response code when available; `error_type`: redacted exception class when available; `uploaded_at`: server receipt time; `capture_hold_reason`: closed reason for a reported Android capture hold when available. Credentials, URLs, exception messages and stack traces are excluded. |
 
 ### Android light readings
 
@@ -159,10 +189,11 @@ row counts measure stored occurrences, while `occurrence_count` measures failure
 Retries preserve usage `client_event_id`, battery `sample_id` and diagnostic `event_id`.
 Resending the same batch does not add duplicate rows. Usage exports read event storage;
 acknowledged events appear after the upload-buffer mover stores them. Availability replaces the same
-device's latest snapshot. User-identification selections are retained locally to label
-subsequent UsageStats events, including available startup/shutdown events collected by App Usage.
-Supplemental Device Lifecycle events always have an empty `username`, including charger events.
-Selections do not create a standalone uploaded record or a separate Android export dataset.
+device's latest snapshot. Shared Device Use answers have their own
+download, filtered by `answered_at`. The two usage files look up answers by
+the event time, including the start of the answer interval (`applies_from`)
+and excluding its end (`applies_until`). An answer from before the requested
+range can therefore label an event inside it.
 
 Executable checks: `PilotE2ETest` covers public enrollment, all pilot upload
 surfaces, retries, streamed CSV and JSON downloads of every dataset, date bounds across
@@ -228,7 +259,13 @@ with `(cd chronicle-web && bun install --frozen-lockfile)`.
 the loopback test server and compares the returned CSV and JSON. Set
 `CHRONICLE_ANDROID_REPLAY_DOWNLOADER_REPO` and `CHRONICLE_ANDROID_REPLAY_READER_REPO`
 to Git checkouts at the [required revisions](../tests/research/prepare_android_replay.sh).
-The runner builds from the committed file trees using Python 3.12, the
+The runner uses the candidate downloader and checks its bundled contract byte
+for byte against the platform. Until the candidate is published, the earlier
+pinned checkout also works. Only that checkout requires the [private downloader
+patch](../tests/research/android-replay-downloader.patch) and replacement contract
+in its extracted copy. Both paths check the downloader code and research export
+definitions by SHA-256 and compare the diary definitions. Both source checkouts
+remain untouched. The runner uses Python 3.12, the
 [hash-locked Python dependencies](../tests/research/android-replay-requirements.txt),
 and the reader's Cargo lockfile with Rust 1.97.1. The runner prepares and builds
 both inputs offline. To populate empty caches, run these commands on the replay
@@ -244,15 +281,19 @@ rustup run 1.97.1 cargo fetch --locked \
   --manifest-path "$CHRONICLE_ANDROID_REPLAY_READER_REPO/rust/chronicle_preprocessing_runtime_wasm/Cargo.toml"
 ```
 
-The bulk downloader saves the selected synthetic study and participant's raw
-events. The Android preprocessor's native workspace runtime reads that file and
-exports app usage. The [expected app CSV](../tests/research/android-replay-expected-app.csv)
-records the Banco open and pause as one 120-second interval in America/Santiago.
+The bulk downloader requests `AndroidCombinedUsage` for the synthetic participant.
+The two fixtures upload only App Usage. The combined CSV must leave `username`
+and `activity_class` empty because neither fixture supplies Shared Device Use
+answers or In-App Sections. The Android preprocessor's native runtime reads
+this CSV. The [expected app CSV](../tests/research/android-replay-expected-app.csv)
+records two 120-second intervals in America/Santiago, one each for Banco and WhatsApp.
+
 The [identity fixture](../tests/research/android-replay-expected-usage-identity.csv)
 checks that the reader decodes all four same-time resumes from two devices.
-With exact-row deduplication and timestamp adjustment disabled, the runtime
-reports three zero-length intervals with blank credited durations and one
-open interval with no observed end.
+With exact-row deduplication and timestamp correction enabled, one interval
+has zero elapsed time and blank credited durations. Each phone also has one
+open interval with no observed end. The replay checks the source device of
+each interval against the reader's row lineage.
 
 The native iOS replay uses the repository's test backend, a temporary local TLS
 endpoint and an existing booted iOS test simulator. The tests reset Chronicle's
@@ -266,12 +307,21 @@ python3 tests/research/replay_ios.py \
   --output build/ios-replay-results
 ```
 
+For all nine iOS exports, use a running disposable PostgreSQL 19 release-smoke
+project with local HTTPS, a loopback dashboard and exported test CAs. Append
+`--pg19-fixture "$COMPOSE_PROJECT_NAME"` to the command and pass that fixture's
+temporary dashboard password on standard input from the test launcher.
+The runner creates synthetic studies on the fixture. The release-smoke
+launcher remains responsible for removing it. The default Playwright backend
+uses the older database layout and disables Chronicle Diagnostics.
+
 The runner exercises the research, wire, App Store and settings-change cases.
 It checks the phone's decisions against the study's acknowledgment trail and
 compares uploaded rows with the authorized typed JSON exports. The Screen Time
 cases supply synthetic application rows to the upload coordinator. The wire
-case pauses collection through the researcher API and verifies that all eight
-iOS datasets export the queued observations from before the pause. The phone
+case pauses collection through the researcher API and verifies the eight
+datasets of queued observations from before the pause. On PostgreSQL 19 it
+also verifies the clock change in Chronicle Diagnostics. The phone
 keeps observations from the closed window in its queue. The
 settings-change case runs the Shortcut after publishing a new collection
 revision. The output directory contains XCTest results, phone receipts and

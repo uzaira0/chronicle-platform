@@ -836,17 +836,42 @@ rules:
   # ===========================================================================
   # CWE-330: Use of Insufficiently Random Values
   # ===========================================================================
+  - id: chronicle-uuid-from-string-java
+    patterns:
+      - pattern: |
+          UUID.nameUUIDFromBytes(...)
+    message: >
+      UUID.nameUUIDFromBytes() generates deterministic UUIDs (v3/MD5).
+      For security-sensitive identifiers, use UUID.randomUUID() which
+      uses SecureRandom internally.
+    languages: [java]
+    severity: WARNING
+    metadata:
+      cwe: CWE-330
+      owasp: "A02:2021"
+      category: security
+      confidence: MEDIUM
+
   - id: chronicle-uuid-from-string
     patterns:
       - pattern: |
           UUID.nameUUIDFromBytes(...)
       - pattern-not-inside: |
           public object RandomDeviceIdUtils { ... }
+      # These values identify the same sensor rows across retries. Neither is an access credential.
+      - pattern-not-inside: |
+          private fun fingerprint($IDS: List<String>) =
+            UUID.nameUUIDFromBytes($IDS.sorted().joinToString(",").toByteArray()).toString()
+      - pattern-not-inside: |
+          val sampleId: String = $CAPTURE.historicalIds?.get($INDEX) ?: UUID.nameUUIDFromBytes(
+            ByteBuffer.allocate(32).putLong($CAPTURE.device.mostSignificantBits).putLong($CAPTURE.device.leastSignificantBits)
+              .putInt($BURST.sourceId).putLong($BURST.captureSeq).putInt($BURST.position($INDEX)).array()
+          ).toString()
     message: >
       UUID.nameUUIDFromBytes() generates deterministic UUIDs (v3/MD5).
       For security-sensitive identifiers, use UUID.randomUUID() which
       uses SecureRandom internally.
-    languages: [java, kotlin]
+    languages: [kotlin]
     severity: WARNING
     metadata:
       cwe: CWE-330
@@ -880,27 +905,69 @@ rules:
 
   # ===========================================================================
   # CWE-770: Allocation of Resources Without Limits or Throttling
-  # Every mobile/web upload entrypoint accepts a client-supplied batch and writes
-  # it to storage. Each must bound the batch size with require(<list>.size <= N)
-  # BEFORE touching the DB, or a single request can persist an unbounded batch
-  # (memory exhaustion / DoS). All current upload services do this; this rule
-  # fails the build if a new upload path ships without the guard. The delegating
-  # pass-through controllers (e.g. StudyV4Controller) are excluded via pattern-not.
-  # Pinned by the *UploadServiceTest classes.
+  # Check count-returning upload entrypoints for the batch limit. The Screen Time validator
+  # and StorageIngest.write also need guards because several entrypoints delegate to them.
+  # A check on one row or an unrelated require() cannot establish a batch limit.
   # ===========================================================================
   - id: chronicle-upload-unbounded-batch
     patterns:
-      # Any upload-service function returning a count (the upload entrypoints) ...
-      - pattern: |
+      # Count-returning entrypoints, including their delegated validation and write boundaries.
+      - pattern-either:
+          - pattern: |
+              fun $F(...): Int { ... }
+          - pattern: |
+              private fun validate($E: ScreenTimeUsageEnvelope) { ... }
+      - pattern-not: |
+          private fun $F(...): Int { ... }
+      - pattern-not: |
           fun $F(...): Int {
             ...
-          }
-      # ... that does not call require(...), requireUploadRow(...) or requireUploadBatchSize(...) anywhere in its body (the size guard) ...
-      - pattern-not-regex: "require(UploadRow|UploadBatchSize)?\\("
-      # ... excluding private helpers (the guard lives in the public entrypoint).
-      - pattern-not: |
-          private fun $F(...): Int {
+            requireUploadBatchSize($ROWS.size)
             ...
+          }
+      - pattern-not: |
+          fun $F(..., $SENT: Int, ...): Int {
+            ...
+            requireUploadBatchSize($SENT)
+            ...
+          }
+      - pattern-not: |
+          private fun validate($E: ScreenTimeUsageEnvelope) {
+            requireUploadBatchSize($E.records.size)
+            ...
+          }
+      - pattern-not: |
+          fun upload(..., $E: ScreenTimeUsageEnvelope): Int {
+            validate($E)
+            ...
+          }
+      - pattern-not: |
+          internal fun uploadModern($I: StorageIngest, $E: ScreenTimeUsageEnvelope): Int {
+            validate($E)
+            val $N = $I.screenTime($E)
+            ...
+          }
+      # StorageIngest.write checks sent before storage. Keep checking write itself above.
+      - pattern-not: |
+          internal fun StorageIngest.$F($E: ScreenTimeUsageEnvelope): Int {
+            ...
+            return write(..., $E.records.map { $ROW -> ... })
+          }
+      - pattern-not: |
+          internal fun StorageIngest.$F($DATA: List<IosBatteryEvent>, ...): Int {
+            ...
+            return write(..., sent = $DATA.size)
+          }
+      # Lookups of a single dimension row return an identifier, not a batch count.
+      - pattern-not: |
+          fun build($P: String, $V: String?, $D: String = "", $N: String = ""): Int {
+            ...
+            return builds.getOrPut(...) { ... }
+          }
+      - pattern-not: |
+          internal fun StorageIngest.screenTimeItem($STREAM: Long, $LABELS: Map<String, Any?>): Int {
+            ...
+            return query(...).singleOrNull() ?: query(...).single()
           }
     paths:
       # Server request entrypoints only (semgrep paths are relative to each submodule root, so the server is /src/main); Android upload services are clients reading bounded queues.
@@ -922,7 +989,7 @@ rules:
   # CWE-20: Improper Input Validation
   # Collection request bodies on the mobile/web controllers must be @Valid so
   # bean-validation runs at the edge. The v4 ingestion endpoints all use
-  # @Valid @RequestBody; this rule fails the build if a List body ships without it.
+  # @Valid @RequestBody or a bounded List<@Valid T> with a parameter constraint.
   # ===========================================================================
   - id: chronicle-unvalidated-list-request-body
     patterns:
@@ -930,6 +997,11 @@ rules:
           fun $F(..., @RequestBody $P: List<$T>, ...): $R { ... }
       - pattern-not: |
           fun $F(..., @Valid @RequestBody $P: List<$T>, ...): $R { ... }
+      # Jakarta container element validation, with the size constraint on this same body.
+      - pattern-not: |
+          fun $F(..., @RequestBody @Size(max = MAX_UPLOAD_ROWS) $P: List<@Valid $T>, ...): $R { ... }
+      - pattern-not: |
+          fun $F(..., @RequestBody @Size(max = 10_000) $P: List<@Valid $T>, ...): $R { ... }
     paths:
       # Includes are relative to each submodule root; Android flavors are under /app/src/.
       include:

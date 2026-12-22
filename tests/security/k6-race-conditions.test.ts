@@ -117,6 +117,7 @@ test('performance writes invite, bind a device key, acknowledge consent and auth
   const enrolled = requests.find(({ path }) => path.endsWith('/enroll'));
   const acknowledged = requests.find(({ path }) => path.endsWith('/collection-ack'));
   const uploaded = requests.find(({ path }) => path.endsWith('/android'));
+  expect(enrolled?.headers['X-Chronicle-App-Build']).toBe('android/106');
   expect(enrolled?.headers[headerNames.enrollmentCode]).toBe('synthetic-invitation');
   expect(enrolled?.headers[headerNames.enrollmentAttemptId]).toMatch(/^[0-9a-f-]{36}$/);
   expect(enrolled?.headers[headerNames.manifestDigest]).toBe('synthetic-digest');

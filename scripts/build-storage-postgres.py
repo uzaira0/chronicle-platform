@@ -12,13 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / 'chronicle-server'
 DB = SERVER / 'src/main/resources/db'
 sys.path.insert(0, str(ROOT / 'selfhost'))
-from chronicle_ops.migrations import (database_layout, published_migrations, require_database_volume_continuity,
+from chronicle_ops.migrations import (PRIVATE_MIGRATIONS, database_layout, published_migrations, require_database_volume_continuity,
                                       require_immutable_migrations)
 
 
 def context():
-    if require_immutable_migrations(ROOT) != published_migrations(ROOT)['2026.12.12']:
-        raise ValueError('Published V17 migration inventory must remain unchanged')
+    # The separated-types rehearsal shipped V18 privately, outside the public ledger.
+    expected = dict(published_migrations(ROOT)['2026.12.12'])
+    expected.update(PRIVATE_MIGRATIONS)
+    if require_immutable_migrations(ROOT) != expected:
+        raise ValueError('PG19 rehearsal migration inventory through V18 must remain unchanged')
     require_database_volume_continuity(ROOT, ROOT)
     active, _ = database_layout((ROOT / 'selfhost/Dockerfile.postgres').read_text(),
                                 (ROOT / 'selfhost/docker-compose.yml').read_text())

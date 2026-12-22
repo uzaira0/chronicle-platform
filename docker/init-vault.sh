@@ -393,9 +393,6 @@ path "${VAULT_MOUNT_PATH}/data/chronicle/hazelcast" {
 path "${VAULT_MOUNT_PATH}/data/chronicle/mobile" {
     capabilities = ["read"]
 }
-path "${VAULT_MOUNT_PATH}/data/chronicle/twilio" {
-    capabilities = ["read"]
-}
 path "${VAULT_MOUNT_PATH}/metadata/chronicle/*" {
     capabilities = ["read", "list"]
 }

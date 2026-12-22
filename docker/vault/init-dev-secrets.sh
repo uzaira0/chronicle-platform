@@ -44,12 +44,6 @@ vault kv put secret/chronicle/hazelcast \
     server-password="dev-hazelcast-server-pw" \
     client-password="dev-hazelcast-client-pw"
 
-echo "Seeding chronicle/twilio..."
-vault kv put secret/chronicle/twilio \
-    sid="AC-dev-twilio-sid" \
-    token="dev-twilio-auth-token" \
-    from-phone="+15551234567"
-
 echo "Seeding chronicle/crowdsec..."
 vault kv put secret/chronicle/crowdsec \
     bouncer-api-key="dev-crowdsec-bouncer-key"

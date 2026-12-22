@@ -53,10 +53,11 @@ def release_environment(environment):
 
 
 ISOLATED_PROJECT = re.compile(r'chronicle-(?:release-smoke-[0-9]+-[0-9a-f]{6}-base|topology-[0-9]+)')
+EGRESS_PROJECT = re.compile(r'chronicle-egress-proof-(?:[0-9a-f]{12}-)?[0-9a-f]{12}')
 
 
 def require_isolated_fixture(bundle, settings, project):
-    if (not ISOLATED_PROJECT.fullmatch(project)
+    if (not (ISOLATED_PROJECT.fullmatch(project) or EGRESS_PROJECT.fullmatch(project))
             or project != value(settings, 'COMPOSE_PROJECT_NAME')
             or (bundle / value(settings, 'CHRONICLE_STATE_DIR', '.')).resolve() != bundle.resolve()
             or any(value(settings, key) for key in ('CHRONICLE_DATA_DIR', 'CHRONICLE_KEYRING_DIR',

@@ -44,7 +44,7 @@ psql_run() {
   fi
   PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}" psql -Xq -v ON_ERROR_STOP=1 \
     -h "${POSTGRES_HOST:-postgres}" -p "${POSTGRES_PORT:-5432}" \
-    -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" "${guard[@]}" "$@"
+    -U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" "${guard[@]}" "$@"
 }
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 

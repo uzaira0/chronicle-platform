@@ -26,6 +26,20 @@ class StoragePackageTest(unittest.TestCase):
             self.assertEqual(sums, [f'{hashlib.sha256(archive.extractfile(name).read()).hexdigest()}  /opt/{name}'
                                     for name in expected])
 
+    def test_changed_private_migration_is_refused(self):
+        from chronicle_ops.migrations import require_release_migrations
+        self.assertIn('V18__separated_types.sql', require_release_migrations(ROOT, ROOT))
+        original = Path.read_bytes
+
+        def read(path):
+            data = original(path)
+            return data + b'-- changed' if path.name == 'V18__separated_types.sql' else data
+
+        with patch.object(Path, 'read_bytes', read), self.assertRaisesRegex(ValueError, 'V18__separated_types'):
+            require_release_migrations(ROOT, ROOT)
+        with patch.object(Path, 'read_bytes', read), self.assertRaisesRegex(ValueError, 'through V18'):
+            build['context']()
+
     def test_release_and_rehearsal_must_use_the_same_pinned_runtime(self):
         original = Path.read_bytes
         for image in ('postgres', 'backup', 'postgres19', 'backup19'):

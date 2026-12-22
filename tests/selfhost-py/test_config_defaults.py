@@ -125,6 +125,43 @@ class MonitoringStorageTests(unittest.TestCase):
         kept, _ = migrate_settings(dict(self.OLD, METRICS_MIN_FREE_DISK_BYTES='12884901888'), lambda password: password)
         self.assertEqual('12884901888', kept['METRICS_MIN_FREE_DISK_BYTES'])
 
+    def test_backend_and_web_keep_ninety_days_of_request_logs(self):
+        # README "How long logs are kept": a six-phone study writes 7.0 MB a day of backend lines and 4.9 MB a
+        # day of web lines as Docker stores them. Docker drops the oldest file when it starts a new one, so
+        # one file fewer than the limit is always readable.
+        found = defaults()
+        self.assertEqual({'50m'}, set(found['REQUEST_LOG_MAX_SIZE']))
+        self.assertEqual({'16'}, set(found['REQUEST_LOG_MAX_FILES']))
+        readable_mb = 50 * (16 - 1)
+        self.assertGreaterEqual(readable_mb / 7.0, 90)
+        self.assertGreaterEqual(readable_mb / 4.9, 90)
+        compose = (SELFHOST / 'docker-compose.yml').read_text()
+        anchor = compose.split('x-request-logging: &request-logging', 1)[1].split('\n\n', 1)[0]
+        self.assertIn('max-size: "${REQUEST_LOG_MAX_SIZE:-50m}"', anchor)
+        self.assertIn('max-file: "${REQUEST_LOG_MAX_FILES:-16}"', anchor)
+        self.assertIn('compress: "true"', anchor)
+        services = dict(re.findall(r'^  ([a-z][a-z0-9-]*):\n(?:.*\n)*?    logging: \*([a-z-]+)$', compose, re.MULTILINE))
+        self.assertEqual({'backend', 'web'}, {name for name, anchor in services.items() if anchor == 'request-logging'})
+        self.assertEqual({'default-logging', 'request-logging'}, set(services.values()))
+        # The small services keep the small allowance.
+        self.assertEqual({'10m'}, set(found['LOG_MAX_SIZE']))
+        self.assertEqual({'5'}, set(found['LOG_MAX_FILES']))
+
+    def test_the_log_store_is_limited_by_its_size_and_update_moves_the_old_fourteen_days(self):
+        from chronicle_ops.env_migration import migrate_settings
+        found = defaults()
+        self.assertEqual({'365d'}, set(found['LOGS_RETENTION']))
+        self.assertGreaterEqual(len(found['LOGS_RETENTION']['365d']), 5)
+        monitoring = (SELFHOST / 'overlays/monitoring.yml').read_text()
+        self.assertIn('-retentionPeriod=${LOGS_RETENTION:-365d}', monitoring)
+        self.assertIn('-retention.maxDiskSpaceUsageBytes=${LOGS_MAX_DISK_BYTES:-5368709120}', monitoring)
+        settings, notes = migrate_settings(dict(self.OLD, LOGS_RETENTION='14d'), lambda password: password)
+        self.assertEqual('365d', settings['LOGS_RETENTION'])
+        self.assertTrue(any('LOGS_RETENTION' in note for note in notes), notes)
+        # An operator's own choice is never changed.
+        kept, _ = migrate_settings(dict(self.OLD, LOGS_RETENTION='30d'), lambda password: password)
+        self.assertEqual('30d', kept['LOGS_RETENTION'])
+
     def test_update_keeps_tls12_on_the_pool_listener_a_load_balancer_already_reaches(self):
         # The pool listener is TLS 1.3 only after 2026.12.7. A BIG-IP's server SSL profile ships with
         # TLS 1.3 disabled, so an update from 2026.12.7 or earlier behind a load balancer keeps TLS 1.2

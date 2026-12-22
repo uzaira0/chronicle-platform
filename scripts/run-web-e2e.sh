@@ -11,7 +11,7 @@ done_file="$work/done"
 backend_pid=''
 
 finish() {
-  local status=$?
+  local status=$1
   trap - EXIT
   touch "$done_file"
   if [[ -n "$backend_pid" ]]; then
@@ -22,7 +22,7 @@ finish() {
   rm -rf -- "$work"
   exit "$status"
 }
-trap finish EXIT
+trap 'finish "$?"' EXIT
 
 cd "$ROOT_DIR"
 # Ports the OS reports free now; a fixed default collides with any other listener or outgoing connection.
@@ -37,7 +37,7 @@ export CHRONICLE_PROXY_BASE_URL="http://127.0.0.1:$free_proxy"
   cd "$ROOT_DIR/chronicle-server"
   exec ./gradlew -PdevelopmentMode=true :test --tests '*PlaywrightBackendServer*' --no-daemon \
     --init-script "$ROOT_DIR/scripts/jvm-smoke.init.gradle" -Dchronicle.coverage.job=web-e2e \
-    -Dchronicle.playwright.backend=true -Dchronicle.playwright.backend.doneFile="$done_file"
+    -Dchronicle.playwright.backend=true -Dchronicle.android.replay=true -Dchronicle.playwright.backend.doneFile="$done_file"
 ) &
 backend_pid=$!
 until curl -q --noproxy '*' --silent --fail --connect-timeout 3 --max-time 10 \
@@ -60,4 +60,4 @@ if [[ "$#" == 0 ]]; then
     --workers="$workers" --output "$parent/web-e2e-results/visual" || visual_status=$?
   if [[ "$browser_status" == 0 ]]; then browser_status=$visual_status; fi
 fi
-exit "$browser_status"
+finish "$browser_status"

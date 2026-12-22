@@ -287,6 +287,10 @@ set -euo pipefail
 umask 077
 export PATH={quote(os.environ.get("PATH", "/usr/bin:/bin"))}
 {docker_environment}
+# Partitions and scheduled receipts call Compose outside the launcher. Use the account running this job.
+CHRONICLE_HOST_UID="$(id -u)"
+CHRONICLE_HOST_GID="$(id -g)"
+export CHRONICLE_HOST_UID CHRONICLE_HOST_GID
 cd {quote(str(launcher.parent))}
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH={quote(str(launcher.parent))}
 export CHRONICLE_OPS_STATE={quote(str(state))}

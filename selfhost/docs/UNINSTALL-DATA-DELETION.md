@@ -355,10 +355,13 @@ below.
 Inventory both Compose volumes and the external Chronicle key store before removal:
 
 ```bash
-docker volume ls --filter 'label=io.chronicle.project=EXACT_PROJECT_NAME' --format '{{.Name}}'
-docker volume ls \
-  --filter 'label=com.docker.compose.project=EXACT_PROJECT_NAME' \
-  --format '{{.Name}}'
+(
+  set -euo pipefail
+  docker volume ls --filter 'label=io.chronicle.project=EXACT_PROJECT_NAME' --format '{{.Name}}'
+  docker volume ls \
+    --filter 'label=com.docker.compose.project=EXACT_PROJECT_NAME' \
+    --format '{{.Name}}'
+)
 ```
 
 The base release normally owns PostgreSQL data, audit logs, frontend files,
@@ -370,7 +373,7 @@ Setup reserves the default PostgreSQL 19 keyring in the external volume
 `${COMPOSE_PROJECT_NAME}_postgres_tde_keyring_19`. The confirmed uninstall below
 preserves this volume. Keep it free of Compose ownership labels.
 
-**Never run direct Compose volume removal on an earlier private build.** Compose 5
+**Never run direct Compose volume removal on an earlier build.** Compose 5
 can delete both the database and an external key store labelled as Compose-owned.
 The launcher refuses `down -v` and `down --volumes`.
 After `./chronicle storage move database DIR`, the key files stay on the guarded disk

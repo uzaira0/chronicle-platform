@@ -248,7 +248,7 @@ def update_reserve():
 
 def capacity_checks(settings, backups):
     psql = ('PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -h 127.0.0.1 '
-            '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -c ')
+            '-U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" -c ')
     command = ('df -Pk "$PGDATA"; ' + psql +
                "\"SELECT json_build_object('database_bytes',pg_database_size(current_database()),"
                "'weekly_storage',to_regclass('public.chronicle_storage_history') IS NOT NULL,"
@@ -1077,7 +1077,7 @@ def verify_encryption(settings, report, *, first_pending=False):
                 result = compose("exec", "-T", "postgres", "/bin/bash", "-euc",
                                  'IFS= read -r -d "" PGPASSWORD\nexport PGPASSWORD\n'
                                  'exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 '
-                                 '-U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" -f -',
+                                 '-U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" -f -',
                                  capture=True, input=value(settings, "POSTGRES_PASSWORD") + "\0" + sql + "\n")
                 count = result.stdout.strip()
                 require(result.returncode == 0 and count.isdigit(), "invalid encryption query result")

@@ -317,7 +317,7 @@ command_line() { printf '       %s\n' "$1"; }
 : "${GRAFANA_BIND:=127.0.0.1}"
 : "${GRAFANA_PORT:=3000}"
 : "${METRICS_RETENTION:=30d}"
-: "${LOGS_RETENTION:=14d}"
+: "${LOGS_RETENTION:=365d}"
 : "${METRICS_DISK_BUDGET_BYTES:=5368709120}"
 : "${LOGS_MAX_DISK_BYTES:=5368709120}"
 : "${METRICS_MIN_FREE_DISK_BYTES:=8589934592}"
@@ -651,7 +651,7 @@ if [[ "$MONITORING_ENABLED" == true ]]; then
     bad "FLUENT_BIT_FORWARD_PORT must be an integer from 1 through 65535"
   fi
   [[ "$METRICS_RETENTION" =~ ^[1-9][0-9]*d$ ]] || bad "METRICS_RETENTION must be whole days, for example 30d"
-  [[ "$LOGS_RETENTION" =~ ^[1-9][0-9]*d$ ]] || bad "LOGS_RETENTION must be whole days, for example 14d"
+  [[ "$LOGS_RETENTION" =~ ^[1-9][0-9]*d$ ]] || bad "LOGS_RETENTION must be whole days, for example 365d"
   for budget in METRICS_DISK_BUDGET_BYTES LOGS_MAX_DISK_BYTES METRICS_MIN_FREE_DISK_BYTES; do
     if [[ ! "${!budget}" =~ ^[1-9][0-9]*$ ]] || (( ${!budget} < 268435456 )); then
       bad "${budget} must be an integer of at least 268435456 bytes (256 MiB)"

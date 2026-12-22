@@ -12,13 +12,14 @@ import uuid
 
 from .common import (FORCED_RECREATION, Interrupted, PREPARATION_TIMEOUT_SECONDS, UPDATE_PEAK_BYTES, acquire_operation_lock,
                      application_services, compose_project, release_operation_lock, require, require_storage, run, warn)
-from .envfile import backup_directory, read_env, state_directory, value
+from .envfile import backup_directory, quote_env, read_env, state_directory, value
 from .ingress import close_ingress, fence_path, open_ingress
 from .env_migration import compose_names, compose_selection, merge_env, migrate_settings, running_selection
 from .receipts import (OPERATOR_RECEIPTS_DIR, durable_replace, finish_operation, json_text, protect_dump,
                        publish_journal, remove_dump_hold, write_json, write_text)
 from .reconcile import ENABLED_ENV, RECOVERY_FILE, RECOVERY_PHASE, STOP_MARKER, UPGRADE_LOCK, check_mutations, preflight
-from .release import (ROLLBACK_DUMP, certificate_digest, compose_release, free_disk_floor, front_door_target,
+from .migrations import require_published_migrations
+from .release import (MIGRATIONS_KEY, ROLLBACK_DUMP, certificate_digest, compose_release, free_disk_floor, front_door_target,
                       postgres_major, postgres_sql, LOCAL_EDITS_DIR, preserve_local_edits, read_manifest, record_applied_certificates,
                       release_command, require_current_owner, require_rollback_layout, require_upgrade, rollback_dump,
                       transfer_deployment)
@@ -271,6 +272,8 @@ class Upgrade:
         candidate, _ = read_manifest(self.candidate.parent / 'release-manifest.json', True)
         self.candidate_version = candidate['release_version']
         require_upgrade(previous['release_version'], candidate)
+        # Private installations can have migrations the publication ledger has never seen.
+        require_published_migrations(previous[MIGRATIONS_KEY], candidate[MIGRATIONS_KEY])
         preserve_local_edits(self.previous.parent, previous, self.candidate.parent, self.state)
         from .update import show_changelog
         show_changelog(self.candidate.parent, previous['release_version'], candidate['release_version'])
@@ -281,6 +284,12 @@ class Upgrade:
         warn_outdated(run)  # Host versions only warn; they never stop an update.
         warn_architecture(run)  # So does a non-amd64 daemon: the deployment already runs.
         self.migrate_settings(previous['release_version'])
+        previous_config = json.loads(self.dc(self.previous, 'config', '--format', 'json', capture=True, check=True).stdout)
+        # Keep the installed Compose default even if a private build reused the release date.
+        if self.previous_major >= 19 and not value(self.settings, 'POSTGRES_USER'):
+            owner = previous_config['services']['postgres'].get('environment', {}).get('POSTGRES_USER')
+            require(isinstance(owner, str) and owner.strip(), 'Cannot determine the installed PostgreSQL owner')
+            self.settings['POSTGRES_USER'] = quote_env(owner)
         merge_env(self.settings, (self.candidate / '.env.example').read_text(),
                   self.candidate / '.env', self.state, self.names)
         self.dc(self.candidate, 'config', '--quiet', check=True)
@@ -299,7 +308,6 @@ class Upgrade:
                           (self.candidate / '.env.example').read_text(), self.candidate / '.env', self.state, self.names)
             self.names = backup_setup.encrypted_files(self.settings, self.names)
             config = self.dc(self.candidate, 'config', '--format', 'json', capture=True, check=True).stdout
-        previous_config = json.loads(self.dc(self.previous, 'config', '--format', 'json', capture=True, check=True).stdout)
         # Before secrets-init below creates the new release's credential volumes, so a rollback
         # of this update knows to remove them.
         from .restore import require_restore_runtime

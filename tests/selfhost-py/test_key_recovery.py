@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -225,8 +226,10 @@ class CoordinatorTests(unittest.TestCase):
 
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
-        self.state = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(patch.dict(os.environ, CHRONICLE_OPS_STATE=str(self.state)))
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.state = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(patch.dict(os.environ, CHRONICLE_OPS_STATE=str(self.state)))
         self.journal = self.state / op.JOURNAL
         self.journal.parent.mkdir(mode=0o700)
         self.binding = {"project": 'study', "system": '123', "container": 'c'*64, "database": 'study', "keyring": 'ring',
@@ -243,7 +246,7 @@ class RecoveryTests(unittest.TestCase):
         self.started = False
 
         def mock(obj, name, **kwargs):
-            return self.enterContext(patch.object(obj, name, **kwargs))
+            return stack.enter_context(patch.object(obj, name, **kwargs))
 
         mock(op.db, 'config_json')
         self.binding_check = mock(op, '_binding', side_effect=lambda *_: (self.binding, self.status))
@@ -438,7 +441,9 @@ class RecoveryTests(unittest.TestCase):
 
 class PostgresProofTests(unittest.TestCase):
     def test_offline_optional_repository_still_counts_as_enrolled(self):
-        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        state = Path(temporary.name)
         setup = state / '.chronicle-passwords/setup.json'
         setup.parent.mkdir(mode=0o700)
         write_json(setup, {'entries': {op.setup.REPOSITORY: {}, 'optional': {}}, 'hashes': ['a'*64, 'b'*64]})
@@ -449,7 +454,9 @@ class PostgresProofTests(unittest.TestCase):
         probe.assert_not_called()
 
     def test_source_recovery_pins_both_images_to_the_same_checkout(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'selfhost'
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve() / 'selfhost'
         revision, tree = 'a' * 40, 'b' * 40
         labels = {'org.opencontainers.image.revision': revision, 'io.chronicle.source.inputs-tree': tree}
         postgres = 'chronicle-selfhost-postgres:source-' + revision[:16]

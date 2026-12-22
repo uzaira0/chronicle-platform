@@ -50,6 +50,9 @@ API_ONLY.update(dict.fromkeys([
     "StudyController.getAndroidCollectionSettings", "StudyController.getIosCollectionSettings",
     "StudyV4Controller.uploadNotificationActivityV4", "StudyV4Controller.uploadScreenTimeDataV4",
     "StudyV4Controller.uploadSleepEventsV4", "MobileEnrollmentController.withdrawCurrentEnrollment",
+    "StudyV4Controller.uploadAndroidSystemEvents", "StudyV4Controller.uploadAndroidInAppSections",
+    "StudyV4Controller.uploadAndroidSharedDeviceUse", "StudyV4Controller.uploadAndroidNotifications",
+    "StudyV4Controller.recordDeviceSharingV4", "StudyV4Controller.recordSilenceFormV4",
     "MobileReminderController.getParticipationStatus", "MobileReminderController.getReminderSchedule",
 ], "Published native-device enrollment, consent, collection, and withdrawal protocol; Kotlin/iOS clients consume it outside the dashboard."))
 API_ONLY.update({
@@ -62,11 +65,7 @@ API_ONLY.update({
     "EncryptionHealthService.encryptionHealth": "Authenticated operator API for encryption readiness; authorization and internal-contract tests enumerate it.",
     "InternalHealthController.live": "The selfhost readiness/probe scripts consume the internal liveness contract.",
     "InternalHealthController.ready": "The selfhost readiness/probe scripts consume the dependency readiness contract.",
-    "NotificationController.sendNotifications": "Retained NotificationApi command refuses unsupported participant delivery with 501; it never reports a successful no-op.",
-    "NotificationController.updateNotificationStatus": "Twilio invokes the configured delivery-status callback.",
     "ParticipantFormAccessController.createAccessCode": "Native reminder clients issue participant form capabilities through the v4 alias.",
-    "StudyComplianceController.triggerComplianceNotificationsForAllStudies": "Published operator API for a manual compliance notification run.",
-    "StudyComplianceController.triggerStudyComplianceNotifications": "Published operator API for a selected-study compliance notification run.",
     "StudyV4Controller.uploadAndroidSensorBurstsV4": "Protobuf variant of the public Android sensor receipt endpoint.",
     "StudyController.destroyStudy": "Published StudyApi erasure operation; lifecycle/deletion callers also exercise it.",
     "StudyController.getAndroidDiagnostics": "The dashboard diagnostics URL builder and native diagnostics contract consume the filtered query.",

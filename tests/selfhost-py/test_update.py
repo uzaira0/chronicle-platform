@@ -240,7 +240,7 @@ class UpdateCommandTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
-        self.current = '2026.12.16'
+        self.current = '2026.12.20'
         self.release = self.root / 'releases' / f'chronicle-selfhost-{self.current}'
         self.selfhost = self.release / 'selfhost'
         self.selfhost.mkdir(parents=True)
@@ -284,8 +284,8 @@ class UpdateCommandTests(unittest.TestCase):
     def test_scheduled_check_reports_a_newer_release_without_taking_the_lock(self):
         from chronicle_ops.common import OPERATION_LOCK
         from chronicle_ops.release import UPDATE_AVAILABLE_EXIT
-        self.catalog('v2026.12.17', 'v2026.12.18-rc.1', self.current)
-        self.assertEqual((UPDATE_AVAILABLE_EXIT, screen('update.check-available', current=self.current, version='2026.12.17'),
+        self.catalog('v2026.12.21', 'v2026.12.22-rc.1', self.current)
+        self.assertEqual((UPDATE_AVAILABLE_EXIT, screen('update.check-available', current=self.current, version='2026.12.21'),
                           ''), self.cli('--check'))
         self.catalog(self.current)
         self.assertEqual((0, screen('update.check-current', current=self.current, version=self.current), ''),
@@ -296,7 +296,7 @@ class UpdateCommandTests(unittest.TestCase):
         from chronicle_ops.common import OPERATION_LOCK
         from chronicle_ops.release import FRESH_INSTALL_REQUIRED, UPDATE_AVAILABLE_EXIT
         (self.release / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.12.12'}))
-        self.catalog('v2026.12.17')
+        self.catalog('v2026.12.21')
         status, output, errors = self.cli()
         self.assertEqual((1, ''), (status, output))
         self.assertTrue(errors.startswith('▲  ACTION NEEDED\nThis installed version is too old to update\n'), errors)
@@ -305,13 +305,30 @@ class UpdateCommandTests(unittest.TestCase):
         # The scheduled check still reports what is available.
         self.assertEqual(UPDATE_AVAILABLE_EXIT, self.cli('--check')[0])
 
+    def test_pre_separation_pg19_is_rejected_without_changing_the_installation(self):
+        from chronicle_ops.release import FRESH_INSTALL_REQUIRED
+        manifest = self.release / 'release-manifest.json'
+        backup = self.state / 'original-backup'
+        backup.write_bytes(b'original study data')
+        self.env.chmod(0o640)
+        for old in ('2026.12.15-pg19.private', '2026.12.19', '2026.12.20-rc.1'):
+            with self.subTest(old=old):
+                manifest.write_text(json.dumps({'release_version': old}))
+                original = {p: p.read_bytes() for p in (manifest, self.env, backup)}
+                status, output, errors = self.real_curl_cli('2026.12.20')
+                self.assertEqual((1, ''), (status, output))
+                self.assertIn(FRESH_INSTALL_REQUIRED, errors)
+                self.assertEqual(original, {p: p.read_bytes() for p in original})
+                self.assertEqual(0o640, self.env.stat().st_mode & 0o777)
+                self.assertEqual([backup], list(self.state.iterdir()))
+
     def test_check_reads_every_catalog_page_before_choosing(self):
         from chronicle_ops.release import UPDATE_AVAILABLE_EXIT
         from chronicle_ops.update import RELEASES_PAGE_SIZE
         self.pages['https://updates.example.cl/releases?per_page=100'] = [
-            dict(tag_name=f'2026.12.17-rc.{number}', draft=False, prerelease=True) for number in range(RELEASES_PAGE_SIZE)]
-        self.catalog('2026.12.19', '2026.12.16', url='https://updates.example.cl/releases?per_page=100&page=2')
-        self.assertEqual((UPDATE_AVAILABLE_EXIT, screen('update.check-available', current=self.current, version='2026.12.19'),
+            dict(tag_name=f'2026.12.21-rc.{number}', draft=False, prerelease=True) for number in range(RELEASES_PAGE_SIZE)]
+        self.catalog('2026.12.23', '2026.12.20', url='https://updates.example.cl/releases?per_page=100&page=2')
+        self.assertEqual((UPDATE_AVAILABLE_EXIT, screen('update.check-available', current=self.current, version='2026.12.23'),
                           ''), self.cli('--check'))
 
     def test_a_catalog_that_never_ends_is_cut_off(self):
@@ -322,7 +339,7 @@ class UpdateCommandTests(unittest.TestCase):
         from chronicle_ops import update
         from chronicle_ops.update import MAX_CATALOG_PAGES, RELEASES_PAGE_SIZE
         requested = []
-        full_page = [{'tag_name': f'2026.12.17-rc.{number}', 'draft': False, 'prerelease': True}
+        full_page = [{'tag_name': f'2026.12.21-rc.{number}', 'draft': False, 'prerelease': True}
                      for number in range(RELEASES_PAGE_SIZE)]
         def download(url, *_args, **_kwargs):
             requested.append(url)
@@ -338,13 +355,13 @@ class UpdateCommandTests(unittest.TestCase):
         manifest = self.release / 'release-manifest.json'
         cases = (
             # Every release source fails (the fake knows no GitHub URL); the configured one is named first.
-            ('catalog object', lambda: self.pages.update({'https://updates.example.cl/releases?per_page=100': {'tag_name': '2026.12.19'}}),
+            ('catalog object', lambda: self.pages.update({'https://updates.example.cl/releases?per_page=100': {'tag_name': '2026.12.23'}}),
              'Chronicle could not reach the place where new versions are published',
              'Details: updates.example.cl: release catalog must be an array; '
              "api.github.com: 'https://api.github.com/repos/uzaira0/chronicle-platform/releases?per_page=100'; "
              "github.com: 'https://github.com/uzaira0/chronicle-platform/releases.atom'"),
             # A malformed row is skipped with a warning; with nothing else published there is nothing to select.
-            ('unflagged draft', lambda: self.pages.update({'https://updates.example.cl/releases?per_page=100': [{'tag_name': '2026.12.19'}]}),
+            ('unflagged draft', lambda: self.pages.update({'https://updates.example.cl/releases?per_page=100': [{'tag_name': '2026.12.23'}]}),
              'No finished version of Chronicle is published yet', None),
             ('no manifest', lambda: manifest.unlink(), 'This folder is not an installed Chronicle version',
              f'Details: missing current release manifest: {manifest}'),
@@ -353,7 +370,7 @@ class UpdateCommandTests(unittest.TestCase):
         )
         for label, change, title, detail in cases:
             saved, url = manifest.read_text() if manifest.exists() else None, os.environ['CHRONICLE_RELEASES_URL']
-            self.catalog('2026.12.19')
+            self.catalog('2026.12.23')
             change()
             for args in (('--check',), ()):
                 with self.subTest(label, args=args):
@@ -378,33 +395,33 @@ class UpdateCommandTests(unittest.TestCase):
         return status, output.getvalue(), errors.getvalue()
 
     def test_explicit_older_release_is_refused_as_a_downgrade(self):
-        self.catalog('2026.12.19', '2026.12.16')
-        older = self.release.with_name('chronicle-selfhost-2026.12.19')
+        self.catalog('2026.12.23', '2026.12.20')
+        older = self.release.with_name('chronicle-selfhost-2026.12.23')
         self.release.rename(older)
         self.selfhost = older / 'selfhost'
         import os
         os.chdir(self.selfhost)
-        (older / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.12.19'}))
-        status, output, errors = self.cli('v2026.12.16')
+        (older / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.12.23'}))
+        status, output, errors = self.cli('v2026.12.20')
         self.assertEqual(1, status)
-        self.assertEqual(screen('update.versions', current='2026.12.19', version='2026.12.16'), output)
+        self.assertEqual(screen('update.versions', current='2026.12.23', version='2026.12.20'), output)
         self.assertEqual(screen('update.downgrade-refused', selfhost=self.selfhost.resolve()), errors)
 
     def test_newest_published_release_older_than_the_installed_one_is_nothing_to_do(self):
         # A withdrawn release leaves servers that installed it ahead of the catalog. A plain
         # `./chronicle update` must not fail there: nothing newer exists, so there is nothing to do.
         from chronicle_ops.common import OPERATION_LOCK
-        self.catalog('2026.12.16')
-        newer = self.release.with_name('chronicle-selfhost-2026.12.19')
+        self.catalog('2026.12.20')
+        newer = self.release.with_name('chronicle-selfhost-2026.12.23')
         self.release.rename(newer)
         self.selfhost = newer / 'selfhost'
         import os
         os.chdir(self.selfhost)
-        (newer / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.12.19'}))
+        (newer / 'release-manifest.json').write_text(json.dumps({'release_version': '2026.12.23'}))
         status, output, errors = self.cli()
         self.assertEqual((0, ''), (status, errors))
-        self.assertEqual(screen('update.versions', current='2026.12.19', version='2026.12.16')
-                         + screen('update.newer-than-published', current='2026.12.19', version='2026.12.16'), output)
+        self.assertEqual(screen('update.versions', current='2026.12.23', version='2026.12.20')
+                         + screen('update.newer-than-published', current='2026.12.23', version='2026.12.20'), output)
         self.assertEqual([], [path.name for path in self.state.iterdir() if path.name != OPERATION_LOCK and
                               not path.name.startswith('.chronicle-owner')])  # nothing downloaded or staged
 
@@ -415,7 +432,7 @@ class UpdateCommandTests(unittest.TestCase):
         from chronicle_ops.common import LOCK_FD_ENV, OPERATION_LOCK
         from chronicle_ops.reconcile import RECOVERY_FILE, UPGRADE_LOCK
         from chronicle_ops.update import HANDOFF_FILE
-        candidate = self.root / 'releases/chronicle-update-x/chronicle-selfhost-2026.12.19/selfhost'
+        candidate = self.root / 'releases/chronicle-update-x/chronicle-selfhost-2026.12.23/selfhost'
         candidate.mkdir(parents=True)
         (candidate / 'chronicle').write_text('')  # a live handoff; a dead one is cleared (test_update_breakers)
         handoff = dict(previous=str(self.selfhost), owner=str(candidate))
@@ -454,6 +471,6 @@ class UpdateCommandTests(unittest.TestCase):
             descriptor = acquire(state, *args, **kwargs)
             self.env.write_text(f"COMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{moved}'\n")
             return descriptor
-        self.catalog('2026.12.19')
+        self.catalog('2026.12.23')
         with patch('chronicle_ops.update.acquire_operation_lock', side_effect=setup_ran_meanwhile):
             self.assertEqual((1, '', screen('update.state-changed')), self.cli())

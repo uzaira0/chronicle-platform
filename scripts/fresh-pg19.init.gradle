@@ -27,10 +27,12 @@ gradle.projectsEvaluated {
     purge.configure { mustRunAfter checkpoint }
     def replay = runner('freshConcurrentReplay', 'chronicle-server/src/test/docker/storage/run-fresh.sh',
             ['com.openlattice.chronicle.services.upload.FreshConcurrentReplayTest',
+             'com.openlattice.chronicle.services.upload.FreshUploadRefusalTest',
              'com.openlattice.chronicle.services.surveys.FreshSurveyRetryTest',
              'com.openlattice.chronicle.services.delete.FreshWithdrawalRaceTest',
              'com.openlattice.chronicle.services.timeusediary.FreshDiaryAuditTest',
-             'com.openlattice.chronicle.auditing.FreshAuditTest'])
+             'com.openlattice.chronicle.auditing.FreshAuditTest',
+             'com.openlattice.chronicle.services.FreshSeparatedTypesTest'])
     replay.configure { mustRunAfter purge }
     runner('freshDownloads', 'tests/deployment/storage-preprocessing-fresh.sh', []).configure {
         dependsOn checkpoint, purge, replay

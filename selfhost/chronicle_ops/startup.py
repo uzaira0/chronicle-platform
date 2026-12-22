@@ -5,12 +5,21 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal, localcontext
 
 DEFAULT_STARTUP_TIMEOUT_SECONDS = "3600"
+
+
+def monotonic():
+    # The launcher passes timestamps between interpreters. On macOS Python 3.9,
+    # time.monotonic() starts afresh in each process. Use the host clock as in clock.sh.
+    if sys.platform == "darwin" and sys.version_info < (3, 10):
+        return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+    return time.monotonic()
 
 
 def startup_timeout(raw, name):
@@ -27,7 +36,7 @@ active_startup: ContextVar[tuple[StartupBudget, str] | None] = ContextVar("activ
 class StartupBudget:
     def __init__(self, seconds):
         self.limit = int(seconds)
-        self.started = time.monotonic()
+        self.started = monotonic()
 
     @classmethod
     def for_launcher(cls):
@@ -42,7 +51,7 @@ class StartupBudget:
         return budget
 
     def remaining(self, job, *, whole=False):
-        elapsed = time.monotonic() - self.started
+        elapsed = monotonic() - self.started
         if elapsed >= self.limit:
             raise self.expired(job, elapsed)
         # Subtract whole elapsed seconds to round up without converting large limits to floats.
@@ -58,7 +67,7 @@ class StartupBudget:
             yield self.remaining(job)
             self.remaining(job)
         except subprocess.TimeoutExpired as error:
-            elapsed = time.monotonic() - self.started
+            elapsed = monotonic() - self.started
             if elapsed < self.limit and error.timeout < self.limit:
                 raise ValueError(f"subprocess timed out during {job} after {error.timeout:g}s") from None
             raise self.expired(job, elapsed) from None

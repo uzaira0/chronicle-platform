@@ -203,6 +203,8 @@ class ContractGeneratorTest(unittest.TestCase):
             ("AndroidHealthMetricEvent", "endMillis"): r"epoch",
             ("AndroidAppNetworkUsageEvent", "bucketStartMillis"): r"epoch",
             ("AndroidAppNetworkUsageEvent", "bucketEndMillis"): r"epoch",
+            ("AndroidSystemEvent", "clockShiftMillis"): r"epoch",
+            ("AndroidDeviceSettingsEvent", "screenTimeoutMillis"): r"duration",
         }
         fields = {
             (model, name): field
@@ -377,7 +379,11 @@ class ContractGeneratorTest(unittest.TestCase):
     def test_record_seed_matches_its_own_catalog(self):
         self.assertIn(contracts.STORAGE_RECORD_VALUES, contracts.INPUTS)
         rows = json.loads(contracts.STORAGE_RECORD_VALUES.read_text())
-        self.assertEqual(28, len({column for column, _, _ in rows}))
+        # 33 since the separated types: battery_telemetry.trigger, device_settings.trigger and the
+        # upload_diagnostics prompt_outcome, read_outcome and read_trigger codes.
+        self.assertEqual(33, len({column for column, _, _ in rows}))
+        self.assertIn(['upload_diagnostics.prompt_outcome', 4, 'UNANSWERED'], rows)
+        self.assertIn(['battery_telemetry.trigger', 1, 'SAMPLE'], rows)
         self.assertNotIn('health_metrics.unit', {column for column, _, _ in rows})
         self.assertIn(['app_audio_activity.event_type', 8, 'PLAYBACK'], rows)
         self.assertIn(['health_metrics.metric_type', 1, 'STEPS'], rows)
@@ -416,9 +422,9 @@ class ContractGeneratorTest(unittest.TestCase):
             if "gap" in edge:
                 self.assertIn("BLOCKED - " + edge["when"], graph)
         self.assertEqual(expected, catalog)
-        self.assertIn("27 families with registered fixtures", graph)
+        self.assertIn("31 families with registered fixtures", graph)
         self.assertIn("27 android-release-diagnostics | android_upload_diagnostics | uploadAndroidReleaseDiagnostics", graph)
-        self.assertIn("26 ios-upload-diagnostics | ios_upload_diagnostics | uploadIosUploadDiagnostics", graph)
+        self.assertIn("26 ios-upload-diagnostics | ios_chronicle_diagnostics | uploadIosUploadDiagnostics", graph)
         self.assertIn("android_usage_events_activity_class", graph)
         self.assertIn("Pending enrollment --> Enrollment replay", graph)
         self.assertIn("Enrollment edit --> Status change refused", graph)
@@ -468,13 +474,15 @@ class ContractGeneratorTest(unittest.TestCase):
             {sensor for sensor, cadence in sensors.items() if cadence == 'onChange'},
         )
         ios = {source['id']: source for source in sources if source['platform'] == 'ios'}
-        self.assertEqual(['ios_screen_time'], [i for i, source in ios.items() if 'app_store' in source['builds']])
+        self.assertEqual(['ios_screen_time', 'ios_chronicle_diagnostics'],
+                         [i for i, source in ios.items() if 'app_store' in source['builds']])
         self.assertFalse(ios['ios_healthkit']['active'])
 
     def test_android_sources_sharing_a_table_share_the_download(self):
         sources = contracts.all_collection_sources(contracts.load_schema())
+        # Since the 19 Dec separation each usage-log type has its own table; only the hardware sensors share one.
         for table, export, source_count in (
-            ('chronicle_usage_events', 'AndroidUsageEvents', 4),
+            ('chronicle_usage_events', 'AndroidAppUsage', 1),
             ('android_sensor_data', 'AndroidSensor', 12),
         ):
             group = [source for source in sources if source['table'] == table]
@@ -527,8 +535,8 @@ class ContractGeneratorTest(unittest.TestCase):
             ('collectionCadence is accepted exactly by interval-gated sources',
              ontology(lambda s: source_body(s, 'android', 'android_battery')['annotations']
                       .update({'intervalGated': {'value': 'false'}}))),
-            ('table chronicle_usage_events must use one export type',
-             ontology(lambda s: source_body(s, 'android', 'android_user_identification')['annotations']
+            ('table android_sensor_data must use one export type',
+             ontology(lambda s: source_body(s, 'android', 'android_sensor_light')['annotations']
                       .update({'exportType': {'value': 'AndroidBattery'}}))),
             ('table android_sensor_data is shared across platforms',
              ontology(lambda s: source_body(s, 'ios', 'ios_battery')['annotations']
@@ -537,7 +545,7 @@ class ContractGeneratorTest(unittest.TestCase):
              ontology(lambda s: source_body(s, 'ios', 'ios_battery')['annotations']
                       .update({'exportType': {'value': 'AndroidSensor'}}))),
             ('exportType AndroidBattery must refer to one table',
-             ontology(lambda s: source_body(s, 'android', 'android_sensor_availability')['annotations']
+             ontology(lambda s: source_body(s, 'android', 'android_connectivity')['annotations']
                       .update({'exportType': {'value': 'AndroidBattery'}}))),
         ]
         for message, run in cases:

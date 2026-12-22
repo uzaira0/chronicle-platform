@@ -222,7 +222,10 @@ class PostQuantumTlsTests(unittest.TestCase):
         import test_egress
         command = test_egress.render('overlays/mode-behind-proxy-internal.yml')['services']['postgres']['command']
         settings = [value for flag, value in zip(command, command[1:])
-                    if flag == '-c' and value.startswith('ssl') and not value.startswith(('ssl_cert_file', 'ssl_key_file'))]
+                    if flag == '-c' and value.startswith(('ssl', 'shared_preload_libraries=', 'pg_tde.cipher='))
+                    and not value.startswith(('ssl_cert_file', 'ssl_key_file'))]
+        # The image initializes encrypted WAL before it opens the TLS listener.
+        self.assertIn('shared_preload_libraries=pg_tde,pg_stat_statements', settings)
         self.assertIn('ssl_min_protocol_version=TLSv1.3', settings)
         self.docker('rm', '-fv', self.name + '-postgres', check=False)
         start = ('install -m 600 /work/key.pem /tmp/server.key && exec /entrypoint.sh postgres '

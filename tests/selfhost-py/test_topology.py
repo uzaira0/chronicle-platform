@@ -1225,21 +1225,25 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
             with self.assertRaisesRegex(ValueError, 'invalid upload table list'):
                 client.assert_persisted(dict(records, tables=invalid), lambda sql: self.fail(sql))
 
-    def test_paced_upload_preserves_content_length_and_json(self):
-        captured = {}
+    def test_padded_upload_streams_the_same_bytes_with_or_without_pacing(self):
+        body = [{'sample': 1}]
         def open_request(request, timeout):
-            captured['length'] = request.get_header('Content-length')
-            captured['payload'] = b''.join(request.data)
-            response = io.BytesIO(b'1'); response.status = 200
+            self.assertEqual(request.get_header('Content-length'), '30')
+            self.assertNotIsInstance(request.data, bytes)
+            chunks = list(request.data)
+            self.assertEqual([len(chunk) for chunk in chunks], [3] * 10)
+            self.assertEqual(b''.join(chunks), json.dumps(body).encode().ljust(30))
+            response = io.BytesIO(b'1')
+            response.status = 200
             response.headers = {'Content-Type': 'application/json'}
             return response
-        body = [{'sample': 1}]
-        with patch.object(client, 'TRANSFER_CHUNK_BYTES', 3), patch.object(client.time, 'sleep') as sleep:
-            self.assertEqual(client.request(SimpleNamespace(open=open_request), 'https://fixture.example/upload', 'POST',
-                                            body, padding_bytes=30, body_interval=0.1), 1)
-            self.assertEqual(sleep.call_count, 10)
-        self.assertEqual(captured['length'], '30')
-        self.assertEqual(json.loads(captured['payload']), body)
+        for interval in (0, 0.1):
+            progress = {'bytes_sent': 0}
+            with patch.object(client, 'TRANSFER_CHUNK_BYTES', 3), patch.object(client.time, 'sleep') as sleep:
+                self.assertEqual(client.request(SimpleNamespace(open=open_request), 'https://fixture.example/upload', 'POST',
+                                                body, padding_bytes=30, body_interval=interval, upload_progress=progress), 1)
+                self.assertEqual(sleep.call_count, 10 if interval else 0)
+                self.assertEqual(progress['bytes_sent'], 30)
 
     def test_transfer_contract_rejects_truncation_changed_content_and_accepted_idle_gap(self):
         recipe = TRANSFER_RECIPE

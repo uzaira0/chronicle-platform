@@ -39,7 +39,8 @@ class SelfhostSetupFixture(unittest.TestCase):
 
     def reset_setup_fixture(self):
         from chronicle_ops.database_identity import KEYRING_RESERVATION, MARKER
-        for path in ('.env', MARKER, KEYRING_RESERVATION):
+        from chronicle_ops.release import OWNER_FILE
+        for path in ('.env', MARKER, KEYRING_RESERVATION, OWNER_FILE):
             (self.host / path).unlink(missing_ok=True)
 
     def run_setup(self, rerun=False):

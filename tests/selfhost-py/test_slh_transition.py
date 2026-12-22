@@ -1,4 +1,4 @@
-"""Run each shipped updater through the dual-signature transition and guarded rollback."""
+"""Check pre-reset updater refusals and exercise a supported dual-signature update and rollback."""
 import contextlib
 import hashlib
 import io
@@ -20,10 +20,14 @@ from update_fixture import prepare_update
 
 
 class SigningTransitionTests(unittest.TestCase):
-    def test_legacy_update_and_return_to_previous_release(self):
+    def test_legacy_updaters_refuse_the_post_reset_candidate(self):
         for tag in ('2026.11.2', '2026.11.12', '2026.11.16', '2026.11.28'):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as folder:
                 self.check_transition(Path(folder).resolve(), tag)
+
+    def test_supported_update_and_return_to_previous_release(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.check_transition(Path(folder).resolve(), release.UPGRADE_FROM_MINIMUM)
 
     def check_transition(self, root, tag):
         future = '2099.1.2'
@@ -31,31 +35,50 @@ class SigningTransitionTests(unittest.TestCase):
         prior = root / 'releases' / ('chronicle-selfhost-' + tag)
         prior.mkdir()
         previous = prior / 'selfhost'
-        source = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]),
-                                          'archive', '--format=tar', tag, 'selfhost'], timeout=120)
-        with tarfile.open(fileobj=io.BytesIO(source)) as archive:
-            archive.extractall(prior, filter='data')
-        shutil.copy2(fixture.host / 'release-signing.pub', previous / 'release-signing.pub')
+        legacy = tag != release.UPGRADE_FROM_MINIMUM
+        if legacy:
+            source = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]),
+                                              'archive', '--format=tar', tag, 'selfhost'], timeout=120)
+            with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+                archive.extractall(prior, filter='data')
+            shutil.copy2(fixture.host / 'release-signing.pub', previous / 'release-signing.pub')
+        else:
+            # No released tag at the reset floor. Use today's launcher with the fixture's two trust anchors.
+            shutil.copytree(fixture.host, previous, ignore=shutil.ignore_patterns('.env'))
+            mode = 'overlays/mode-local-https.yml'
+            shutil.copy2(Path(__file__).resolve().parents[2] / 'selfhost' / mode, previous / mode)
         (prior / 'release-manifest.json').write_text(json.dumps({'release_version': tag}))
         pins = {image.component: 'fixture/' + image.component + '@sha256:' + 'a' * 64 for image in SOURCE_IMAGES}
         complete_manifest_fixture(prior, pins)
-        # The fixture adds today's missing files. Keep the archived release's pre-identity inventory.
-        manifest_path = prior / 'release-manifest.json'
-        manifest = json.loads(manifest_path.read_text())
-        manifest['files'].pop('selfhost/record-init.sql', None)
-        (previous / 'record-init.sql').unlink(missing_ok=True)
-        manifest_path.write_text(json.dumps(manifest))
-        self.assertFalse((previous / 'release-signing-slh-dsa.pub').exists())
+        if legacy:
+            # The fixture adds today's missing files. Keep the archived release's pre-identity inventory.
+            manifest_path = prior / 'release-manifest.json'
+            manifest = json.loads(manifest_path.read_text())
+            manifest['files'].pop('selfhost/record-init.sql', None)
+            (previous / 'record-init.sql').unlink(missing_ok=True)
+            manifest_path.write_text(json.dumps(manifest))
+            self.assertFalse((previous / 'release-signing-slh-dsa.pub').exists())
         state = root / 'deployment-state'
         (state / 'backups').mkdir()
+        if not legacy:
+            from chronicle_ops.database_identity import store_identity
+            store_identity(state, '123456789')
         (previous / '.env').write_text(
             f"RELEASE_VERSION={tag}\nCOMPOSE_PROJECT_NAME=fixture\nCHRONICLE_STATE_DIR='{state}'\n"
             "MIN_FREE_DISK_GIB=0\nCOMPOSE_FILE=docker-compose.yml:overlays/mode-local-https.yml\n"
             "DASHBOARD_PASSWORD_HASH='$2b$12$fixturefixturefixturefixtu'\n"
             "POSTGRES_PASSWORD=fixture-owner\nPOSTGRES_APP_PASSWORD=fixture-app\n")
         (previous / '.env').chmod(0o600)
+        before = (previous / '.env').read_bytes()
         result = subprocess.run(['bash', str(previous / 'chronicle'), 'update'], env=fixture.environment,
                                 capture_output=True, text=True, timeout=60)
+        if legacy:
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(release.FRESH_INSTALL_REQUIRED, result.stderr)
+            self.assertEqual(before, (previous / '.env').read_bytes())
+            self.assertFalse((root / 'handoff').exists())
+            self.assertFalse(list((state / 'backups').iterdir()))
+            return
         self.assertEqual(0, result.returncode, result.stderr)
         launcher, command, flag, old_path = (root / 'handoff').read_text().splitlines()
         self.assertEqual(('update', '--apply-from', str(previous)), (command, flag, old_path))

@@ -31,7 +31,7 @@ trap cleanup EXIT HUP INT TERM
   -i dummy -p tag=chronicle.web \
     -p 'dummy={"ts":1786580000.5,"level":"error","request":{"method":"GET","uri":"/chronicle/v3/study/123e4567-e89b-12d3-a456-426614174000?token=TOPSECRET_9","headers":{"Authorization":["Bearer TOPSECRET_9"]}},"status":500,"duration":0.125,"message":"participant=p-123 TOPSECRET_9"}' \
   -i dummy -p tag=chronicle.backend \
-    -p 'dummy={"log":"{\"timestamp\":\"2026-08-13T00:00:00Z\",\"severity\":\"WARN\",\"request_id\":\"request-safe-1\",\"method\":\"POST\",\"route\":\"/chronicle/v3/participant/private-name?secret=TOPSECRET_9\",\"message\":\"TOPSECRET_9\"}"}' \
+    -p 'dummy={"log":"{\"timestamp\":\"2026-08-13T00:00:00Z\",\"severity\":\"WARN\",\"request_id\":\"request-safe-1\",\"method\":\"POST\",\"route\":\"/chronicle/v3/participant/private-name?secret=TOPSECRET_9\",\"status\":\"400\",\"error_id\":\"ERR-safe-1\",\"message\":\"TOPSECRET_9\",\"error_class\":\"BODY_UNREADABLE\",\"error_cause\":\"UnrecognizedPropertyException\"}"}' \
   -i dummy -p tag=chronicle.postgres \
     -p 'dummy={"log":"chronicle_pg timestamp_seconds=1786580000.500 sqlstate=23505 ERROR: statement SELECT TOPSECRET_9"}' \
   -F parser -m 'chronicle.*' -p key_name=log -p parser=chronicle_json -p reserve_data=true -p preserve_key=false \
@@ -76,6 +76,10 @@ assert by_service["web"]["status"] == "500"
 assert by_service["web"]["duration_ms"] == 125
 assert by_service["backend"]["route"] == "/chronicle/v3/participant/{id}"
 assert by_service["backend"]["request_id"] == "request-safe-1"
+# A refused request keeps its status, its error id and the class the backend names in error_class.
+assert by_service["backend"]["status"] == "400"
+assert by_service["backend"]["error_id"] == "ERR-safe-1"
+assert by_service["backend"]["exception_class"] == "BODY_UNREADABLE"
 assert by_service["postgres"]["sqlstate"] == "23505"
 
 allowed = {

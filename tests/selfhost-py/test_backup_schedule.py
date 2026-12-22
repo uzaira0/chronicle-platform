@@ -47,6 +47,12 @@ def brute_force_zone_gap(spec, start, days):
 
 
 class BackupScheduleTests(unittest.TestCase):
+    def test_consent_poll_interval_is_shorter_than_the_enrollment_retry(self):
+        source = (ROOT / 'selfhost/backup-image/init.sh').read_text()
+        poll = re.search(r'while sleep (\d+); do\s+timeout [^\n]+ /restic_set.py consent-pending', source)
+        self.assertIsNotNone(poll)
+        self.assertIn(int(poll[1]), range(1, 5))
+
     def test_scheduler_gets_graceful_signal_after_a_wall_clock_step(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

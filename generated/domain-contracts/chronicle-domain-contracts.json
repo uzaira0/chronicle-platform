@@ -6,11 +6,11 @@
   "sourceFiles": {
     "linkml": {
       "path": "ontology/chronicle.linkml.yaml",
-      "sha256": "62574dd0c443a8c4cc0da87b5b391bd6c3856963768f4c8274ab12da0cba91c4"
+      "sha256": "02d5f1cba93b190f1c0a3106f519424c4f4d7ff9d49c6fb673ed9ebf4fad41dc"
     },
     "fixtureRegistry": {
       "path": "chronicle-models/fixtures/payloads/registry.json",
-      "sha256": "67c27e2bbf9338c4954e230ccfab7ae659b8a63ac80a2df035ad876117123e71"
+      "sha256": "090aea0a621eafb250dc85d0e576dc369bfc6785c0fb941078198a09f7e5d20c"
     }
   },
   "contracts": {
@@ -18,12 +18,16 @@
       "SYNC_EXPORT_MAX_FILENAME_CHARS": 64
     },
     "enrollmentLockedSettings": [
+      "TimeUseDiary",
       "ParticipantPolicy",
-      "Withdrawal"
+      "Withdrawal",
+      "AppUsageSurvey",
+      "CollectionMode"
     ],
     "decisionUnknownType": "tag:chronicle.internal,2026:DECISION_UNKNOWN",
     "requestTooLargeType": "tag:chronicle.internal,2026:REQUEST_TOO_LARGE",
     "participantDeviceAlreadyEnrolledCode": "PARTICIPANT_DEVICE_ALREADY_ENROLLED",
+    "participantLimitReachedCode": "participant-limit-reached",
     "collectionPlatforms": [
       "android",
       "ios"
@@ -33,13 +37,20 @@
         "id": "android_usage_events",
         "enumName": "USAGE_EVENTS",
         "platform": "android",
-        "description": "Foreground app transitions plus screen-interactive and keyguard events, one row per UsageEvents.Event.",
-        "api": "UsageStatsManager.queryEvents read with UsageEvents.getNextEvent: app transitions and SCREEN_INTERACTIVE, SCREEN_NON_INTERACTIVE, KEYGUARD_SHOWN and KEYGUARD_HIDDEN",
+        "description": "When apps open, pause or stop and how long they are used, with times. Also when an app's ongoing background work starts or stops (such as music or directions) with the name of that background service; when the participant acts on an app's notification, taps its widget or uses its media controls; the app picked in the Share menu; and Android's estimated frequency of use for each app (standby bucket).",
+        "label": "App Usage",
+        "labelEs": "Uso de aplicaciones",
+        "descriptionEs": "Cu\u00e1ndo se abren, se pausan o se detienen las aplicaciones y cu\u00e1nto tiempo se usan, con la hora. Tambi\u00e9n cu\u00e1ndo empieza o termina un trabajo en segundo plano de una aplicaci\u00f3n (como m\u00fasica o indicaciones de ruta), con el nombre de ese servicio; cu\u00e1ndo el participante act\u00faa sobre una notificaci\u00f3n de una aplicaci\u00f3n, toca su widget o usa sus controles multimedia; la aplicaci\u00f3n elegida en el men\u00fa Compartir; y la frecuencia de uso que Android estima para cada aplicaci\u00f3n (grupo de App Standby).",
+        "presets": [
+          "EIGHT_TYPES",
+          "ORIGINAL_CHRONICLE"
+        ],
+        "api": "UsageStatsManager.queryEvents via UsageEvents.getNextEvent. App Usage owns types 0-4, 6-9, 11, 13, 14 and 19-25, 30 and 31; types 3, 4, 21, 22, 24, 25, 30 and 31 are never delivered to a Usage Access app on AOSP. Under the Original Chronicle switch it owns every type 0-31. A type above 31 is not stored.",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
         "requestSchema": "ChronicleData",
         "table": "chronicle_usage_events",
-        "exportType": "AndroidUsageEvents",
-        "rows": "Rows that are not device-lifecycle rows. Their activity_class column belongs to android_usage_events_activity_class and their username column to android_user_identification.",
+        "exportType": "AndroidAppUsage",
+        "rows": "One row per usage-log entry App Usage owns. Types 19 and 20 carry the foreground service class (serviceClass), except under the Original Chronicle switch. Type 11 carries the standby bucket (the high 16 bits Android reports). No activity class (In-App Sections) and no Shared Device Use answer: each has its own table.",
         "privacyClass": "BEHAVIORAL_METADATA",
         "consentGated": true,
         "defaultEnabled": true,
@@ -61,13 +72,19 @@
         "id": "android_usage_events_activity_class",
         "enumName": "USAGE_EVENTS_ACTIVITY_CLASS",
         "platform": "android",
-        "description": "The foreground Activity class of each usage event; the phone strips it when this source is off.",
-        "api": "UsageEvents.Event.getClassName on the events android_usage_events reads",
-        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
-        "requestSchema": "ChronicleData",
-        "table": "chronicle_usage_events",
-        "exportType": "AndroidUsageEvents",
-        "rows": "The activity_class column of android_usage_events rows (ChronicleUsageEvent.activityClass).",
+        "description": "The name of the section of an app that is open (Android's screen class) each time the app opens, pauses or stops. Only the section's name, never what is on the screen.",
+        "label": "In-App Sections",
+        "labelEs": "Secciones dentro de aplicaciones",
+        "descriptionEs": "El nombre de la secci\u00f3n de una aplicaci\u00f3n que est\u00e1 abierta (la clase de pantalla de Android) cada vez que la aplicaci\u00f3n se abre, se pausa o se detiene. Solo el nombre de la secci\u00f3n, nunca lo que aparece en la pantalla.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "UsageEvents.Event.getClassName on usage-log types 1, 2 and 23 (activity resumed, paused and stopped)",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/in-app-sections",
+        "requestSchema": "AndroidInAppSection",
+        "table": "android_in_app_sections",
+        "exportType": "AndroidInAppSections",
+        "rows": "One row per App Usage row of type 1, 2 or 23 while In-App Sections is on: the App Usage row's clientEventId, package, type, time and the activity class. Never screen content.",
         "privacyClass": "BEHAVIORAL_METADATA",
         "consentGated": true,
         "defaultEnabled": false,
@@ -89,20 +106,26 @@
         "id": "android_device_lifecycle",
         "enumName": "DEVICE_LIFECYCLE",
         "platform": "android",
-        "description": "Power, battery, low-memory, power-save and network state changes, plus a state snapshot at boot, app open and each sync.",
-        "api": "BroadcastReceiver for Intent.ACTION_POWER_CONNECTED, ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW, ACTION_BATTERY_OKAY, android.net.conn.CONNECTIVITY_CHANGE and PowerManager.ACTION_POWER_SAVE_MODE_CHANGED; ComponentCallbacks2.onTrimMemory; snapshots of the sticky ACTION_BATTERY_CHANGED, ConnectivityManager.getNetworkCapabilities, PowerManager.isPowerSaveMode and ActivityManager.MemoryInfo",
-        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
-        "requestSchema": "ChronicleData",
-        "table": "chronicle_usage_events",
-        "exportType": "AndroidUsageEvents",
-        "rows": "Rows with app_package_name 'android' and a device-lifecycle interaction_type: Battery Charging, Battery Discharging, Battery Low, Battery Okay, Low Memory, Network Connected, Network Disconnected, Power Save Mode On, Power Save Mode Off.",
+        "description": "Screen on and off, lock and unlock, startup and shutdown, and when Android stops the participant's user. Switches to another user or profile, manual clock changes, when the device enters and leaves Doze (deep idle), Android updates, and whether the device is low on memory, checked at startup, when Chronicle opens and about every 15 minutes (less often while the device is idle).",
+        "label": "System Events",
+        "labelEs": "Eventos del sistema",
+        "descriptionEs": "Pantalla encendida y apagada, bloqueo y desbloqueo, encendido y apagado del dispositivo, y cu\u00e1ndo Android detiene al usuario del participante. Cambios a otro usuario o perfil, cambios manuales del reloj, cu\u00e1ndo el dispositivo entra y sale del modo Descanso (Doze), actualizaciones de Android y si el dispositivo tiene poca memoria, verificado al encenderse, al abrir Chronicle y aproximadamente cada 15 minutos (con menos frecuencia mientras el dispositivo est\u00e1 inactivo).",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "UsageEvents types 15-18 and 26-29; Intent.ACTION_USER_BACKGROUND and ACTION_USER_FOREGROUND, ACTION_MANAGED_PROFILE_AVAILABLE and ACTION_MANAGED_PROFILE_UNAVAILABLE; Intent.ACTION_TIME_CHANGED; PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED with isDeviceIdleMode; Build.VERSION read at every start; ActivityManager.MemoryInfo.lowMemory and ComponentCallbacks2.onTrimMemory",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/system-events",
+        "requestSchema": "AndroidSystemEvent",
+        "table": "android_system_events",
+        "exportType": "AndroidSystemEvents",
+        "rows": "Usage-log rows of types 15-18 and 26-29 with their usage identity, and Chronicle's own rows: Low Memory (0x10030), user left or returned to the foreground (0x10040, 0x10041), work profile available or unavailable (0x10042, 0x10043), clock set by hand (0x10050), Doze entered or left (0x10060, 0x10061) and Android updated (0x10070).",
         "privacyClass": "DEVICE_STATE_METADATA",
         "consentGated": true,
         "defaultEnabled": true,
         "intervalGated": false,
         "active": true,
         "deviceDependent": false,
-        "permission": "None",
+        "permission": "Usage access for the usage-log rows; none for Chronicle's own rows",
         "options": [],
         "flavours": [
           "amazon",
@@ -117,13 +140,20 @@
         "id": "android_user_identification",
         "enumName": "USER_IDENTIFICATION",
         "platform": "android",
-        "description": "Who is using the phone, answered by the participant on the prompt shown after each unlock; the answer labels the usage events that follow.",
+        "description": "Who is using the phone, as the participant answers a prompt after each unlock: Study Participant or Someone Else. The answer labels the app usage that follows until the screen turns off. Chronicle does not detect who is using the phone; it records the participant's answer.",
+        "label": "Shared Device Use",
+        "labelEs": "Uso compartido del dispositivo",
+        "descriptionEs": "Qui\u00e9n est\u00e1 usando el tel\u00e9fono, seg\u00fan la respuesta del participante a un aviso despu\u00e9s de cada desbloqueo: Participante del estudio u Otra persona. La respuesta identifica el uso de aplicaciones que sigue hasta que se apaga la pantalla. Chronicle no detecta qui\u00e9n usa el tel\u00e9fono; registra la respuesta del participante.",
+        "presets": [
+          "EIGHT_TYPES",
+          "ORIGINAL_CHRONICLE"
+        ],
         "api": "BroadcastReceiver for Intent.ACTION_USER_PRESENT posting the identify-user notification",
-        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android",
-        "requestSchema": "ChronicleData",
-        "table": "chronicle_usage_events",
-        "exportType": "AndroidUsageEvents",
-        "rows": "The username column of android_usage_events rows (ChronicleUsageEvent.user).",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/shared-device-use",
+        "requestSchema": "AndroidSharedDeviceUseAnswer",
+        "table": "android_shared_device_use",
+        "exportType": "AndroidSharedDeviceUse",
+        "rows": "One row per answered prompt: when the prompt was shown, when it was answered, the answer (SharedDeviceUseAnswer wire value) and the span it labels, from the answer until the screen session ends. The combined usage file labels each usage row inside a span with its answer.",
         "privacyClass": "LOCAL_PARTICIPANT_LABEL",
         "consentGated": true,
         "defaultEnabled": false,
@@ -145,15 +175,21 @@
         "id": "android_upload_diagnostics",
         "enumName": "UPLOAD_DIAGNOSTICS",
         "platform": "android",
-        "description": "Daily counts of upload, queue and capture issues and the app's exit reasons; no participant data.",
-        "api": "ActivityManager.getHistoricalProcessExitReasons (API 30+) and the app's own upload and queue issue counts",
+        "description": "How Chronicle itself is working: upload and queue problems, usage history Android no longer had, missing access, why Chronicle's process stopped each time, Chronicle updates, each read of the usage history (the period read and the rows returned), Chronicle's standby bucket and background restriction over time, and what happened to each Shared Device Use prompt (shown, answered, dismissed or unanswered). No participant data.",
+        "label": "Chronicle Diagnostics",
+        "labelEs": "Diagn\u00f3stico de Chronicle",
+        "descriptionEs": "C\u00f3mo funciona Chronicle: problemas de env\u00edo y de cola, historial de uso que Android ya no ten\u00eda, accesos que faltan, por qu\u00e9 se detuvo el proceso de Chronicle cada vez, actualizaciones de Chronicle, cada lectura del historial de uso (el per\u00edodo le\u00eddo y las filas obtenidas), el grupo de App Standby y la restricci\u00f3n en segundo plano de Chronicle a lo largo del tiempo, y qu\u00e9 pas\u00f3 con cada aviso de Uso compartido del dispositivo (mostrado, respondido, descartado o sin respuesta). No incluye datos del participante.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "ActivityManager.getHistoricalProcessExitReasons (every reason), Chronicle's version at every start, each UsageStatsManager.queryEvents window and row count, UsageStatsManager.getAppStandbyBucket and ActivityManager.isBackgroundRestricted for Chronicle, the Shared Device Use prompt's outcome, and the app's own upload and queue issue counts",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/upload-diagnostics",
         "requestSchema": "AndroidUploadDiagnosticEvent",
         "table": "upload_diagnostics",
-        "exportType": "AndroidUploadDiagnostics",
+        "exportType": "AndroidChronicleDiagnostics",
         "rows": null,
         "privacyClass": "OPERATIONAL_DIAGNOSTICS",
-        "consentGated": false,
+        "consentGated": true,
         "defaultEnabled": true,
         "intervalGated": false,
         "active": true,
@@ -170,37 +206,14 @@
         "sensorSampling": null
       },
       {
-        "id": "android_sensor_availability",
-        "enumName": "SENSOR_AVAILABILITY",
-        "platform": "android",
-        "description": "Which modeled sensors the phone has, plus its display size, density and rotation.",
-        "api": "SensorManager.getDefaultSensor for each AndroidSensorType; DisplayManager.getDisplay(DEFAULT_DISPLAY).getRealMetrics",
-        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/availability",
-        "requestSchema": "AndroidDeviceSensorAvailability",
-        "table": "android_device_sensor_availability",
-        "exportType": "AndroidSensorAvailability",
-        "rows": null,
-        "privacyClass": "DEVICE_CAPABILITY",
-        "consentGated": false,
-        "defaultEnabled": true,
-        "intervalGated": false,
-        "active": true,
-        "deviceDependent": false,
-        "permission": "None",
-        "options": [],
-        "flavours": [
-          "open",
-          "research"
-        ],
-        "androidSensorType": null,
-        "sensorDisplayOrder": null,
-        "sensorSampling": null
-      },
-      {
         "id": "android_questionnaire",
         "enumName": "QUESTIONNAIRE",
         "platform": "android",
-        "description": "Questionnaire reminders: notifications that open the study's web questionnaire. The answers are stored by the questionnaire form (questionnaire_submissions), not by this source.",
+        "description": "No data rows. Reminders that open the study\u2019s questionnaire; the answers are saved by the questionnaire form.",
+        "label": "Questionnaire Reminders",
+        "labelEs": "Recordatorios de encuestas",
+        "descriptionEs": "Sin filas de datos. Recordatorios que abren la encuesta del estudio; las respuestas las guarda el formulario de la encuesta.",
+        "presets": [],
         "api": "AlarmManager.setExactAndAllowWhileIdle (setAndAllowWhileIdle without exact-alarm access) reminders; the notification opens the web questionnaire with Intent.ACTION_VIEW",
         "uploadPath": null,
         "requestSchema": null,
@@ -216,6 +229,7 @@
         "permission": "Notifications (questionnaire reminders)",
         "options": [],
         "flavours": [
+          "amazon",
           "open",
           "research"
         ],
@@ -227,13 +241,19 @@
         "id": "android_battery",
         "enumName": "BATTERY",
         "platform": "android",
-        "description": "Battery level, status, plug type, health, temperature and voltage once per collection interval.",
-        "api": "Sticky Intent.ACTION_BATTERY_CHANGED read for BatteryManager.EXTRA_LEVEL, EXTRA_SCALE, EXTRA_STATUS, EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE",
+        "description": "Battery level, charging status, charger type, health, temperature and voltage once per collection interval, and plugging in, unplugging, battery low and battery okay as they happen.",
+        "label": "Battery",
+        "labelEs": "Bater\u00eda",
+        "descriptionEs": "Nivel de bater\u00eda, estado de carga, tipo de cargador, estado de salud, temperatura y voltaje una vez por intervalo de recopilaci\u00f3n, y cu\u00e1ndo se conecta o desconecta el cargador y cu\u00e1ndo la bater\u00eda est\u00e1 baja o vuelve a estar bien, en el momento en que ocurre.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "Sticky Intent.ACTION_BATTERY_CHANGED read for BatteryManager.EXTRA_LEVEL, EXTRA_SCALE, EXTRA_STATUS, EXTRA_PLUGGED, EXTRA_HEALTH, EXTRA_TEMPERATURE and EXTRA_VOLTAGE. BroadcastReceiver for ACTION_POWER_CONNECTED, ACTION_POWER_DISCONNECTED, ACTION_BATTERY_LOW and ACTION_BATTERY_OKAY",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/battery",
         "requestSchema": "BatterySample",
         "table": "battery_telemetry",
         "exportType": "AndroidBattery",
-        "rows": null,
+        "rows": "Battery samples once per collection interval (trigger SAMPLE) and a sample at each change, timed at the change (trigger POWER_CONNECTED, POWER_DISCONNECTED, BATTERY_LOW, BATTERY_OKAY). The receiver is registered in the always-running collection path. In the combined usage file the change rows appear as Battery Charging (0x10003), Battery Discharging (0x10004), Battery Low (0x10001) and Battery Okay (0x10002).",
         "privacyClass": "DEVICE_STATE_METADATA",
         "consentGated": true,
         "defaultEnabled": true,
@@ -257,7 +277,11 @@
         "id": "android_sensor_accelerometer",
         "enumName": "SENSOR_ACCELEROMETER",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_ACCELEROMETER hardware sensor.",
+        "description": "Device motion and acceleration along 3 axes.",
+        "label": "Accelerometer",
+        "labelEs": "Aceler\u00f3metro",
+        "descriptionEs": "Movimiento y aceleraci\u00f3n del dispositivo en tres ejes.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_ACCELEROMETER, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -286,7 +310,11 @@
         "id": "android_sensor_gyroscope",
         "enumName": "SENSOR_GYROSCOPE",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_GYROSCOPE hardware sensor.",
+        "description": "Rotation and angular velocity.",
+        "label": "Gyroscope",
+        "labelEs": "Giroscopio",
+        "descriptionEs": "Rotaci\u00f3n y velocidad angular.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_GYROSCOPE, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -315,7 +343,11 @@
         "id": "android_sensor_magnetometer",
         "enumName": "SENSOR_MAGNETOMETER",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_MAGNETIC_FIELD hardware sensor.",
+        "description": "Magnetic field and compass heading.",
+        "label": "Magnetometer",
+        "labelEs": "Magnet\u00f3metro",
+        "descriptionEs": "Campo magn\u00e9tico y orientaci\u00f3n de la br\u00fajula.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_MAGNETIC_FIELD, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -344,7 +376,11 @@
         "id": "android_sensor_gravity",
         "enumName": "SENSOR_GRAVITY",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_GRAVITY hardware sensor.",
+        "description": "The direction and magnitude of gravity.",
+        "label": "Gravity Sensor",
+        "labelEs": "Sensor de gravedad",
+        "descriptionEs": "Direcci\u00f3n y magnitud de la gravedad.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_GRAVITY, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -373,7 +409,11 @@
         "id": "android_sensor_linear_acceleration",
         "enumName": "SENSOR_LINEAR_ACCELERATION",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_LINEAR_ACCELERATION hardware sensor.",
+        "description": "Acceleration with gravity removed.",
+        "label": "Linear Acceleration",
+        "labelEs": "Aceleraci\u00f3n lineal",
+        "descriptionEs": "Aceleraci\u00f3n sin el componente de gravedad.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_LINEAR_ACCELERATION, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -402,7 +442,11 @@
         "id": "android_sensor_rotation_vector",
         "enumName": "SENSOR_ROTATION_VECTOR",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_ROTATION_VECTOR hardware sensor.",
+        "description": "The device\u2019s orientation in space.",
+        "label": "Rotation Vector",
+        "labelEs": "Vector de rotaci\u00f3n",
+        "descriptionEs": "Orientaci\u00f3n del dispositivo en el espacio.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_ROTATION_VECTOR, duty-cycled by the source's sensorPolicy",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -431,7 +475,11 @@
         "id": "android_sensor_step_counter",
         "enumName": "SENSOR_STEP_COUNTER",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_STEP_COUNTER hardware sensor.",
+        "description": "The number of steps taken.",
+        "label": "Step Counter",
+        "labelEs": "Contador de pasos",
+        "descriptionEs": "Cantidad de pasos dados.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_STEP_COUNTER at SENSOR_DELAY_NORMAL (on-change)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -460,7 +508,11 @@
         "id": "android_sensor_light",
         "enumName": "SENSOR_LIGHT",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_LIGHT hardware sensor.",
+        "description": "The ambient light level around the device.",
+        "label": "Light Sensor",
+        "labelEs": "Sensor de luz",
+        "descriptionEs": "Nivel de luz ambiental alrededor del dispositivo.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_LIGHT at SENSOR_DELAY_NORMAL (on-change)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -489,7 +541,11 @@
         "id": "android_sensor_proximity",
         "enumName": "SENSOR_PROXIMITY",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_PROXIMITY hardware sensor.",
+        "description": "Whether something is near the screen.",
+        "label": "Proximity Sensor",
+        "labelEs": "Sensor de proximidad",
+        "descriptionEs": "Si hay algo cerca de la pantalla.",
+        "presets": [],
         "api": "SensorManager.registerListener for Sensor.TYPE_PROXIMITY at SENSOR_DELAY_NORMAL (on-change)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -518,7 +574,11 @@
         "id": "android_sensor_significant_motion",
         "enumName": "SENSOR_SIGNIFICANT_MOTION",
         "platform": "android",
-        "description": "Samples of the Sensor.TYPE_SIGNIFICANT_MOTION hardware sensor.",
+        "description": "When the device undergoes significant motion.",
+        "label": "Significant Motion",
+        "labelEs": "Movimiento significativo",
+        "descriptionEs": "Cu\u00e1ndo el dispositivo experimenta un movimiento significativo.",
+        "presets": [],
         "api": "SensorManager.requestTriggerSensor for Sensor.TYPE_SIGNIFICANT_MOTION",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -547,7 +607,11 @@
         "id": "android_sensor_tilt_detector",
         "enumName": "SENSOR_TILT_DETECTOR",
         "platform": "android",
-        "description": "Samples of the sensor type 22 (AOSP TYPE_TILT_DETECTOR) hardware sensor.",
+        "description": "When the device is tilted.",
+        "label": "Tilt Detector",
+        "labelEs": "Detector de inclinaci\u00f3n",
+        "descriptionEs": "Cu\u00e1ndo se inclina el dispositivo.",
+        "presets": [],
         "api": "SensorManager.registerListener for sensor type 22 (AOSP TYPE_TILT_DETECTOR) at SENSOR_DELAY_NORMAL (on-change)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -576,7 +640,11 @@
         "id": "android_sensor_screen_orientation",
         "enumName": "SENSOR_SCREEN_ORIENTATION",
         "platform": "android",
-        "description": "Samples of the sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) hardware sensor.",
+        "description": "The screen orientation (portrait or landscape).",
+        "label": "Screen Orientation",
+        "labelEs": "Orientaci\u00f3n de pantalla",
+        "descriptionEs": "Orientaci\u00f3n de la pantalla (vertical u horizontal).",
+        "presets": [],
         "api": "SensorManager.registerListener for sensor type 27 (AOSP TYPE_DEVICE_ORIENTATION) at SENSOR_DELAY_NORMAL (on-change)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sensors/receipt",
         "requestSchema": "AndroidSensorSample",
@@ -605,7 +673,11 @@
         "id": "android_accessibility_interaction",
         "enumName": "ACCESSIBILITY_INTERACTION",
         "platform": "android",
-        "description": "Taps, long presses, scrolls, focus and selection events: element role, bounds and app, never text.",
+        "description": "Taps, long presses, scrolls, focus and selection: the element\u2019s role, its position on the screen and the app. Never any text.",
+        "label": "Interaction Events",
+        "labelEs": "Eventos de interacci\u00f3n",
+        "descriptionEs": "Toques, pulsaciones largas, desplazamientos, enfoque y selecci\u00f3n: la funci\u00f3n del elemento, su posici\u00f3n en la pantalla y la aplicaci\u00f3n. Nunca ning\u00fan texto.",
+        "presets": [],
         "api": "AccessibilityService.onAccessibilityEvent for TYPE_VIEW_CLICKED, TYPE_VIEW_LONG_CLICKED, TYPE_VIEW_SCROLLED, TYPE_VIEW_FOCUSED, TYPE_VIEW_ACCESSIBILITY_FOCUSED and TYPE_VIEW_SELECTED",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/interaction",
         "requestSchema": "AndroidInteractionEvent",
@@ -633,7 +705,11 @@
         "id": "android_audio_activity",
         "enumName": "AUDIO_ACTIVITY",
         "platform": "android",
-        "description": "Audio output route, playback state, volume, calls and which app plays; never the microphone.",
+        "description": "Which app plays audio, the playback state, the output (such as headphones), the volume and calls. Never the microphone.",
+        "label": "Audio Status",
+        "labelEs": "Estado del audio",
+        "descriptionEs": "Qu\u00e9 aplicaci\u00f3n reproduce audio, el estado de reproducci\u00f3n, la salida (como aud\u00edfonos), el volumen y las llamadas. Nunca el micr\u00f3fono.",
+        "presets": [],
         "api": "AudioManager.registerAudioDeviceCallback and registerAudioPlaybackCallback, ACTION_AUDIO_BECOMING_NOISY and MediaSessionManager.addOnActiveSessionsChangedListener, hosted by the NotificationListenerService",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-activity",
         "requestSchema": "AndroidAudioActivityEvent",
@@ -659,7 +735,11 @@
         "id": "android_audio_content",
         "enumName": "AUDIO_CONTENT",
         "platform": "android",
-        "description": "Title, artist, album and duration of the media the participant plays.",
+        "description": "Title, artist, album and length of the media the participant plays. Never the audio itself.",
+        "label": "Audio Metadata",
+        "labelEs": "Metadatos de audio",
+        "descriptionEs": "T\u00edtulo, artista, \u00e1lbum y duraci\u00f3n del contenido que reproduce el participante. Nunca el audio mismo.",
+        "presets": [],
         "api": "MediaSessionManager.getActiveSessions and MediaController.getMetadata (METADATA_KEY_TITLE, ARTIST, ALBUM, DURATION)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/audio-content",
         "requestSchema": "AndroidAudioContentEvent",
@@ -685,13 +765,17 @@
         "id": "android_notification_activity",
         "enumName": "NOTIFICATION_ACTIVITY",
         "platform": "android",
-        "description": "Notifications posted and removed: app, category, ongoing flag and importance, never text.",
+        "description": "Research build only. For each notification posted or removed, the app, category, importance and whether it is ongoing. No text or title.",
+        "label": "Notification Activity",
+        "labelEs": "Actividad de notificaciones",
+        "descriptionEs": "Solo en la versi\u00f3n de investigaci\u00f3n. De cada notificaci\u00f3n publicada o eliminada se guardan la aplicaci\u00f3n, la categor\u00eda, la importancia y si es persistente. Se excluyen el texto y el t\u00edtulo.",
+        "presets": [],
         "api": "NotificationListenerService.onNotificationPosted and onNotificationRemoved",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/notification-activity",
         "requestSchema": "AndroidNotificationActivityEvent",
         "table": "notification_activity",
         "exportType": "AndroidNotificationActivity",
-        "rows": null,
+        "rows": "Notification postings and removals from the notification listener.",
         "privacyClass": "BEHAVIORAL_METADATA",
         "consentGated": true,
         "defaultEnabled": false,
@@ -711,7 +795,11 @@
         "id": "android_sleep_segments",
         "enumName": "SLEEP_SEGMENTS",
         "platform": "android",
-        "description": "Sleep segments and sleep classification confidence from Google Play services.",
+        "description": "Sleep periods, and how confident the phone is about each sleep reading.",
+        "label": "Sleep",
+        "labelEs": "Sue\u00f1o",
+        "descriptionEs": "Per\u00edodos de sue\u00f1o y el nivel de confianza del tel\u00e9fono en cada lectura de sue\u00f1o.",
+        "presets": [],
         "api": "ActivityRecognitionClient.requestSleepSegmentUpdates(SleepSegmentRequest.getDefaultSleepSegmentRequest()): SleepSegmentEvent and SleepClassifyEvent",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/sleep",
         "requestSchema": "AndroidSleepEvent",
@@ -737,7 +825,11 @@
         "id": "android_activity_recognition",
         "enumName": "ACTIVITY_RECOGNITION",
         "platform": "android",
-        "description": "Start and end of still, walking, running, on foot, cycling and in-vehicle activity.",
+        "description": "The start and end of being still, walking, running, on foot, cycling or in a vehicle.",
+        "label": "Activity Recognition",
+        "labelEs": "Reconocimiento de actividad",
+        "descriptionEs": "El inicio y el fin de cada per\u00edodo en reposo, caminando, corriendo, a pie, en bicicleta o en veh\u00edculo.",
+        "presets": [],
         "api": "ActivityRecognitionClient.requestActivityTransitionUpdates for ENTER and EXIT of STILL, WALKING, RUNNING, ON_FOOT, ON_BICYCLE and IN_VEHICLE",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/activity-recognition",
         "requestSchema": "AndroidActivityRecognitionEvent",
@@ -763,7 +855,11 @@
         "id": "android_health_connect",
         "enumName": "HEALTH_CONNECT",
         "platform": "android",
-        "description": "Health Connect records of the types the study lists.",
+        "description": "Health Connect records of the types selected below, written there by the participant\u2019s own apps and devices. Nothing is written back.",
+        "label": "Health Connect",
+        "labelEs": "Health Connect",
+        "descriptionEs": "Registros de Health Connect de los tipos seleccionados a continuaci\u00f3n, guardados all\u00ed por las aplicaciones y los dispositivos del propio participante. No se escribe nada de vuelta.",
+        "presets": [],
         "api": "HealthConnectClient.readRecords(ReadRecordsRequest) for each record type the study lists",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/health-connect",
         "requestSchema": "AndroidHealthMetricEvent",
@@ -792,13 +888,19 @@
         "id": "android_connectivity",
         "enumName": "CONNECTIVITY",
         "platform": "android",
-        "description": "Active network transport, metered and validated flags once per collection interval; no SSID or addresses.",
-        "api": "ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED) and isActiveNetworkMetered",
+        "description": "The active network type (Wi-Fi, mobile data and so on), whether it is metered and whether it reaches the internet, once per collection interval, and connecting, disconnecting and airplane mode turning on or off as they happen. No network names or addresses.",
+        "label": "Connection Status",
+        "labelEs": "Estado de la conexi\u00f3n",
+        "descriptionEs": "El tipo de red activa (Wi-Fi, datos m\u00f3viles, etc.), si es de uso medido y si tiene acceso a internet, una vez por intervalo de recopilaci\u00f3n, y cu\u00e1ndo se conecta, se desconecta y se activa o desactiva el modo avi\u00f3n, en el momento en que ocurre. No registra nombres ni direcciones de red.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "ConnectivityManager.getActiveNetwork, getNetworkCapabilities (transport, NET_CAPABILITY_VALIDATED), isActiveNetworkMetered and ConnectivityManager.NetworkCallback; Intent.ACTION_AIRPLANE_MODE_CHANGED and Settings.Global.AIRPLANE_MODE_ON",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/connectivity-state",
         "requestSchema": "AndroidConnectivityStateEvent",
         "table": "connectivity_state_events",
-        "exportType": "AndroidConnectivity",
-        "rows": null,
+        "exportType": "AndroidConnectionStatus",
+        "rows": "Connection samples once per collection interval (eventType SNAPSHOT) and a row at each change, timed at the change (AVAILABLE, LOST, CHANGED, AIRPLANE_MODE_CHANGED). In the combined usage file they appear as Network Connected (0x10020), Network Disconnected (0x10021), Airplane Mode On (0x10022) and Airplane Mode Off (0x10023).",
         "privacyClass": "DEVICE_STATE_METADATA",
         "consentGated": true,
         "defaultEnabled": false,
@@ -822,7 +924,11 @@
         "id": "android_app_network_usage",
         "enumName": "APP_NETWORK_USAGE",
         "platform": "android",
-        "description": "Bytes each app sent and received over Wi-Fi and mobile data per collection interval.",
+        "description": "Bytes each app sent and received over Wi-Fi and mobile data, per collection interval. Never contents or destinations.",
+        "label": "App Network Usage",
+        "labelEs": "Uso de red de las aplicaciones",
+        "descriptionEs": "Bytes que cada aplicaci\u00f3n envi\u00f3 y recibi\u00f3 por Wi-Fi y datos m\u00f3viles, por intervalo de recopilaci\u00f3n. Nunca contenidos ni destinos.",
+        "presets": [],
         "api": "NetworkStatsManager.querySummary for ConnectivityManager.TYPE_WIFI and TYPE_MOBILE",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/app-network-usage",
         "requestSchema": "AndroidAppNetworkUsageEvent",
@@ -851,23 +957,61 @@
         "id": "android_device_settings",
         "enumName": "DEVICE_SETTINGS",
         "platform": "android",
-        "description": "Display, sound, do-not-disturb, power, thermal, accessibility, location-switch and storage settings once per collection interval.",
-        "api": "Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE), LocationManager.isLocationEnabled, AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, File.getFreeSpace and getTotalSpace",
+        "description": "Records the device's settings; Chronicle only reads them and never changes them. Display, sound, Do Not Disturb, Battery Saver, overheating, accessibility, location switch, storage, brightness, volumes and ringer mode once per collection interval, plus auto-lock time, stay awake while charging, automatic date and time, automatic time zone, whether a screen lock is set, battery optimization for Chronicle, Data Saver, the home screen app, and the screen's size, pixel density and rotation. Battery Saver turning on and off as it happens, and which part of the system configuration changed (such as rotation, language or font size) when Android reports a configuration change.",
+        "label": "Settings History",
+        "labelEs": "Historial de configuraci\u00f3n",
+        "descriptionEs": "Registra la configuraci\u00f3n del dispositivo; Chronicle solo la lee y nunca la cambia. Pantalla, sonido, No interrumpir, Ahorro de bater\u00eda, sobrecalentamiento, accesibilidad, interruptor de ubicaci\u00f3n, almacenamiento, brillo, vol\u00famenes y modo de timbre una vez por intervalo de recopilaci\u00f3n, adem\u00e1s del tiempo de bloqueo autom\u00e1tico, mantener la pantalla activa mientras se carga, fecha y hora autom\u00e1ticas, zona horaria autom\u00e1tica, si hay un bloqueo de pantalla configurado, la optimizaci\u00f3n de bater\u00eda para Chronicle, Ahorro de datos, la aplicaci\u00f3n de pantalla de inicio, y el tama\u00f1o, la densidad de p\u00edxeles y la rotaci\u00f3n de la pantalla. Cu\u00e1ndo se activa y se desactiva el Ahorro de bater\u00eda, en el momento en que ocurre, y qu\u00e9 parte de la configuraci\u00f3n del sistema cambi\u00f3 (como la rotaci\u00f3n, el idioma o el tama\u00f1o de fuente) cuando Android informa un cambio de configuraci\u00f3n.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "Settings.System (ACCELEROMETER_ROTATION, SCREEN_BRIGHTNESS, SCREEN_BRIGHTNESS_MODE, SCREEN_OFF_TIMEOUT), Settings.Global (STAY_ON_WHILE_PLUGGED_IN, AUTO_TIME, AUTO_TIME_ZONE), KeyguardManager.isDeviceSecure, PowerManager.isIgnoringBatteryOptimizations, ConnectivityManager.getRestrictBackgroundStatus, PackageManager.resolveActivity(ACTION_MAIN, CATEGORY_HOME), LocationManager.isLocationEnabled, AudioManager stream volumes and ringer mode, NotificationManager.getCurrentInterruptionFilter, PowerManager.isPowerSaveMode, ACTION_POWER_SAVE_MODE_CHANGED and getCurrentThermalStatus, AccessibilityManager.isEnabled, Configuration.uiMode and fontScale, DisplayManager.getDisplay(DEFAULT_DISPLAY) metrics and rotation, File.getFreeSpace and getTotalSpace, plus UsageEvents type 5 with UsageEvents.Event.getConfiguration diffed against the previous one",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/device-settings",
         "requestSchema": "AndroidDeviceSettingsEvent",
         "table": "device_settings",
-        "exportType": "AndroidDeviceSettings",
-        "rows": null,
+        "exportType": "AndroidSettingsHistory",
+        "rows": "Settings snapshots once per collection interval (trigger SNAPSHOT), Battery Saver changes timed at the change (BATTERY_SAVER_ON, BATTERY_SAVER_OFF) and usage-log type 5 rows (CONFIGURATION_CHANGE) naming the Configuration fields that changed. Read only; Chronicle never changes a setting.",
         "privacyClass": "DEVICE_STATE_METADATA",
         "consentGated": true,
         "defaultEnabled": false,
         "intervalGated": true,
         "active": true,
         "deviceDependent": false,
-        "permission": "None",
+        "permission": "None; usage access for the configuration-change rows",
         "options": [
           "collectionCadence"
         ],
+        "flavours": [
+          "amazon",
+          "open",
+          "research"
+        ],
+        "androidSensorType": null,
+        "sensorDisplayOrder": null,
+        "sensorSampling": null
+      },
+      {
+        "id": "android_notifications",
+        "enumName": "NOTIFICATIONS",
+        "platform": "android",
+        "description": "When an app posts a notification that makes a sound or appears on screen, and when the participant sees an app's notification, with the app and the time. Never the title or text of a notification.",
+        "label": "Notifications",
+        "labelEs": "Notificaciones",
+        "descriptionEs": "Cu\u00e1ndo una aplicaci\u00f3n publica una notificaci\u00f3n que suena o aparece en la pantalla, y cu\u00e1ndo el participante ve una notificaci\u00f3n de una aplicaci\u00f3n, con la aplicaci\u00f3n y la hora. Nunca el t\u00edtulo ni el texto de la notificaci\u00f3n.",
+        "presets": [],
+        "api": "UsageEvents types 10 (Notification Seen) and 12 (Notification Interruption) from UsageStatsManager.queryEvents; separate from the research build's android_notification_activity listener",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/android/notifications",
+        "requestSchema": "AndroidNotificationEntry",
+        "table": "android_notifications",
+        "exportType": "AndroidNotifications",
+        "rows": "One row per usage-log entry of type 10 or 12 with its usage identity, package and time. Android removes the notification channel before Chronicle reads it.",
+        "privacyClass": "BEHAVIORAL_METADATA",
+        "consentGated": true,
+        "defaultEnabled": false,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "Usage access (android.permission.PACKAGE_USAGE_STATS), granted in system settings",
+        "options": [],
         "flavours": [
           "amazon",
           "open",
@@ -882,6 +1026,10 @@
         "enumName": "APP_INVENTORY",
         "platform": "android",
         "description": "Reserved: installed apps.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "PackageManager.getInstalledApplications",
         "uploadPath": null,
         "requestSchema": null,
@@ -906,6 +1054,10 @@
         "enumName": "ACCESSIBILITY_CONTENT",
         "platform": "android",
         "description": "Reserved: on-screen text of interacted elements.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "AccessibilityNodeInfo.getText and getContentDescription",
         "uploadPath": null,
         "requestSchema": null,
@@ -930,6 +1082,10 @@
         "enumName": "LOCATION",
         "platform": "android",
         "description": "Reserved: device position.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "LocationManager.requestLocationUpdates",
         "uploadPath": null,
         "requestSchema": null,
@@ -954,6 +1110,10 @@
         "enumName": "CALL_LOG",
         "platform": "android",
         "description": "Reserved: call counts, direction, timing and duration with hashed numbers.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "CallLog.Calls content provider",
         "uploadPath": null,
         "requestSchema": null,
@@ -978,6 +1138,10 @@
         "enumName": "SMS_LOG",
         "platform": "android",
         "description": "Reserved: message counts, direction and timing with hashed numbers, never bodies.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "Telephony.Sms content provider",
         "uploadPath": null,
         "requestSchema": null,
@@ -1004,7 +1168,6 @@
       "android_device_lifecycle",
       "android_user_identification",
       "android_upload_diagnostics",
-      "android_sensor_availability",
       "android_questionnaire",
       "android_battery",
       "android_sensor_accelerometer",
@@ -1028,13 +1191,15 @@
       "android_health_connect",
       "android_connectivity",
       "android_app_network_usage",
-      "android_device_settings"
+      "android_device_settings",
+      "android_notifications"
     ],
     "consentGatedAndroidCollectionSources": [
       "android_usage_events",
       "android_usage_events_activity_class",
       "android_device_lifecycle",
       "android_user_identification",
+      "android_upload_diagnostics",
       "android_battery",
       "android_sensor_accelerometer",
       "android_sensor_gyroscope",
@@ -1057,13 +1222,13 @@
       "android_health_connect",
       "android_connectivity",
       "android_app_network_usage",
-      "android_device_settings"
+      "android_device_settings",
+      "android_notifications"
     ],
     "defaultEnabledAndroidCollectionSources": [
       "android_usage_events",
       "android_device_lifecycle",
       "android_upload_diagnostics",
-      "android_sensor_availability",
       "android_questionnaire",
       "android_battery"
     ],
@@ -1095,9 +1260,11 @@
         "android_device_lifecycle",
         "android_user_identification",
         "android_upload_diagnostics",
+        "android_questionnaire",
         "android_battery",
         "android_connectivity",
-        "android_device_settings"
+        "android_device_settings",
+        "android_notifications"
       ],
       "open": [
         "android_usage_events",
@@ -1105,7 +1272,6 @@
         "android_device_lifecycle",
         "android_user_identification",
         "android_upload_diagnostics",
-        "android_sensor_availability",
         "android_questionnaire",
         "android_battery",
         "android_sensor_accelerometer",
@@ -1122,7 +1288,8 @@
         "android_sensor_screen_orientation",
         "android_connectivity",
         "android_app_network_usage",
-        "android_device_settings"
+        "android_device_settings",
+        "android_notifications"
       ],
       "research": [
         "android_usage_events",
@@ -1130,7 +1297,6 @@
         "android_device_lifecycle",
         "android_user_identification",
         "android_upload_diagnostics",
-        "android_sensor_availability",
         "android_questionnaire",
         "android_battery",
         "android_sensor_accelerometer",
@@ -1154,7 +1320,8 @@
         "android_health_connect",
         "android_connectivity",
         "android_app_network_usage",
-        "android_device_settings"
+        "android_device_settings",
+        "android_notifications"
       ]
     },
     "iosCollectionSources": [
@@ -1162,7 +1329,14 @@
         "id": "ios_screen_time",
         "enumName": "SCREEN_TIME",
         "platform": "ios",
-        "description": "Hourly Screen Time per app, web domain, category and for the whole phone.",
+        "description": "Hourly Screen Time per app, website, category and for the whole phone, and how many apps, categories and websites are selected for reading, with the time the selection changes.",
+        "label": "Screen Time",
+        "labelEs": "Tiempo en pantalla",
+        "descriptionEs": "Tiempo en pantalla por hora para cada aplicaci\u00f3n, sitio web, categor\u00eda y para todo el tel\u00e9fono, y cu\u00e1ntas aplicaciones, categor\u00edas y sitios web est\u00e1n seleccionados para la lectura, con la hora en que cambia la selecci\u00f3n.",
+        "presets": [
+          "EIGHT_TYPES",
+          "ORIGINAL_CHRONICLE"
+        ],
         "api": "DeviceActivityData.activityData (FamilyControls, app-and-website-usage), read in the DeviceActivityReport extension",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-time",
         "requestSchema": "ScreenTimeUsageEnvelope",
@@ -1187,6 +1361,12 @@
         "enumName": "SCREEN_STATE",
         "platform": "ios",
         "description": "Display on and off and lock and unlock, plus rows marking when monitoring started and stopped.",
+        "label": "System Events",
+        "labelEs": "Eventos del sistema",
+        "descriptionEs": "Pantalla encendida y apagada y bloqueo y desbloqueo, adem\u00e1s de filas que marcan cu\u00e1ndo empez\u00f3 y termin\u00f3 el monitoreo.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
         "api": "Darwin notifications com.apple.springboard.lockstate and com.apple.iokit.hid.displayStatus (notify_register_dispatch and notify_get_state), cross-checked with UIApplication.protectedDataWillBecomeUnavailableNotification and protectedDataDidBecomeAvailableNotification; the app is kept running by CLLocationManager background location updates whose positions are discarded",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/screen-state",
         "requestSchema": "IosScreenStateEvent",
@@ -1211,7 +1391,11 @@
         "id": "ios_motion_activity",
         "enumName": "MOTION_ACTIVITY",
         "platform": "ios",
-        "description": "Stationary, walking, running, automotive and cycling activity with confidence, from the 7-day history.",
+        "description": "Periods of being stationary, walking, running, in a vehicle or cycling, with confidence, from the phone\u2019s last 7 days.",
+        "label": "Motion Activity",
+        "labelEs": "Actividad de movimiento",
+        "descriptionEs": "Per\u00edodos en reposo, caminando, corriendo, en veh\u00edculo o en bicicleta, con su nivel de confianza, de los \u00faltimos 7 d\u00edas del tel\u00e9fono.",
+        "presets": [],
         "api": "CMMotionActivityManager.queryActivityStarting(from:to:to:withHandler:)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/motion-activity",
         "requestSchema": "IosMotionActivitySample",
@@ -1234,7 +1418,11 @@
         "id": "ios_pedometer",
         "enumName": "PEDOMETER",
         "platform": "ios",
-        "description": "Steps, distance, floors and pace per time bin.",
+        "description": "Steps, distance, floors climbed and pace for each time bin.",
+        "label": "Pedometer",
+        "labelEs": "Pod\u00f3metro",
+        "descriptionEs": "Pasos, distancia, pisos subidos y ritmo de cada intervalo de tiempo.",
+        "presets": [],
         "api": "CMPedometer.queryPedometerData(from:to:withHandler:) once per bin",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/pedometer",
         "requestSchema": "IosPedometerBin",
@@ -1259,7 +1447,13 @@
         "id": "ios_battery",
         "enumName": "BATTERY",
         "platform": "ios",
-        "description": "Battery level, charging state and Low Power Mode at each change.",
+        "description": "Battery level, charging state and Low Power Mode, each time one of them changes.",
+        "label": "Battery",
+        "labelEs": "Bater\u00eda",
+        "descriptionEs": "Nivel de bater\u00eda, estado de carga y modo de bajo consumo, cada vez que uno de ellos cambia.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
         "api": "UIDevice.batteryLevel and batteryState (isBatteryMonitoringEnabled), ProcessInfo.isLowPowerModeEnabled, and UIDevice.batteryLevelDidChangeNotification, batteryStateDidChangeNotification and NSProcessInfoPowerStateDidChange",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/battery",
         "requestSchema": "IosBatteryEvent",
@@ -1282,7 +1476,13 @@
         "id": "ios_network_path",
         "enumName": "NETWORK_PATH",
         "platform": "ios",
-        "description": "Network path status, interface types and expensive and constrained flags at each change.",
+        "description": "Whether the iPhone has a usable network path, over which interfaces (Wi-Fi, cellular, wired), and whether it is expensive or constrained (Low Data Mode). No network names or addresses.",
+        "label": "Connection Status",
+        "labelEs": "Estado de la conexi\u00f3n",
+        "descriptionEs": "Si el iPhone tiene una ruta de red utilizable, por qu\u00e9 interfaces (Wi-Fi, datos m\u00f3viles, cable) y si es costosa o restringida (modo de datos reducidos). No registra nombres ni direcciones de red.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
         "api": "NWPathMonitor.pathUpdateHandler (NWPath.status, usesInterfaceType, isExpensive, isConstrained)",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/network-path",
         "requestSchema": "IosNetworkPathEvent",
@@ -1305,7 +1505,11 @@
         "id": "ios_sound_classification",
         "enumName": "SOUND_CLASSIFICATION",
         "platform": "ios",
-        "description": "Sound labels with confidence for duty-cycled microphone windows; no audio is kept.",
+        "description": "Labels for the kinds of sound heard (such as speech, music or traffic), with confidence, for short microphone windows. No audio is kept.",
+        "label": "Sound Classification",
+        "labelEs": "Clasificaci\u00f3n de sonidos",
+        "descriptionEs": "Etiquetas de los tipos de sonido percibidos (como voz, m\u00fasica o tr\u00e1fico), con su nivel de confianza, en ventanas breves del micr\u00f3fono. No se guarda ning\u00fan audio.",
+        "presets": [],
         "api": "SNAudioStreamAnalyzer with SNClassifySoundRequest(classifierIdentifier: .version1) on AVAudioEngine microphone input",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/sound-classification",
         "requestSchema": "IosSoundClassificationWindow",
@@ -1330,12 +1534,19 @@
         "id": "ios_user_identification",
         "enumName": "USER_IDENTIFICATION",
         "platform": "ios",
-        "description": "Who is using the phone, answered by the participant on an in-app prompt.",
+        "description": "Who is using the phone, as the participant answers an in-app prompt: Study Participant or Someone Else. Chronicle does not detect who is using the phone; it records the participant's answer.",
+        "label": "Shared Device Use",
+        "labelEs": "Uso compartido del dispositivo",
+        "descriptionEs": "Qui\u00e9n est\u00e1 usando el tel\u00e9fono, seg\u00fan la respuesta del participante a un aviso dentro de la aplicaci\u00f3n: Participante del estudio u Otra persona. Chronicle no detecta qui\u00e9n usa el tel\u00e9fono; registra la respuesta del participante.",
+        "presets": [
+          "EIGHT_TYPES",
+          "ORIGINAL_CHRONICLE"
+        ],
         "api": "In-app prompt delivered with UNUserNotificationCenter; triggers: DeviceActivityMonitor.eventDidReachThreshold, the App Shortcuts action, or the participant",
         "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/user-identification",
         "requestSchema": "IosUserIdentificationPrompt",
         "table": "ios_user_identification",
-        "exportType": "IosUserIdentification",
+        "exportType": "IosSharedDeviceUse",
         "rows": null,
         "privacyClass": "LOCAL_PARTICIPANT_LABEL",
         "consentGated": true,
@@ -1352,10 +1563,44 @@
         ]
       },
       {
+        "id": "ios_chronicle_diagnostics",
+        "enumName": "CHRONICLE_DIAGNOSTICS",
+        "platform": "ios",
+        "description": "How Chronicle itself is working: upload and storage problems, unreadable Screen Time hours, crashes and every other way the app exited, Screen Time access withdrawn and restored, each Screen Time read (outcome, hours read and what started it: Shortcuts, opening the app, manual upload or a background job), Background App Refresh and Low Power Mode, clock and time zone changes, and Chronicle and iOS updates. No participant data.",
+        "label": "Chronicle Diagnostics",
+        "labelEs": "Diagn\u00f3stico de Chronicle",
+        "descriptionEs": "C\u00f3mo funciona Chronicle: problemas de env\u00edo y de almacenamiento, horas de Tiempo en pantalla que no se pudieron leer, cierres inesperados y cualquier otra forma en que la aplicaci\u00f3n se cerr\u00f3, acceso a Tiempo en pantalla retirado y restaurado, cada lectura de Tiempo en pantalla (resultado, horas le\u00eddas y qu\u00e9 la inici\u00f3: Atajos, abrir la aplicaci\u00f3n, env\u00edo manual o una tarea en segundo plano), Actualizaci\u00f3n en segundo plano y modo de bajo consumo, cambios de reloj y de zona horaria, y actualizaciones de Chronicle y de iOS. No incluye datos del participante.",
+        "presets": [
+          "EIGHT_TYPES"
+        ],
+        "api": "MetricKit MXAppExitMetric (every exit reason), AuthorizationCenter.authorizationStatus, each DeviceActivityReport read with its trigger, UIApplication.backgroundRefreshStatus, ProcessInfo.isLowPowerModeEnabled, UIApplication.significantTimeChangeNotification and NSSystemTimeZoneDidChange, Bundle and UIDevice versions at every start, and the app's own upload and storage issue counts",
+        "uploadPath": "/chronicle/v4/study/{studyId}/participant/{participantId}/ios/upload-diagnostics",
+        "requestSchema": "IosUploadDiagnostics",
+        "table": "ios_upload_diagnostics",
+        "exportType": "IosChronicleDiagnostics",
+        "rows": null,
+        "privacyClass": "OPERATIONAL_DIAGNOSTICS",
+        "consentGated": true,
+        "defaultEnabled": true,
+        "intervalGated": false,
+        "active": true,
+        "deviceDependent": false,
+        "permission": "None",
+        "options": [],
+        "builds": [
+          "app_store",
+          "research"
+        ]
+      },
+      {
         "id": "ios_healthkit",
         "enumName": "HEALTHKIT",
         "platform": "ios",
-        "description": "HealthKit quantity samples of the types the study lists. Inactive for now (the user, 3 Dec, out of the research build \"FOR NOW\"); its planned row is the IosHealthKitSample schema, table ios_healthkit_samples and export type IosHealthKit, added when the source is turned on.",
+        "description": "HealthKit quantity samples for the types selected by the study. Both iOS builds leave this source inactive. The planned storage and export use the IosHealthKitSample schema, ios_healthkit_samples table and IosHealthKit export type.",
+        "label": null,
+        "labelEs": null,
+        "descriptionEs": null,
+        "presets": [],
         "api": "HKSampleQuery and HKAnchoredObjectQuery for the HKQuantityType of each identifier the study lists",
         "uploadPath": null,
         "requestSchema": null,
@@ -1383,7 +1628,8 @@
       "ios_battery",
       "ios_network_path",
       "ios_sound_classification",
-      "ios_user_identification"
+      "ios_user_identification",
+      "ios_chronicle_diagnostics"
     ],
     "consentGatedIosCollectionSources": [
       "ios_screen_time",
@@ -1393,10 +1639,12 @@
       "ios_battery",
       "ios_network_path",
       "ios_sound_classification",
-      "ios_user_identification"
+      "ios_user_identification",
+      "ios_chronicle_diagnostics"
     ],
     "defaultEnabledIosCollectionSources": [
-      "ios_screen_time"
+      "ios_screen_time",
+      "ios_chronicle_diagnostics"
     ],
     "intervalGatedIosCollectionSources": [],
     "deviceDependentIosCollectionSources": [
@@ -1405,7 +1653,8 @@
     ],
     "iosBuildsSources": {
       "app_store": [
-        "ios_screen_time"
+        "ios_screen_time",
+        "ios_chronicle_diagnostics"
       ],
       "research": [
         "ios_screen_time",
@@ -1415,7 +1664,8 @@
         "ios_battery",
         "ios_network_path",
         "ios_sound_classification",
-        "ios_user_identification"
+        "ios_user_identification",
+        "ios_chronicle_diagnostics"
       ]
     },
     "collectionSourceOptions": {
@@ -1613,8 +1863,14 @@
       "CHRONICLE_DATA_COLLECTION"
     ],
     "participantDataTypes": [
-      "AndroidUsageEvents",
-      "AndroidUploadDiagnostics",
+      "AndroidAppUsage",
+      "AndroidSystemEvents",
+      "AndroidInAppSections",
+      "AndroidSharedDeviceUse",
+      "AndroidNotifications",
+      "AndroidCombinedUsage",
+      "AndroidOriginalChronicleUsage",
+      "AndroidChronicleDiagnostics",
       "AndroidSensorAvailability",
       "AndroidBattery",
       "AndroidSensor",
@@ -1625,9 +1881,9 @@
       "AndroidSleepSegments",
       "AndroidActivityRecognition",
       "AndroidHealthConnect",
-      "AndroidConnectivity",
+      "AndroidConnectionStatus",
       "AndroidAppNetworkUsage",
-      "AndroidDeviceSettings",
+      "AndroidSettingsHistory",
       "IosScreenTime",
       "IosScreenState",
       "IosMotionActivity",
@@ -1635,19 +1891,389 @@
       "IosBattery",
       "IosNetworkPath",
       "IosSoundClassification",
-      "IosUserIdentification",
-      "AppUsageSurvey"
+      "IosSharedDeviceUse",
+      "IosChronicleDiagnostics",
+      "AppUsageSurvey",
+      "StudyDates",
+      "EnrolledDevices",
+      "DeviceSharing",
+      "ParticipantHistory",
+      "StudyTeamNotes",
+      "ServerAvailability"
     ],
     "researchExports": {
-      "AndroidUsageEvents": {
+      "AndroidAppUsage": {
         "rangeField": "event_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
-          "android_usage_events",
-          "android_usage_events_activity_class",
-          "android_device_lifecycle",
+          "android_usage_events"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "client_event_id",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text"
+          },
+          {
+            "name": "application_label",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "interaction_type",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "service_class",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "standby_bucket",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "uncertain_reread",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": [
+          {
+            "name": "timezone_provenance",
+            "type": "text"
+          }
+        ]
+      },
+      "AndroidSystemEvents": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [
+          "android_device_lifecycle"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "interaction_type",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "uncertain_reread",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "android_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "android_sdk",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "android_build",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "security_patch",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "previous_android_version",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "clock_shift_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "memory_trim_level",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": [
+          {
+            "name": "timezone_provenance",
+            "type": "text"
+          }
+        ]
+      },
+      "AndroidInAppSections": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [
+          "android_usage_events_activity_class"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "client_event_id",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "activity_class",
+            "type": "text"
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidSharedDeviceUse": {
+        "rangeField": "answered_at",
+        "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [
           "android_user_identification"
         ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "answer_id",
+            "type": "text"
+          },
+          {
+            "name": "prompted_at",
+            "type": "instant"
+          },
+          {
+            "name": "answered_at",
+            "type": "instant"
+          },
+          {
+            "name": "answer",
+            "type": "text"
+          },
+          {
+            "name": "applies_from",
+            "type": "instant"
+          },
+          {
+            "name": "applies_until",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidNotifications": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [
+          "android_notifications"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "client_event_id",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text"
+          },
+          {
+            "name": "application_label",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "interaction_type",
+            "type": "text"
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant"
+          },
+          {
+            "name": "timezone",
+            "type": "text"
+          },
+          {
+            "name": "uncertain_reread",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": [
+          {
+            "name": "timezone_provenance",
+            "type": "text"
+          }
+        ]
+      },
+      "AndroidCombinedUsage": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "producedBy": "combined",
+        "combines": [
+          "android_usage_events",
+          "android_device_lifecycle",
+          "android_device_settings",
+          "android_notifications",
+          "android_battery",
+          "android_connectivity",
+          "android_usage_events_activity_class",
+          "android_user_identification"
+        ],
+        "conditionalFields": {},
+        "sources": [],
         "fields": [
           {
             "name": "study_id",
@@ -1724,9 +2350,96 @@
           }
         ]
       },
-      "AndroidUploadDiagnostics": {
+      "AndroidOriginalChronicleUsage": {
+        "rangeField": "event_timestamp",
+        "filters": [],
+        "producedBy": "combined",
+        "combines": [
+          "android_usage_events",
+          "android_usage_events_activity_class",
+          "android_user_identification"
+        ],
+        "conditionalFields": {
+          "activity_class": "android_usage_events_activity_class"
+        },
+        "sources": [],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "app_package_name",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "interaction_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "event_type",
+            "type": "integer"
+          },
+          {
+            "name": "event_timestamp",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "timezone",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "username",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "application_label",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "client_event_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uncertain_reread",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "random_device_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "activity_class",
+            "type": "text",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "AndroidChronicleDiagnostics": {
         "rangeField": "diagnostic_day",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_upload_diagnostics"
         ],
@@ -1789,6 +2502,56 @@
             "name": "capture_hold_reason",
             "type": "text",
             "nullable": true
+          },
+          {
+            "name": "exit_reason",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "app_version_before",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "app_version_after",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "read_window_start",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "read_window_end",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "rows_returned",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "standby_bucket",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "background_restricted",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "prompt_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "prompt_outcome",
+            "type": "text",
+            "nullable": true
           }
         ],
         "typedOnlyFields": []
@@ -1796,9 +2559,10 @@
       "AndroidSensorAvailability": {
         "rangeField": "reported_at",
         "filters": [],
-        "sources": [
-          "android_sensor_availability"
-        ],
+        "producedBy": "hardware_sensors",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
         "fields": [
           {
             "name": "study_id",
@@ -1817,39 +2581,6 @@
             "type": "array"
           },
           {
-            "name": "screen_width_pixels",
-            "type": "integer",
-            "nullable": true,
-            "unit": "px"
-          },
-          {
-            "name": "screen_height_pixels",
-            "type": "integer",
-            "nullable": true,
-            "unit": "px"
-          },
-          {
-            "name": "screen_density_dpi",
-            "type": "integer",
-            "nullable": true,
-            "unit": "dpi"
-          },
-          {
-            "name": "display_rotation",
-            "type": "integer",
-            "nullable": true
-          },
-          {
-            "name": "screen_xdpi",
-            "type": "number",
-            "nullable": true
-          },
-          {
-            "name": "screen_ydpi",
-            "type": "number",
-            "nullable": true
-          },
-          {
             "name": "interaction_pointer_capture_capability",
             "type": "text",
             "nullable": true
@@ -1864,6 +2595,9 @@
       "AndroidBattery": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_battery"
         ],
@@ -1889,9 +2623,13 @@
             "type": "text"
           },
           {
+            "name": "trigger",
+            "type": "text"
+          },
+          {
             "name": "level_percent",
             "type": "integer",
-            "unit": "percent"
+            "unit": "%"
           },
           {
             "name": "charging_state",
@@ -1899,24 +2637,20 @@
           },
           {
             "name": "plug_type",
-            "type": "text",
-            "nullable": true
+            "type": "text"
           },
           {
             "name": "health",
-            "type": "text",
-            "nullable": true
+            "type": "text"
           },
           {
             "name": "temperature_deci_c",
             "type": "integer",
-            "nullable": true,
-            "unit": "deci-celsius"
+            "unit": "0.1 \u00b0C"
           },
           {
             "name": "voltage_millivolts",
             "type": "integer",
-            "nullable": true,
             "unit": "mV"
           },
           {
@@ -1930,8 +2664,7 @@
           },
           {
             "name": "random_device_id",
-            "type": "text",
-            "nullable": true
+            "type": "text"
           },
           {
             "name": "device_type",
@@ -1951,6 +2684,9 @@
         "filters": [
           "sensorTypes"
         ],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_sensor_accelerometer",
           "android_sensor_gyroscope",
@@ -2033,6 +2769,9 @@
       "AndroidAccessibilityInteraction": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_accessibility_interaction"
         ],
@@ -2207,6 +2946,9 @@
       "AndroidAudioActivity": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_audio_activity"
         ],
@@ -2299,6 +3041,9 @@
       "AndroidAudioContent": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_audio_content"
         ],
@@ -2364,6 +3109,9 @@
       "AndroidNotificationActivity": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_notification_activity"
         ],
@@ -2421,6 +3169,9 @@
       "AndroidSleepSegments": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_sleep_segments"
         ],
@@ -2491,6 +3242,9 @@
       "AndroidActivityRecognition": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_activity_recognition"
         ],
@@ -2538,6 +3292,9 @@
       "AndroidHealthConnect": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_health_connect"
         ],
@@ -2596,9 +3353,12 @@
         ],
         "typedOnlyFields": []
       },
-      "AndroidConnectivity": {
+      "AndroidConnectionStatus": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_connectivity"
         ],
@@ -2609,6 +3369,10 @@
           },
           {
             "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
             "type": "text"
           },
           {
@@ -2646,6 +3410,11 @@
             "nullable": true
           },
           {
+            "name": "airplane_mode",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
             "name": "uploaded_at",
             "type": "instant"
           }
@@ -2655,6 +3424,9 @@
       "AndroidAppNetworkUsage": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_app_network_usage"
         ],
@@ -2714,9 +3486,12 @@
         ],
         "typedOnlyFields": []
       },
-      "AndroidDeviceSettings": {
+      "AndroidSettingsHistory": {
         "rangeField": "sample_timestamp",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "android_device_settings"
         ],
@@ -2730,6 +3505,10 @@
             "type": "text"
           },
           {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
             "name": "event_id",
             "type": "text"
           },
@@ -2740,6 +3519,15 @@
           {
             "name": "timezone",
             "type": "text"
+          },
+          {
+            "name": "trigger",
+            "type": "text"
+          },
+          {
+            "name": "configuration_changes",
+            "type": "array",
+            "nullable": true
           },
           {
             "name": "dark_mode",
@@ -2849,6 +3637,80 @@
             "nullable": true
           },
           {
+            "name": "screen_timeout_millis",
+            "type": "integer",
+            "nullable": true,
+            "unit": "ms"
+          },
+          {
+            "name": "stay_awake_while_charging",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "auto_time",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "auto_time_zone",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "screen_lock_set",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "chronicle_battery_optimized",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "data_saver_enabled",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "home_screen_app",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "screen_width_pixels",
+            "type": "integer",
+            "nullable": true,
+            "unit": "px"
+          },
+          {
+            "name": "screen_height_pixels",
+            "type": "integer",
+            "nullable": true,
+            "unit": "px"
+          },
+          {
+            "name": "screen_density_dpi",
+            "type": "integer",
+            "nullable": true,
+            "unit": "dpi"
+          },
+          {
+            "name": "screen_xdpi",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "screen_ydpi",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "display_rotation",
+            "type": "integer",
+            "nullable": true
+          },
+          {
             "name": "uploaded_at",
             "type": "instant"
           }
@@ -2858,6 +3720,9 @@
       "IosScreenTime": {
         "rangeField": "observation_start",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_screen_time"
         ],
@@ -2964,6 +3829,26 @@
             "nullable": true
           },
           {
+            "name": "selected_app_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "selected_category_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "selected_web_domain_count",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "selection_changed_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
             "name": "uploaded_at",
             "type": "instant"
           }
@@ -2978,6 +3863,9 @@
       "IosScreenState": {
         "rangeField": "recorded_at",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_screen_state"
         ],
@@ -3034,6 +3922,9 @@
       "IosMotionActivity": {
         "rangeField": "start_date",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_motion_activity"
         ],
@@ -3109,6 +4000,9 @@
       "IosPedometer": {
         "rangeField": "bin_start",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_pedometer"
         ],
@@ -3186,6 +4080,9 @@
       "IosBattery": {
         "rangeField": "recorded_at",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_battery"
         ],
@@ -3249,6 +4146,9 @@
       "IosNetworkPath": {
         "rangeField": "recorded_at",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_network_path"
         ],
@@ -3308,6 +4208,9 @@
       "IosSoundClassification": {
         "rangeField": "window_start",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_sound_classification"
         ],
@@ -3361,9 +4264,12 @@
         ],
         "typedOnlyFields": []
       },
-      "IosUserIdentification": {
+      "IosSharedDeviceUse": {
         "rangeField": "prompted_at",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [
           "ios_user_identification"
         ],
@@ -3426,9 +4332,125 @@
         ],
         "typedOnlyFields": []
       },
+      "IosChronicleDiagnostics": {
+        "rangeField": "diagnostic_day",
+        "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [
+          "ios_chronicle_diagnostics"
+        ],
+        "fields": [
+          {
+            "name": "study_id",
+            "type": "text"
+          },
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text"
+          },
+          {
+            "name": "event_id",
+            "type": "text"
+          },
+          {
+            "name": "diagnostic_day",
+            "type": "day"
+          },
+          {
+            "name": "module_family",
+            "type": "text"
+          },
+          {
+            "name": "issue_code",
+            "type": "text"
+          },
+          {
+            "name": "occurrence_count",
+            "type": "integer"
+          },
+          {
+            "name": "first_occurred_at",
+            "type": "instant"
+          },
+          {
+            "name": "last_occurred_at",
+            "type": "instant"
+          },
+          {
+            "name": "http_status",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "exit_reason",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "read_outcome",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "read_trigger",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "hours_read",
+            "type": "integer",
+            "nullable": true
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "version_before",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "version_after",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "clock_shift_seconds",
+            "type": "integer",
+            "nullable": true,
+            "unit": "s"
+          },
+          {
+            "name": "time_zone_before",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "time_zone_after",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "uploaded_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
       "AppUsageSurvey": {
         "rangeField": "survey_date",
         "filters": [],
+        "producedBy": null,
+        "combines": [],
+        "conditionalFields": {},
         "sources": [],
         "fields": [
           {
@@ -3478,6 +4500,228 @@
             "type": "integer",
             "nullable": true,
             "unit": "s"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "StudyDates": {
+        "rangeField": "start_date",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "start_date",
+            "type": "day"
+          },
+          {
+            "name": "end_date",
+            "type": "day"
+          },
+          {
+            "name": "exclusion_start_date",
+            "type": "day",
+            "nullable": true
+          },
+          {
+            "name": "exclusion_end_date",
+            "type": "day",
+            "nullable": true
+          },
+          {
+            "name": "exclusion_label",
+            "type": "text",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "EnrolledDevices": {
+        "rangeField": "first_enrolled_at",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "device_count",
+            "type": "integer"
+          },
+          {
+            "name": "android_device_count",
+            "type": "integer"
+          },
+          {
+            "name": "ios_device_count",
+            "type": "integer"
+          },
+          {
+            "name": "device_models",
+            "type": "array"
+          },
+          {
+            "name": "first_enrolled_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "DeviceSharing": {
+        "rangeField": "answered_at",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "sharing_status",
+            "type": "text"
+          },
+          {
+            "name": "answered_at",
+            "type": "instant"
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "ParticipantHistory": {
+        "rangeField": "occurred_at",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "random_device_id",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "occurred_at",
+            "type": "instant"
+          },
+          {
+            "name": "event_kind",
+            "type": "text"
+          },
+          {
+            "name": "scope",
+            "type": "text"
+          },
+          {
+            "name": "platform",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "data_type",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "value_before",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "value_after",
+            "type": "text",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "StudyTeamNotes": {
+        "rangeField": "refers_to",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "participant_id",
+            "type": "text"
+          },
+          {
+            "name": "note_id",
+            "type": "text"
+          },
+          {
+            "name": "refers_to",
+            "type": "day"
+          },
+          {
+            "name": "note",
+            "type": "text"
+          },
+          {
+            "name": "written_by",
+            "type": "text"
+          },
+          {
+            "name": "written_at",
+            "type": "instant"
+          },
+          {
+            "name": "edited_by",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "edited_at",
+            "type": "instant",
+            "nullable": true
+          }
+        ],
+        "typedOnlyFields": []
+      },
+      "ServerAvailability": {
+        "rangeField": "started_at",
+        "filters": [],
+        "producedBy": "server",
+        "combines": [],
+        "conditionalFields": {},
+        "sources": [],
+        "fields": [
+          {
+            "name": "started_at",
+            "type": "instant"
+          },
+          {
+            "name": "ended_at",
+            "type": "instant",
+            "nullable": true
+          },
+          {
+            "name": "kind",
+            "type": "text"
+          },
+          {
+            "name": "detail",
+            "type": "text",
+            "nullable": true
           }
         ],
         "typedOnlyFields": []
@@ -3734,6 +4978,12 @@
       "COLLECTION_PAUSED_STORAGE",
       "COLLECTION_ACCESS_MISSING",
       "USAGE_HISTORY_EXPIRED",
+      "PROCESS_EXIT",
+      "CHRONICLE_UPDATED",
+      "USAGE_LOG_READ",
+      "CHRONICLE_STANDBY_BUCKET",
+      "CHRONICLE_BACKGROUND_RESTRICTION",
+      "SHARED_DEVICE_PROMPT",
       "UNRECOGNIZED_ISSUE"
     ],
     "participantFormKinds": [
@@ -3797,7 +5047,8 @@
           "fixtureFiles": [
             "fixtures/payloads/screen-time-usage-v2/valid.json",
             "fixtures/payloads/screen-time-usage-v2/invalid-device-hour-names-an-app.json",
-            "fixtures/payloads/screen-time-usage-v2/invalid-schema-one-envelope.json"
+            "fixtures/payloads/screen-time-usage-v2/invalid-schema-one-envelope.json",
+            "fixtures/payloads/screen-time-usage-v2/valid-selection.json"
           ],
           "timeSemantics": "generatedAt/capturedAt/observationStart/observationEnd/firstPickupAt/longestActivityStart/longestActivityEnd/screenTimeUpdatedAt: ISO-8601 UTC, second precision (Swift JSONEncoder .iso8601); Swift encoder sorts keys and omits nil fields",
           "scopingFields": [
@@ -3807,7 +5058,7 @@
           ],
           "backendHandler": "ScreenTimeUsageUploadService",
           "backendTable": "ios_screen_time_usage",
-          "notes": "Record schema 2 of the same POST v4 .../ios/screen-time envelope: adds deviceHour rows (the whole phone's hour, with first pickup, longest activity and pickups without app activity) and categoryHour rows (one category's hour), plus screenTimeUpdatedAt and deviceModel on every row. The app sends it only to a server whose upload reply names schema 2 in X-Chronicle-Screen-Time-Schema; otherwise it sends the screen-time-usage (schema 1) shape."
+          "notes": "Record schema 2 of the same POST v4 .../ios/screen-time envelope: adds deviceHour rows (the whole phone's hour, with first pickup, longest activity and pickups without app activity) and categoryHour rows (one category's hour), plus screenTimeUpdatedAt and deviceModel on every row. Since 19 Dec a selection row records how many apps, categories and web domains the participant selected and when the selection changed (valid-selection.json). The app sends it only to a server whose upload reply names schema 2 in X-Chronicle-Screen-Time-Schema; otherwise it sends the screen-time-usage (schema 1) shape."
         },
         {
           "family": "device-settings",
@@ -4172,7 +5423,7 @@
           ],
           "backendHandler": "AppDataUploadService",
           "backendTable": "chronicle_usage_events",
-          "notes": "The usage array can also carry activity class, device lifecycle and user identification."
+          "notes": "App Usage rows only. The activity class is In-App Sections (android-in-app-sections) and the prompt answer Shared Device Use (android-shared-device-use); serviceClass is set on types 19 and 20, standbyBucket on type 11."
         },
         {
           "family": "android-upload-diagnostics",
@@ -4195,7 +5446,7 @@
         },
         {
           "family": "android-sensor-availability",
-          "collectionSource": "android_sensor_availability",
+          "collectionSource": null,
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.android.AndroidDeviceSensorAvailability",
           "fixtureFiles": [
@@ -4210,11 +5461,11 @@
           ],
           "backendHandler": "AndroidSensorAvailabilityRepository",
           "backendTable": "android_device_sensor_availability",
-          "notes": "Send a single device capability report."
+          "notes": "Operational report, not a setting: the hardware-sensor list, sent only while the study has a hardware sensor on. Its screen fields moved to Settings History (device-settings)."
         },
         {
           "family": "ios-upload-diagnostics",
-          "collectionSource": null,
+          "collectionSource": "ios_chronicle_diagnostics",
           "payloadSchemaVersion": 1,
           "jvmClass": "com.openlattice.chronicle.collection.IosUploadDiagnostics",
           "fixtureFiles": [
@@ -4222,7 +5473,9 @@
             "fixtures/payloads/ios-upload-diagnostics/invalid-interval.json",
             "fixtures/payloads/ios-upload-diagnostics/invalid-counter.json",
             "fixtures/payloads/ios-upload-diagnostics/valid-release.json",
-            "fixtures/payloads/ios-upload-diagnostics/invalid-release.json"
+            "fixtures/payloads/ios-upload-diagnostics/invalid-release.json",
+            "fixtures/payloads/ios-upload-diagnostics/valid-chronicle-diagnostics.json",
+            "fixtures/payloads/ios-upload-diagnostics/invalid-read-without-trigger.json"
           ],
           "timeSemantics": "Point events or complete intervals. Cumulative counters are keyed by UTC day.",
           "scopingFields": [
@@ -4231,8 +5484,8 @@
             "sourceRandomDeviceId"
           ],
           "backendHandler": "UploadDiagnosticsUploadService",
-          "backendTable": "upload_diagnostics",
-          "notes": "Operational iOS delivery evidence outside study-selectable sources."
+          "backendTable": "ios_upload_diagnostics",
+          "notes": "iPhone Chronicle Diagnostics (ios_chronicle_diagnostics): delivery failures, cumulative loss counts, release spans, and since 19 Dec Screen Time access changes, read attempts with outcome and trigger, Background App Refresh, Low Power Mode, every MetricKit exit reason, clock and time zone changes and Chronicle and iOS version changes (valid-chronicle-diagnostics.json)."
         },
         {
           "family": "android-release-diagnostics",
@@ -4252,6 +5505,82 @@
           "backendHandler": "UploadDiagnosticsUploadService",
           "backendTable": "release_spans",
           "notes": "Android operational reports independent of the existing event array."
+        },
+        {
+          "family": "android-system-events",
+          "collectionSource": "android_device_lifecycle",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidSystemEvent",
+          "fixtureFiles": [
+            "fixtures/payloads/android-system-events/valid.json",
+            "fixtures/payloads/android-system-events/invalid-usage-identity.json"
+          ],
+          "timeSemantics": "timestamps: OffsetDateTime ISO-8601 with offset; timezone carries the device-local zone id",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AndroidSystemEventsUploadService",
+          "backendTable": "android_system_events",
+          "notes": "System Events: usage-log types 15-18 and 26-29 with usage identity, and Chronicle's own system rows."
+        },
+        {
+          "family": "android-in-app-sections",
+          "collectionSource": "android_usage_events_activity_class",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidInAppSection",
+          "fixtureFiles": [
+            "fixtures/payloads/android-in-app-sections/valid.json",
+            "fixtures/payloads/android-in-app-sections/invalid-event-type.json"
+          ],
+          "timeSemantics": "timestamps: OffsetDateTime ISO-8601 with offset; timezone carries the device-local zone id",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AndroidInAppSectionsUploadService",
+          "backendTable": "android_in_app_sections",
+          "notes": "In-App Sections: activity class of App Usage rows of types 1, 2 and 23, joined by clientEventId."
+        },
+        {
+          "family": "android-shared-device-use",
+          "collectionSource": "android_user_identification",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidSharedDeviceUseAnswer",
+          "fixtureFiles": [
+            "fixtures/payloads/android-shared-device-use/valid.json",
+            "fixtures/payloads/android-shared-device-use/invalid-answer.json"
+          ],
+          "timeSemantics": "timestamps: OffsetDateTime ISO-8601 with offset; timezone carries the device-local zone id",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AndroidSharedDeviceUseUploadService",
+          "backendTable": "android_shared_device_use",
+          "notes": "Shared Device Use: answered prompts and the usage span each labels."
+        },
+        {
+          "family": "android-notifications",
+          "collectionSource": "android_notifications",
+          "payloadSchemaVersion": 1,
+          "jvmClass": "com.openlattice.chronicle.collection.AndroidNotificationEntry",
+          "fixtureFiles": [
+            "fixtures/payloads/android-notifications/valid.json",
+            "fixtures/payloads/android-notifications/invalid-event-type.json"
+          ],
+          "timeSemantics": "timestamps: OffsetDateTime ISO-8601 with offset; timezone carries the device-local zone id",
+          "scopingFields": [
+            "studyId",
+            "participantId",
+            "sourceRandomDeviceId"
+          ],
+          "backendHandler": "AndroidNotificationsUploadService",
+          "backendTable": "android_notifications",
+          "notes": "Notifications: usage-log types 10 and 12."
         }
       ]
     }

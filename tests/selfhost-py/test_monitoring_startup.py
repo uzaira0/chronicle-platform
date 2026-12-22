@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 import compose_shim
-from chronicle_ops import reconcile, receipts
+from chronicle_ops import reconcile, receipts, startup
 from chronicle_ops.ingress import fence_path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +71,17 @@ class Captured:
 
 
 class ReleaseStartupTests(unittest.TestCase):
+    def test_startup_budget_counts_time_before_the_next_interpreter_starts(self):
+        from chronicle_ops.startup import StartupBudget
+        started = StartupBudget(60).started
+        time.sleep(0.125)
+        remaining = subprocess.check_output(
+            [sys.executable, '-c', 'from chronicle_ops.startup import StartupBudget; '
+             'print(StartupBudget.for_launcher().remaining("PostgreSQL"))'],
+            cwd=ROOT / 'selfhost', text=True, timeout=30,
+            env=dict(os.environ, CHRONICLE_OPS_STARTUP_STARTED=str(started), START_WAIT_TIMEOUT_SECONDS='60'))
+        self.assertLessEqual(float(remaining), 60 - 0.125)
+
     def test_monitoring_certificate_preparation_has_its_own_timeout(self):
         from chronicle_ops import services
         timeout = int(services.MONITORING_WAIT_TIMEOUT_SECONDS)
@@ -106,7 +117,7 @@ class ReleaseStartupTests(unittest.TestCase):
             return SimpleNamespace(returncode=0)
 
         roles = (['postgres', 'backend', 'db-backup'], [])
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+        with patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch('chronicle_ops.database_identity.before_start', preflight), patch('chronicle_ops.database_identity.start_pinned'), \
              patch.object(upgrade, 'release_roles', return_value=roles), \
              patch.object(upgrade, 'compose_release', side_effect=compose), Captured() as output:
@@ -119,14 +130,14 @@ class ReleaseStartupTests(unittest.TestCase):
     def test_expired_update_budget_skips_the_backup_launch_and_warns(self):
         from chronicle_ops.services import start_split
         from chronicle_ops.startup import StartupBudget
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=[0, 60]), Captured() as output:
+        with patch('chronicle_ops.startup.monotonic', side_effect=[0, 60]), Captured() as output:
             start_split(self.fail, [], [], '60', unawaited=['db-backup'], budget=StartupBudget(60))
         self.assertIn('db-backup', output.text)
         self.assertIn('chronicle doctor', output.text)
 
     def test_short_process_timeout_does_not_claim_the_startup_budget_expired(self):
         from chronicle_ops.startup import StartupBudget
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=[0, 3, 18]), \
+        with patch('chronicle_ops.startup.monotonic', side_effect=[0, 3, 18]), \
              self.assertRaisesRegex(ValueError, 'PostgreSQL.*15s') as failure, StartupBudget(3600).stage('PostgreSQL'):
             raise subprocess.TimeoutExpired(['docker', 'inspect', 'private-argument'], 15)
         self.assertNotIn('3600', str(failure.exception))
@@ -159,7 +170,7 @@ class ReleaseStartupTests(unittest.TestCase):
 
         with patch.dict(os.environ, CHRONICLE_OPS_STATE='state', START_WAIT_TIMEOUT_SECONDS='60',
                         CHRONICLE_OPS_STARTUP_STARTED='0'), \
-             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch('chronicle_ops.database_identity.command', side_effect=identity), \
              patch('chronicle_ops.common.compose', side_effect=compose), \
              self.assertRaisesRegex(ValueError, 'db-backup after 61.0s .*limit 60s'):
@@ -176,7 +187,7 @@ class ReleaseStartupTests(unittest.TestCase):
             now[0] += 8.5
 
         with patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'), \
-             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch.object(common, 'before_compose', side_effect=prepare), \
              patch.object(common, 'after_compose'), patch.object(common, 'spawn') as spawn:
             child = spawn.return_value.__enter__.return_value
@@ -195,7 +206,7 @@ class ReleaseStartupTests(unittest.TestCase):
             now[0] += 8
 
         with patch.dict(os.environ, CHRONICLE_OPS_PROJECT='fixture'), \
-             patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+             patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch.object(common, 'before_compose', side_effect=prepare), \
              patch.object(common, 'after_compose'), patch.object(common, 'spawn') as spawn, \
              self.assertRaisesRegex(ValueError, 'migrate after 8.0s .*limit 5s'):
@@ -218,7 +229,7 @@ class ReleaseStartupTests(unittest.TestCase):
                     now[0] += 50
                     return SimpleNamespace(returncode=0)
 
-                with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda now=now: now[0]), \
+                with patch('chronicle_ops.startup.monotonic', side_effect=lambda now=now: now[0]), \
                      self.assertRaisesRegex(ValueError, f'{last} after .*s .*limit 60s'):
                     start_split(dc, ['db-init', last, 'db-backup'], [], '60', verify_started=lambda: None)
                 self.assertEqual([('db-init', 60), (last, 10)], calls)
@@ -753,7 +764,7 @@ class RecoverUpdateTests(unittest.TestCase):
                 now[0] += 3
             return SimpleNamespace(returncode=0)
 
-        with patch('chronicle_ops.startup.time.monotonic', side_effect=lambda: now[0]), \
+        with patch('chronicle_ops.startup.monotonic', side_effect=lambda: now[0]), \
              patch('chronicle_ops.database_identity.verify_recovery', probe), \
              patch('chronicle_ops.database_identity.before_start'), patch('chronicle_ops.database_identity.start_pinned'), \
              patch.object(upgrade, 'release_roles', return_value=(['postgres', 'backend'], [])), \
@@ -949,14 +960,14 @@ case "$2" in
   *prepare_monitoring_certificates*)
     touch helper-exited
     exit 137 ;;
-  *'time.monotonic()'*)
+  *'startup.monotonic()'*)
     if [ -f helper-exited ]; then stamp=$NOW
     elif [ -n "$CHRONICLE_OPS_STARTUP_STARTED" ]; then stamp=$((NOW - 300))
     else stamp=$((NOW - 319))
     fi
     code=$2
     shift 2
-    exec "$REAL_PYTHON" -c "import time; time.monotonic=lambda: $stamp; $code" "$@" ;;
+    exec "$REAL_PYTHON" -c "from chronicle_ops import startup; startup.monotonic=lambda: $stamp; $code" "$@" ;;
 esac
 if [ "$3" = database-identity ] && [ "$4" = prepared ]; then
   echo "$CHRONICLE_OPS_STARTUP_STARTED" >> timer
@@ -965,7 +976,7 @@ exec "$REAL_PYTHON" "$@"
 """)
             python.chmod(0o755)
             # Anchor the simulated 19 s core work and 300 s optional wait before live probes.
-            now = int(time.monotonic())
+            now = int(startup.monotonic())
             environment.pop('CHRONICLE_OPS_STARTUP_STARTED', None)
             environment.update(REAL_PYTHON=sys.executable, NOW=str(now), START_WAIT_TIMEOUT_SECONDS='3600',
                                PATH=str(root) + os.pathsep + environment['PATH'])

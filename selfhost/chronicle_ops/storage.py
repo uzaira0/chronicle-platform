@@ -464,8 +464,16 @@ def disk_notices(database, backup, second):
         yield '1', translated('One disk failure can destroy both the database and its backups. Keep a copy on another disk.',
                               'Si falla un disco, podrías perder la base de datos y las copias de seguridad. Guarda otra copia en un disco distinto.')
     elif not database['disks'] or not backup['disks']:
-        yield 'unknown', translated('Physical separation of the database and backups could not be verified.',
-                                    'No se pudo confirmar que la base de datos y las copias estén en discos distintos.')
+        unknown = []
+        if not database['disks']:
+            unknown.append(translated('the database', 'la base de datos'))
+        if not backup['disks']:
+            unknown.append(translated('backup location 1', 'el destino de copia 1'))
+        locations = translated(' and ', ' y ').join(unknown)
+        yield 'unknown', translated(
+            f'Chronicle could not identify the disks used by {locations}. Physical separation could not be verified.',
+            f'Chronicle no pudo identificar los discos utilizados para {locations}. '
+            'No se pudo confirmar que la base de datos y las copias estén en discos distintos.')
 
 
 def disk_warnings(database, backup, second=None):

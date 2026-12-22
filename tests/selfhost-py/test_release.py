@@ -143,7 +143,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(free_disk_floor({}), '5')
 
     def test_upgrade_floor_is_pinned(self):
-        self.assertEqual('2026.12.15-pg19.private', UPGRADE_FROM_MINIMUM)
+        self.assertEqual('2026.12.20', UPGRADE_FROM_MINIMUM)
 
     def test_every_free_disk_reader_resolves_the_floor_through_the_one_owner(self):
         # update, upgrade, doctor and storage-check once read .env alone and ignored the CLI's precedence.
@@ -630,7 +630,7 @@ volumes:
 class ReleasePlatformTests(unittest.TestCase):
     """CI-I4b: the release manifest declares the image platform, and installed releases still read it."""
 
-    def build_bundle(self, folder):
+    def build_bundle(self, folder, version=UPGRADE_FROM_MINIMUM):
         import json
         import runpy
         from types import SimpleNamespace
@@ -638,7 +638,6 @@ class ReleasePlatformTests(unittest.TestCase):
         from chronicle_ops.migrations import migration_hashes
         from selfhost_fixture import bundle_fixture_files
         builder = runpy.run_path(str(ROOT / 'scripts/build-selfhost-release.py'))
-        version = '2026.12.16'
         bundle = Path(folder) / ('chronicle-selfhost-' + version)
         from slh_fixture import slh_keygen
         public = Path(folder) / 'slh.pub'
@@ -650,6 +649,16 @@ class ReleasePlatformTests(unittest.TestCase):
         images = {name: 'fixture/' + name + '@sha256:' + 'a' * 64 for name in builder['PLACEHOLDERS'].values()}
         builder['render_bundle'](bundle, args, images, version)
         return bundle, json.loads((bundle / 'release-manifest.json').read_text())
+
+    def test_next_bundle_accepts_the_first_separated_types_install(self):
+        from chronicle_ops.release import require_upgrade
+
+        with tempfile.TemporaryDirectory() as folder:
+            _, manifest = self.build_bundle(folder, '2026.12.21')
+            self.assertEqual('2026.12.20', manifest[UPGRADE_FLOOR_KEY])
+            require_upgrade('2026.12.20', manifest)
+            with self.assertRaises(ValueError):
+                require_upgrade('2026.12.19', manifest)
 
     def test_the_manifest_declares_the_one_published_platform(self):
         import re
@@ -669,7 +678,7 @@ class ReleasePlatformTests(unittest.TestCase):
         self.assertEqual('2026.11.2', tags.stdout.strip(), 'run `git fetch --tags`')
         with tempfile.TemporaryDirectory() as folder:
             bundle, manifest = self.build_bundle(folder)
-            self.assertEqual(manifest['release_version'], manifest[UPGRADE_FLOOR_KEY])
+            self.assertEqual(UPGRADE_FROM_MINIMUM, manifest[UPGRADE_FLOOR_KEY])
             installed = Path(folder) / 'installed'
             installed.mkdir()
             archive = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', '2026.11.2', 'selfhost/chronicle_ops'],
@@ -678,7 +687,7 @@ class ReleasePlatformTests(unittest.TestCase):
             script = ('import sys; sys.path.insert(0, sys.argv[1]); from chronicle_ops.release import read_manifest, require_upgrade, FRESH_INSTALL_REQUIRED\n'
                       'for discovery in (True, False):\n'
                       '    manifest = read_manifest(sys.argv[2], True, discovery=discovery).manifest\n'
-                      '    for old in ("2026.11.2", "2026.12.12", "2026.12.15-pg19.private"):\n'
+                      '    for old in ("2026.11.2", "2026.12.12", "2026.12.15-pg19.private", "2026.12.19"):\n'
                       '        try: require_upgrade(old, manifest)\n'
                       '        except ValueError as error: assert str(error) == FRESH_INSTALL_REQUIRED\n'
                       '        else: raise AssertionError(old)\n'
@@ -687,4 +696,4 @@ class ReleasePlatformTests(unittest.TestCase):
                                      str(bundle / 'release-manifest.json')], capture_output=True, text=True, timeout=60,
                                     check=False, env={key: item for key, item in os.environ.items() if key != 'PYTHONPATH'})
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual('2026.12.16\n2026.12.16\n', result.stdout)
+        self.assertEqual([UPGRADE_FROM_MINIMUM] * 2, result.stdout.splitlines())

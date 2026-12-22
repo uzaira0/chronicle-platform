@@ -425,6 +425,28 @@ class DatabaseIdentityTests(unittest.TestCase):
                     db.command(self.state, action)
             sql.assert_not_called()
 
+    @patch.object(db.time, 'sleep')
+    def test_startup_rechecks_identity_after_interrupted_recreation(self, sleep):
+        self.first_start()
+        db.store_identity(self.state, '123')
+        self.contents = 'Database system identifier: 123'
+        self.inspection['status'] = 'running'
+        disconnected = subprocess.CalledProcessError(2, ['psql'])
+        with patch.object(db, 'postgres_sql', side_effect=[disconnected, '123']):
+            db.command(self.state, 'check')
+        sleep.assert_called_once_with(1)
+        with patch.object(db, 'postgres_sql', side_effect=[disconnected, '456']):
+            with self.assertRaisesRegex(ValueError, 'different volume'):
+                db.command(self.state, 'check')
+        self.health = 'starting'
+        sleep.reset_mock()
+        with self.assertRaisesRegex(ValueError, 'retry ./chronicle up'):
+            db.command(self.state, 'check')
+        self.assertEqual(sleep.call_count, 30)
+        sleep.side_effect = lambda _: self.inspection.update(status='exited')
+        db.command(self.state, 'check')
+        self.assertEqual(db.recorded(self.state), '123')
+
     def test_prepared_checks_stopped_disk_and_verifies_live_cluster_when_running(self):
         self.first_start()
         db.store_identity(self.state, '123')

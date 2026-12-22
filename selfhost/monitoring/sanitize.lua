@@ -58,7 +58,8 @@ function sanitize(tag, timestamp, record)
     route = normalized_route(source["httpPath"] or source["route"] or nested(source, "request", "uri")),
     duration_ms = duration_ms,
     sqlstate = token(source["sqlstate"] or source["sqlState"], 5),
-    exception_class = token(source["exceptionClass"] or source["exception_class"], 128)
+    -- The backend names the exception class of a refused or failed request in error_class (log4j2.xml).
+    exception_class = token(source["exceptionClass"] or source["exception_class"] or source["error_class"], 128)
   }
   -- VictoriaLogs requires a message field. Build it only from the allowlisted,
   -- bounded categories above; never forward the source message or stack trace.

@@ -1,4 +1,5 @@
 import hashlib
+import re
 import runpy
 import shutil
 import sys
@@ -68,6 +69,34 @@ class AndroidDownloadTests(unittest.TestCase):
         self.assertIn(self.digest, text)
         self.assertIn(self.version, text)
         self.assertNotIn('respond /download-app/chronicle.apk 404', text)
+        # One header block on the exact path carries the checksum and the build number read from the APK;
+        # Caddy sends it for GET and HEAD, and the Android app compares the build with its own.
+        [block] = re.findall(r'header /download-app/chronicle\.apk \{\n(.*?)\n\t\}', text, re.DOTALL)
+        headers = [line.strip() for line in block.splitlines()]
+        self.assertIn(f'X-Chronicle-SHA256 {self.digest}', headers)
+        self.assertIn(f'X-Chronicle-Android-Build {self.code}', headers)
+
+    def test_build_header_is_the_number_read_from_the_apk(self):
+        newer = self.badging.replace(f"versionCode='{self.code}'", f"versionCode='{self.code + 3}'")
+        with patch.dict(builder['verify_android_apk'].__globals__, ANDROID_APK_CODE=self.code + 3), \
+                patch('subprocess.check_output', side_effect=[self.signer, newer]):
+            builder['include_android_download'](self.root, self.source)
+        self.assertIn(f'X-Chronicle-Android-Build {self.code + 3}\n', self.snippets.read_text())
+
+    def test_documents_name_the_values_staff_compare(self):
+        readme = (ROOT / 'selfhost/README.md').read_text()
+        guide = (ROOT / 'selfhost/docs/DEPLOYMENT-COMPATIBILITY.md').read_text()
+        # Caddy prints X-Chronicle-Sha256; header names do not depend on letter case.
+        for header in ('X-Chronicle-Android-Build', 'X-Chronicle-SHA256'):
+            self.assertIn(header.lower(), readme.lower())
+        self.assertIn('apksigner verify --print-certs', readme)
+        self.assertIn(builder['PLAY_SIGNING_SHA256'], readme)
+        self.assertIn(f"build **{builder['ANDROID_APK_CODE']}**", guide)
+        if builder['ANDROID_APK_SHA256']:
+            self.assertIn(builder['ANDROID_APK_SHA256'], guide)
+        else:
+            self.assertIn('No APK is approved for direct download', guide)
+        self.assertIn(builder['PLAY_SIGNING_SHA256'], guide)
 
     def test_refuse_play_installer_check_even_with_matching_hash_and_signer(self):
         # Build 101 installs over Play, then exits to the Play Store on first launch.
@@ -86,3 +115,17 @@ class AndroidDownloadTests(unittest.TestCase):
         ]:
             with self.subTest(badging=badging), patch('subprocess.check_output', side_effect=[signer, badging]), self.assertRaises(SystemExit):
                 builder['verify_android_apk'](self.source)
+
+    def test_obsolete_approved_build_cannot_enable_the_route(self):
+        old = self.badging.replace(f"versionCode='{self.code}'", "versionCode='104'")
+        with patch.dict(builder['verify_android_apk'].__globals__, ANDROID_APK_CODE=104), \
+                patch('subprocess.check_output', side_effect=[self.signer, old]):
+            with self.assertRaisesRegex(SystemExit, 'minimum supported build'):
+                builder['include_android_download'](self.root, self.source)
+        self.assertIn('respond /download-app/chronicle.apk 404', self.snippets.read_text())
+
+    def test_unapproved_candidate_cannot_enable_the_route(self):
+        with patch.dict(builder['verify_android_apk'].__globals__, ANDROID_APK_SHA256=''):
+            with self.assertRaisesRegex(SystemExit, 'direct-install and launch verification'):
+                builder['include_android_download'](self.root, self.source)
+        self.assertIn('respond /download-app/chronicle.apk 404', self.snippets.read_text())

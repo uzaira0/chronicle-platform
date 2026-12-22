@@ -264,7 +264,8 @@ clone_snapshot
             home = Path(folder)
             ready = home / 'ready'
             stubs = home / 'stubs.sh'
-            stubs.write_text('docker() { sleep 30 & printf "%s %s\\n" "$!" "$BASHPID" >"$STUB_READY"; wait; }\n')
+            stubs.write_text('docker() { sleep 30 & printf "%s %s\\n" "$!" "$BASHPID" >"$STUB_READY.tmp"; '
+                             'mv "$STUB_READY.tmp" "$STUB_READY"; wait; }\n')
             env = dict(os.environ, HOME=folder, XDG_RUNTIME_DIR=str(home / '.cache'), BASH_ENV=str(stubs),
                        STUB_READY=str(ready), SELFHOST_SMOKE_RELEASE_ARCHIVE='fixture', SELFHOST_SMOKE_DRILLS='',
                        **{f'SELFHOST_SMOKE_{name}_IMAGE': 'fixture' for name in ('BACKEND', 'FRONTEND', 'CADDY', 'BACKUP')})
@@ -308,7 +309,8 @@ drain() {
 }
 trap 'drain "$@"' EXIT
 trap 'exit 143' TERM INT
-echo "$BASHPID" >"$3/worker-ready"
+echo "$BASHPID" >"$3/worker-ready.tmp"
+mv "$3/worker-ready.tmp" "$3/worker-ready"
 sleep 30 &
 wait
 ''')
@@ -342,7 +344,8 @@ trap cleanup EXIT
 trap 'exit 143' TERM INT
 command python3 "$RUN_DIR/driver.py" "$SMOKE_DRIVER" run "$RUN_DIR" "$RUN_DIR/worker.sh" &
 driver_pid=$!
-echo "$driver_pid" >"$RUN_DIR/driver-ready"
+echo "$driver_pid" >"$RUN_DIR/driver-ready.tmp"
+mv "$RUN_DIR/driver-ready.tmp" "$RUN_DIR/driver-ready"
 wait "$driver_pid"
 '''
             env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}')
@@ -350,7 +353,8 @@ wait "$driver_pid"
                                        start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             try:
                 deadline = time.monotonic() + 5
-                while not (run / 'worker-ready').exists() and process.poll() is None and time.monotonic() < deadline:
+                while (not all((run / name).exists() for name in ('worker-ready', 'driver-ready'))
+                       and process.poll() is None and time.monotonic() < deadline):
                     time.sleep(0.02)
                 self.assertTrue((run / 'worker-ready').exists())
                 driver = int((run / 'driver-ready').read_text())
@@ -448,7 +452,8 @@ restore() {
   if [[ -d "$TMPDIR" ]]; then echo restored >>"$STUB_ORDER"; else echo tmp-missing >>"$STUB_ORDER"; fi
 }
 trap restore EXIT
-printf '%s\n' "$BASHPID" >"$STUB_READY"
+printf '%s\n' "$BASHPID" >"$STUB_READY.tmp"
+mv "$STUB_READY.tmp" "$STUB_READY"
 sleep 30
 ''')
             [drill] = smoke.allocate([dict(name='fixture', function='drill_topology', state=smoke.HOST_GLOBAL,

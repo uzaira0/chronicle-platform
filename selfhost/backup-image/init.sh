@@ -72,8 +72,8 @@ if [[ "${CHRONICLE_BACKUP_ENGINE:-}" == restic && -n "${CHRONICLE_CONSENT_AUTHOR
       sleep 2
     done &
   fi
-  # Pending enrollments and restrictions cannot wait until the next daily backup.
-  while sleep 15; do
+  # Poll faster than the five-second enrollment retry. Keep one publisher at a time.
+  while sleep 1; do
     timeout --kill-after=5 120 python3 /restic_set.py consent-pending ||
       echo "Consent recovery copy pending. Check the backup authority and PostgreSQL." >&2
   done &

@@ -32,8 +32,8 @@ RUN if rpm -q glibc-headers; then rpm -e glibc-headers; fi
 # Pin RHEL 9 fixes for glibc, zstd, OpenSSL and Python until the Percona base ships them.
 RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
     sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
-      --upgrade glibc=2.34-290.el9_9.2 glibc-common=2.34-290.el9_9.2 glibc-gconv-extra=2.34-290.el9_9.2 \
-        glibc-langpack-en=2.34-290.el9_9.2 glibc-minimal-langpack=2.34-290.el9_9.2 \
+      --upgrade glibc=2.34-290.el9_9.3 glibc-common=2.34-290.el9_9.3 glibc-gconv-extra=2.34-290.el9_9.3 \
+        glibc-langpack-en=2.34-290.el9_9.3 glibc-minimal-langpack=2.34-290.el9_9.3 \
         libzstd=1.5.5-1.el9_9.1 openssl=3.5.10-1.el9_9 openssl-libs=3.5.10-1.el9_9 \
         python3=3.9.25-17.el9_9.1 python3-libs=3.9.25-17.el9_9.1
 

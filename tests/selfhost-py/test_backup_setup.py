@@ -700,6 +700,9 @@ ops_python() {
         if [[ "$OFFLINE" == missing ]]; then
           printf 'fail\\037no copy\\037restore'
           return 0
+        elif [[ "$OFFLINE" == unverified ]]; then
+          printf 'warn\\037Check administrator access'
+          return 0
         fi
         [[ "$3" != "$OFFLINE" ]] || return 1
         printf 'ok\\037registered'
@@ -732,6 +735,9 @@ doctor_render true
                 self.assertNotIn('private', result.stdout + result.stderr)
                 return json.loads(result.stdout)
             self.assertEqual('ok', inspect()['overall'])
+            warnings = [row for row in inspect('unverified')['checks'] if row['check'].startswith('backup-passwords-')]
+            self.assertEqual([(row['status'], row['recoveryCommand']) for row in warnings],
+                             [('warn', 'chronicle doctor')] * 2)
             checks = inspect('missing')['checks']
             issue = checks[0]
             self.assertEqual('backup-passwords-1', issue['check'])
@@ -942,6 +948,9 @@ doctor_render true
             with redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(setup.doctor(), 0)
                 self.assertTrue(output.getvalue().startswith('warn\x1f'))
+                self.assertIn('could not verify backup password 1', output.getvalue())
+                self.assertIn('backup service opened the repository', output.getvalue())
+                self.assertNotIn(str(self.directory), output.getvalue())
             primary.unlink()
             with redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(setup.doctor(), 0)

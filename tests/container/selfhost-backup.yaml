@@ -30,9 +30,9 @@ commandTests:
     args: [--version]
     expectedOutput: ['19\.']
     exitCode: 0
-  - name: health and dump validation imports
+  - name: health, encrypted backup and dump validation imports
     command: python3
-    args: [-c, 'import chronicle_ops.dump; import selfcheck; assert selfcheck.main(["health"]) == 1']
+    args: [-c, 'import chronicle_ops.dump, chronicle_ops.storage, chronicle_ops.replacement_jobs, chronicle_ops.text.backup_setup; import restic_set; import selfcheck; assert selfcheck.main(["health"]) == 1']
     exitCode: 0
   - name: scheduler and lock tools
     command: bash

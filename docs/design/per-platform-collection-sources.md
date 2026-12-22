@@ -1,17 +1,9 @@
 # Per-platform collection sources and the iOS research build (design, 3 Dec 2026)
 
-The user, 3 Dec 2026: "allow specification specifically separate for ios and android for what data to collect that maps
-onto the apis and schemas exactly and in a way that doesnt cause any confusion or mixups"; "we need to allow the web
-dashboard and server to support those again"; the full iOS version is "a separate version with clean UI unlike the old
-version which was also messy"; screen on/off and lock/unlock on iOS "we need this as they [Avicenna] implemented it".
-Standing rulings: no backward compatibility for old clients or old on-device formats ("you dont need to waste time on
-backwards ocmpatibility . just ensure future compability", 2 Dec), but our own DB migrations are required; no data
-before consent; recorded device timestamps and zones are uploaded as captured.
-
-The contract (sections 2 to 5) is implemented on the `feat/per-platform-sources-20261203` branches of the root,
-chronicle-models and chronicle-api. Section 6 is for the server, web, Android and iOS lanes, which build on those
-branches. Section 8 lists every file the contract lives in, section 9 the old→new mapping the server migration uses,
-and section 10 the decisions this document did not settle before implementation.
+Studies configure iOS and Android collection independently. Each source maps to the platform API and the
+corresponding request and storage schemas. The iOS research build includes screen power and lock events.
+The design requires database migrations and assumes current clients and on-device formats. Collection starts
+only after consent. Uploads preserve the device timestamps and time zones recorded at capture.
 
 ## 1. What was wrong (survey of c33ed128, 3 Dec)
 
@@ -32,9 +24,12 @@ Each collection source belongs to one platform. Its id starts with that platform
 section accepts only its own platform's ids. Android and iOS use separate upload endpoints, request schemas, tables,
 and download types.
 
-Within a platform, sources that write to the same table share its download. The four Android usage sources share
-`AndroidUsageEvents`, and the twelve Android sensor sources share `AndroidSensor`. Each source still describes its
-rows or columns in the ontology and has its own consent decision.
+Within a platform, sources that write to the same table share its download. `AndroidUsageEvents` combines usage-log
+entries, activity names, user labels and device snapshots. Battery Telemetry, Connectivity State and Device Settings
+contribute snapshots to this download in addition to their own sample datasets. Device State contributes low-memory
+snapshots and, together with App Usage, screen, lock, startup and shutdown events. The ontology assigns usage-log
+and snapshot codes through `usageLogTypes` and `usageSnapshotTypes`. The twelve Android sensor sources share
+`AndroidSensor`. Each source still describes its rows or columns in the ontology and has its own consent decision.
 
 ## 3. One source of truth
 
@@ -71,7 +66,7 @@ per-source setting schemas list exactly the platform's options). `--check` fails
 | `ios_network_path` | `NWPathMonitor` | research | `status`, `interfaces` (wifi, cellular, wiredEthernet, loopback, other), `isExpensive`, `isConstrained` | `ios_network_path_events` |
 | `ios_sound_classification` | `SNClassifySoundRequest(classifierIdentifier: .version1)` on duty-cycled microphone windows; no audio kept | research | `windowStart`, `windowSeconds`, labels with confidence | `ios_sound_classification` |
 | `ios_user_identification` | in-app prompt; triggers: DeviceActivityMonitor `eventDidReachThreshold`, Shortcuts action, participant | research | `promptedAt`, `answeredAt`, `answer` (participant, someone_else, no_answer), `trigger`, `thresholdMinutes` | `ios_user_identification` |
-| `ios_healthkit` (inactive: the user, 3 Dec, "it can come out of the research build FOR NOW") | `HKSampleQuery`/`HKAnchoredObjectQuery` for the quantity types the study lists | none for now (would need the HealthKit capability on the App ID) | `typeIdentifier`, `startDate`, `endDate`, `value`, `unit`, `sourceBundleId` | `ios_healthkit_samples` (planned) |
+| `ios_healthkit` (inactive) | `HKSampleQuery`/`HKAnchoredObjectQuery` for the quantity types the study lists | none for now (would need the HealthKit capability on the App ID) | `typeIdentifier`, `startDate`, `endDate`, `value`, `unit`, `sourceBundleId` | `ios_healthkit_samples` (planned) |
 
 `ios_healthkit` stays in the ontology as a reserved source (`active: false`, no upload path, table or export type, no
 build), so the dashboard does not offer it and no lane implements an upload for it. Its planned record
@@ -79,19 +74,15 @@ build), so the dashboard does not offer it and no lane implements an upload for 
 can be turned on later by setting `active`, `builds`, `uploadPath`, `requestSchema`, `table` and `exportType` in the
 ontology without redesign.
 
-Screen-state keep-alive (the user, 3 Dec: background location is allowed "as long as we throw it away immediately"):
-`ios_screen_state` accepts the option `keepRunningWithLocation`, default true. Every position is discarded in the
-location callback and never stored, queued, logged or uploaded; a study may turn it off and accept gaps. The iOS
-research build asks for "Always" location only while `ios_screen_state` is enabled with `keepRunningWithLocation` on,
-says so in the permission text (the ontology's `permission` annotation), and discards every position (no location
-source exists). The App Store build carries only `ios_screen_time` plus the Shortcuts action on purpose. The user,
-3 Dec: the reason is "to raise the chances of the app gettting accepted initially, to test if the screen time stuff
-even works in the official build for US devices". A source is added to `app_store` in the ontology's `builds` only
-when the user decides so after that build is accepted.
+For screen-state monitoring, the iOS research build requests "Always" location access only when
+`ios_screen_state` and its `keepRunningWithLocation` option are both enabled. The option defaults to true.
+The location callback immediately discards every position without storing, queuing, logging or uploading it.
+The permission text explains this behavior. Studies can disable the option if they accept gaps in screen-state
+observations. The initial design limited the App Store build to `ios_screen_time` with the Shortcuts action.
 
 iOS defaults: only `ios_screen_time` is on by default. Every other iOS source, `ios_battery` included, is off until a
 study turns it on: a study left at its defaults must ask the App Store build for nothing it lacks, or that build tells
-every participant the study also asks for data only the research version collects (decided 3 Dec 2026). The
+every participant the study also asks for data only the research version collects. The
 contract generator refuses an iOS source that is on by default without `app_store` in its `builds`. Policy defaults: pedometer bin 900 s; sound window 15 s every 300 s; user
 identification threshold 30 min; `keepRunningWithLocation` true.
 

@@ -35,6 +35,47 @@ class EgressImageBuildTests(unittest.TestCase):
     (the backend builder's apt pins exist only in the amd64 snapshot; Dockerfile.fluentbit unpacks amd64
     libraries), and rebuilt when anything the Dockerfile reads changes, a bind-mounted helper included."""
 
+    def test_backup_registration_accepts_only_isolated_egress_fixture_names(self):
+        from selfhost_release_setup import ISOLATED_PROJECT, require_isolated_fixture
+
+        prefix = 'chronicle-egress-proof-'
+        suffix = '0123456789ab'
+        with tempfile.TemporaryDirectory() as directory:
+            for name in (prefix + suffix, prefix + suffix + '-' + suffix):
+                self.assertIsNone(ISOLATED_PROJECT.fullmatch(name))
+                require_isolated_fixture(Path(directory), {'COMPOSE_PROJECT_NAME': name}, name)
+            for name in (prefix + suffix[:-1], prefix + suffix + '0', prefix + suffix + '-live',
+                         prefix + 'other-' + suffix, prefix + suffix.upper()):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'isolated'):
+                    require_isolated_fixture(Path(directory), {'COMPOSE_PROJECT_NAME': name}, name)
+
+    def test_network_retry_rechecks_initialized_database_before_consent_and_stops_on_failure(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(
+                egress_stack.subprocess, 'run') as run:
+            egress_stack.db.store_identity(Path(folder), '123')
+            run.side_effect = lambda cmd, **kw: subprocess.CompletedProcess(cmd, int(cmd[-1] == 'consent-ready'), b'id')
+            result = egress_stack.initialize_postgres(folder, 'fixture', '60')
+            self.assertEqual(1, result.returncode)
+            steps = [call.args[0][-1] for call in run.call_args_list]
+            self.assertNotIn('reserve', steps)
+            self.assertNotIn('initialize', steps)
+            self.assertEqual(['prepared', 'start-pinned', 'backup', 'db-init', 'migrate', 'backup', 'consent-ready'],
+                             steps[-7:])
+
+    def test_failed_registration_cleanup_includes_password_volume_and_ignores_host_paths(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.dict(
+                os.environ, CHRONICLE_STATE_DIR='/host', BACKUP_IMAGE='foreign', COMPOSE_FILE='foreign.yml'
+        ), unittest.mock.patch.object(egress_stack.subprocess, 'run') as run:
+            bundle = Path(folder)
+            (bundle / '.env').write_text(f'COMPOSE_FILE={egress_stack.OVERLAYS}\n')
+            (bundle / egress_stack.FIXTURE_OVERLAY).touch()
+            egress_stack.compose(bundle, 'fixture', 'down', '-v')
+            self.assertEqual(1, run.call_args.args[0].count(egress_stack.FIXTURE_OVERLAY))
+            self.assertEqual(1, run.call_args.args[0].count('overlays/restic.yml'))
+            self.assertNotIn('foreign.yml', run.call_args.args[0])
+            self.assertNotIn('CHRONICLE_STATE_DIR', run.call_args.kwargs['env'])
+            self.assertNotIn('BACKUP_IMAGE', run.call_args.kwargs['env'])
+
     def test_fixture_pins_its_automatically_allocated_networks_to_disjoint_subnets(self):
         override = egress_stack.fixture_networks(ROOT / 'selfhost', '10.252.7')['networks']
         self.assertEqual({'database-probe', 'docker-api', 'egress', 'egress-clients', 'monitoring',
@@ -121,7 +162,9 @@ class EgressImageBuildTests(unittest.TestCase):
 class EgressRuntimeTests(unittest.TestCase):
     def test_running_project_has_no_route_out_and_its_internal_paths_work(self):
         project = fixture_name('chronicle-egress-proof')
-        run_dir = ROOT / 'build/operator-test-runs/egress' / project
+        # Encrypted backup credentials require a filesystem that preserves Linux root ownership.
+        parent = Path(os.environ.get('CHRONICLE_TEST_RUN_DIR') or ROOT / 'build/operator-test-runs')
+        run_dir = parent / 'egress' / project
         run_dir.mkdir(parents=True)
         log_path = run_dir / 'stack.log'
         try:

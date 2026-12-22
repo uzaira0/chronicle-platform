@@ -2,6 +2,7 @@
   "DECISION_UNKNOWN": "tag:chronicle.internal,2026:DECISION_UNKNOWN",
   "REQUEST_FIELD_REJECTED": "tag:chronicle.internal,2026:REQUEST_FIELD_REJECTED",
   "REQUEST_TOO_LARGE": "tag:chronicle.internal,2026:REQUEST_TOO_LARGE",
+  "SERVER_UPDATE_REQUIRED": "tag:chronicle.internal,2026:SERVER_UPDATE_REQUIRED",
   "UPLOAD_EVIDENCE_MISSING": "tag:chronicle.internal,2026:UPLOAD_EVIDENCE_MISSING",
   "UPLOAD_ROW_REJECTED": "tag:chronicle.internal,2026:UPLOAD_ROW_REJECTED"
 }

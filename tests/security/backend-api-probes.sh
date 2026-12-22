@@ -32,8 +32,9 @@ CHRONICLE_INTERNAL_WEB_SECRET=$(python3 -c 'import secrets; print(secrets.token_
 export CHRONICLE_TEST_HTTP_PORT="$port" CHRONICLE_INTERNAL_WEB_SECRET
 
 cd "$ROOT_DIR"
+# Owned alerts and study-team notes require the disposable PG19 schema and its consent writer.
 ./gradlew :chronicle-server:test --tests '*PlaywrightBackendServer*' --no-daemon \
-  -Dchronicle.playwright.backend=true -Dchronicle.playwright.backend.doneFile="$work/done" &
+  -Dchronicle.playwright.backend=true -Dchronicle.android.replay=true -Dchronicle.playwright.backend.doneFile="$work/done" &
 backend_pid=$!
 until curl -q --noproxy '*' --silent --fail --connect-timeout 3 --max-time 10 "$backend/chronicle/internal/health/ready" >/dev/null; do
   kill -0 "$backend_pid" 2>/dev/null || { wait "$backend_pid"; exit 1; }

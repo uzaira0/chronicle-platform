@@ -274,6 +274,8 @@ from chronicle_ops.reconcile import UPGRADE_LOCK
 from chronicle_ops.restore import Rollback
 step = Rollback.__new__(Rollback)
 step.state = step.current = Path.cwd()
+from chronicle_ops.envfile import read_env
+step.current_settings = read_env(step.current / ".env")
 step.previous, step.assume_yes = Path.cwd() / "previous", True
 step.marker = step.state / UPGRADE_LOCK
 step.marker.mkdir()

@@ -196,6 +196,7 @@ class ApiProbeCredentialTransportTest(unittest.TestCase):
             gradle.write_text(
                 '#!/usr/bin/env python3\nfrom pathlib import Path\nimport os,sys,time\n'
                 'assert sys.argv[1:3] == ["-PdevelopmentMode=true", ":test"]\n'
+                'assert "-Dchronicle.android.replay=true" in sys.argv  # PG19 and the consent writer\n'
                 'done=Path(next(arg.split("=",1)[1] for arg in sys.argv if arg.startswith("-Dchronicle.playwright.backend.doneFile=")))\n'
                 'deadline=time.monotonic()+5\n'
                 'while not done.exists() and time.monotonic()<deadline: time.sleep(0.01)\n'
@@ -228,6 +229,14 @@ class ApiProbeCredentialTransportTest(unittest.TestCase):
             self.assertEqual(["/chronicle/internal/health/ready"], [row["path"] for row in captures])
             self.assertNotIn("X-Fixture-Curlrc", captures[0]["headers"])
             self.assertEqual([], proxy_captures)
+            self.assertEqual([], list(work.iterdir()))
+
+            # A failed browser must still release the backend and preserve the failure status.
+            (folder / "backend-exit").unlink()
+            browser.write_text("#!/bin/sh\nexit 9\n")
+            result = subprocess.run(["bash", str(script)], env=environment, capture_output=True, text=True, timeout=15)
+            self.assertEqual(9, result.returncode, result.stderr)
+            self.assertEqual("True", (folder / "backend-exit").read_text())
             self.assertEqual([], list(work.iterdir()))
 
     def test_deploy_local_readiness_ignores_inherited_proxy_and_curl_config(self):

@@ -1,10 +1,10 @@
-"""An update from 2026.12.4 that fails after the per-platform sources migration (V11) has committed.
+"""A synthetic update from schema V10 that fails after the per-platform sources migration (V11) has committed.
 
 The forward drill's real path (signed bundles, `./chronicle update`, pg_tde, Flyway, the safety dump, restore.sh in
 rollback mode) on the records V11 rewrites: 2026.12.4's schema (V10) with the server tests' collection install, one
 study's Android and iPhone decisions, enrollment receipts, settings and battery rows. The candidate's verification
 fails after V11 committed and after the candidate recorded facts only V11 can hold (a settings revision, rows of two
-iOS source tables). The rollback must end with 2026.12.4 serving, participant ingress open, every 2026.12.4 record as
+iOS source tables). The rollback must end with V10 serving, participant ingress open, every 2026.12.4 record as
 it was, and those newer facts kept in a named file, not dropped; the update exits non-zero. Then the plain update to
 the V11 build runs on the same records.
 """
@@ -43,7 +43,6 @@ RECORD_TABLES = {
 
 
 class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
-    first_version = '2026.12.4'
     # The base drill's own scenario runs in test_forward_drill.
     test_signed_forward_repair_failure_and_interruption_keep_data = None
 
@@ -57,7 +56,7 @@ class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
         cls.records = json.loads(result.stdout.strip().splitlines()[-1])
-        print('2026.12.4 install: schema V10 with the collection records of study', cls.records['study'], flush=True)
+        print('Historical schema V10 with the collection records of study', cls.records['study'], flush=True)
 
     def record_state(self):
         return {table: self.sql(f"SELECT COALESCE(json_agg(to_jsonb(t) ORDER BY {order}), '[]') FROM public.{table} t;")
@@ -86,7 +85,10 @@ class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
     def test_update_failing_after_v11_commits_rolls_back_serving_and_keeps_newer_facts(self):
         first = self.first_version
         second = drill.next_version(first)
-        inventory = published_migrations(schemas.ROOT)
+        # The updater refuses pre-reset releases. Use supported fixture versions for the
+        # signed bundles, while checking both historical SQL inventories byte for byte.
+        published = published_migrations(schemas.ROOT)
+        inventory = {first: published['2026.12.4'], second: published['2026.12.5']}
 
         def releases(version, migrations):
             for path in migrations.glob('V*__*.sql'):
@@ -104,7 +106,7 @@ class PerPlatformSourcesRollbackDrill(drill.ForwardUpgradeDrill):
             self.assertEqual(1, self.invoke(host))
             self.fail_version = self.inject_sql = None
 
-            # 2026.12.4 serves again on its own schema, with participant ingress open.
+            # The first bundle serves again on its own schema, with participant ingress open.
             self.assertEqual(str(host.resolve()), (state / release.OWNER_FILE).read_text().strip())
             self.assertEqual(V10, self.schema_version())
             self.assertFalse(fence_path(state).exists())

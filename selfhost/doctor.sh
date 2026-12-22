@@ -16,7 +16,7 @@ reviewer_scope_state() {
     export PGPASSWORD="$POSTGRES_PASSWORD"
     # The values reach the SQL only as psql variables, never spliced into its text (AF-P11).
     exec psql -X -qAt -v ON_ERROR_STOP=1 -v study_id="$study_id" -v participant_id="$participant_id" \
-      -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle}" -d "${POSTGRES_DB:-chronicle}" <<'"'"'SQL'"'"'
+      -h 127.0.0.1 -U "${POSTGRES_USER:-chronicle_owner}" -d "${POSTGRES_DB:-chronicle}" <<'"'"'SQL'"'"'
 SELECT CASE
   WHEN NOT EXISTS (
     SELECT 1 FROM studies WHERE study_id = (:'\''study_id'\'')::uuid
@@ -292,6 +292,10 @@ doctor_check_backups() {
           elif [[ "$flag" == restore ]]; then
             doctor_note "backup-passwords-$location" fail "$summary" "chronicle passwords restore 1" \
               doctor.passwords.restore "summary=$summary" "severity=recovery"
+          elif [[ "$outcome" == warn ]]; then
+            # Only server copies can warn. Testing a saved password cannot verify those files.
+            doctor_note "backup-passwords-$location" warn "$summary" "chronicle doctor" \
+              doctor.passwords.server "summary=$summary"
           else
             doctor_note "backup-passwords-$location" "$outcome" "$summary" "chronicle passwords check 1 and chronicle passwords check 2" \
               doctor.passwords "summary=$summary" "severity=$flag"

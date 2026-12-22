@@ -310,6 +310,17 @@ wait_monitoring_target() { # <job> <timeout-seconds> [sample-after]
 
 # The service can be healthy on yesterday's receipt while a new set is staged.
 # Match the required repository's completed publication to this container start.
+require_no_validator_warnings() { # <backend container>
+  # hibernate-validator announces a mapping it will stop honouring with a coded warning. HV000271 was `@Valid` on
+  # a list instead of on its type argument: the rows of an upload were still checked, and a later validator
+  # release would have accepted them unchecked. Its version banner (HV000001) is INFO and is not matched.
+  local container="$1" started log
+  started="$(docker inspect --format '{{.State.StartedAt}}' "$container")"
+  log="$(docker logs --since "$started" "$container" 2>&1)"
+  ! grep -E 'HV0[0-9]{5}:' <<<"$log" | grep -Ev '"severity":"(INFO|DEBUG|TRACE)"' >&2 ||
+    fail "the backend log has a hibernate-validator warning"
+}
+
 wait_encrypted_backup() {
   # go-cron prefixes scheduled output with the timestamp and child PID.
   local prefix='([0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]+: )?'
@@ -1251,10 +1262,10 @@ import sys
 helpers = runpy.run_path(sys.argv[1])
 manifest = helpers['inspect_release_archive'](Path(sys.argv[2]), Path(sys.argv[3]))
 print(manifest['release_version'], manifest['source_revision'], helpers['sha256'](Path(sys.argv[2])),
-      helpers['ANDROID_APK_SHA256'], helpers['ANDROID_APK_VERSION'], sep="\t")
+      helpers['ANDROID_APK_SHA256'], helpers['ANDROID_APK_VERSION'], helpers['ANDROID_APK_CODE'], sep="\t")
 PY_ARCHIVE
 )" || fail "release archive failed checksum or source-free inventory verification"
-IFS=$'\t' read -r RELEASE_VERSION REVISION RELEASE_ARCHIVE_SHA256 expected_apk_sha expected_apk_version <<<"$release_metadata"
+IFS=$'\t' read -r RELEASE_VERSION REVISION RELEASE_ARCHIVE_SHA256 expected_apk_sha expected_apk_version expected_apk_code <<<"$release_metadata"
 mkdir "$RUN_DIR/extracted"
 tar -xzpf "$RELEASE_ARCHIVE" -C "$RUN_DIR/extracted"
 BUNDLE="$RUN_DIR/extracted/chronicle-selfhost-${RELEASE_VERSION}/selfhost"
@@ -1349,6 +1360,8 @@ printf 'Starting isolated fresh-install project %s (bounded wait: 300s).\n' "$PR
 START_WAIT_TIMEOUT_SECONDS=300 ./chronicle up
 # The installed startup must activate consent before serving the first phone.
 test -s "$BUNDLE/.chronicle-consent/head.json" || fail "missing consent history after fresh startup"
+# What the backend validates at start (the upload routes) is mapped without a deprecated form.
+require_no_validator_warnings "$(service_container backend)"
 wait_encrypted_backup "$(service_container db-backup)"
 verify_with_dashboard_password
 database_encoding="$(docker compose exec -T postgres /bin/bash -ceu \
@@ -1375,6 +1388,7 @@ if [[ "$apk_sha" != "$expected_apk_sha" ]] ||
    ! grep -Fiqx "Content-Length: $(wc -c < "$apk" | tr -d ' ')" <<<"$apk_headers" ||
    ! grep -Fiqx 'Content-Disposition: attachment; filename=chronicle.apk' <<<"$apk_headers" ||
    ! grep -Fiqx 'Cache-Control: no-store' <<<"$apk_headers" ||
+   ! grep -Fiqx "X-Chronicle-Android-Build: $expected_apk_code" <<<"$apk_headers" ||
    ! grep -Fiqx "X-Chronicle-Version: $expected_apk_version" <<<"$apk_headers"; then
   fail "Android download metadata is missing or incorrect"
 fi
@@ -1392,6 +1406,8 @@ printf '%s\n' "$SMOKE_PASSWORD" | python3 "$ROOT_DIR/tests/deployment/selfhost-c
   --ca "$RUN_DIR/client-ca.crt" --resolve-public "127.0.0.1:$proxy_port" --records "$RUN_DIR/client.json" \
   --seed-only --server-release "$RELEASE_VERSION"
 assert_upload_rows
+# Enrollment, a settings write and every upload type have now gone through validation once.
+require_no_validator_warnings "$(service_container backend)"
 if [[ "$BASE_BROWSER_UPLOAD_PROBES" == true ]]; then
 CHRONICLE_PROXY_BASE_URL="https://127.0.0.1:$internal_port" \
   CHRONICLE_E2E_PUBLIC_BASE_URL="https://127.0.0.1:$proxy_port" \

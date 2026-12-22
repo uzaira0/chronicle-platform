@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,23 +15,25 @@ from chronicle_ops.receipts import write_json
 
 class ReplacementTests(unittest.TestCase):
     def setUp(self):
-        folder = self.enterContext(tempfile.TemporaryDirectory())
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        folder = stack.enter_context(tempfile.TemporaryDirectory())
         self.state = Path(folder).resolve()
-        self.enterContext(patch.dict(os.environ, CHRONICLE_OPS_STATE=str(self.state), CHRONICLE_OPS_PROJECT='study'))
+        stack.enter_context(patch.dict(os.environ, CHRONICLE_OPS_STATE=str(self.state), CHRONICLE_OPS_PROJECT='study'))
         self.journal = self.state / operation.JOURNAL
         directory = self.state / '.chronicle-passwords'
         directory.mkdir(mode=0o700)
         write_json(directory / 'setup.json', dict(entries={'/backups/restic': {}}, hashes=['a'*64, 'b'*64]))
         for name in ('jobs', 'target', 'source'):
-            setattr(self, name, self.enterContext(patch.object(operation, name, autospec=True)))
+            setattr(self, name, stack.enter_context(patch.object(operation, name, autospec=True)))
         for name in ('require_terminal', 'require_fresh_registration', 'supplied', 'fresh_restic_supported'):
-            self.enterContext(patch.object(operation.setup, name, return_value=True))
+            stack.enter_context(patch.object(operation.setup, name, return_value=True))
         self.config = {'services': {'postgres': {'image': 'pg'}, 'db-backup': {
             'image': 'backup', 'environment': {'RELEASE_VERSION': 'v1'}}}}
-        self.enterContext(patch.object(operation.db, 'config_json', return_value=self.config))
+        stack.enter_context(patch.object(operation.db, 'config_json', return_value=self.config))
         manifest = dict(images=dict(postgres='pg', backup='backup'), release_version='v1')
-        self.enterContext(patch.object(operation.db, 'read_manifest', return_value=(manifest, None)))
-        self.enterContext(patch.object(operation.db, 'require_no_restore'))
+        stack.enter_context(patch.object(operation.db, 'read_manifest', return_value=(manifest, None)))
+        stack.enter_context(patch.object(operation.db, 'require_no_restore'))
         self.target._database.return_value = 'chronicle'
         self.target.prepare_target.return_value = dict(system_id='22', bootstrap_oid='88')
         self.target.verify_target.return_value = '77'

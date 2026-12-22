@@ -3,12 +3,22 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { runtimeSha256 } from "./storage-preprocessing-runtime.mjs";
 
 const requireWeb = createRequire(new URL("../../chronicle-web/package.json", import.meta.url));
 const { chromium } = requireWeb("playwright");
 const [url, pairs, out, ...files] = process.argv.slice(2);
 assert(url.startsWith("http://127.0.0.1:") && files.length);
-const digest = "9fee961325591e02d019fc9a7eaecff4c30d71bf5102f75bec29932a2f963b1e";
+const digest = runtimeSha256(pairs.endsWith("/layouts"));
+const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+// Node 22 and 26 emit different gzip bytes for the same module.
+const manifest = await fetch(new URL("runtime-wasm-transport.json", url), { redirect: "error" });
+assert(manifest.ok, "Missing preprocessing transport manifest");
+const transport = await manifest.json();
+assert.equal(transport.transport, "gzip");
+assert.equal(transport.decodedSha256, digest, "Unexpected preprocessing module");
+assert.equal(transport.fileName, `assets/chronicle_preprocessing_runtime_wasm_bg-${transport.encodedSha256.slice(0, 16)}.wasm`);
 const browser = await chromium.launch();
 try {
     for (const side of ["v17", "pg19"]) {
@@ -26,8 +36,14 @@ try {
                 const runtime = page.waitForResponse(response =>
                     response.url().includes("/chronicle_preprocessing_runtime_wasm_bg-") && response.ok());
                 await page.goto(url);
-                const hash = createHash("sha256").update(await (await runtime).body()).digest("hex");
-                assert.equal(hash, digest, "Chromium loaded a different preprocessing WASM build");
+                const response = await runtime;
+                assert.equal(response.url(), new URL(transport.fileName, url).href);
+                const encoded = await response.body();
+                assert.equal(encoded.length, transport.encodedBytes);
+                assert.equal(sha(encoded), transport.encodedSha256, "Preprocessing gzip digest mismatch");
+                const decoded = gunzipSync(encoded, { maxOutputLength: 16 * 1024 * 1024 });
+                assert.equal(decoded.length, transport.decodedBytes);
+                assert.equal(sha(decoded), digest, "Chromium loaded a different preprocessing WASM build");
                 const card = page.locator('[data-section-id="session-detection"] .section-card__header');
                 if (await card.getAttribute("aria-expanded") === "false") await card.click();
                 await page.getByTestId("opener-set-select").selectOption("activity_resumed_only");
@@ -62,7 +78,7 @@ try {
             }
         }
     }
-    console.log("Browser preprocessing WASM SHA-256", digest);
+    console.log("Browser preprocessing WASM SHA-256", digest, "gzip SHA-256", transport.encodedSha256);
 } finally {
     await browser.close();
 }

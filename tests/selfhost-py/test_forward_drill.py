@@ -302,6 +302,9 @@ class ForwardUpgradeDrill(schemas.PgTdeFixture):
                                            kill_rollback_phase=getattr(self, 'kill_rollback_phase', None))))
         environment = dict(os.environ, CHRONICLE_DRILL_STATE=str(request),
                            PATH=str(self.work / 'driver-bin') + os.pathsep + os.environ['PATH'])
+        # A forced verification failure runs both the update and a full restore in this call.
+        if self.fail_version:
+            timeout += UPDATE_TIMEOUT_SECONDS
         result = subprocess.run(['bash', str(host / 'chronicle'), 'update', *arguments],
                                 env=environment, capture_output=True, text=True, timeout=timeout)
         self.last_output = result.stdout + result.stderr

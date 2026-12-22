@@ -1188,12 +1188,16 @@ def backup_set(repo, database, tag, *, confirm_lock, required=True):
     return locator
 
 
+def refresh_postgres_password():
+    os.environ["PGPASSWORD"] = Path(os.environ["POSTGRES_PASSWORD_FILE"]).read_text().rstrip("\r\n")
+
+
 def postgres():
     # Direct compose run commands bypass the scheduler's env.sh.
     os.environ["PGHOST"] = os.environ["POSTGRES_HOST"]
     os.environ["PGPORT"] = os.environ.get("POSTGRES_PORT", "5432")
     os.environ["PGUSER"] = os.environ["POSTGRES_USER"]
-    os.environ["PGPASSWORD"] = Path(os.environ["POSTGRES_PASSWORD_FILE"]).read_text().rstrip("\r\n")
+    refresh_postgres_password()
     os.environ["PGOPTIONS"] = os.environ.get("PGOPTIONS", "") + COPY_OPTIONS
     database = os.environ["POSTGRES_DB"]
     if not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", database) or database == selfcheck.SCRATCH:
@@ -1447,8 +1451,9 @@ def entry(args):
             secondary = (args == ["integrity"] and os.environ.get("CHRONICLE_OPTIONAL_REPOSITORY")
                          and os.environ["RESTIC_REPOSITORY"] == os.environ["CHRONICLE_OPTIONAL_REPOSITORY"])
             mode = fcntl.LOCK_SH if secondary or args == ["consent-pending"] else fcntl.LOCK_EX
-            # Allow consent publication up to half of the 120 s query budget to release its shared lock.
-            retries = 600 if args in (["status"], ["keyring-check"]) else 0
+            # Wait for brief consent writes before checking the repository. Never retry the check itself.
+            checking = args in (["status"], ["keyring-check"], ["integrity"]) or (len(args) == 2 and args[0] == "verify")
+            retries = 600 if checking and not secondary else 0
             for attempt in range(retries + 1):
                 try:
                     fcntl.flock(lock, mode | fcntl.LOCK_NB)

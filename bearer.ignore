@@ -478,5 +478,143 @@
     "comment": "scripts/check-release-discovery.py:582 False positive: subprocess receives an argv list (no shell); git archive of a tag that git tag --list returned and parse_version accepted.",
     "false_positive": true,
     "ignored_at": "2026-11-11T00:00:00Z"
+  },
+  "2d58513e556e115b191d365870ce70f5_0": {
+    "author": "chronicle",
+    "comment": "selfhost/chronicle_ops/run.py:11 Reviewed: Only the trusted launcher supplies these Python snippets. Operator values are passed separately.",
+    "false_positive": false,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "10e5b3a8e687bbe3167289e49a265c3a_5": {
+    "author": "chronicle",
+    "comment": "scripts/build-selfhost-release.py:396 Reviewed: The verified APK path is a single argument to the Android SDK verifier, with no shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "10e5b3a8e687bbe3167289e49a265c3a_6": {
+    "author": "chronicle",
+    "comment": "scripts/build-selfhost-release.py:400 Reviewed: The verified APK path is a single argument to the Android SDK verifier, with no shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "de7c718d17a3b72d66090dbb05204bae_0": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/consent_check.py:238 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "de7c718d17a3b72d66090dbb05204bae_1": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/consent_check.py:759 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "5ab8b88273109fec074b2d4e880d6326_0": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/handoff.py:44 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "bd07af24bb1e37c3505c74beccea96a1_0": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/key_transition.py:68 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "515c288f887c460b2f7ab8d334ad0fd6_0": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/restic_set.py:46 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "515c288f887c460b2f7ab8d334ad0fd6_1": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/restic_set.py:61 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "515c288f887c460b2f7ab8d334ad0fd6_2": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/restic_set.py:334 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "515c288f887c460b2f7ab8d334ad0fd6_3": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/restic_set.py:621 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "515c288f887c460b2f7ab8d334ad0fd6_4": {
+    "author": "chronicle",
+    "comment": "selfhost/backup-image/restic_set.py:1069 Reviewed: The backup worker passes a locally constructed argument list directly to the executable. No shell interprets it.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "9b44027ff39fad261cc7bf1539f091f2_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:493 Reviewed: Docker runs the benchmark command as an argument list, with no shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "4478201f3181d018eb5be5c638caa766_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/diag/btree_fill.py:31 Reviewed: Runs a Docker argument list in an offline benchmark, without a shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "37a9b6e2232fc8dc3128bb27de4726ed_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/proposal/compare_calc.py:113 Reviewed: Offline comparison invokes the operator-selected CLI as an argument list, with no shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "b14eb21384848ea7a9e9027739b4a315_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/page/check_page.py:61 Reviewed: Offline page validation passes arguments to the selected CLI without a shell.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "e43d7b5b80a19416f2ca2464a54834a9_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:217 Reviewed: Both VACUUM callers quote the test table as a psycopg Identifier.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "e43d7b5b80a19416f2ca2464a54834a9_1": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:245 Reviewed: Benchmark storage options are fixed and the partition name is a psycopg Identifier.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "e43d7b5b80a19416f2ca2464a54834a9_2": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:247 Reviewed: The benchmark index uses a psycopg Identifier for the table.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "e43d7b5b80a19416f2ca2464a54834a9_3": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:283 Reviewed: The benchmark quotes the partition with psycopg Identifier.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "e43d7b5b80a19416f2ca2464a54834a9_4": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/cap-mq98/cap_mq98_byrel.py:301 Reviewed: The benchmark minimum age is composed with psycopg Literal.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "fc4f17d44dd646f688455d27dea09e51_0": {
+    "author": "chronicle",
+    "comment": "selfhost/chronicle_ops/storage.py:221 Reviewed: The probe directory is restricted to its owner (0700) and its mode is checked.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
+  },
+  "6d22bfa71b2412feb0e7f186e839d7e2_0": {
+    "author": "chronicle",
+    "comment": "tools/capacity-model/driver/diag/btree_fill.py:71 Reviewed: Repeatable synthetic UUIDs are benchmark inputs, never access credentials.",
+    "false_positive": true,
+    "ignored_at": "2026-12-21T07:25:32Z"
   }
 }

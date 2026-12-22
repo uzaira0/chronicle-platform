@@ -137,6 +137,7 @@ deny contains msg if {
 	_is_secret_key(lower(env_key))
 	is_string(env)
 	env != ""
+	not _is_restic_password_reference(name, env_key, env)
 	not _is_accepted_secret_env_value(lower(env_key), env)
 	msg := sprintf("Service '%s' has hardcoded secret in environment variable '%s'. Use ${VAR} substitution instead.", [name, env_key])
 }
@@ -152,8 +153,17 @@ deny contains msg if {
 	_is_secret_key(lower(env_key))
 	env_val := substring(env_entry, count(env_key) + 1, -1)
 	env_val != ""
+	not _is_restic_password_reference(name, env_key, env_val)
 	not _is_accepted_secret_env_value(lower(env_key), env_val)
 	msg := sprintf("Service '%s' has hardcoded secret in environment variable '%s'. Use ${VAR} substitution instead.", [name, env_key])
+}
+
+# The encrypted backup overlay supplies this file from a dedicated read-only volume.
+_is_restic_password_reference(name, key, val) if {
+	name == "db-backup"
+	key == "RESTIC_PASSWORD_FILE"
+	val == "/run/chronicle-passwords/backup-password-1"
+	"backup_password:/run/chronicle-passwords:ro" in input.services[name].volumes
 }
 
 _is_secret_key(key) if {
