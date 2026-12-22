@@ -2780,7 +2780,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_first_start_accepts_only_the_initialized_wal_keyring(",
-      "line": 698
+      "line": 723
     },
     "line": 463
   },
@@ -4880,7 +4880,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1046
+      "line": 1071
     },
     "line": 222
   },
@@ -4946,6 +4946,36 @@ header .wrap{padding:18px 0 24px}
   },
   {
     "section": "Database selection",
+    "from": "Running",
+    "to": "Stopping",
+    "when": "Compose stops PostgreSQL with connected clients",
+    "effect": "Request fast shutdown to disconnect clients and allow up to 30 seconds for the final checkpoint.",
+    "file": "selfhost/docker-compose.yml",
+    "anchor": "stop_signal: SIGINT",
+    "check": {
+      "file": "tests/selfhost-py/test_container_policy.py",
+      "anchor": "def test_postgres_fast_shutdown_allows_a_final_checkpoint(",
+      "line": 235
+    },
+    "line": 436
+  },
+  {
+    "section": "Database selection",
+    "from": "Stopping",
+    "to": "Identity check",
+    "when": "Startup resumes while the previous PostgreSQL container is unhealthy",
+    "effect": "Reselect the container on each bounded retry. Verify the recorded cluster on disk if stopped. A wrong cluster or exhausted retries block startup.",
+    "file": "selfhost/chronicle_ops/database_identity.py",
+    "anchor": "if health in ('starting', 'unhealthy'):",
+    "check": {
+      "file": "tests/selfhost-py/test_database_identity.py",
+      "anchor": "def test_interrupted_shutdown_rechecks_the_stopped_volume_before_startup(",
+      "line": 451
+    },
+    "line": 583
+  },
+  {
+    "section": "Database selection",
     "from": "Initializing",
     "to": "Waiting for TCP",
     "when": "The temporary PostgreSQL server accepts local socket connections",
@@ -4957,7 +4987,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_postgres_health_requires_the_final_tcp_listener(",
       "line": 35
     },
-    "line": 596
+    "line": 599
   },
   {
     "section": "Storage move",
@@ -6710,7 +6740,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1046
+      "line": 1071
     },
     "line": 68
   },
@@ -6725,7 +6755,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_database_identity.py",
       "anchor": "def test_setup_and_interrupted_creation_keep_the_same_reservation(",
-      "line": 1046
+      "line": 1071
     },
     "line": 219
   },

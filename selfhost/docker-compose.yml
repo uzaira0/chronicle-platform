@@ -432,6 +432,9 @@ services:
     dns: *no-external-dns
     image: ${POSTGRES_IMAGE:?set POSTGRES_IMAGE to the digest-pinned release image from .env.example}
     restart: unless-stopped
+    # Disconnect pooled clients on shutdown and allow time for the final checkpoint.
+    stop_signal: SIGINT
+    stop_grace_period: 30s
     logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-chronicle_owner}

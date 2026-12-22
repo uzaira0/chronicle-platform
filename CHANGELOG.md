@@ -10,7 +10,11 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.23]
+## [2026.12.24]
+
+- After an interrupted certificate renewal, startup retries the PostgreSQL
+  identity check while the previous container shuts down. PostgreSQL now
+  disconnects clients on shutdown and has 30 seconds to finish its checkpoint.
 
 - Concurrent enrollments now wait for a consent decision being saved before
   checking the current signing key. A failed check still blocks signing.

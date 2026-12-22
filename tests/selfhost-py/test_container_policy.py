@@ -232,6 +232,13 @@ class ResourceLimitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.rendered = {mode: render(mode, *ALL_OVERLAYS) for mode in MODES}
 
+    def test_postgres_fast_shutdown_allows_a_final_checkpoint(self):
+        for mode, config in self.rendered.items():
+            with self.subTest(mode=mode):
+                postgres = config['services']['postgres']
+                self.assertEqual('SIGINT', postgres.get('stop_signal'))
+                self.assertEqual('30s', postgres.get('stop_grace_period'))
+
     def test_every_service_has_a_cpu_ceiling_docker_accepts_on_any_host(self):
         # `cpus` above the host's CPU count is refused at container create ("range of CPUs is from
         # 0.01 to N"), which would stop a pilot host with 2 vCPUs; a CFS quota is accepted on any host.

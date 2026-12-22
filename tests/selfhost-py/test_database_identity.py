@@ -447,6 +447,31 @@ class DatabaseIdentityTests(unittest.TestCase):
         db.command(self.state, 'check')
         self.assertEqual(db.recorded(self.state), '123')
 
+    @patch.object(db.time, 'sleep')
+    def test_interrupted_shutdown_rechecks_the_stopped_volume_before_startup(self, sleep):
+        self.first_start()
+        db.store_identity(self.state, '123')
+        self.inspection['status'] = 'running'
+        self.health = 'unhealthy'
+        with self.assertRaisesRegex(ValueError, 'retry ./chronicle up'):
+            db.command(self.state, 'check')
+        self.assertEqual(sleep.call_count, 30)
+        db.postgres_sql.assert_not_called()
+
+        sleep.side_effect = lambda _: self.inspection.update(status='exited')
+        for system in ('123', '456'):
+            self.inspection['status'] = 'running'
+            self.contents = 'Database system identifier: ' + system
+            sleep.reset_mock()
+            if system == '123':
+                db.command(self.state, 'check')
+            else:
+                with self.assertRaisesRegex(ValueError, 'Wrong PostgreSQL cluster'):
+                    db.command(self.state, 'check')
+            sleep.assert_called_once_with(1)
+            self.assertEqual(db.recorded(self.state), '123')
+        db.postgres_sql.assert_not_called()
+
     def test_prepared_checks_stopped_disk_and_verifies_live_cluster_when_running(self):
         self.first_start()
         db.store_identity(self.state, '123')

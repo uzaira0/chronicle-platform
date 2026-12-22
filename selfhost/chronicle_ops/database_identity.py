@@ -579,8 +579,9 @@ def verify_mount(container, config, directory=None):
 def live_identity(container, config, *, directory=None, origin=None, initial=False):
     health = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', container],
                  capture=True, check=True, timeout=15).stdout.strip()
-    if health == 'starting':
-        raise PostgresNotReady('PostgreSQL is still starting')
+    # During interrupted recreation Docker can report unhealthy before Compose drops the old ID.
+    if health in ('starting', 'unhealthy'):
+        raise PostgresNotReady(f'PostgreSQL is {health}')
     require(health == 'healthy', 'PostgreSQL is not healthy enough to record its identity')
     verify_mount(container, config, directory)
     try:
