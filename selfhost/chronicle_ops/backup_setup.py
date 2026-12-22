@@ -128,6 +128,16 @@ def invoke(*args, password=None, timeout=120, dc=None):
         raise RepositoryCheckFailed('No copy of the current keyring was found.')
     if result.returncode and args[-1:] == ('integrity',):
         number = 2 if 'RESTIC_REPOSITORY=' + COPY in args else 1
+        if args[0] == 'run' and 'bind source path does not exist:' in (result.stderr or ''):
+            # Docker includes the operator's host path. Only show recognized mount names.
+            leaf = next((name for name in receipt_paths({}).values()
+                         if any(line.rstrip().endswith('/' + name) for line in result.stderr.splitlines())), '')
+            suffix = f' ({leaf})' if leaf else ''
+            raise RepositoryCheckFailed(translated(
+                f'Docker could not start the check for backup location {number}. '
+                f'Docker reported “bind source path does not exist”{suffix}. Check the configured mount paths.',
+                f'Docker no pudo iniciar la verificación del destino {number}. '
+                f'La ruta de origen del montaje no existe{suffix}. Revise las rutas de montaje configuradas.'))
         if 'possible unencrypted database dump inside backup repository' in (result.stderr or ''):
             raise RepositoryCheckFailed(ui.one_line('doctor.dump.found', number=number))
         raise RepositoryCheckFailed(translated(

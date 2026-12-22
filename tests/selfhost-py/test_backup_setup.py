@@ -784,6 +784,55 @@ doctor_render true
             self.assertEqual('ok', report['overall'])
             self.assertIn(('backup-dump-2', 'warn'), [(r['check'], r['status']) for r in report['checks']])
 
+    def test_update_keeps_enrolled_consent_mounts_and_checks_the_original_backup(self):
+        from chronicle_ops.env_migration import merge_env
+
+        self.enroll()
+        prior = read_env('.env')
+        names = value(prior, 'COMPOSE_FILE').split(':')
+        mounts = setup.receipt_paths(prior)
+        target = self.state.parent / 'next release'
+        target.mkdir()
+        template = 'COMPOSE_FILE=\nCHRONICLE_STATE_DIR=.\n' + ''.join(f'{key}=\n' for key in mounts)
+        for preserve in (False, True):
+            with self.subTest(preserve_images=preserve):
+                merge_env(prior, template, target / '.env', self.state, names, preserve_images=preserve)
+                current = read_env(target / '.env')
+                self.assertEqual(value(current, 'CHRONICLE_STATE_DIR'), str(self.state))
+                for key, original in mounts.items():
+                    path = Path(value(current, key))
+                    self.assertEqual(str(path), setup.receipt_paths(current)[key])
+                    self.assertTrue((target / path).samefile(self.state / original))
+                setup.check_update_repositories(self.state, current, names, self.compose)
+                self.assertEqual(self.calls[-1][0][-1], 'integrity')
+                prior = current
+
+    def test_update_rejects_incomplete_or_redirected_consent_mounts(self):
+        from chronicle_ops.env_migration import merge_env
+
+        self.enroll()
+        prior = read_env('.env')
+        names = value(prior, 'COMPOSE_FILE').split(':')
+        for key in setup.receipt_paths(prior):
+            for invalid in ('', '/another/install'):
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(ValueError, 'consent'):
+                    merge_env({**prior, key: invalid}, '', Path('candidate.env'), self.state, names)
+        self.assertFalse(Path('candidate.env').exists())
+
+    def test_backup_start_reports_docker_bind_failure_without_private_paths(self):
+        for number, repo in enumerate((setup.REPOSITORY, setup.COPY), 1):
+            for leaf in ('.chronicle-consent', '.chronicle-receipts/signing.json', 'private-other'):
+                stderr = ('Error response from daemon: invalid mount config for type "bind": '
+                          f'bind source path does not exist: /private/old release/{leaf}\n')
+                failed = subprocess.CompletedProcess([], 1, '', stderr)
+                with self.subTest(repo=repo, leaf=leaf), patch.object(setup, 'compose', return_value=failed):
+                    with self.assertRaises(setup.RepositoryCheckFailed) as error:
+                        setup.repository_status({}, repo, startup=True, integrity=True)
+                    self.assertIn(f'location {number}', str(error.exception))
+                    self.assertIn('bind source path does not exist', str(error.exception))
+                    self.assertEqual(leaf in str(error.exception), leaf != 'private-other')
+                    self.assertNotIn('private', str(error.exception))
+
     def test_integrity_errors_name_the_location_without_repeating_raw_output(self):
         self.enroll()
         for number, reason in ((1, 'possible unencrypted database dump inside backup repository'),

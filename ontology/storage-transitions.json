@@ -349,6 +349,32 @@
   },
   {
     "section": "Update",
+    "from": "Enrolled consent mounts",
+    "to": "Original mounts retained",
+    "when": "An update or rollback writes settings in another release directory",
+    "effect": "Resolve both the consent history directory and the signing key file under the original state directory. Check the existing encrypted backup using those same mounts.",
+    "file": "selfhost/chronicle_ops/env_migration.py",
+    "anchor": "for key, path in receipt_paths(settings).items()",
+    "check": {
+      "file": "tests/selfhost-py/test_backup_setup.py",
+      "anchor": "def test_update_keeps_enrolled_consent_mounts_and_checks_the_original_backup("
+    }
+  },
+  {
+    "section": "Update",
+    "from": "Enrolled consent mounts",
+    "to": "Update refused",
+    "when": "Either consent path is missing or points elsewhere",
+    "effect": "Refuse to write the candidate settings unless both paths match the original installation. Keep the existing consent history and signing key in place.",
+    "file": "selfhost/chronicle_ops/env_migration.py",
+    "anchor": "for key, path in receipt_paths(old).items()",
+    "check": {
+      "file": "tests/selfhost-py/test_backup_setup.py",
+      "anchor": "def test_update_rejects_incomplete_or_redirected_consent_mounts("
+    }
+  },
+  {
+    "section": "Update",
     "from": "Prepared",
     "to": "Fenced",
     "when": "Stop incoming writes",

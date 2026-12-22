@@ -10,7 +10,11 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
-## [2026.12.24]
+## [2026.12.25]
+
+- Updates keep the consent history and signing key in the original state
+  folder. If Docker cannot mount a required path, the backup check now
+  identifies the missing mount without printing the host path.
 
 - After an interrupted certificate renewal, startup retries the PostgreSQL
   identity check while the previous container shuts down. PostgreSQL now
@@ -28,7 +32,9 @@ follows, and `./chronicle update` would refuse it.
 - Enrollment now tells the app when a study uses Original Chronicle.
 - Scheduled storage checks use the operator’s user and group IDs. Setup repairs
   access to its reconciliation module while keeping runtime files private.
-- The download page serves the verified Play-signed Android 107 package.
+- The download page serves the Play-signed Android 108 package.
+- Android 108 keeps upload problems visible in the app and limits upload
+  alerts to one per enrollment in 24 hours, even if a problem clears and returns.
 - Android 107 shows policy dates in the participant’s local time zone, preserves study titles,
   and clarifies who uses the device, how to withdraw and what Original Chronicle records.
 

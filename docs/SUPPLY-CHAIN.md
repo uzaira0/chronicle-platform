@@ -224,8 +224,8 @@ the user  ->  merges deps/auto onward, cuts and publishes releases
 
 ## Android download in the self-host bundle
 
-The separated data types require Android build 106 or newer. The approved
-download is the Play-signed universal APK for build 107 (`2026.12.20-internal.open.2`).
+The separated data types require Android build 106 or newer. The bundle pins
+the Play-signed universal APK for build 108 (`2026.12.22-internal.open.2`).
 The [compatibility guide](../selfhost/docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions)
 lists the file checksum and signing certificate fingerprint. Verify both before distribution.
 
@@ -234,7 +234,7 @@ check. Verify the setting for the specific release before uploading. On a physic
 Android device, download the APK in Chrome and install it over the Play build.
 Confirm the app launches without redirecting to Play and retains its enrollment.
 
-Keep the verified file on the release machine at `~/.config/chronicle/chronicle-107.apk`
+Keep the verified file on the release machine at `~/.config/chronicle/chronicle-108.apk`
 or set `CHRONICLE_PUBLIC_ANDROID_APK` to its absolute path outside Git. The build
 requires this file and looks for `apksigner` and `aapt2` on PATH, then in SDK Build
 Tools 36.0.0 under `ANDROID_HOME` (default `~/Library/Android/sdk`). Study servers

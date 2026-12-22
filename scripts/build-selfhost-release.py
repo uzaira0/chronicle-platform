@@ -369,13 +369,13 @@ def copy_release_file(source: Path, target: Path, mode: int) -> None:
 
 
 # The download can be newer than the oldest client supported by the server.
-ANDROID_APK_CODE = 107
-ANDROID_APK_VERSION = "2026.12.20-internal.open.2"
+ANDROID_APK_CODE = 108
+ANDROID_APK_VERSION = "2026.12.22-internal.open.2"
 DEFAULT_ANDROID_APK = Path(
     os.environ.get("CHRONICLE_PUBLIC_ANDROID_APK") or Path.home() / ".config/chronicle" / f"chronicle-{ANDROID_APK_CODE}.apk"
 )
 # Pin only after a browser download, install and launch on Android.
-ANDROID_APK_SHA256 = "7a7b4c7bfe1da00cdc23ca810e16a3419147aa3c90dcb812b016f2f6aaf10fad"
+ANDROID_APK_SHA256 = "4e52d3fdeba12e9ff42f06e2249770a8f7b8a48ac7288ee663148744bfbc1fcf"
 # The Play app signing key in chronicle/store/play/privacy.properties is different from the upload key.
 PLAY_SIGNING_SHA256 = "553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90"
 

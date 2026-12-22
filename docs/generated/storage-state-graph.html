@@ -555,6 +555,36 @@ header .wrap{padding:18px 0 24px}
   },
   {
     "section": "Update",
+    "from": "Enrolled consent mounts",
+    "to": "Original mounts retained",
+    "when": "An update or rollback writes settings in another release directory",
+    "effect": "Resolve both the consent history directory and the signing key file under the original state directory. Check the existing encrypted backup using those same mounts.",
+    "file": "selfhost/chronicle_ops/env_migration.py",
+    "anchor": "for key, path in receipt_paths(settings).items()",
+    "check": {
+      "file": "tests/selfhost-py/test_backup_setup.py",
+      "anchor": "def test_update_keeps_enrolled_consent_mounts_and_checks_the_original_backup(",
+      "line": 787
+    },
+    "line": 232
+  },
+  {
+    "section": "Update",
+    "from": "Enrolled consent mounts",
+    "to": "Update refused",
+    "when": "Either consent path is missing or points elsewhere",
+    "effect": "Refuse to write the candidate settings unless both paths match the original installation. Keep the existing consent history and signing key in place.",
+    "file": "selfhost/chronicle_ops/env_migration.py",
+    "anchor": "for key, path in receipt_paths(old).items()",
+    "check": {
+      "file": "tests/selfhost-py/test_backup_setup.py",
+      "anchor": "def test_update_rejects_incomplete_or_redirected_consent_mounts(",
+      "line": 810
+    },
+    "line": 229
+  },
+  {
+    "section": "Update",
     "from": "Prepared",
     "to": "Fenced",
     "when": "Stop incoming writes",
@@ -2045,9 +2075,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_doctor_reports_missing_local_password_even_with_service_offline",
-      "line": 903
+      "line": 952
     },
-    "line": 569
+    "line": 579
   },
   {
     "section": "Database selection",
@@ -2060,9 +2090,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_local_password_conflict_cannot_hide_a_dump_or_start_a_repair",
-      "line": 884
+      "line": 933
     },
-    "line": 743
+    "line": 753
   },
   {
     "section": "Update",
@@ -2707,7 +2737,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_first_start_requires_registered_repository_and_both_keys(",
       "line": 581
     },
-    "line": 398
+    "line": 408
   },
   {
     "section": "Database selection",
@@ -2960,9 +2990,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_password_recovery_needs_separate_consent_confirmation(",
-      "line": 1133
+      "line": 1182
     },
-    "line": 627
+    "line": 637
   },
   {
     "section": "Backup",
@@ -3592,7 +3622,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_enrolled_retry_cannot_start_without_consent_overlay(",
       "line": 869
     },
-    "line": 395
+    "line": 405
   },
   {
     "section": "Backup",
@@ -3682,7 +3712,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_prepare_rotation_retains_only_the_ordered_public_history_without_switching(",
       "line": 502
     },
-    "line": 184
+    "line": 194
   },
   {
     "section": "Study reporting",
@@ -4222,7 +4252,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "self.assertEqual(first['recoveryKey'], third['recoveryKey'])",
       "line": 521
     },
-    "line": 209
+    "line": 219
   },
   {
     "section": "Phone",
@@ -4850,7 +4880,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_server_password_copies_check_full_contents_and_private_regular_files(",
-      "line": 828
+      "line": 877
     },
     "line": 158
   },
@@ -4865,9 +4895,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_doctor_and_startup_check_both_server_copies_without_exposing_passwords(",
-      "line": 970
+      "line": 1019
     },
-    "line": 421
+    "line": 431
   },
   {
     "section": "Backup",
@@ -5017,7 +5047,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "def test_repair_rechecks_both_server_copies_after_final_cached_repository_check(",
       "line": 298
     },
-    "line": 708
+    "line": 718
   },
   {
     "section": "Backup",
@@ -5707,7 +5737,7 @@ header .wrap{padding:18px 0 24px}
       "anchor": "fun repeatedReleaseRetriesOnlyThePreviouslyBlockedUsageItem(",
       "line": 31
     },
-    "line": 110
+    "line": 121
   },
   {
     "section": "Phone",
@@ -6425,9 +6455,9 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_verify_rejects_a_foreign_secondary_key_even_when_primary_is_valid(",
-      "line": 1089
+      "line": 1138
     },
-    "line": 380
+    "line": 390
   },
   {
     "section": "Backup",
@@ -6440,7 +6470,7 @@ header .wrap{padding:18px 0 24px}
     "check": {
       "file": "tests/selfhost-py/test_backup_setup.py",
       "anchor": "def test_optional_keyring_mismatch_is_not_an_offline_copy(",
-      "line": 1081
+      "line": 1130
     },
     "line": 311
   },

@@ -2414,12 +2414,13 @@ chronicle/app/src/main/res/values-es/strings.xml	server_health_healthy	8ddf30baf
 chronicle/app/src/main/res/values-es/strings.xml	server_health_no_status	3d3849f72e7df996
 chronicle/app/src/main/res/values-es/strings.xml	server_health_not_enrolled	ff10d13cb2e9e45b
 chronicle/app/src/main/res/values-es/strings.xml	server_health_offline	f5045fb0994568a7
-chronicle/app/src/main/res/values-es/strings.xml	server_health_server_older	aa63ed29262c1d50
-chronicle/app/src/main/res/values-es/strings.xml	server_health_server_refused	e93e8b0d5fdb8929
+chronicle/app/src/main/res/values-es/strings.xml	server_health_server_older	b2e33e4182fb0c56
+chronicle/app/src/main/res/values-es/strings.xml	server_health_server_refused	feb03f9f3cdba2e5
 chronicle/app/src/main/res/values-es/strings.xml	server_health_status	72d2a2eca55fd9cb
 chronicle/app/src/main/res/values-es/strings.xml	server_health_uploads_failing	a28da90ca4abd7b0
 chronicle/app/src/main/res/values-es/strings.xml	server_health_waiting	541331e368636b2e
 chronicle/app/src/main/res/values-es/strings.xml	server_health_withdrawal_pending	c6cfa059466d4c06
+chronicle/app/src/main/res/values-es/strings.xml	server_hold_notice	561f2b67589ee135
 chronicle/app/src/main/res/values-es/strings.xml	server_load_failed	66300ad2ab793128
 chronicle/app/src/main/res/values-es/strings.xml	server_name_hint	bc4816425ebe8079
 chronicle/app/src/main/res/values-es/strings.xml	server_no_uploads_recorded	28668d592cf6b5d8

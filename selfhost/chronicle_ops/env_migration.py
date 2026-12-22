@@ -220,7 +220,17 @@ def dashboard_login_settings(settings, names):
 
 
 def merge_env(old, template, destination, state, names, preserve_images=False):
-    old = dict(old, CHRONICLE_STATE_DIR=quote_env(str(state)), COMPOSE_FILE=":".join(names))
+    settings = dict(old, CHRONICLE_STATE_DIR=quote_env(str(state)), COMPOSE_FILE=":".join(names))
+    # Compose resolves relative binds against the incoming release. Keep the
+    # enrolled mounts with the original state directory, including on rollback.
+    if 'overlays/restic-consent.yml' in names:
+        from .backup_setup import receipt_paths
+        from .text import translated
+        require(all(value(old, key) == path for key, path in receipt_paths(old).items()), translated(
+            'Check the original consent history and signing key paths before updating.',
+            'Revisa las rutas originales del historial de consentimiento y de la clave de firma antes de actualizar.'))
+        settings.update({key: quote_env(path) for key, path in receipt_paths(settings).items()})
+    old = settings
     if not preserve_images:
         old.update(dashboard_login_settings(old, names))
     managed = {"RELEASE_VERSION", "POSTGRES_IMAGE", "COMPOSE_FILE", "CHRONICLE_STATE_DIR"}
