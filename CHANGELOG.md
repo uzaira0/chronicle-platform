@@ -10,6 +10,14 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
+## [2026.12.28]
+
+- Scheduled repair can continue after an update leaves its owner-only SQL recovery
+  copy. Chronicle warns that the copy is unencrypted. Unrecognized dumps still fail the check.
+- The monitoring probe can measure the full VictoriaMetrics directory after a restart.
+- Successful backup fingerprint reads finish with a commit so they no longer trigger
+  a burst of reported database rollbacks.
+
 ## [2026.12.27]
 
 - Inode alerts now ignore Docker’s one-inode masks under `/proc` and `/sys`.

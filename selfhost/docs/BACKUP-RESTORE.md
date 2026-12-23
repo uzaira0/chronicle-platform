@@ -818,6 +818,20 @@ The command also writes a mode-`0600` companion next to the safety dump, named
 `pre-restore-<timestamp>.<suffix>.continuity.sql.gz`. Keep the safety dump and companion
 together in the same protected backup set until reconciliation succeeds.
 
+An update keeps an **unencrypted** recovery copy at the top of backup location 1.
+Keep that directory owner-only (0700) and the file owner-only (0600). Share only
+the encrypted repository. Starting with 2026.12.28, `./chronicle doctor` warns about
+an update copy whose path, file identity, size and modification time match its local record in
+`.chronicle-database/`. Scheduled repair can continue. The record is for detection
+only. It does not verify the contents. Restore still requires independent verification of the digest.
+
+A loose dump without a matching record still fails the check. This includes copies
+from older updates, moved files, unfinished dumps and the pre-restore copies
+(`pre-restore-*.sql.gz`) left by a full rollback. Check for any
+active recovery operation and verify the copy against its trusted digest. Preserve
+any needed recovery files together in separate protected storage before removing
+them from the backup location. Apply the approved retention schedule there too.
+
 These safety dumps in the `backups/` root are outside the daily/weekly/monthly rotation.
 The post-backup hook reclaims expired safety copies only after the sidecar verifies
 every database in the current run and checks the retention clock. A previous backup

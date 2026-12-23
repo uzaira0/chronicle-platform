@@ -360,7 +360,7 @@ def snapshot(database, *, checking=False):
             if not checking and os.environ.get("BACKUP_ON_START") == "TRUE" and "POSTGRES_DBS" in os.environ:
                 Path(os.environ["BACKUP_SUCCESS_MARKER"] + ".first").write_text(f"{database}\n{identity}\n")
             yield sid, {"system_identifier": identity, "timeline": int(timeline), "boundary": boundary}
-            owner.stdin.write("ROLLBACK;\n\\q\n")
+            owner.stdin.write("COMMIT;\n\\q\n")
             owner.stdin.close()
             if owner.wait():
                 raise RuntimeError("source snapshot failed")
@@ -370,16 +370,17 @@ def snapshot(database, *, checking=False):
 
 
 def snapshot_sql(sid):
-    return f"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '{sid}';\n"
+    return f"SET TRANSACTION SNAPSHOT '{sid}';\n"
 
 
 def rows(database, sql):
-    return [json.loads(line) for line in selfcheck.psql(database, sql).splitlines()]
+    return [json.loads(line) for line in selfcheck.read(database, sql).splitlines()]
 
 
 def fingerprint(database, prefix, table, key):
     order = key or '(x.*)::text COLLATE "C"'
-    return digest(psql_command(database) + ["-c", prefix + f"COPY (SELECT * FROM {table} x ORDER BY {order}) TO STDOUT"])
+    sql = prefix + f"COPY (SELECT * FROM {table} x ORDER BY {order}) TO STDOUT"
+    return digest(psql_command(database) + ["-c", selfcheck.read_sql(sql)])
 
 
 def inventory(database, prefix):
@@ -529,7 +530,7 @@ def partition(repo, database, sid, name, node, checksum, closed):
 
 
 def storage_baseline(database, prefix):
-    baseline = selfcheck.psql(database, prefix + ACTIVE + """
+    baseline = selfcheck.read(database, prefix + ACTIVE + """
         SELECT string_agg(baseline, '+' ORDER BY baseline COLLATE "C") FROM public.chronicle_storage_history
     """)
     if baseline not in ("pg19-1", CONVERTED):
@@ -550,7 +551,7 @@ def checked_catalog(database, prefix):
                 END IF;
             END $$;
         """
-    selfcheck.psql(database, prefix + gate, False)
+    selfcheck.psql(database, selfcheck.read_sql(prefix + gate), False)
     return baseline
 
 
@@ -601,7 +602,7 @@ def capture(repo, database, stamp, previous, *, advance_week=False):
         manifest.update(inventory(database, sql))
         manifest["consent"] = consent_check.capture(database, sql, manifest["fingerprints"])
         manifest.update(repository_id=repo.identity(), scheduled_at=stamp, database=database,
-                        database_bytes=int(selfcheck.psql(database, sql + "SELECT pg_database_size(current_database())")),
+                        database_bytes=int(selfcheck.read(database, sql + "SELECT pg_database_size(current_database())")),
                         schema_rank=baseline,
                         release=os.environ["RELEASE_VERSION"])
         partitions = leaves(database, sql)
@@ -1020,7 +1021,7 @@ def matches_live_consent(database, manifest):
         if source["system_identifier"] != identity or source["timeline"] != manifest["timeline"]:
             return False
         prefix = snapshot_sql(sid) + guard_sql(identity)
-        if selfcheck.psql(database, prefix + "SELECT EXISTS (SELECT FROM public.consent_recovery_outbox "
+        if selfcheck.read(database, prefix + "SELECT EXISTS (SELECT FROM public.consent_recovery_outbox "
                           "WHERE durable_at IS NULL)") != "f":
             return False
         tables = consent_check.AUTHORITIES | {"public.chronicle_storage_history", "public.participant_token_keys",

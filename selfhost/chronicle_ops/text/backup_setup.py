@@ -84,6 +84,9 @@ define("passwords.changed", translated("The entries differ from setup. Ask your 
 define("doctor.dump.found", translated("Restrict access to backup location {number}. A copy of the study data there may be unencrypted.",
                                        "Restringe el acceso al destino {number}. Puede haber una copia de la base de datos sin cifrar."),
        form="line")
+define("doctor.dump.safety", translated("Keep backup location {number} private. The update saved an unencrypted recovery copy there.",
+                                        "Restringe el acceso al destino {number}. La actualización guardó allí una copia de recuperación sin cifrar."),
+       form="line")
 define("doctor.dump.unread", translated("Check that backup location {number} is connected and readable. Chronicle could not check for unencrypted copies.",
                                         "Revisa el montaje y los permisos del destino {number}. Chronicle no pudo comprobar si hay copias sin cifrar."),
        form="line")

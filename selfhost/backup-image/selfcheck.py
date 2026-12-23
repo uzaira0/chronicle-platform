@@ -60,6 +60,16 @@ def psql(database, sql, capture=True, timeout=None):
     return result.stdout.strip() if capture else ""
 
 
+def read_sql(sql):
+    # Disconnecting with an open transaction counts as a rollback in pg_stat_database.
+    # ON_ERROR_STOP prevents COMMIT after an error, including a failed COPY.
+    return f"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n{sql.rstrip().removesuffix(';')};\nCOMMIT;"
+
+
+def read(database, sql):
+    return psql(database, read_sql(sql))
+
+
 def drop_scratch(guard):
     psql("postgres", guard + f"DROP DATABASE {SCRATCH};", False, timeout=15)
 
@@ -292,7 +302,7 @@ def dump_snapshot(database, dump_file, options):
             subprocess.run(command, stdout=output, check=True, env=environment)
             output.flush()
             os.fsync(output.fileno())
-        owner.stdin.write("ROLLBACK;\n\\q\n")
+        owner.stdin.write("COMMIT;\n\\q\n")
         owner.stdin.flush()
         owner.stdin.close()
         if owner.wait() != 0:

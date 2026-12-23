@@ -27,7 +27,7 @@ def digest(value):
 
 def capture(database, prefix, fingerprints):
     # This live-only schema is excluded from dumps and removed only after reconciliation commits.
-    if selfcheck.psql(database, prefix + "SELECT pg_catalog.to_regnamespace('chronicle_restore_continuity') IS NULL") != "t":
+    if selfcheck.read(database, prefix + "SELECT pg_catalog.to_regnamespace('chronicle_restore_continuity') IS NULL") != "t":
         raise ValueError("unfinished consent reconciliation")
     # Reuse the ordered COPY fingerprints from this exact snapshot. Never export authority rows.
     authorities = AUTHORITIES
@@ -38,7 +38,7 @@ def capture(database, prefix, fingerprints):
         raise ValueError("missing consent state or invalid digest")
     cursor = None
     if "public.consent_cursor" in fingerprints:
-        cursor = json.loads(selfcheck.psql(database, prefix +
+        cursor = json.loads(selfcheck.read(database, prefix +
             "SELECT json_build_array(chain, seq, digest) FROM public.consent_cursor"))
         if (not isinstance(cursor, list) or len(cursor) != 3 or not isinstance(cursor[0], str) or not cursor[0]
                 or type(cursor[1]) is not int or cursor[1] < 0 or not isinstance(cursor[2], str)

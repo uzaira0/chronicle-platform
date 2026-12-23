@@ -364,19 +364,48 @@ def check(settings, *, writable=True):
                 f'Wrong backup disk. Check findmnt -T {backups}')
 
 
+def upgrade_dump_identity(path, info):
+    # doctor has a five-second disk timeout. Bind the warning to the original file
+    # without rehashing a whole database every quarter hour. Restore still verifies SHA-256.
+    # db-init and backup pruning reset owner and mode, changing ctime even on an unchanged copy.
+    return [str(path), path.parent.stat().st_ino, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def recorded_upgrade_dump(root, name, info):
+    state = os.environ.get('CHRONICLE_OPS_STATE')
+    if not state or not re.fullmatch(r'pre-upgrade-[0-9]+-[0-9a-f]{32}\.sql\.gz', name):
+        return False
+    directory = root.stat()
+    receipt = Path(state) / '.chronicle-database' / (name + '.json')
+    try:
+        record = receipt.lstat()
+        return (stat.S_ISREG(record.st_mode) and record.st_nlink == info.st_nlink == 1
+                and record.st_uid == info.st_uid == directory.st_uid == os.geteuid()
+                and stat.S_IMODE(record.st_mode) == stat.S_IMODE(info.st_mode) == 0o600
+                and stat.S_IMODE(directory.st_mode) == 0o700
+                and json.loads(receipt.read_text()) == upgrade_dump_identity(root / name, info))
+    except (OSError, ValueError):
+        return False
+
+
 def loose_dump(root, *, skip_repository=True):
     """The host checks adjacent files. The backup container checks inside the repository."""
     def unreadable(error):
         raise error
 
+    found = False
     for folder, dirs, names, fd in os.fwalk(root, onerror=unreadable):
         if skip_repository and Path(folder) == root and 'restic' in dirs:
             dirs.remove('restic')
         for name in names:
             try:
-                if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
                     continue
                 if re.search(r'\.(sql|psql|dump|pgdump|backup)(\.(gz|zst|lz4|xz|bz2))?(\.partial)?$', name.lower()):
+                    if skip_repository and Path(folder) == root and recorded_upgrade_dump(root, name, info):
+                        found = 'safety'
+                        continue
                     return True
                 # Neither a custom archive nor the default SQL format requires an extension.
                 source = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
@@ -388,7 +417,7 @@ def loose_dump(root, *, skip_repository=True):
                 os.close(source)
             if header.startswith(b'PGDMP') or b'-- PostgreSQL database dump' in header:
                 return True
-    return False
+    return found
 
 
 def optional_worker(action, raw, identity, floor):

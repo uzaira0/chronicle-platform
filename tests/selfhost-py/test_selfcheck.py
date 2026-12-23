@@ -228,8 +228,9 @@ class SnapshotDumpTests(unittest.TestCase):
         self.assertEqual(["pg_dump", "-d", "chronicle", "-Z1", *selfcheck.DUMP_EXCLUDE_OPTIONS, "--snapshot=" + self.SNAPSHOT], command)
         self.assertIn("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;", sent_before_dump)
         self.assertIn("count(*) AS rows FROM public.studies", sent_before_dump)
-        self.assertNotIn("ROLLBACK", sent_before_dump)  # pg_dump attaches to a live snapshot
-        self.assertTrue(owner.stdin.text.endswith("ROLLBACK;\n\\q\n"))
+        self.assertNotIn("COMMIT;", sent_before_dump)  # pg_dump attaches to a live snapshot
+        self.assertNotIn("ROLLBACK;", sent_before_dump)
+        self.assertTrue(owner.stdin.text.endswith("COMMIT;\n\\q\n"))
         self.assertIn("idle_in_transaction_session_timeout=0", self.environment["PGOPTIONS"])
         self.assertEqual(DUMP, gzip.decompress(self.written))
         self.assertFalse(owner.terminated)
@@ -244,6 +245,8 @@ class SnapshotDumpTests(unittest.TestCase):
                 with self.assertRaisesRegex((RuntimeError, subprocess.CalledProcessError), error):
                     self.dump(owner, pg_dump_status)
                 # Never left holding an open transaction: either it exited on its own or it is terminated.
+                if owner.terminated:
+                    self.assertNotIn("COMMIT;", owner.stdin.text)
                 self.assertEqual(owner_status == 0, owner.terminated)
                 self.assertIsNotNone(owner.returncode)
                 if error == "source snapshot unavailable":
@@ -1014,6 +1017,44 @@ class SelfcheckDatabaseTests(PgTdeFixture):
         cls.sql("CREATE TABLE public.battery_telemetry (sample_id text); "
                 "INSERT INTO public.battery_telemetry VALUES ('battery-1'), ('battery-2'), ('battery-3'); "
                 "INSERT INTO public.studies (study_id) VALUES ('00000000-0000-0000-0000-000000000001');")
+
+    def test_snapshot_fingerprints_do_not_report_rollbacks_unless_the_read_fails(self):
+        # The minimal restore fixture predates the coverage function used by the snapshot exporter.
+        self.sql("""CREATE FUNCTION public.chronicle_coverage()
+                    RETURNS TABLE(system_identifier bigint, timeline int, current_lsn pg_lsn)
+                    LANGUAGE sql AS $$ SELECT system_identifier, 1, pg_current_wal_lsn() FROM pg_control_system() $$;""")
+        self.addCleanup(self.sql, "DROP FUNCTION public.chronicle_coverage();")
+        counter = "SELECT xact_rollback FROM pg_stat_database WHERE datname = current_database();"
+        before = self.sql(counter)
+        result = self.docker("exec", "-i", "--user", "0", "-e", "PGUSER=" + self.database_user,
+                             "-e", "PGOPTIONS=", "-e", "PYTHONPATH=/selfhost/backup-image",
+                             self.container, "python3", "-B", "-", data=br"""
+import hashlib
+import os
+import tempfile
+import restic_set as backup
+
+db = "chronicle"
+with tempfile.NamedTemporaryFile(mode="w") as identity:
+    identity.write(backup.selfcheck.psql(db, "SELECT system_identifier FROM pg_control_system()"))
+    identity.flush()
+    os.environ["CHRONICLE_POSTGRES_ID_FILE"] = identity.name
+    with backup.snapshot(db) as (sid, _):
+        prefix = backup.snapshot_sql(sid)
+        hashes = backup.inventory(db, prefix)["fingerprints"]
+        backup.consent_check.capture(db, prefix, hashes)
+        assert hashes["public.battery_telemetry"]["sha256"] == hashlib.sha256(b"battery-1\nbattery-2\nbattery-3\n").hexdigest()
+    print(backup.selfcheck.psql(db, "SELECT xact_rollback FROM pg_stat_database WHERE datname = current_database()"))
+    try:
+        with backup.snapshot(db) as (sid, _):
+            backup.fingerprint(db, backup.snapshot_sql(sid), "public.missing_table", "id")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a failed COPY must abort the snapshot")
+""")
+        self.assertEqual(before, result.decode().strip())
+        self.assertGreater(int(self.sql(counter)), int(before))
 
     def test_a_dump_missing_battery_rows_is_rejected_without_publication(self):
         directory = self.work / 'missing-battery/last'

@@ -17,6 +17,31 @@ def probe(script, *args, **settings):
 
 
 class ProbeTests(unittest.TestCase):
+    def test_metrics_cache_owner_matches_the_read_only_probe_after_restart(self):
+        import yaml
+
+        services = yaml.safe_load((ROOT / 'selfhost/overlays/monitoring.yml').read_text())['services']
+        probe_service = services['operational-probe']
+        metrics = services['victoriametrics']
+        # VictoriaMetrics restores private cache directories with mode 0700. A group grant
+        # alone cannot let the probe count those bytes, including after an in-place upgrade.
+        self.assertEqual(probe_service['user'].split(':')[0], metrics['user'].split(':')[0])
+        self.assertIn('vm_data:/observability-data/metrics:ro', probe_service['volumes'])
+        self.assertFalse(probe_service.get('cap_add'))
+        self.assertFalse(metrics.get('cap_add'))
+        self.assertNotIn('monitoring_secrets', ' '.join(map(str, probe_service['volumes'])))
+        renderer = (ROOT / 'selfhost/monitoring/render-config.sh').read_text()
+        self.assertIn(f'chown -R "{metrics["user"]}" /vmdata', renderer)
+        self.assertIn(f'chown "{metrics["user"]}" /monitoring-secrets /monitoring-secrets/metrics-password', renderer)
+
+    def test_partial_storage_totals_are_not_reported_as_usage(self):
+        stub = """
+du() { printf '1234\\t%s\\n' "$2"; return "$DU_STATUS"; }
+dir_bytes /observability-data/metrics
+"""
+        self.assertEqual(probe(stub, DU_STATUS='0'), '1234')
+        self.assertEqual(probe(stub, DU_STATUS='1'), '')
+
     def test_database_probe_queries_flyway_only_when_present(self):
         stubs = '''
 pg_isready() { return 0; }

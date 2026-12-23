@@ -562,7 +562,10 @@ class Upgrade:
             durable_replace(partial, backup)
         finally:
             partial.unlink(missing_ok=True)
+        from .storage import upgrade_dump_identity
         protect_dump(self.marker, backup, digest, backups=backups)
+        write_json(self.state / '.chronicle-database' / (backup.name + '.json'),
+                   upgrade_dump_identity(backup, backup.lstat()))
         self.recovery.update(backup=str(backup), sha256=digest)
         self.save()
 

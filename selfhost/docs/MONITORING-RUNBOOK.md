@@ -16,7 +16,12 @@ command without exposing deployment secrets. After any repair, run `./chronicle 
 and `./chronicle verify`; both must pass.
 
 The operational probe runs as the operator UID/GID selected by `./chronicle`, with no
-capabilities. The monitoring initializer assigns its textfiles to that same account. Each
+capabilities. VictoriaMetrics uses the same UID so the probe can count private cache
+directories after a restart. The initializer updates ownership on existing volumes.
+The probe mounts metrics data read-only and has no access to the scrape password.
+A missing measurement also triggers the storage budget alert. If the dashboard
+shows no data, check `./chronicle logs monitoring-config operational-probe` and
+run `./chronicle up` to reapply ownership. Keep cache permissions private. Each
 service's user and capabilities are listed under [Service privileges](#service-privileges).
 
 | Alert | Confirm | Likely cause | Recover |
@@ -248,7 +253,7 @@ exit. `operator` is the UID/GID `./chronicle` selects (`CHRONICLE_HOST_UID`/`GID
 | `egress-proxy` | 10001:0 | none |
 | `metrics-exporter` | 10001:0 | NET_BIND_SERVICE |
 | `monitoring-forward` | 10001:0 | none |
-| `victoriametrics` | 65534:65534 | none |
+| `victoriametrics` | operator UID, group 65534 | none |
 | `victorialogs` | 65534:65534 | none |
 | `fluent-bit` | 100:101 | none |
 | `grafana` | 472:0 | none |

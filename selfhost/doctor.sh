@@ -280,7 +280,10 @@ doctor_check_backups() {
             continue
           fi
         fi
-        if [[ "$found" == True ]]; then
+        if [[ "$found" == safety ]]; then
+          doctor_note "backup-dump-$location" warn "Owner-only unencrypted update recovery copy at location $location" \
+            "Restrict access to the recovery copy" doctor.dump.safety "number=$location"
+        elif [[ "$found" == True ]]; then
           doctor_note "backup-dump-$location" fail "Possible unencrypted database dump at location $location" \
             "Restrict access and secure the dump before sharing this folder" doctor.dump.found "number=$location"
         fi

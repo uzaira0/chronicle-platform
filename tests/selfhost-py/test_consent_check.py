@@ -138,8 +138,11 @@ class ConsentCheckpointTests(unittest.TestCase):
         checkpoint = self.checkpoint()
         self.assertEqual(checkpoint["missing"], [])
         self.assertFalse(self.verify(checkpoint))
-        self.assertEqual([(args[0], args[1].split(";")[0]) for args, _ in self.psql.call_args_list],
-                         [("source", "SNAPSHOT"), ("scratch", "GUARD")])
+        reads = [args for args, _ in self.psql.call_args_list]
+        self.assertEqual([database for database, _ in reads], ["source", "scratch"])
+        for (_, sql), prefix in zip(reads, ("SNAPSHOT;", "GUARD;")):
+            self.assertTrue(sql.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n" + prefix))
+            self.assertTrue(sql.endswith("COMMIT;"))
         self.repo.run.assert_not_called()
         self.tables["public.mobile_withdrawal_requests"]["sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "checkpoint differs"):

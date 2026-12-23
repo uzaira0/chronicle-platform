@@ -730,11 +730,26 @@ doctor_render true
             def inspect(offline='', scan_error='', mismatch=''):
                 package = Path(setup.__file__).resolve().parents[1]
                 result = subprocess.run(['bash', '-c', script, 'doctor', str(package), str(root)],
-                                        env=dict(os.environ, OFFLINE=offline, MISMATCH=mismatch, SCAN_ERROR=str(scan_error), PYTHONPATH=str(package)),
+                                        env=dict(os.environ, CHRONICLE_OPS_STATE=str(root), OFFLINE=offline, MISMATCH=mismatch, SCAN_ERROR=str(scan_error), PYTHONPATH=str(package)),
                                         capture_output=True, text=True, timeout=15, check=True)
                 self.assertNotIn('private', result.stdout + result.stderr)
                 return json.loads(result.stdout)
             self.assertEqual('ok', inspect()['overall'])
+            from chronicle_ops.receipts import write_json
+            from chronicle_ops.storage import upgrade_dump_identity
+            primary.chmod(0o700)
+            safety = primary / ('pre-upgrade-123-' + 'b' * 32 + '.sql.gz')
+            safety.write_bytes(b'compressed')
+            safety.chmod(0o600)
+            receipt = root / '.chronicle-database' / (safety.name + '.json')
+            receipt.parent.mkdir(mode=0o700)
+            write_json(receipt, upgrade_dump_identity(safety, safety.stat()))
+            report = inspect()
+            self.assertEqual('ok', report['overall'])
+            self.assertIn(('backup-dump-1', 'warn'), [(r['check'], r['status']) for r in report['checks']])
+            receipt.unlink()
+            self.assertEqual('fail', inspect()['overall'])
+            safety.unlink()
             warnings = [row for row in inspect('unverified')['checks'] if row['check'].startswith('backup-passwords-')]
             self.assertEqual([(row['status'], row['recoveryCommand']) for row in warnings],
                              [('warn', 'chronicle doctor')] * 2)

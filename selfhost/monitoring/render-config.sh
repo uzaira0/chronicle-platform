@@ -36,13 +36,15 @@ specific_private_bind "$GRAFANA_BIND" || fail "Grafana must bind one specific pr
 [[ "$CHRONICLE_HOST_UID" =~ ^[1-9][0-9]*$ && "$CHRONICLE_HOST_GID" =~ ^(0|[1-9][0-9]*)$ ]] ||
   fail "monitoring probe requires a non-root operator UID and numeric GID"
 mkdir -p /monitoring-secrets /monitoring-config /metrics
-chown -R 65534:65534 /vmdata /vldata
+# Include existing 0700 VictoriaMetrics caches when upgrading an installed volume.
+chown -R "${CHRONICLE_HOST_UID}:65534" /vmdata
+chown -R 65534:65534 /vldata
 chown -R 100:101 /fluent-bit/state
 umask 077
 temporary="/monitoring-secrets/.metrics-password.$$"
 printf '%s' "$METRICS_PASSWORD" >"$temporary"
 mv -f "$temporary" /monitoring-secrets/metrics-password
-chown 65534:65534 /monitoring-secrets /monitoring-secrets/metrics-password
+chown "${CHRONICLE_HOST_UID}:65534" /monitoring-secrets /monitoring-secrets/metrics-password
 # Grafana (uid 472) reads its admin password from this file (GF_SECURITY_ADMIN_PASSWORD__FILE).
 mkdir -p /grafana-secrets
 temporary="/grafana-secrets/.admin-password.$$"

@@ -1109,6 +1109,7 @@ class UpgradeTransactionTests(unittest.TestCase):
         stopped = [args for _, args in self.stack.calls if args[:1] == ('stop',)]
         self.dumps.append((command, stopped))
         partial.write_bytes(b'partial dump')
+        partial.chmod(0o600)
         if self.dump_result != 'ok':
             raise ValueError('database dump failed')
         return 'c' * 64
@@ -1322,6 +1323,21 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertEqual([('stop', 'backend', 'web', 'migrate', 'ca-export')], stopped)
         [backup] = (self.state / 'backups').glob('pre-upgrade-*.sql.gz')
         self.assertEqual(b'partial dump', backup.read_bytes())
+        from chronicle_ops.storage import optional
+        with patch.dict(os.environ, CHRONICLE_OPS_STATE=str(self.state)):
+            self.assertEqual('safety', optional('loose-dump', str(backup.parent)))
+            other = backup.with_name('pre-upgrade-123-' + 'a' * 32 + '.sql.gz')
+            other.write_bytes(backup.read_bytes())
+            other.chmod(0o600)
+            self.assertIs(True, optional('loose-dump', str(backup.parent)))
+            other.unlink()
+            backup.chmod(0o644)
+            self.assertIs(True, optional('loose-dump', str(backup.parent)))
+            backup.chmod(0o600)
+            self.assertEqual('safety', optional('loose-dump', str(backup.parent)))
+            backup.write_bytes(b'changed dump')
+            os.utime(backup, (1, 1))
+            self.assertIs(True, optional('loose-dump', str(backup.parent)))
         self.assertEqual([], list((self.state / 'backups').glob('*.partial')))
         self.assertEqual(self.new_version, value(read_env(self.candidate / '.env'), 'RELEASE_VERSION'))
         self.assertEqual(self.new_version, os.environ['CHRONICLE_OPS_VERSION'])
