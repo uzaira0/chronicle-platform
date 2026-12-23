@@ -10,6 +10,11 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
+## [2026.12.27]
+
+- Inode alerts now ignore Docker’s one-inode masks under `/proc` and `/sys`.
+- Grafana can load the signed VictoriaLogs plugin for the operational logs dashboard.
+
 ## [2026.12.26]
 
 - Scheduled repairs can restart services after the first monitoring check.

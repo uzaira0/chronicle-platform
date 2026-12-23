@@ -785,7 +785,12 @@ if [[ "$MONITORING" == true ]]; then
     sleep 2
   done
   [[ "$monitoring_sample_ready" == true ]] || fail "VictoriaMetrics did not ingest the cAdvisor scrape result"
-  BUNDLE="$BUNDLE" MONITORING_CA_FILE="$monitoring_ca" GRAFANA_PORT="$grafana_port" python3 - <<'PY'
+  local log_marker
+  log_marker="chronicle-smoke-$(openssl rand -hex 12)"
+  printf '{"_msg":"%s","stream":"operational"}\n' "$log_marker" |
+    docker compose exec -T grafana curl -fsS --max-time 10 -H 'Content-Type: application/stream+json' \
+      --data-binary @- 'http://victorialogs:9428/insert/jsonline?_stream_fields=stream'
+  LOG_MARKER="$log_marker" BUNDLE="$BUNDLE" MONITORING_CA_FILE="$monitoring_ca" GRAFANA_PORT="$grafana_port" python3 - <<'PY'
 from base64 import b64encode
 import json
 import os
@@ -841,14 +846,34 @@ if pending:
     raise SystemExit(f"Grafana provisioning did not become ready: {sorted(pending)}")
 rules = json.loads((Path(os.environ["BUNDLE"]) / "monitoring/grafana-alerting/rules.yml").read_text())
 login_rule = next(rule for group in rules["groups"] for rule in group["rules"] if rule["uid"] == "failed-login-spike")
-request = Request(base + "/api/ds/query", data=json.dumps({
-    "queries": [login_rule["data"][0]["model"]], "from": "now-15m", "to": "now"
-}).encode(), headers={"Authorization": f"Basic {authorization}", "Content-Type": "application/json"})
-with urlopen(request, timeout=10, context=tls) as response:
-    result = json.load(response)["results"]["A"]
+
+def grafana_query(model):
+    request = Request(base + "/api/ds/query", data=json.dumps({
+        "queries": [model], "from": "now-15m", "to": "now"
+    }).encode(), headers={"Authorization": f"Basic {authorization}", "Content-Type": "application/json"})
+    with urlopen(request, timeout=10, context=tls) as response:
+        return json.load(response)["results"][model["refId"]]
+
+result = grafana_query(login_rule["data"][0]["model"])
 if result.get("error") or not any(field["type"] == "number" for frame in result.get("frames", [])
                                   for field in frame["schema"]["fields"]):
     raise SystemExit("Grafana password alert query did not return a numeric failure count")
+# Provisioning succeeds even when Grafana has rejected the signed log plugin.
+logs = Path(os.environ["BUNDLE"]) / "monitoring/grafana-dashboards/operational-logs.json"
+target = next(t for panel in json.loads(logs.read_text())["panels"] for t in panel["targets"]
+              if t["expr"].startswith("stream:operational"))
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
+    result = grafana_query(dict(target, intervalMs=1000, maxDataPoints=500))
+    if result.get("error") or result.get("status") != 200:
+        raise SystemExit("Grafana could not query VictoriaLogs")
+    if any(os.environ["LOG_MARKER"] in values for frame in result.get("frames", [])
+           for values in frame["data"]["values"]):
+        print("Grafana read the test event through the operational logs dashboard")
+        break
+    time.sleep(2)
+else:
+    raise SystemExit("Grafana did not return the test event from VictoriaLogs")
 PY
 fi
 

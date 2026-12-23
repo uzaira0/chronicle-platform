@@ -900,7 +900,7 @@
                   "type": "prometheus",
                   "uid": "chronicle-victoriametrics"
                 },
-                "expr": "container_fs_inodes_free{id=\"/\"}/container_fs_inodes_total{id=\"/\"}",
+                "expr": "container_fs_inodes_free{id=\"/\"} / ((container_fs_inodes_total{id=\"/\"} > 0) unless (container_fs_inodes_total{id=\"/\",device=~\"/(proc|sys)/.+\"} == 1))",
                 "instant": true,
                 "intervalMs": 1000,
                 "maxDataPoints": 43200,

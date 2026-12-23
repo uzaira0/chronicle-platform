@@ -117,7 +117,7 @@ class ReleaseImageTests(unittest.TestCase):
         log = self.docker('logs', name)
         datasources = yaml.safe_load((ROOT / 'selfhost/monitoring/grafana-datasources.yml').read_text())['datasources']
         plugin = next(row['type'] for row in datasources if row['uid'] == 'chronicle-victorialogs')
-        self.assertIn('pluginId=' + plugin, log)
+        self.assertIn('msg="Plugin registered" pluginId=' + plugin + ' ', log)
         self.assertNotIn('Failed to download', log)
 
     def test_backup_image_runs_its_shipped_verifier_without_a_source_checkout(self):

@@ -1567,6 +1567,34 @@ def alert_samples(state: str) -> str:
     )) + "\n"
 
 
+def import_samples(metrics_url: str, samples: list[str]) -> None:
+    data = ("\n".join(samples) + "\n").encode()
+    urllib.request.urlopen(metrics_url + "/api/v1/import/prometheus", data=data, timeout=10).close()
+    urllib.request.urlopen(metrics_url + "/internal/force_flush", data=b"", timeout=10).close()
+
+
+def test_inode_pressure(metrics_url: str, rule: dict) -> None:
+    """cAdvisor labels tmpfs by mount path in device. Docker's read-only masks have one occupied inode."""
+    now = int(time.time()) - 3600
+    samples = []
+    for device, free, total in (
+        ("/proc/acpi", 0, 1), ("/proc/asound", 0, 1), ("/sys/firmware", 0, 1),
+        ("overlay", 0, 0), ("/dev/vda1", 0, 1000), ("/dev/mapper/data", 149, 1000),
+        ("/dev/shm", 150, 1000), ("/backups", 0, 1), ("/proc/other", 0, 100),
+    ):
+        for kind, count in (("free", free), ("total", total)):
+            samples.append(f'container_fs_inodes_{kind}{{id="/",device="{device}"}} {count} {now * 1000}')
+    import_samples(metrics_url, samples)
+    models = {row["refId"]: row["model"] for row in rule["data"]}
+    params = urlencode({"query": models["A"]["expr"], "time": now, "nocache": 1})
+    with urllib.request.urlopen(metrics_url + "/api/v1/query?" + params, timeout=10) as response:
+        rows = json.load(response)["data"]["result"]
+    ratios = {row["metric"]["device"]: float(row["value"][1]) for row in rows}
+    assert ratios == {"/dev/vda1": 0, "/dev/mapper/data": 0.149, "/dev/shm": 0.15,
+                      "/backups": 0, "/proc/other": 0}, ratios
+    assert models[rule["condition"]]["expression"] == "$B < 0.15"
+
+
 def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
     """Repeated scrapes of the last .prom file get current sample times even if its writer stopped."""
     first = int(time.time()) - 7200  # Keep these samples outside the live alert-delivery window.
@@ -1598,9 +1626,7 @@ def test_probe_rules_after_clock_steps(metrics_url: str, rules: dict) -> None:
             'chronicle_operator_operation_timestamp_seconds{outcome="failure",operation="restore"}': now - age,
         }
         samples.extend(f"{metric} {value} {now * 1000}" for metric, value in values.items())
-    data = ("\n".join(samples) + "\n").encode()
-    urllib.request.urlopen(metrics_url + "/api/v1/import/prometheus", data=data, timeout=10).close()
-    urllib.request.urlopen(metrics_url + "/internal/force_flush", timeout=10).close()
+    import_samples(metrics_url, samples)
     dashboard = json.loads((ROOT / "selfhost/monitoring/grafana-dashboards/system-overview.json").read_text())
     panel = next(panel for panel in dashboard["panels"] if panel["title"] == "Public probe")
     backup = next(panel for panel in dashboard["panels"] if panel["title"] == "Local backup verification age")
@@ -1702,7 +1728,9 @@ def test_alerts_reach_the_operator_webhook() -> None:
                 path = alerting if target == "/etc/grafana/provisioning/alerting" else ROOT / "selfhost" / source[2:]
                 mounts += ["-v", f"{path}:{target}:ro"]
         assert any(target.endswith(":/etc/grafana/dashboards:ro") for target in mounts), mounts
+        # Keep the fixture SQLite migrations off slow Docker Desktop storage during the startup deadline.
         subprocess.run(["docker", "run", "-d", "--name", grafana, "--network", network, "-p", "127.0.0.1::3000",
+                        "--tmpfs", "/var/lib/grafana:uid=472,gid=0,mode=0700,size=128m",
                         "--pids-limit", str(pids_limit), "--memory", memory_limit,
                         "-e", "GF_SECURITY_ADMIN_PASSWORD=" + admin_password, "-e", "GF_PATHS_PLUGINS=/opt/chronicle-plugins",
                         "-e", "GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false", "-e", "GF_ANALYTICS_REPORTING_ENABLED=false",
@@ -1754,8 +1782,10 @@ def test_alerts_reach_the_operator_webhook() -> None:
         # Healthy: the pipeline delivers (an unconfigured deployment check fires on no data) but no target fires.
         config_invalid = "Chronicle configuration validation failed"
         wait_for(lambda: config_invalid in delivered(200), 240, "Grafana never delivered any alert")
-        test_probe_rules_after_clock_steps(metrics_url.rsplit("/api/", 1)[0],
-                                          {rule["uid"]: rule for rule in provisioned["groups"][0]["rules"]})
+        metrics_base = metrics_url.rsplit("/api/", 1)[0]
+        rules = {rule["uid"]: rule for rule in provisioned["groups"][0]["rules"]}
+        test_probe_rules_after_clock_steps(metrics_base, rules)
+        test_inode_pressure(metrics_base, rules["inode-pressure"])
         # Every shipped dashboard is provisioned and opens, with each panel's datasource one Grafana has.
         def grafana_get(path: str):
             request = urllib.request.Request(grafana_url + path)
@@ -1780,6 +1810,10 @@ def test_alerts_reach_the_operator_webhook() -> None:
         # keeps at least half of that limit free.
         provisioned_types = {source["type"] for source in yaml.safe_load(
             (ROOT / "selfhost/monitoring/grafana-datasources.yml").read_text())["datasources"]}
+        # Grafana can provision a datasource yet refuse to load its plugin if signed files are missing.
+        active_types = {plugin["id"] for plugin in grafana_get("/api/plugins")
+                        if plugin["enabled"] and plugin.get("signature") == "valid"}
+        assert provisioned_types <= active_types, f"missing enabled, signed plugins: {sorted(provisioned_types - active_types)}"
         manifests = subprocess.run(["docker", "exec", grafana, "find", "/usr/share/grafana/data/plugins-bundled",
                                     "-maxdepth", "2", "-name", "plugin.json"],
                                    check=True, capture_output=True, text=True).stdout.split()

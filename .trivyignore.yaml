@@ -403,6 +403,13 @@ vulnerabilities:
     paths:
       - "usr/local/bin/restic"
       - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_freebsd_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_s390x"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_windows_amd64.exe"
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
@@ -415,41 +422,68 @@ vulnerabilities:
       editable internal HTTP origins. Metrics scrapes and the Docker collector target operator-
       configured services. Recheck before allowing user-selected endpoints or external redirects
       that could supply expensive IDNA labels.
+      Grafana verifies the seven other platform files against the signed manifest.
+      Those copies have no execute bits and are not selected on Linux amd64.
   - id: CVE-2026-97048
     paths:
       - "usr/local/bin/restic"
       - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_freebsd_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_s390x"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_windows_amd64.exe"
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-25
+    expired_at: 2026-12-30
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-23
     statement: >-
       The participant upload endpoint does not route multipart requests to monitoring. The
       collectors are internal, and the Grafana plugins query fixed services. Restic uses local
       repositories. Malformed MIME headers from an internal peer remain a denial-of-service risk.
       Keep these ports private.
+      Grafana verifies the seven other platform files against the signed manifest.
+      Those copies have no execute bits and are not selected on Linux amd64.
   - id: CVE-2026-97049
     paths:
       - "usr/local/bin/restic"
       - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_freebsd_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_s390x"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_windows_amd64.exe"
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-26
+    expired_at: 2026-12-31
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-23
     statement: >-
       Monitoring does not provide a public file upload endpoint. Its HTTP exchanges are internal
       scrapes, log writes and data source queries. The local restic job does not parse HTTP
       uploads. Recheck before accepting multipart bodies from outside the monitoring network.
+      Grafana verifies the seven other platform files against the signed manifest.
+      Those copies have no execute bits and are not selected on Linux amd64.
   - id: CVE-2026-97050
     paths:
       - "usr/local/bin/restic"
       - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_freebsd_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_s390x"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_windows_amd64.exe"
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
@@ -461,21 +495,32 @@ vulnerabilities:
       repository metadata. A malformed document from a compromised peer or repository writer could
       still exhaust resources. Keep the monitoring services isolated and repository write access
       limited to the backup operator pending patched binaries.
+      Grafana verifies the seven other platform files against the signed manifest.
+      Those copies have no execute bits and are not selected on Linux amd64.
   - id: CVE-2026-97053
     paths:
       - "usr/local/bin/restic"
       - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_darwin_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_freebsd_amd64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_arm64"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_linux_s390x"
+      - "opt/chronicle-plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_windows_amd64.exe"
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-24
+    expired_at: 2026-12-29
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-23
     statement: >-
       The reported client behavior requires an https:// proxy. The optional monitoring CONNECT
       proxy uses http://egress-proxy:3128. Restic opens mounted repositories. Recheck before
       supplying an HTTPS proxy URL to any client.
+      Grafana verifies the seven other platform files against the signed manifest.
+      Those copies have no execute bits and are not selected on Linux amd64.
   - id: CVE-2026-150246
     purls:
       - "pkg:rpm/redhat/shadow-utils@4.9-17.el9?arch=x86_64&distro=redhat-9.9&epoch=2"
