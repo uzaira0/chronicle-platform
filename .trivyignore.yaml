@@ -546,13 +546,19 @@ vulnerabilities:
   - id: CVE-2026-144715
     purls:
       - "pkg:rpm/redhat/krb5-libs@1.21.1-10.el9_9.2?arch=x86_64&distro=redhat-9.9"
+      - "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
     expired_at: 2026-12-28
     owner: uzaira0
-    rechecked: 2026-12-21
+    rechecked: 2026-12-23
     statement: >-
       The affected set-key handler runs in kadmind. PostgreSQL and backup
       include the Red Hat client library but neither krb5-server nor the
-      kadmind executable. Recheck on the next UBI refresh or a role change.
+      kadmind executable. Fluent Bit includes the four Debian client libraries.
+      Its filesystem contains no kadmind or krb5-admin-server. Recheck at
+      the next base refresh or on a change to the services run.
   - id: CVE-2026-124747
     purls:
       - "pkg:apk/alpine/busybox-binsh@1.37.0-r30?arch=x86_64&distro=3.23.8"
