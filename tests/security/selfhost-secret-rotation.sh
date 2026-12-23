@@ -411,10 +411,15 @@ from pathlib import Path
 import sys
 
 rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
-refresh = next(row for row in rows if row["args"][0] == "run" and row["args"][-1] == "monitoring-config")
-assert {"--rm", "--no-deps"} <= set(refresh["args"])
+# Scheduled repair uses --no-recreate and will run these same containers again.
+for row, job in zip(rows[:2], ("secrets-init", "monitoring-config")):
+    args = row["args"]
+    assert args[0] == "up" and args[-3:] == ["--exit-code-from", job, job], f"stale {job} on repair"
+    assert {"--no-deps", "--force-recreate", "--renew-anon-volumes"} <= set(args)
+refresh = rows[1]
 assert refresh["credentialHash"] == hashlib.sha256(sys.argv[2].encode()).hexdigest(), "scraper used stale credentials"
-up = next(row for row in rows if row["args"][0] == "up")
+up = rows[2]
+assert up["args"][0] == "up"
 parser = argparse.ArgumentParser()
 for option in ("-d", "--wait", "--no-deps", "--force-recreate", "--renew-anon-volumes"):
     parser.add_argument(option, action="store_true", required=True)
@@ -484,7 +489,7 @@ grep -Fq 'compose-up:up -d --wait --wait-timeout 300 --no-deps --force-recreate 
   || fail "reviewer rotation did not recreate only the backend"
 # The backend reads its credentials from files (secrets-init.sh); --no-deps skips that job, so
 # rotation must rewrite them before the recreate or the backend starts with the old secret.
-secrets_line="$(grep -n -m1 -F 'compose-run:run --rm --no-deps secrets-init' "$ARGS_LOG" | cut -d: -f1)" ||
+secrets_line="$(grep -n -m1 -F 'compose-up:up --no-deps --force-recreate --renew-anon-volumes --exit-code-from secrets-init secrets-init' "$ARGS_LOG" | cut -d: -f1)" ||
   fail "reviewer rotation did not rewrite the credential files"
 recreate_line="$(grep -n -m1 -F -- '--force-recreate --renew-anon-volumes backend' "$ARGS_LOG" | cut -d: -f1)"
 (( secrets_line < recreate_line )) || fail "credential files were rewritten after the backend was recreated"
@@ -519,6 +524,8 @@ grep -Fqx "POSTGRES_PASSWORD='$OLD_POSTGRES'" "${SELFHOST_DIR}/.env" \
 
 setup_case grafana
 run_rotation false --yes grafana
+grep -Fq -- '--exit-code-from monitoring-config monitoring-config' "$ARGS_LOG" ||
+  fail "Grafana rotation left the previous password in monitoring-config"
 grep -Fqx "GRAFANA_ADMIN_PASSWORD='$GENERATED'" "${SELFHOST_DIR}/.env" \
   || fail "Grafana password was not updated in .env"
 [[ "$(cat "$GRAFANA_PASSWORD_FILE")" == "$GENERATED" ]] \

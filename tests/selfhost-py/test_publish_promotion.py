@@ -1092,12 +1092,7 @@ class ExistingReleaseTagTests(PromotionFixture):
 
 
 class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
-    """A release name is a calendar version never older than the day of the cut: on 2026-11-12 the
-    release prepared since 2026-11-06 was still called by that earlier date. Several releases may go
-    out on one day, each under the next unused version on or after today; on 2 Dec 2026 a cut had to
-    wait for another time zone's date because the name had to equal the cutting machine's date. A
-    cut under an earlier date stops right after the token check, before anything is read, built or
-    pushed.
+    """Only the actual cut date passes for calendar releases.
 
     Each cut here has a token that is none and a signing key path that does not exist, so a cut that
     passes the name check stops at the next line of the script, the missing signing key."""
@@ -1126,19 +1121,16 @@ class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
                 self.assertIn(self.STALE, cut.stderr)
                 self.assertNotIn(self.NO_KEY, cut.stderr)
 
-    def test_todays_date_and_later_dates_pass_the_name_check(self):
-        """A second and third release on one day take the next versions: the same day, tomorrow's and
-        the day after's date are all release names today."""
+    def test_today_passes_and_future_dates_are_refused(self):
         today = datetime.date.today()
-        for label, day in (('today', today), ('tomorrow', today + datetime.timedelta(days=1)),
-                           ('the day after', today + datetime.timedelta(days=2))):
-            with self.subTest(label):
-                cut = self.run_script(self.name(day))
-                if datetime.date.today() != today:
-                    self.skipTest('the date changed while the test ran')
-                self.assertEqual(1, cut.returncode, cut.stdout + cut.stderr)
-                self.assertIn(self.NO_KEY, cut.stderr)
-                self.assertNotIn(self.STALE, cut.stderr)
+        current = self.run_script(self.name(today))
+        future = self.run_script(self.name(today + datetime.timedelta(days=1)))
+        if datetime.date.today() != today:
+            self.skipTest('the date changed while the test ran')
+        self.assertIn(self.NO_KEY, current.stderr)
+        self.assertEqual(1, future.returncode)
+        self.assertIn(self.name(today), future.stderr)
+        self.assertNotIn(self.NO_KEY, future.stderr)
 
     def test_a_version_that_is_not_a_date_near_today_is_not_a_release_name(self):
         cut = self.run_script(VERSION)

@@ -409,12 +409,7 @@ if [[ -z "$dry_run" ]]; then
     echo 'error: GHCR_TOKEN is unset; export a dedicated token with only write:packages' >&2
     exit 1
   }
-  # A release name is a calendar version YYYY.M.D that is never older than the day of the cut, so a
-  # published release never carries a stale date (on 2026-11-12 the release prepared since 11-06 was
-  # still called 2026.11.6). Several releases may go out on one day: each takes the next unused
-  # version on or after today (2 Dec 2026: 2026.12.2, 2026.12.3, 2026.12.4). The version must also be
-  # newer than every published release (require_newer_than_published), so `./chronicle update`
-  # offers it. A version that is not such a date (a test's 9999.1.1) is not a release name.
+  # Date each real cut on the day it is made. Test versions use a distant year.
   if [[ "$release" =~ ^v?([0-9]{4})\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
     today=$(date +%Y.%-m.%-d)
     IFS=. read -r today_year today_month today_day <<<"$today"
@@ -422,7 +417,12 @@ if [[ -z "$dry_run" ]]; then
     if (( 10#${BASH_REMATCH[1]} >= today_year - 1 && 10#${BASH_REMATCH[1]} <= today_year + 1 )) &&
        (( named < today_year * 10000 + today_month * 100 + today_day )); then
       printf 'error: %s is dated before today (%s); a release is never named for an earlier day.\n' "${release#v}" "$today" >&2
-      printf 'Use %s or a later unused version, and rename the CHANGELOG.md heading to it.\n' "$today" >&2
+      printf 'Use %s and rename the CHANGELOG.md heading to it.\n' "$today" >&2
+      exit 1
+    fi
+    if (( 10#${BASH_REMATCH[1]} >= today_year - 1 && 10#${BASH_REMATCH[1]} <= today_year + 1 )) &&
+       [[ "${release#v}" != "$today" ]]; then
+      printf 'error: use today’s date (%s) for a release, not %s.\n' "$today" "${release#v}" >&2
       exit 1
     fi
   fi

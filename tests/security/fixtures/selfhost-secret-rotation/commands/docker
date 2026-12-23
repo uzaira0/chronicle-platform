@@ -164,7 +164,18 @@ PY
     ;;
   up)
     [[ " $* " == *' --no-deps '* && ! " $* " =~ [[:space:]](postgres|db-init|migrate)[[:space:]] ]] || exit 91
-    if [[ -n "${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE:-}" && \
+    if [[ "$*" == *'--exit-code-from secrets-init secrets-init'* ]]; then
+      : >"$log.refreshed"
+      if [[ -n "$mounted" ]]; then
+        PYTHONPATH=. "$SELFHOST_ROTATION_TEST_REAL_PYTHON" - "$mounted" <<'PY'
+from pathlib import Path
+import sys
+from chronicle_ops.envfile import read_env, value
+Path(sys.argv[1]).write_text(value(read_env('.env'), 'POSTGRES_PASSWORD'))
+PY
+      fi
+    fi
+    if [[ "$*" != *'--exit-code-from'* && -n "${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE:-}" && \
           ! -e "${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE}" ]]; then
       : >"${SELFHOST_ROTATION_TEST_FAIL_FIRST_UP_FILE}"
       exit 87
@@ -274,21 +285,7 @@ PY
     fi
     ;;
   run)
-    if [[ "$*" == *'--rm --no-deps secrets-init'* ]]; then
-      : >"$log.refreshed"
-      if [[ -n "$mounted" ]]; then
-        PYTHONPATH=. "$SELFHOST_ROTATION_TEST_REAL_PYTHON" - "$mounted" <<'PY'
-from pathlib import Path
-import sys
-from chronicle_ops.envfile import read_env, value
-Path(sys.argv[1]).write_text(value(read_env('.env'), 'POSTGRES_PASSWORD'))
-PY
-      fi
-    fi
-    if [[ "$*" == *'--rm --no-deps ca-export'* || "$*" == *'--rm --no-deps secrets-init'* ]]; then
-      printf 'compose-run:%s\n' "$*" >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
-    elif [[ "$*" == *'--rm --no-deps monitoring-config'* ]]; then
-      record_monitoring "$@"
+    if [[ "$*" == *'--rm --no-deps ca-export'* ]]; then
       printf 'compose-run:%s\n' "$*" >>"${SELFHOST_ROTATION_TEST_ARGS_LOG}"
     elif [[ "$*" == *'db-backup /restic_set.py pre-rotation' ]]; then
       echo restic-pre-rotation >>"$log"

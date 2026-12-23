@@ -1,38 +1,33 @@
 # Changelog
 
-Release headings use the bundle version: `YYYY.M.D` with no leading zeros (`2026.9.14`),
-matching the `chronicle-selfhost-<version>` bundle, its image tags, and `./chronicle update`.
-A release is never named for a day before it is cut, and several can go out on one day: each takes
-the next unused version on or after that day (2026.12.2, 2026.12.3 and 2026.12.4 were all cut on
-2 December 2026). Each must be newer than every published release, which `scripts/publish-images.sh`
-checks. No same-day suffix such as `-2`: that is a semver prerelease, sorts below the release it
-follows, and `./chronicle update` would refuse it.
+Use the actual build date in `YYYY.M.D` format for the release, archive,
+image tags and changelog. If a candidate changes before publication, retire
+its draft and verify the replacement by SHA-256. Keep published releases
+immutable. Never borrow a future date for a rebuild.
 
 ## [Unreleased]
 
-## [2026.12.28]
+## [2026.12.23]
 
+- The download page serves Play-signed Android 109. Shared Device Use lets you retry
+  a failed save and distinguishes a swipe from an unanswered prompt.
+- Credential rotation refreshes the setup containers used by scheduled repair
+  so that repair cannot restore the previous metrics password.
 - Scheduled repair can continue after an update leaves its owner-only SQL recovery
   copy. Chronicle warns that the copy is unencrypted. Unrecognized dumps still fail the check.
 - The monitoring probe can measure the full VictoriaMetrics directory after a restart.
 - Successful backup fingerprint reads finish with a commit so they no longer trigger
   a burst of reported database rollbacks.
 
-## [2026.12.27]
-
 - Inode alerts now ignore Docker’s one-inode masks under `/proc` and `/sys`.
 - Grafana can load the signed VictoriaLogs plugin for the operational logs dashboard.
-
-## [2026.12.26]
 
 - Scheduled repairs can restart services after the first monitoring check.
   The alert history stays readable only by the account running Chronicle.
 - Monitoring skips the legacy migration query on fresh PostgreSQL 19
   databases, avoiding a failed transaction on each poll.
 - The Android download page explains Chrome’s APK warning in English and
-  Spanish. The download remains Play-signed build 108.
-
-## [2026.12.25]
+  Spanish.
 
 - Updates keep the consent history and signing key in the original state
   folder. If Docker cannot mount a required path, the backup check now
@@ -54,7 +49,6 @@ follows, and `./chronicle update` would refuse it.
 - Enrollment now tells the app when a study uses Original Chronicle.
 - Scheduled storage checks use the operator’s user and group IDs. Setup repairs
   access to its reconciliation module while keeping runtime files private.
-- The download page serves the Play-signed Android 108 package.
 - Android 108 keeps upload problems visible in the app and limits upload
   alerts to one per enrollment in 24 hours, even if a problem clears and returns.
 - Android 107 shows policy dates in the participant’s local time zone, preserves study titles,

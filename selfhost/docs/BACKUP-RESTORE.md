@@ -820,7 +820,7 @@ together in the same protected backup set until reconciliation succeeds.
 
 An update keeps an **unencrypted** recovery copy at the top of backup location 1.
 Keep that directory owner-only (0700) and the file owner-only (0600). Share only
-the encrypted repository. Starting with 2026.12.28, `./chronicle doctor` warns about
+the encrypted repository. Starting with 2026.12.23, `./chronicle doctor` warns about
 an update copy whose path, file identity, size and modification time match its local record in
 `.chronicle-database/`. Scheduled repair can continue. The record is for detection
 only. It does not verify the contents. Restore still requires independent verification of the digest.

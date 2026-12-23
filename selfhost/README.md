@@ -820,7 +820,7 @@ product data or removing an installation; those are deliberately different opera
 ## Mobile apps
 
 **This server requires Android build 106 or newer.** The release bundle includes
-the Play-signed universal APK for build 108. Before opening enrollment, verify
+the Play-signed universal APK for build 109. Before opening enrollment, verify
 the download and confirm that the app receives backup confirmation. Build
 102 can remove accepted records before the server backs them up. See
 [server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions).

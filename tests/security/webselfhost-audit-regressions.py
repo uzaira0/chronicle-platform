@@ -146,7 +146,7 @@ psql_q() { if [[ "$*" == *contract_version* ]]; then printf '%s' "$CONTRACT"; el
 
     def test_W06_exiting_ca_is_not_health_waited(self):
         source = (ROOT / 'selfhost/rotate-secret.sh').read_text()
-        function = source[source.index('apply_configuration() {'):source.index('wait_for_metrics_target() {')]
+        function = source[source.index('refresh_credential_job() {'):source.index('wait_for_metrics_target() {')]
         stub = """set -euo pipefail
 fail() { exit 1; }
 env_value_from_file() { :; }
@@ -154,7 +154,7 @@ verify_rotation_database() { :; }
 database_identity() { :; }
 dc() {
   if [[ "$*" == 'config --services' ]]; then printf '%s\n' postgres backend ca-export; return; fi
-  if [[ "$*" == 'run --rm --no-deps secrets-init' ]]; then return 0; fi
+  if [[ "$*" == 'up --no-deps --force-recreate --renew-anon-volumes --exit-code-from secrets-init secrets-init' ]]; then return 0; fi
   if [[ "$1" == up ]]; then
     [[ "$*" == *'--wait'* && "$*" != *'ca-export'* && "$*" == *'--no-deps backend' ]] || return 91
     printf 'wait\n'

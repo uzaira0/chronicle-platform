@@ -416,6 +416,12 @@ PY
   /bin/chmod 0600 .env
 }
 
+# Scheduled repair uses --no-recreate. Replace the stopped job as well as
+# its output files so the next repair cannot write the old credentials back.
+refresh_credential_job() {
+  dc up --no-deps --force-recreate --renew-anon-volumes --exit-code-from "$1" "$1"
+}
+
 apply_configuration() {
   if [[ "$APPLY_MODE" == full ]]; then
     local service service_list published
@@ -434,7 +440,7 @@ apply_configuration() {
     # refreshing the mounted password, then check it before starting dependents.
     published="$(env_value_from_file .env POSTGRES_PASSWORD)" || return 1
     verify_rotation_database "$published" || return 1
-    dc run --rm --no-deps secrets-init || return 1
+    refresh_credential_job secrets-init || return 1
     database_identity backup || return 1
     dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" --remove-orphans --no-deps "${startup_services[@]}" || return 1
     if [[ "$start_backup" == true ]]; then
@@ -449,13 +455,13 @@ apply_configuration() {
     local service refresh_monitoring=false
     # The services below are recreated with --no-deps, so rewrite their credential files first.
     database_identity backup || return 1
-    dc run --rm --no-deps secrets-init || return 1
+    refresh_credential_job secrets-init || return 1
     for service in "${APPLY_SERVICES[@]}"; do
       if [[ "$service" == monitoring-config ]]; then
-        dc run --rm --no-deps monitoring-config || return 1
-        refresh_monitoring=true
+        refresh_credential_job monitoring-config || return 1
       else
         running_services+=("$service")
+        if [[ "$service" == victoriametrics ]]; then refresh_monitoring=true; fi
       fi
     done
     ((${#running_services[@]} > 0)) || fail general.stopped "detail=internal error: no running services selected for rotation"
@@ -931,7 +937,7 @@ configure_apply() {
         APPLY_MODE=full
       fi
       ;;
-    grafana) APPLY_SERVICES=(grafana) ;;
+    grafana) APPLY_SERVICES=(grafana monitoring-config) ;;
     tde) ;;
     *) fail general.stopped "detail=internal error: unsupported rotation kind" ;;
   esac
