@@ -862,6 +862,8 @@ if result.get("error") or not any(field["type"] == "number" for frame in result.
 logs = Path(os.environ["BUNDLE"]) / "monitoring/grafana-dashboards/operational-logs.json"
 target = next(t for panel in json.loads(logs.read_text())["panels"] for t in panel["targets"]
               if t["expr"].startswith("stream:operational"))
+# Filter before the panel's row limit, even when the fixture has already logged hundreds of events.
+target["expr"] = '_msg:="' + os.environ["LOG_MARKER"] + '" AND ' + target["expr"]
 deadline = time.monotonic() + 60
 while time.monotonic() < deadline:
     result = grafana_query(dict(target, intervalMs=1000, maxDataPoints=500))
