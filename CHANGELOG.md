@@ -14,6 +14,8 @@ follows, and `./chronicle update` would refuse it.
 
 - Scheduled repairs can restart services after the first monitoring check.
   The alert history stays readable only by the account running Chronicle.
+- Monitoring skips the legacy migration query on fresh PostgreSQL 19
+  databases, avoiding a failed transaction on each poll.
 - The Android download page explains Chrome’s APK warning in English and
   Spanish. The download remains Play-signed build 108.
 

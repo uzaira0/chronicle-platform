@@ -199,17 +199,20 @@ collect() {
   tmp="/metrics/.operational.prom.$$"
   [[ "$ENABLE_ENCRYPTION" == true ]] && tde_expected=1
 
-  local database_stats
+  local database_stats has_flyway
   export PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=5 PGOPTIONS='-c statement_timeout=5000'
   if pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -t 5 >/dev/null 2>&1 &&
       database_stats="$(psql -X -qAt -v ON_ERROR_STOP=1 -F '|' -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
   -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
-  "SELECT pg_database_size(current_database()),numbackends,current_setting('max_connections')::integer,xact_commit,xact_rollback,deadlocks FROM pg_stat_database WHERE datname=current_database()" 2>/dev/null)"; then
+  "SELECT pg_database_size(current_database()),numbackends,current_setting('max_connections')::integer,xact_commit,xact_rollback,deadlocks,pg_catalog.to_regclass('public.flyway_schema_history') IS NOT NULL FROM pg_stat_database WHERE datname=current_database()" 2>/dev/null)"; then
     db_up=1
-    IFS='|' read -r db_size connections max_connections commits rollbacks deadlocks <<<"$database_stats"
-    flyway="$(psql -X -qAt -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
-      -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
-      "SELECT COALESCE(MAX(CASE WHEN version ~ '^[0-9]+$' THEN version::integer END),0) FROM flyway_schema_history WHERE success" 2>/dev/null || true)"
+    IFS='|' read -r db_size connections max_connections commits rollbacks deadlocks has_flyway <<<"$database_stats"
+    # Fresh PG19 installations use a storage baseline and have no Flyway history.
+    if [[ "$has_flyway" == t ]]; then
+      flyway="$(psql -X -qAt -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
+        -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+        "SELECT COALESCE(MAX(CASE WHEN version ~ '^[0-9]+$' THEN version::integer END),0) FROM public.flyway_schema_history WHERE success" 2>/dev/null || true)"
+    fi
     if [[ $tde_expected -eq 1 ]] && psql -X -qAt -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
       -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
       "SELECT CASE WHEN current_setting('default_table_access_method')='tde_heap' AND (SELECT key_name FROM pg_tde_key_info()) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_am a ON a.oid=c.relam WHERE n.nspname='public' AND c.relkind='r' AND a.amname<>'tde_heap') THEN 1 ELSE 0 END" 2>/dev/null | grep -x 1 >/dev/null; then

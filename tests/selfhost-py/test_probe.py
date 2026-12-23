@@ -17,6 +17,26 @@ def probe(script, *args, **settings):
 
 
 class ProbeTests(unittest.TestCase):
+    def test_database_probe_queries_flyway_only_when_present(self):
+        stubs = '''
+pg_isready() { return 0; }
+psql() {
+  case "$*" in
+    *pg_database_size*to_regclass*public.flyway_schema_history*) printf '100|2|100|5|3|2|%s' "$HAS_FLYWAY" ;;
+    *pg_database_size*) printf '100|2|100|5|3|2' ;;
+    *"FROM "*flyway_schema_history*) printf 17 ;;
+    *) printf unexpected ;;
+  esac
+}
+# Stop after database collection, before any network or metrics file access.
+python3() { :; }
+share_public_trust() { printf '%s|%s|%s|%s' "$db_up" "$rollbacks" "$deadlocks" "$flyway"; exit 0; }
+collect
+'''
+        for present, expected in (('f', ''), ('t', '17')):
+            with self.subTest(present=present):
+                self.assertEqual(probe(stubs, HAS_FLYWAY=present, ENABLE_ENCRYPTION='false'), '1|3|2|' + expected)
+
     def test_kernel_clock_samples(self):
         stubs = '''
 fixture=("$@")
