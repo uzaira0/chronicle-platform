@@ -33,16 +33,16 @@ name = "org.bouncycastle:bcprov-jdk18on"
 version = "1.79"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-23
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-30
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-12-23: AGP remains at 9.0.1. The verification catalog still lists 1.79. The buildscript pins 1.85 and the app runtime lockfile contains no 1.79 copy."
 
 [[PackageOverrides]]
 name = "org.bouncycastle:bcpkix-jdk18on"
 version = "1.79"
 ecosystem = "Maven"
 vulnerability.ignore = true
-effectiveUntil = 2026-12-23
-reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-11-06: the build still pins AGP 9.0.1 (chronicle/build.gradle); AGP 9.5.1 is the newest stable release, so dropping this waiver means that upgrade."
+effectiveUntil = 2026-12-30
+reason = "Build-time only, not in the APK (absent from chronicle/app/gradle.lockfile release runtime classpaths). Resolved only into AGP 9.0.1's _internal-unified-test-platform-* configurations, which run solely for connected or managed-device instrumented tests; no gate, release or Play build runs them, and their network peer is a local emulator or device. AGP pins these versions; drop when an AGP upgrade carries the fixed release (handoff to the android lane, triage 2026-10-22) The same version on the AGP buildscript classpath is raised by a buildscript constraint (android lane); this waiver covers only the test-platform copy. Owner: uzaira0 (Android build). Rechecked 2026-12-23: AGP remains at 9.0.1. The verification catalog still lists 1.79. The buildscript pins 1.85 and the app runtime lockfile contains no 1.79 copy."
 
 [[PackageOverrides]]
 name = "stdlib"
