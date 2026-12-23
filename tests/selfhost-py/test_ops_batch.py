@@ -536,6 +536,7 @@ else:
                 self.assertNotIn('SKIP', result.stdout)
 
     def test_permission_scan_and_repair_preserve_private_runtime_state(self):
+        from chronicle_ops import alerts
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); root.chmod(0o755)
             private_files = []
@@ -544,7 +545,9 @@ else:
                 saved = private / 'old.env'; saved.write_text('synthetic-secret'); saved.chmod(0o600)
                 private_files.append(saved)
             lock = root / '.reconcile.lock'; lock.touch(mode=0o600)
-            for name in ('.chronicle-stopped', 'reconcile.sh', 'reconcile.log'):
+            runtime = ('.chronicle-stopped', 'reconcile.sh', 'reconcile.log', 'reconcile.update.log',
+                       f'.{alerts.SYSLOG_RECORD}-abcdefgh')
+            for name in runtime:
                 path = root / name; path.touch(mode=0o600)
             shipped = root / 'entrypoint.sh'; shipped.write_text('# fixture'); shipped.chmod(0o644)
             module = root / 'chronicle_ops/reconcile.py'
@@ -562,6 +565,7 @@ preflight_environment
             self.assertEqual(module.stat().st_mode & 0o777, 0o644)
             module.unlink()
             module.symlink_to(lock)
+            alerts.log_to_syslog([], root)
             result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=10)
             self.assertEqual(result.stdout, '')
             shipped.chmod(0o600)
@@ -573,8 +577,8 @@ preflight_environment
                 self.assertEqual(saved.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
             self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
-            for name in ('reconcile.sh', 'reconcile.log'):
-                self.assertEqual((root / name).stat().st_mode & 0o777, 0o600)
+            for name in (*runtime, alerts.SYSLOG_RECORD):
+                self.assertEqual((root / name).stat().st_mode & 0o777, 0o600, name)
 
     def test_permission_scan_and_repair_leave_the_local_edits_an_update_saved_private(self):
         # An update saves each edited bundled file under <state>/local-edits before it changes

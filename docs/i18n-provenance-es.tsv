@@ -839,6 +839,7 @@ web	chronicle-web/src/modern/i18n/en/translation.json	download_app.from_server	2
 web	chronicle-web/src/modern/i18n/en/translation.json	download_app.title	2026-12-12 Spanish draft in BAND wording	needs-review
 web	chronicle-web/src/modern/i18n/en/translation.json	download_app.requires	2026-12-12 Spanish draft in BAND wording	needs-review
 web	chronicle-web/src/modern/i18n/en/translation.json	download_app.download	2026-12-12 Spanish draft in BAND wording	needs-review
+web	chronicle-web/src/modern/i18n/en/translation.json	download_app.chrome_warning	2026-12-22 Spanish draft. Back-translation: Chrome may warn that the chronicle.apk file could be harmful. Verify that the site address matches the link the study team sent you. If in doubt, cancel the download and consult the team.	needs-review
 web	chronicle-web/src/modern/i18n/en/translation.json	download_app.file	2026-12-12 Spanish draft in BAND wording	needs-review
 web	chronicle-web/src/modern/i18n/en/translation.json	download_app.unavailable	2026-12-12 Spanish draft in BAND wording	needs-review
 web	chronicle-web/src/modern/i18n/en/translation.json	enrollment.get_on_play	2026-12-12 Spanish draft in BAND wording	needs-review

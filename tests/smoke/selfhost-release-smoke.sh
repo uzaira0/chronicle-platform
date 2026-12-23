@@ -476,7 +476,21 @@ fi
 docker compose exec -T -u postgres postgres /bin/bash -ceu 'rm -f "$PGDATA/.chronicle-disk-drill"'
 ./chronicle up --no-reconcile
 docker compose ps --all -q | sort >"${RUN_DIR}/containers-before-reconcile"
-CHRONICLE_RECONCILE_RUN=true ./chronicle up --no-reconcile
+# Linux setup leaves the schedule paused. Resume only this clone without installing cron.
+[[ "$PWD" -ef "$RUN_DIR/install/selfhost" ]] || fail "scheduled repair requires the disk clone"
+CHRONICLE_OPS_STATE="$PWD" CHRONICLE_RECONCILE_ENABLED=false python3 -B -m chronicle_ops reconcile resume
+# Reproduce the previous scheduled doctor's private state even when monitoring is off.
+python3 -B -c 'from chronicle_ops.alerts import log_to_syslog; log_to_syslog([], ".")'
+[[ "$(stat -c %a alert-syslog.json)" == 600 ]] || fail "alert history is not private"
+# A disabled scheduled up exits successfully without doing work. Require a real restart.
+local web_before_reconcile
+web_before_reconcile="$(service_container web)"
+docker compose stop web
+[[ "$(docker inspect --format '{{.State.Status}}' "$web_before_reconcile")" == exited ]] ||
+  fail "web did not stop before the scheduled repair"
+CHRONICLE_RECONCILE_ENABLED=true CHRONICLE_RECONCILE_RUN=true ./chronicle up
+wait_healthy_container "$web_before_reconcile" 120 "web after scheduled repair"
+[[ "$(stat -c %a alert-syslog.json)" == 600 ]] || fail "repair exposed alert history"
 docker compose ps --all -q | sort >"${RUN_DIR}/containers-after-reconcile"
 cmp -s "${RUN_DIR}/containers-before-reconcile" "${RUN_DIR}/containers-after-reconcile" ||
   fail "scheduled up recreated containers with unchanged configuration"

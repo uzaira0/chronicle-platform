@@ -407,9 +407,9 @@ vulnerabilities:
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-23
+    expired_at: 2026-12-30
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-23
     statement: >-
       The local restic repository has no remote hostname. The two Grafana plugins use fixed, non-
       editable internal HTTP origins. Metrics scrapes and the Docker collector target operator-
@@ -453,9 +453,9 @@ vulnerabilities:
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
-    expired_at: 2026-12-23
+    expired_at: 2026-12-30
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-23
     statement: >-
       The monitoring backends parse operational JSON on internal networks. Restic reads local
       repository metadata. A malformed document from a compromised peer or repository writer could

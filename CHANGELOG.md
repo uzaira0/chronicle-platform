@@ -10,6 +10,13 @@ follows, and `./chronicle update` would refuse it.
 
 ## [Unreleased]
 
+## [2026.12.26]
+
+- Scheduled repairs can restart services after the first monitoring check.
+  The alert history stays readable only by the account running Chronicle.
+- The Android download page explains Chrome’s APK warning in English and
+  Spanish. The download remains Play-signed build 108.
+
 ## [2026.12.25]
 
 - Updates keep the consent history and signing key in the original state

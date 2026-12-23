@@ -700,6 +700,7 @@ chronicle-web/src/modern/i18n/es/translation.json	device_type_options.4	115c6ac8
 chronicle-web/src/modern/i18n/es/translation.json	dont_know	2ba2e08e96669fda
 chronicle-web/src/modern/i18n/es/translation.json	download_app.allow	7967f39743500eb5
 chronicle-web/src/modern/i18n/es/translation.json	download_app.build	7d2b5a304cfd447f
+chronicle-web/src/modern/i18n/es/translation.json	download_app.chrome_warning	a613208afe9128f3
 chronicle-web/src/modern/i18n/es/translation.json	download_app.download	3182bf9f023a412f
 chronicle-web/src/modern/i18n/es/translation.json	download_app.file	2f69a094b430a369
 chronicle-web/src/modern/i18n/es/translation.json	download_app.from_server	cb147f8348d4b18b

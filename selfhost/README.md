@@ -836,10 +836,13 @@ valid public-HTTPS Chronicle server. Follow the instructions for your distributi
   participant to verify before continuing.
 - Android from your server: [check the file](#check-the-android-file-your-server-offers)
   before you share `https://your-server/download-app`. Anyone with the link can open
-  the page. The QR code carries no invitation. Tap **Download APK**,
-  open the downloaded file, follow the install prompts, then
-  return to the original invitation and tap **Open Chronicle for Android**. If an
-  update fails, keep the current app and contact the study team to protect unsent data.
+  the page. The QR code carries no invitation. Ask participants to tap **Download APK**.
+  Chrome may warn that `chronicle.apk` could be harmful. Ask participants to check
+  the site address against the link you sent. If unsure, they should cancel the
+  download and contact your team. After downloading the file, participants open it,
+  follow the install prompts, then return to the original invitation and tap
+  **Open Chronicle for Android**. If an update fails, they should keep the current
+  app and contact your team to protect unsent data.
   If you run a reverse proxy, forward `/download-app`, `/download-app/*` and
   `/chronicle/*` to the public listener over HTTPS. Allow GET and HEAD.
   No Play credentials belong on the server.

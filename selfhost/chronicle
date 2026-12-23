@@ -444,10 +444,11 @@ preflight_environment() {
   # left alone, and so is ./local-edits: an update saves the operator's edited files there,
   # owner-only, before it changes anything, and when it is then refused or rolled back this
   # directory is still the installed one.
-  # The shipped Python module needs container read access. Runtime reconcile scripts and logs stay private.
+  # Keep the scheduled doctor's alert record and its atomic write private alongside the reconciliation logs.
   local -a keep_private=( '('
     -path ./backups -o -path ./operator-receipts -o -path ./upgrade-receipts -o -path ./local-edits -o -path ./tls
     -o -name '.env*' -o -name .git -o -name '.chronicle-*' -o -name '.reconcile*' -o -name __pycache__
+    -o '(' -type f '(' -path ./alert-syslog.json -o -path './.alert-syslog.json-*' ')' ')'
     -o -type l -o '(' -name 'reconcile.*' ! -path ./chronicle_ops/reconcile.py ')'
   ')' -prune )
   local unreadable permission_repair
