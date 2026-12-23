@@ -457,8 +457,8 @@ apply_configuration() {
     database_identity backup || return 1
     refresh_credential_job secrets-init || return 1
     for service in "${APPLY_SERVICES[@]}"; do
-      if [[ "$service" == monitoring-config ]]; then
-        refresh_credential_job monitoring-config || return 1
+      if [[ "$service" == monitoring-config || "$service" == config-guard ]]; then
+        refresh_credential_job "$service" || return 1
       else
         running_services+=("$service")
         if [[ "$service" == victoriametrics ]]; then refresh_monitoring=true; fi
@@ -918,7 +918,8 @@ configure_apply() {
   APPLY_SERVICES=()
   case "$1" in
     dashboard) APPLY_SERVICES=(backend web) ;;
-    jwt|reviewer) APPLY_SERVICES=(backend) ;;
+    jwt) APPLY_SERVICES=(config-guard backend) ;;
+    reviewer) APPLY_SERVICES=(backend) ;;
     metrics)
       APPLY_SERVICES=(backend)
       if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then

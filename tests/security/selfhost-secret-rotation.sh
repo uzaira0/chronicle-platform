@@ -385,7 +385,10 @@ settings = read_env(Path(sys.argv[1]) / '.env')
 remaining = int(value(settings, 'JWT_SECRET_PREVIOUS_EXPIRES_AT')) - int(time.time())
 assert 0 < remaining <= int(value(settings, 'DASHBOARD_SESSION_MINUTES', '480')) * 60
 PY_JWT_WINDOW
-grep -Fq 'compose-up:' "$ARGS_LOG" || fail "JWT rotation did not recreate the backend"
+grep -Fqx 'compose-up:up --no-deps --force-recreate --renew-anon-volumes --exit-code-from config-guard config-guard' "$ARGS_LOG" ||
+  fail 'JWT rotation left a stale overlap deadline for scheduled repair'
+grep -Fqx 'compose-up:up -d --wait --wait-timeout 300 --no-deps --force-recreate --renew-anon-volumes backend' "$ARGS_LOG" ||
+  fail "JWT rotation did not recreate the backend"
 assert_custody "$OUTPUT" "$ARGS_LOG"
 /bin/cp "${SELFHOST_DIR}/.env" "${CASE_DIR}/before-overlap-retry"
 if run_rotation false --yes jwt; then
@@ -443,7 +446,8 @@ setup_case internal-web
 run_rotation false --yes internal-web
 grep -Fqx "CHRONICLE_INTERNAL_WEB_SECRET='$GENERATED'" "${SELFHOST_DIR}/.env" \
   || fail "internal web secret was not updated"
-grep -Fq 'compose-up:' "$ARGS_LOG" || fail "internal-web rotation did not recreate backend and web"
+grep -Fqx 'compose-up:up -d --wait --wait-timeout 300 --no-deps --force-recreate --renew-anon-volumes backend web' "$ARGS_LOG" ||
+  fail "internal-web rotation did not recreate backend and web"
 assert_custody "$OUTPUT" "$ARGS_LOG"
 
 saved_dashboard_password="$DASHBOARD_PASSWORD"

@@ -18,6 +18,8 @@ from test_restore_schemas import PgTdeFixture
 
 
 ROOT = Path(__file__).resolve().parents[2]
+SECRETS_REFRESH = ('compose-up:up --no-deps --force-recreate --renew-anon-volumes '
+                   '--exit-code-from secrets-init secrets-init')
 
 
 class DatabasePoolConfigurationTests(unittest.TestCase):
@@ -106,7 +108,11 @@ class DatabasePoolConfigurationTests(unittest.TestCase):
                 else:
                     self.assertLess(log.index('start:postgres'), log.index('password-identity:123'))
                     self.assertLess(log.index('password-identity:123'), log.index('alter-role:owner'))
-                    self.assertLess(log.index('mounted-identity:123'), log.index('compose-up:'))
+                    # The saved init job rewrites the password before the mounted identity check.
+                    mounted = log.index('mounted-identity:123')
+                    self.assertEqual([line for line in log[:mounted].splitlines() if line.startswith('compose-up:')],
+                                     [SECRETS_REFRESH])
+                    self.assertIn('compose-up:up -d --wait', log[mounted:])
                     self.assertNotRegex(log, r'(?m)^compose-up:.*\bpostgres\b')
                 for secret in (generated, FIXTURE_POSTGRES_PASSWORD):
                     self.assertTrue(secret not in result.stdout + result.stderr + log)
@@ -121,7 +127,8 @@ class DatabasePoolConfigurationTests(unittest.TestCase):
             log = Path(fixture.environment['SELFHOST_ROTATION_TEST_ARGS_LOG']).read_text()
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(log.count('alter-role:owner'), 1)
-            self.assertNotIn('compose-up:', log)
+            self.assertEqual([line for line in log.splitlines() if line.startswith('compose-up:')], [SECRETS_REFRESH])
+            self.assertLess(log.index(SECRETS_REFRESH), log.index('mounted-identity:456'))
             self.assertTrue((fixture.host / '.chronicle-secret-rotation/old.env').exists())
 
     def test_setup_generates_and_preserves_a_separate_application_password(self):

@@ -67,3 +67,8 @@ reason = "Owner: uzaira0 (storage). Rechecked 2026-12-17. Both Cargo locks resol
 id = "CVE-2026-125651"
 ignoreUntil = 2026-12-28
 reason = "Owner: uzaira0 (storage). Rechecked 2026-12-17. The sensor codec uses parquet 59.3.2 without the encryption feature and does not enable Bloom filters. The encrypted file and plaintext Bloom filter combination is absent. Update before enabling either feature."
+
+[[IgnoredVulns]]
+id = "CVE-2026-59273"
+ignoreUntil = 2026-12-29
+reason = "Owner: uzaira0 (server). Rechecked 2026-12-23. The chronicle-server and rhizome locks resolve spring-security-web 7.0.7. Neither application nor its API models declare an ELRequestMatcher property. SecurityRouteAuthorization and Auth0SecurityPod use fixed path matchers, so request data cannot bind a matcher expression there. Recheck before changing request binding or matcher configuration. Remove on moving to Spring Security 7.0.9."
