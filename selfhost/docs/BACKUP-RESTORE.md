@@ -530,7 +530,12 @@ filesystem that supports hard links.
 
 1. Mount the new disk. Run `./chronicle storage` to see the current locations.
    Ask your administrator to confirm disk encryption and arrange for the disk to
-   mount before Docker starts. Run `sudo -v` to authorize filesystem checks.
+   mount before Docker starts. Run `sudo -v` in the same terminal before
+   moving, recovering or cleaning up storage. While working, Chronicle asks
+   sudo once a minute to refresh that authorization without prompting. It
+   pauses these requests while waiting for you to confirm a move or deletion.
+   If authorization expires, run `sudo -v` again and follow step 4 for an
+   interrupted move.
 2. Replace `/mnt/study` with an existing absolute folder on the new **local**
    disk. Run `./chronicle storage probe database /mnt/study` and then
    `./chronicle storage move database /mnt/study`. Review the paths before
