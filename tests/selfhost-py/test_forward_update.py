@@ -1515,6 +1515,28 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertIn('selfhost/docker-compose.yml was changed', errors)
         self.assertIn('selfhost/restore.sh is missing', errors)
 
+    def test_update_keeps_replaced_android_apk_as_private_binary(self):
+        relative = 'caddy/download-app/chronicle.apk'
+        for host, content in ((self.previous, b'PK\x03\x04\xffold'), (self.candidate, b'PK\x03\x04\xfenew')):
+            apk = host / relative
+            apk.parent.mkdir(parents=True, exist_ok=True)
+            apk.write_bytes(content)
+            manifest = host.parent / 'release-manifest.json'
+            data = json.loads(manifest.read_text())
+            data['files']['selfhost/' + relative] = dump.file_sha256(apk)
+            manifest.write_text(json.dumps(data))
+        supplement = b'PK\x03\x04\x00\xff\x80shared-device-fix'
+        (self.previous / relative).write_bytes(supplement)
+        status, output, errors = self.upgrade()
+        self.assertEqual(0, status, output + errors)
+        kept = self.state / 'local-edits' / self.old_version / 'selfhost' / relative
+        self.assertEqual(supplement, kept.read_bytes())
+        self.assertEqual(0o600, kept.stat().st_mode & 0o777)
+        summary = kept.with_suffix('.apk.diff').read_text()
+        self.assertIn(dump.file_sha256(kept), summary)
+        self.assertIn(dump.file_sha256(self.candidate / relative), summary)
+        self.assertNotIn('shared-device-fix', summary)
+
     def test_update_migrates_settings_it_can_derive(self):
         from chronicle_ops.envfile import read_env, value
         settings = self.previous / '.env'

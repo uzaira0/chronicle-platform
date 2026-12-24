@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import gzip
 import hashlib
 import json
@@ -88,6 +89,21 @@ def parse_args() -> argparse.Namespace:
 
 def fail(message: str) -> "NoReturn":
     raise SystemExit(f"self-host release build failed: {message}")
+
+
+def guided_installer(release: str, repo: str, digest: str, key: Path) -> bytes:
+    """Render the exact same file at draft creation and before promotion."""
+    # OpenSSH fingerprints cover the binary key blob, excluding type text and comment.
+    blob = base64.b64decode(key.read_text().split()[1], validate=True)
+    fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+    if not (re.fullmatch(r"v?[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?", release)
+            and re.fullmatch("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+            and re.fullmatch("[0-9a-f]{64}", digest)
+            and re.fullmatch("SHA256:[a-zA-Z0-9+/]{43}", fingerprint)):
+        fail("invalid installer inputs")
+    values = dict(TAG=release, VERSION=release.removeprefix("v"), REPO=repo, DIGEST=digest, FINGERPRINT=fingerprint)
+    template = (ROOT / "scripts/install-chronicle.sh.in").read_text()
+    return re.sub(r"@([A-Z_]+)@", lambda match: values[match[1]], template).encode()
 
 
 def sha256(path: Path) -> str:
@@ -369,13 +385,13 @@ def copy_release_file(source: Path, target: Path, mode: int) -> None:
 
 
 # The download can be newer than the oldest client supported by the server.
-ANDROID_APK_CODE = 109
-ANDROID_APK_VERSION = "2026.12.23-internal.open.1"
+ANDROID_APK_CODE = 111
+ANDROID_APK_VERSION = "2026.12.23-internal.open.3"
 DEFAULT_ANDROID_APK = Path(
     os.environ.get("CHRONICLE_PUBLIC_ANDROID_APK") or Path.home() / ".config/chronicle" / f"chronicle-{ANDROID_APK_CODE}.apk"
 )
 # Pin only after a browser download, install and launch on Android.
-ANDROID_APK_SHA256 = "9ee086cbefe758000fc28be5350216e2e73fe2b4697798af4d1fd25233b07e39"
+ANDROID_APK_SHA256 = "d9dd244fbb92b7a8a3e821271ea577cbe7bb1023f46ed52c59931c06e479dcc7"
 # The Play app signing key in chronicle/store/play/privacy.properties is different from the upload key.
 PLAY_SIGNING_SHA256 = "553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90"
 

@@ -635,6 +635,8 @@ def test_release_promotion_uses_installed_key() -> None:
         subprocess.run(["ssh-keygen", "-Y", "sign", "-n", builder["RELEASE_SIGNER"], "-f", str(old_key),
                         str(archive) + ".sha256"], check=True, capture_output=True, timeout=10)
         slh_sign(slh_key, Path(str(archive) + ".sha256"))
+        (root / "install-chronicle.sh").write_bytes(builder["guided_installer"](
+            RELEASE_FIXTURE_VERSION, "example/chronicle", builder["sha256"](archive), Path(str(old_key) + ".pub")))
         result = root / "result.txt"
         evidence = dict(status="passed", **{builder["SMOKE_ARCHIVE_HASH_FIELD"]: builder["sha256"](archive)},
                         **builder["PROMOTION_REQUIRED_EVIDENCE"])

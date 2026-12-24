@@ -40,6 +40,15 @@ def durable_move(source, destination):
         if error.errno != errno.EXDEV:
             raise
     content = source.read_bytes()
+    write_bytes(destination, content)
+    if destination.read_bytes() != content:
+        raise OSError(errno.EIO, "the moved copy differs from its source; the source was kept", str(destination))
+    source.unlink()
+    sync_directory(source.parent)
+
+
+def write_bytes(destination, content):
+    destination = Path(destination)
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix="." + destination.name + "-", delete=False) as handle:
         temporary = Path(handle.name)  # mkstemp: mode 0600
         try:
@@ -49,10 +58,6 @@ def durable_move(source, destination):
             durable_replace(temporary, destination)
         finally:
             temporary.unlink(missing_ok=True)
-    if destination.read_bytes() != content:
-        raise OSError(errno.EIO, "the moved copy differs from its source; the source was kept", str(destination))
-    source.unlink()
-    sync_directory(source.parent)
 
 
 def sync_directory(path):

@@ -150,9 +150,11 @@ if [[ "$dry_run" == --promote ]]; then
   # The manifest of the bundle being promoted, kept outside the temporary directory: the ledger is
   # written from it after publication, and the commands printed if that fails name it.
   promoted_manifest="$root/build/releases/chronicle-selfhost-${release#v}.promoted-manifest.json"
+  installer_args=()
+  if [[ "$is_draft" == true ]]; then installer_args=(--pattern install-chronicle.sh); fi
   gh release download "$release" --repo "$public_repo" --dir "$candidate_dir" \
-    --pattern "$name" --pattern "$name.sha256" --pattern "$name.sha256.sig" --pattern "$name.sha256.slh-dsa"
-  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$slh_verify_key" "$public_remote" "$release" "$promoted_manifest" "$is_draft" <<'PY_PROMOTE'
+    --pattern "$name" --pattern "$name.sha256" --pattern "$name.sha256.sig" --pattern "$name.sha256.slh-dsa" "${installer_args[@]}"
+  python3 - "$root" "$candidate_dir/$name" "$smoke_result" "$release_verify_key" "$slh_verify_key" "$public_remote" "$release" "$promoted_manifest" "$is_draft" "$public_repo" <<'PY_PROMOTE'
 from pathlib import Path
 import json
 import os
@@ -160,11 +162,15 @@ import runpy
 import sys
 import tarfile
 root, archive, result, verify_key, slh_key = map(Path, sys.argv[1:6])
-public_remote, release, kept, is_draft = sys.argv[6:]
+public_remote, release, kept, is_draft, public_repo = sys.argv[6:]
 builder = runpy.run_path(str(root / 'scripts/build-selfhost-release.py'))
 checksum = Path(str(archive) + '.sha256')
 builder['verify_release_signature'](checksum, Path(str(checksum) + '.sig'), verify_key, Path(str(checksum) + '.slh-dsa'), slh_key)
 builder['require_archive_checksum'](archive, checksum)
+if is_draft == 'true':
+    expected = builder['guided_installer'](release, public_repo, checksum.read_text().split()[0], verify_key)
+    if archive.with_name('install-chronicle.sh').read_bytes() != expected:
+        builder['fail']('guided installer differs from the verified release')
 builder['require_smoke_result'](result, archive)
 builder['require_public_archive_images'](archive)
 with tarfile.open(archive, 'r:gz') as source:
@@ -422,7 +428,7 @@ if [[ -z "$dry_run" ]]; then
     fi
     if (( 10#${BASH_REMATCH[1]} >= today_year - 1 && 10#${BASH_REMATCH[1]} <= today_year + 1 )) &&
        [[ "${release#v}" != "$today" ]]; then
-      printf 'error: use today’s date (%s) for a release, not %s.\n' "$today" "${release#v}" >&2
+      printf 'error: use the current date (%s) for a release, not %s.\n' "$today" "${release#v}" >&2
       exit 1
     fi
   fi
@@ -706,21 +712,43 @@ capture release_key_fingerprint ssh-keygen -lf "$release_verify_key" -E sha256
 run python3 -c '
 from pathlib import Path
 import sys
-release, destination, fingerprint, signer = sys.argv[1:]
+import runpy
+release, destination, fingerprint, signer, repo, checksum, key_path = sys.argv[1:]
 v = release.removeprefix("v")
-Path(destination).write_text(f"""## Upgrade eligibility
+builder = runpy.run_path("scripts/build-selfhost-release.py")
+installer = builder["guided_installer"](release, repo, Path(checksum).read_text().split()[0], Path(key_path))
+if fingerprint.split()[1].encode() not in installer:
+    sys.exit("Installer key differs from the signing key")
+Path(destination).with_name("install-chronicle.sh").write_bytes(installer)
+Path(destination).write_text(f"""## Set up Chronicle for your study
+
+Share this page with the person who runs your server. No signing keys need to be exchanged.
+
+For a **fresh installation** on a compatible Linux x86-64 server with Docker and Compose,
+run this command as your regular Docker user. Have your domain ready and save both backup passwords separately.
+
+```bash
+curl -q -fsSL --connect-timeout 10 --max-time 60 --retry 3 --proto "=https" --proto-redir "=https" https://github.com/{repo}/releases/download/{release}/install-chronicle.sh -o install-chronicle.sh && bash install-chronicle.sh
+```
+
+Setup checks the release checksum and key automatically. After setup, share the
+`/download-app` page on your server with Android participants.
+
+## Upgrade eligibility
 
 For installations running 2026.12.20 or later, verify your backup and follow
 `selfhost/docs/UPGRADE-ROLLBACK.md` before running `./chronicle update`.
 Earlier versions require an isolated project, empty storage and a new keyring.
 Preserve the old installation and backups separately.
 
+<details>
+<summary>Optional manual installation and independent signature checks</summary>
+
 Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256`, `.sha256.sig` and `.sha256.slh-dsa` sidecars.
-The public key ships in the bundle. Extract only the key and show its fingerprint:
+For independent verification, obtain both public keys through a trusted channel.
+Save them as `release-signing.pub` and `release-signing-slh-dsa.pub` and check the Ed25519 fingerprint.
 
 ```bash
-set -e
-tar -xzOf chronicle-selfhost-{v}.tar.gz chronicle-selfhost-{v}/selfhost/release-signing.pub > release-signing.pub
 ssh-keygen -lf release-signing.pub -E sha256
 ```
 
@@ -735,7 +763,7 @@ printf "{signer} %s\\n" "$(cat release-signing.pub)" > allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I {signer} -n {signer} \\
   -s chronicle-selfhost-{v}.tar.gz.sha256.sig < chronicle-selfhost-{v}.tar.gz.sha256
 # Use an independently authenticated SLH-DSA public key and OpenSSL 3.5+ for this manual check.
-openssl pkeyutl -verify -pubin -inkey /path/to/trusted/release-signing-slh-dsa.pub -rawin \\
+openssl pkeyutl -verify -pubin -inkey release-signing-slh-dsa.pub -rawin \\
   -in chronicle-selfhost-{v}.tar.gz.sha256 -sigfile chronicle-selfhost-{v}.tar.gz.sha256.slh-dsa
 # Check the download and unpack it. Images are pulled later.
 sha256sum chronicle-selfhost-{v}.tar.gz | cmp - chronicle-selfhost-{v}.tar.gz.sha256
@@ -743,6 +771,7 @@ tar -xzpf chronicle-selfhost-{v}.tar.gz
 cd chronicle-selfhost-{v}/selfhost
 # Configure the domain, TLS mode and dashboard password. Secrets are generated.
 ./chronicle setup
+./chronicle passwords setup
 # Check the host, pull the images and start.
 ./chronicle up
 # Check server access, backups and health.
@@ -767,16 +796,18 @@ cosign verify-attestation --key selfhost/image-signing.pub --insecure-ignore-tlo
 
 The signatures are not in a public transparency log; the pinned key is the trust anchor.
 
+</details>
+
 ## What changed
 
 See `CHANGELOG.md` in the bundle, section [{v}].
 """)
-' "$release" "$notes_dir/notes.md" "$release_key_fingerprint" "$release_signer"
+' "$release" "$notes_dir/notes.md" "$release_key_fingerprint" "$release_signer" "$public_repo" "$bundle.sha256" "$release_verify_key"
 # Keep candidates out of the update channel until the downloaded artifact has been drilled.
 release_flags=(--draft --latest=false)
 [[ "$release" != *-* ]] || release_flags+=(--prerelease)
 run gh release create "$release" --repo "$public_repo" --target "$public_revision" \
-  "$bundle" "$bundle.sha256" "$bundle.sha256.sig" "$bundle.sha256.slh-dsa" "$sca_evidence" "${sbom_assets[@]}" --notes-file "$notes_dir/notes.md" "${release_flags[@]}"
+  "$bundle" "$bundle.sha256" "$bundle.sha256.sig" "$bundle.sha256.slh-dsa" "$sca_evidence" "${sbom_assets[@]}" "$notes_dir/install-chronicle.sh" --notes-file "$notes_dir/notes.md" "${release_flags[@]}"
 # Nothing is recorded here: a draft is not a publication. --promote writes the ledger once the
 # release is public (see the promotion path above).
 printf '%s is a draft, not a publication. After the smoke drill, scripts/publish-images.sh %s --promote <smoke-result.txt> publishes it and records it in selfhost/published-migrations.json.\n' "$release" "$release"

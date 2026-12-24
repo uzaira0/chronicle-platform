@@ -266,6 +266,8 @@ class Promotion:
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', builder['RELEASE_SIGNER'], '-f', str(key), str(archive) + '.sha256'],
                        check=True, capture_output=True, timeout=10)
         slh_sign(root / 'release-slh-key', Path(str(archive) + '.sha256'))
+        (root / 'install-chronicle.sh').write_bytes(builder['guided_installer'](
+            self.release, 'example/chronicle', builder['sha256'](archive), Path(str(key) + '.pub')))
         evidence = dict(status='passed', **{builder['SMOKE_ARCHIVE_HASH_FIELD']: builder['sha256'](archive)},
                         **builder['PROMOTION_REQUIRED_EVIDENCE'])
         (root / 'result.txt').write_text(''.join(f'{name}={value}\n' for name, value in evidence.items()))
@@ -600,6 +602,14 @@ class PublicationLedgerTests(PromotionFixture):
         from chronicle_ops.migrations import require_database_volume_continuity
         require_database_volume_continuity(promotion.checkout, promotion.checkout)
 
+    def test_rejects_an_altered_guided_installer(self):
+        promotion = self.promotion()
+        (promotion.root / 'install-chronicle.sh').write_text('exit 1')
+        result = promotion.promote()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('guided installer differs', result.stderr)
+        self.assertFalse((promotion.root / 'promoted').exists())
+
     def test_cutting_a_draft_runs_nothing_that_writes_the_ledger(self):
         ledger = ROOT / 'selfhost/published-migrations.json'
         before = ledger.read_bytes()
@@ -609,6 +619,7 @@ class PublicationLedgerTests(PromotionFixture):
         lines = plan.stdout.splitlines()
         created = next(index for index, line in enumerate(lines) if line.startswith('gh release create '))
         self.assertIn(' --draft ', lines[created] + ' ')
+        self.assertIn('/install-chronicle.sh ', lines[created] + ' ')
         # Every process a draft cut starts is a line of the plan; none of them is the ledger's writer.
         self.assertEqual([], [line for line in lines if 'chronicle_ops.migrations' in line])
         closing = [line for line in lines[created + 1:] if 'published-migrations.json' in line]

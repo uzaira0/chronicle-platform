@@ -331,16 +331,10 @@ define(
           "release."),),
 )
 define(
-    "launcher.setup.fingerprint", "Compare the release fingerprint before you go on", state="action",
-    lead=("To install Chronicle safely, you need this fingerprint to match the fingerprint that your study's "
-          "Chronicle contact sent you separately, by email or message:",
+    "launcher.setup.fingerprint", "Release signing key",
+    lead=("Guided setup checks this key automatically. Continue with the questions below.",
           "[code]{fingerprint}[/]"),
-    steps=("Compare the two fingerprints character by character.",
-           "If the two fingerprints match, answer the questions below.",
-           "If the two fingerprints differ, do not answer the questions below. Tell your study's Chronicle contact, "
-           "and do not install this release."),
-    why=(("Why compare", "A matching fingerprint shows that this release comes from the Chronicle publisher "
-          "and was not changed on the way to you."),),
+    steps=("For a manual installation, follow the signature checks in the installation guide before continuing.",),
 )
 define(
     "launcher.setup.overwrite", "This installation already has settings", form="question",

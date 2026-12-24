@@ -139,7 +139,7 @@ The dashboard is the frontend image of the same release; it is never mixed acros
 
 | Server release | Android app | Dashboard | Install path |
 |---|---|---|---|
-| Separated data types | Minimum versionCode **106**, versionName `2026.12.20-internal.open.1`. The Play **internal** track is for testing. The server offers build **109** at `/download-app`. | The frontend image of the same release | In-place updates from 2026.12.20 and later. Earlier versions need a fresh PostgreSQL 19 installation. |
+| Separated data types | Minimum versionCode **106**, versionName `2026.12.20-internal.open.1`. The Play **internal** track is for testing. The server offers build **111** at `/download-app`. | The frontend image of the same release | In-place updates from 2026.12.20 and later. Earlier versions need a fresh PostgreSQL 19 installation. |
 
 Android enrollment requires build **106** or newer. The server rejects earlier
 builds before consuming the invitation.
@@ -161,12 +161,12 @@ the phone keeps the batch queued if it receives only a count, a partial reply
 or no backup acceptance mark. Preserve the app's data and check that the
 proxy forwards Chronicle headers in both directions.
 
-The bundle pins Android build **109** (`2026.12.23-internal.open.1`).
+The bundle pins Android build **111** (`2026.12.23-internal.open.3`).
 The enrollment minimum remains build **106**.
 
 | Value to check | SHA-256 |
 |---|---|
-| Universal APK file | `9ee086cbefe758000fc28be5350216e2e73fe2b4697798af4d1fd25233b07e39` |
+| Universal APK file | `d9dd244fbb92b7a8a3e821271ea577cbe7bb1023f46ed52c59931c06e479dcc7` |
 | Play signing certificate | `553861c98672fe2cb43bad3e806a8c3136a356f4faf93003729ac8c13ce93b90` |
 
 Verify both values before sharing the download link. See

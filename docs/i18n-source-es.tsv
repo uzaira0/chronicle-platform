@@ -2012,7 +2012,7 @@ chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_not_c
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_usage_events_privacy_class	a6cb08326016cedf
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_collects[0]	388207ddf4aa922c
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_collects[1]	9d9f97c9350c78b1
-chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_collects_1	1c2c27ea04123e5e
+chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_collects_1	8d2b3919ba05ca45
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_collects_2	d9f1635c4826e0a6
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_label	369c02d6eced397f
 chronicle/app/src/main/res/values-es/consent_copy.xml	consent_user_identification_not_collects[0]	91e8c5d76aeddcd8
@@ -2042,7 +2042,8 @@ chronicle/app/src/main/res/values-es/strings.xml	cap_hc_android_9	aa5198123b2ca3
 chronicle/app/src/main/res/values-es/strings.xml	cap_hc_fire_os	0151931330ca352c
 chronicle/app/src/main/res/values-es/strings.xml	cap_hc_not_installed	47ab917ee225766b
 chronicle/app/src/main/res/values-es/strings.xml	cap_identify_off	342afc5f8b318cb1
-chronicle/app/src/main/res/values-es/strings.xml	cap_identify_paused	aceda206b8e18614
+chronicle/app/src/main/res/values-es/strings.xml	cap_identify_paused	43b8926080bca2bb
+chronicle/app/src/main/res/values-es/strings.xml	cap_identify_unshared	719ed76961fd875f
 chronicle/app/src/main/res/values-es/strings.xml	cap_not_in_play	cc285735cc8c33e6
 chronicle/app/src/main/res/values-es/strings.xml	cap_notification_access	494216f0a836a1db
 chronicle/app/src/main/res/values-es/strings.xml	cap_optional_not_included	3cca75afab33fb88
@@ -2212,7 +2213,7 @@ chronicle/app/src/main/res/values-es/strings.xml	enrollment_server_incompatible	
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_server_older	243ecc7a3529aeb1
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_server_rejected	0365ceccf5808fee
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_server_unavailable	097accca556041d1
-chronicle/app/src/main/res/values-es/strings.xml	enrollment_shared_device_message	4ee7f269e956c33c
+chronicle/app/src/main/res/values-es/strings.xml	enrollment_shared_device_message	4599ee4f74f06ca9
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_shared_device_no	1ea442a134b2a184
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_shared_device_title	e6ae7dfd86052a3e
 chronicle/app/src/main/res/values-es/strings.xml	enrollment_shared_device_yes	85a39ab345d672ff
@@ -2249,7 +2250,7 @@ chronicle/app/src/main/res/values-es/strings.xml	identify_user_channel_name	0819
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_disclosure_body	ce7ec670883abfe3
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_disclosure_title	2323ad5f2173ba56
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_active	8104c0e88e057f7a
-chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_notification_recovery	6021bd7b014d3a45
+chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_notification_recovery	a69a47078cdb7164
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_off	8b12078e2fc53d01
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_silent	824360fe9512a7db
 chronicle/app/src/main/res/values-es/strings.xml	identify_user_status_start_deferred	8dec14a8274460fd
@@ -2448,7 +2449,8 @@ chronicle/app/src/main/res/values-es/strings.xml	settings_oem_access_unverified	
 chronicle/app/src/main/res/values-es/strings.xml	settings_open_notification_settings	7fd93e2e6ae0723c
 chronicle/app/src/main/res/values-es/strings.xml	settings_open_source_licenses	8dda515f3a5a46e6
 chronicle/app/src/main/res/values-es/strings.xml	settings_pause_uploads	d75f595dda840001
-chronicle/app/src/main/res/values-es/strings.xml	settings_phone_shared	89d28d773fb94efd
+chronicle/app/src/main/res/values-es/strings.xml	settings_phone_shared	687d251548adb630
+chronicle/app/src/main/res/values-es/strings.xml	settings_phone_shared_explanation	8ec1109fe304d784
 chronicle/app/src/main/res/values-es/strings.xml	settings_study_server_details	596770ad28e4fb8c
 chronicle/app/src/main/res/values-es/strings.xml	settings_survey_notifications	1edf3dd0421d0415
 chronicle/app/src/main/res/values-es/strings.xml	silence_form_notification_message	dbf02282d27caa93

@@ -5,10 +5,12 @@ Chronicle handles research participant data.
 ## Self-host release signing key
 
 Dual-signed releases authenticate the archive checksum with Ed25519 and
-SLH-DSA-SHAKE-256s. Before a first installation obtain the two public keys from
-your study's Chronicle contact through an independently trusted channel. The
+SLH-DSA-SHAKE-256s. The guided installer from GitHub checks the archive checksum
+and the Ed25519 fingerprint against values pinned in that installer. This
+trusts GitHub for the initial download. For independent verification, obtain
+both public keys from a separate trusted source before installation. The
 Ed25519 fingerprint is `SHA256:PuOdejZ2d1CQgrWEF/tf95asMPC5RnsbCidg1PB6VSo`.
-Verify both signatures and the archive as described in [Quick start](selfhost/README.md#quick-start).
+See the optional manual checks for both signatures and the archive in [Quick start](selfhost/README.md#quick-start).
 
 Releases through 2026.11.28 authenticate their next update with Ed25519 alone.
 The first dual-signed release installs the SLH-DSA public key for future updates.

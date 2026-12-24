@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Fresh installation only. Run "bash install-chronicle.sh" in a private terminal.
+# This copy pins the SHA-256 of the previously verified, signed release.
+set -euo pipefail
+umask 077
+
+version=@VERSION@
+digest=@DIGEST@
+release=chronicle-selfhost-$version
+url=https://github.com/@REPO@/releases/download/@TAG@/$release.tar.gz
+target=${HOME:?}/chronicle
+
+stop() { printf 'Stopped. %s\n' "$*" >&2; exit 1; }
+[[ $# == 0 && -t 0 && -t 1 ]] || stop 'Run bash install-chronicle.sh in a private terminal.'
+[[ $EUID != 0 ]] || stop 'Use your normal account with Docker access.'
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || stop 'Use a Linux x86-64 server.'
+[[ ! -e "$target" && ! -L "$target" ]] || stop "$target already exists. Nothing was overwritten."
+[[ -z ${!COMPOSE_*} && -z ${!CHRONICLE_*} ]] || stop 'Use a clean shell without COMPOSE_ or CHRONICLE_ settings.'
+[[ -z ${DOCKER_HOST:-} ]] || stop 'Use your local Docker connection without DOCKER_HOST.'
+for tool in curl sha256sum mktemp tar gzip python3 openssl ssh-keygen docker; do
+    command -v "$tool" >/dev/null || stop "Install $tool first."
+done
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || stop 'Install Python 3.9 or newer.'
+[[ $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix://* ]] ||
+    stop 'Select the local Docker socket first.'
+docker info >/dev/null || stop 'Check Docker access for your account.'
+docker compose version >/dev/null || stop 'Install Docker Compose 2.17 or newer.'
+
+printf 'Downloading Chronicle %s for a fresh installation in %s\n' "$version" "$target"
+part=$(mktemp "$HOME/.chronicle-download.XXXXXXXX")
+curl -q --fail --location --proto '=https' --proto-redir '=https' --show-error \
+    --connect-timeout 15 --max-time 120 --retry 2 --retry-max-time 240 \
+    --output "$part" "$url" || stop "Download failed. Incomplete file kept at $part."
+actual=$(sha256sum < "$part")
+[[ ${actual%% *} == "$digest" ]] || stop "Checksum mismatch. Nothing extracted. Untrusted file at $part."
+printf 'Archive verified.\n'
+mkdir -m 700 -- "$target" || stop "Could not create $target. Download kept at $part."
+cd "$target"
+mv -- "$part" "$release.tar.gz"
+tar -xzpf "$release.tar.gz"
+cd "$release/selfhost"
+key_info=$(ssh-keygen -lf release-signing.pub -E sha256) || stop 'Cannot read the release signing key.'
+read -r _ fingerprint _ <<< "$key_info"
+[[ $fingerprint == "@FINGERPRINT@" ]] || stop 'Unexpected release signing key. Setup did not start.'
+printf 'Signing key checked automatically. The fingerprint comparison mentioned during setup is complete. No message or key is needed.\n'
+printf 'Installation directory: %s\n' "$PWD"
+printf 'Choose No for the optional system-wide command. Save both backup passwords separately.\n'
+run() {
+    printf '\nRunning ./chronicle %s\n' "$*"
+    if ! ./chronicle "$@"; then
+        printf 'Setup stopped. Fix the problem shown above, then continue here.\ncd %q\n' "$PWD" >&2
+        if [[ $1 == setup ]]; then
+            printf 'Run setup again and choose Y to answer the questions again if prompted.\n' >&2
+        fi
+        local remaining=false step
+        for step in setup 'passwords setup' up verify doctor; do
+            if [[ $step == "$*" ]]; then remaining=true; fi
+            if $remaining; then printf './chronicle %s\n' "$step" >&2; fi
+        done
+        exit 1
+    fi
+}
+run setup
+run passwords setup
+run up
+run verify
+run doctor
+printf '\nChronicle %s passed verify and doctor. Keep %s for administration and updates.\n' "$version" "$target"

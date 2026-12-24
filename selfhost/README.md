@@ -84,6 +84,13 @@ test it on a staging host before production.
 
 ## Quick start
 
+For a fresh installation, open the [Chronicle release page](https://github.com/uzaira0/chronicle-platform/releases/latest)
+and run the guided setup command on your server. It checks the download and runs setup,
+backup password registration, startup and health checks. Have your domain name ready
+and save both backup passwords separately. No key exchange is needed for guided setup.
+
+### Optional manual installation and signature checks
+
 Blocks enclosed in `( ... )` stop on failure without closing your interactive shell.
 Their directory changes and variables stay inside the block.
 
@@ -820,7 +827,7 @@ product data or removing an installation; those are deliberately different opera
 ## Mobile apps
 
 **This server requires Android build 106 or newer.** The release bundle includes
-the Play-signed universal APK for build 109. Before opening enrollment, verify
+the Play-signed universal APK for build 111. Before opening enrollment, verify
 the download and confirm that the app receives backup confirmation. Build
 102 can remove accepted records before the server backs them up. See
 [server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions).

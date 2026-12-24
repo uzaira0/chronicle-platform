@@ -7,6 +7,16 @@ immutable. Never borrow a future date for a rebuild.
 
 ## [Unreleased]
 
+## [2026.12.24]
+
+- The signed server archive includes the Play-signed Android 111 app. The guided
+  installer verifies the archive automatically. No separate app download is
+  needed during server setup.
+
+- The download page now offers Android 111. Turning off **This Is a Shared Device**
+  hides the identification controls and clears any open prompt. Chronicle no longer
+  asks who is using the device after unlock while sharing is off.
+
 ## [2026.12.23]
 
 - The download page serves Play-signed Android 109. Shared Device Use lets you retry
