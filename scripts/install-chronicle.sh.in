@@ -56,6 +56,11 @@ run() {
         for step in setup 'passwords setup' up verify doctor; do
             if [[ $step == "$*" ]]; then remaining=true; fi
             if $remaining; then printf './chronicle %s\n' "$step" >&2; fi
+            if $remaining && [[ $step == setup ]]; then
+                printf '%s\n' './chronicle storage' \
+                    'Check the folders it lists before continuing. Setup can skip these questions on retry.' \
+                    'If you need custom folders and none are set, run sudo -v and then ./chronicle storage setup in this terminal.' >&2
+            fi
         done
         exit 1
     fi

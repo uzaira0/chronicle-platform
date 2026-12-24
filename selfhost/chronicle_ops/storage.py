@@ -446,7 +446,8 @@ def optional(action, path, identity='', floor=''):
     # A hard NFS mount can block even stat(). Keep the caller and its operation lock independent.
     env = dict(os.environ)
     env.pop(LOCK_FD_ENV, None)
-    worker = spawn([sys.executable, '-m', 'chronicle_ops.storage'], env=env, stdin=subprocess.PIPE,
+    worker = spawn([sys.executable, '-m', 'chronicle_ops.storage'], keep_terminal=True,
+                   env=env, stdin=subprocess.PIPE,
                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         result, _ = worker.communicate(json.dumps([action, path, identity, floor]),

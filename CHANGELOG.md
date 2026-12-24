@@ -9,6 +9,10 @@ immutable. Never borrow a future date for a rebuild.
 
 ## [2026.12.24]
 
+- Custom storage setup, moves and backup password checks now keep the
+  administrator authorization from your terminal. This also works when
+  you choose a second backup folder.
+
 - The signed server archive includes the Play-signed Android 111 app. The guided
   installer verifies the archive automatically. No separate app download is
   needed during server setup.

@@ -77,12 +77,6 @@
     "false_positive": true,
     "ignored_at": "2026-10-09T00:00:00Z"
   },
-  "9dd737690ffe5cd3143934e21eeb8dbf_1": {
-    "author": "chronicle",
-    "comment": "selfhost/chronicle_ops/common.py:381 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",
-    "false_positive": true,
-    "ignored_at": "2026-10-09T00:00:00Z"
-  },
   "ab867a30f81bcbfb7b805428687368a4_0": {
     "author": "chronicle",
     "comment": "selfhost/chronicle_ops/release.py:507 False positive: subprocess receives an argv list (no shell); program and arguments are fixed or validated operator/build inputs.",

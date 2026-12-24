@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import time
 from .startup import active_startup, startup_timeout
 
@@ -372,6 +373,9 @@ def run(args, capture=False, quiet=False, timeout=None, **kwargs):
                 finally:
                     with suppress(ProcessLookupError, PermissionError):
                         os.killpg(process.pid, signal.SIGKILL)
+                    # A very short timeout can beat setpgrp in the Python 3.9/3.10 launcher.
+                    with suppress(ProcessLookupError, PermissionError):
+                        process.kill()
                     with suppress(subprocess.TimeoutExpired):
                         process.communicate(timeout=1)
                 raise
@@ -383,9 +387,18 @@ def run(args, capture=False, quiet=False, timeout=None, **kwargs):
     return subprocess.CompletedProcess(args, status, output, diagnostics)
 
 
-def spawn(args, **kwargs):
-    """Start an argv command in a process group owned by its caller."""
-    return subprocess.Popen(args, start_new_session=True, **kwargs)
+def spawn(args, *, keep_terminal=False, **kwargs):
+    """Give timed commands their own process group without losing sudo's per-terminal ticket."""
+    if keep_terminal or args[0] == "sudo":
+        if sys.version_info >= (3, 11):
+            kwargs["process_group"] = 0
+        else:
+            # Before 3.11 Popen lacks process_group. Avoid preexec_fn in threaded callers.
+            launch = "import os,sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])"
+            args = [sys.executable, "-I", "-S", "-c", launch, *args]
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(args, **kwargs)
 
 
 def never_started(state):

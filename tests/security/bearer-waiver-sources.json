@@ -791,17 +791,6 @@
    "finished = subprocess.run(args, input=data, **streams, **kwargs)"
   ]
  },
- "9dd737690ffe5cd3143934e21eeb8dbf_1": {
-  "rule": "python_lang_os_command_injection",
-  "file": "selfhost/chronicle_ops/common.py",
-  "above": [
-   "def spawn(args, **kwargs):",
-   "\"\"\"Start an argv command in a process group owned by its caller.\"\"\""
-  ],
-  "statement": [
-   "return subprocess.Popen(args, start_new_session=True, **kwargs)"
-  ]
- },
  "a4d1643b219a5857c6b40c129c607904_0": {
   "rule": "python_lang_file_permissions",
   "file": "selfhost/chronicle_ops/common.py",

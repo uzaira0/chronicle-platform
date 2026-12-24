@@ -419,6 +419,7 @@ pg_controldata() { echo "Database system identifier: 123"; }
             with self.assertRaisesRegex(ValueError, 'did not respond'):
                 storage.check_optional(dict(CHRONICLE_OPTIONAL_BACKUP_DIR='/fixture', CHRONICLE_OPTIONAL_BACKUP_FS_ID='id'))
             self.assertNotIn(storage.LOCK_FD_ENV, spawn.call_args.kwargs['env'])
+            self.assertTrue(spawn.call_args.kwargs['keep_terminal'])
             worker.kill.assert_called_once()
             self.assertEqual(5, worker.communicate.call_args.kwargs['timeout'])
 
