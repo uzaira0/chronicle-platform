@@ -202,6 +202,33 @@ class DependencyAgeGateTests(unittest.TestCase):
         self.assertEqual(1, code, out)
         self.assertIn('major updates wait 14 days', out)
 
+    def test_oci_major_update_ages_a_digest_already_used_elsewhere(self):
+        candidate, key = self.write_percona_pins()
+        self.repo.commit()
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+        self.assertIn('0 new or changed', out)
+
+        self.repo.write('docker/docker-compose.yml', f'services:\n  db:\n    image: {candidate}\n')
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn(f'{key} (docker/docker-compose.yml)', out)
+        self.assertIn('major updates wait 14 days', out)
+
+        self.fixture['times'][key] = '2026-10-23T12:00:00Z'
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+        self.assertIn('14.0d of 14d', out)
+        self.assertEqual(1, out.count(key), out)
+
+    def test_oci_same_major_update_can_reuse_a_digest_already_used_elsewhere(self):
+        candidate, _ = self.write_percona_pins()
+        self.repo.run('restore', 'selfhost/Dockerfile.postgres')
+        self.repo.commit()
+        self.repo.write('selfhost/Dockerfile.postgres', f'FROM {candidate}\n')
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+
     def test_oci_update_in_a_new_file_keeps_conservative_major_classification(self):
         candidate, _ = self.write_percona_pins()
         self.repo.write('selfhost/Dockerfile.rehearsal', f'FROM {candidate}\n')

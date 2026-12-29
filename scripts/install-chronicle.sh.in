@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fresh installation only. Run "bash install-chronicle.sh" in a private terminal.
-# This copy pins the SHA-256 of the previously verified, signed release.
+# The verified installer carries the release keys and the offline SLH-DSA verifier.
 set -euo pipefail
 umask 077
 
@@ -17,7 +17,7 @@ stop() { printf 'Stopped. %s\n' "$*" >&2; exit 1; }
 [[ ! -e "$target" && ! -L "$target" ]] || stop "$target already exists. Nothing was overwritten."
 [[ -z ${!COMPOSE_*} && -z ${!CHRONICLE_*} ]] || stop 'Use a clean shell without COMPOSE_ or CHRONICLE_ settings.'
 [[ -z ${DOCKER_HOST:-} ]] || stop 'Use your local Docker connection without DOCKER_HOST.'
-for tool in curl sha256sum mktemp tar gzip python3 openssl ssh-keygen docker; do
+for tool in curl sha256sum cmp mktemp tar gzip python3 openssl ssh-keygen docker; do
     command -v "$tool" >/dev/null || stop "Install $tool first."
 done
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || stop 'Install Python 3.9 or newer.'
@@ -33,7 +33,38 @@ curl -q --fail --location --proto '=https' --proto-redir '=https' --show-error \
     --output "$part" "$url" || stop "Download failed. Incomplete file kept at $part."
 actual=$(sha256sum < "$part")
 [[ ${actual%% *} == "$digest" ]] || stop "Checksum mismatch. Nothing extracted. Untrusted file at $part."
-printf 'Archive verified.\n'
+proof=$(mktemp -d "$HOME/.chronicle-signatures.XXXXXXXX")
+trap 'rm -f -- "$proof"/{sha256,sha256.sig,sha256.slh-dsa,allowed,verifier.whl,key.pub}; rmdir "$proof"' EXIT
+for suffix in sha256 sha256.sig sha256.slh-dsa; do
+    curl -q --fail --location --proto '=https' --proto-redir '=https' --show-error \
+        --connect-timeout 15 --max-time 60 --retry 2 --max-filesize 65536 \
+        --output "$proof/$suffix" "$url.$suffix" || stop "Cannot download $suffix. Nothing extracted."
+done
+printf '%s  %s.tar.gz\n' "$digest" "$release" | cmp -s - "$proof/sha256" ||
+    stop 'Release checksum does not match. Nothing extracted.'
+printf '%s ssh-ed25519 %s\n' '@SIGNER@' '@ED_KEY@' > "$proof/allowed"
+ssh-keygen -Y verify -f "$proof/allowed" -I '@SIGNER@' -n '@SIGNER@' -s "$proof/sha256.sig" < "$proof/sha256" ||
+    stop 'Invalid Ed25519 release signature. Nothing extracted.'
+python3 -IB - "$proof" <<'PY' || stop 'Invalid SLH-DSA release signature. Nothing extracted.'
+import base64
+from pathlib import Path
+import sys
+
+folder = Path(sys.argv[1])
+wheel = folder / "verifier.whl"
+wheel.write_bytes(base64.b64decode("@SLH_WHEEL@"))
+sys.path.insert(0, str(wheel))
+from slhdsa import PublicKey, shake_256s
+
+key = folder / "key.pub"
+key.write_bytes(base64.b64decode("@SLH_KEY@"))
+public = PublicKey.from_pkcs(str(key))
+signature = (folder / "sha256.slh-dsa").read_bytes()
+if (public.par is not shake_256s or len(signature) != 29792 or
+        not public.verify_pure((folder / "sha256").read_bytes(), signature)):
+    sys.exit(1)
+PY
+printf 'Archive checksum and both signatures verified.\n'
 mkdir -m 700 -- "$target" || stop "Could not create $target. Download kept at $part."
 cd "$target"
 mv -- "$part" "$release.tar.gz"
@@ -42,7 +73,7 @@ cd "$release/selfhost"
 key_info=$(ssh-keygen -lf release-signing.pub -E sha256) || stop 'Cannot read the release signing key.'
 read -r _ fingerprint _ <<< "$key_info"
 [[ $fingerprint == "@FINGERPRINT@" ]] || stop 'Unexpected release signing key. Setup did not start.'
-printf 'Signing key checked automatically. The fingerprint comparison mentioned during setup is complete. No message or key is needed.\n'
+printf 'Signing key checked automatically. No message or key is needed.\n'
 printf 'Installation directory: %s\n' "$PWD"
 printf 'Choose No for the optional system-wide command. Save both backup passwords separately.\n'
 run() {

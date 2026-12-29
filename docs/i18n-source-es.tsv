@@ -149,7 +149,7 @@ chronicle-web/src/modern/i18n/es/translation.json	api_keys.scopes_failed	49201c2
 chronicle-web/src/modern/i18n/es/translation.json	api_keys.shown_once	60d78b4310c9e466
 chronicle-web/src/modern/i18n/es/translation.json	api_keys.title	c08f17eb9e11a353
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.already_answered	02b5d50dfff6dc87
-chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.answered_description	dd35cef9a7c5b9b6
+chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.answered_description	d4c8e61cb8c3aaf2
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.answered_no_one	c93122765e2ab235
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.answered_title	7bf5cc7dabe6f700
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.awaiting_confirmation	56abf1e3dbcd0733
@@ -184,7 +184,7 @@ chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.no_days_yet_d
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.no_days_yet_title	a9662d536e6b8212
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.no_shared_apps	a97a4d0e9bba9073
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.nothing_to_review	c8df124adde598df
-chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.nothing_to_review_confirm	ef9846edb96b2b88
+chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.nothing_to_review_confirm	de9b1b3aa85e2465
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.nothing_to_review_title	066c319239edc131
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.previous_month	d9efab91d6e9dacd
 chronicle-web/src/modern/i18n/es/translation.json	app_usage_survey.screen_time_hours	073904a0ef7453d2

@@ -168,7 +168,7 @@ checksum = Path(str(archive) + '.sha256')
 builder['verify_release_signature'](checksum, Path(str(checksum) + '.sig'), verify_key, Path(str(checksum) + '.slh-dsa'), slh_key)
 builder['require_archive_checksum'](archive, checksum)
 if is_draft == 'true':
-    expected = builder['guided_installer'](release, public_repo, checksum.read_text().split()[0], verify_key)
+    expected = builder['guided_installer'](release, public_repo, checksum.read_text().split()[0], verify_key, slh_key)
     if archive.with_name('install-chronicle.sh').read_bytes() != expected:
         builder['fail']('guided installer differs from the verified release')
 builder['require_smoke_result'](result, archive)
@@ -714,10 +714,10 @@ import hashlib
 from pathlib import Path
 import sys
 import runpy
-release, destination, fingerprint, signer, repo, checksum, key_path = sys.argv[1:]
+release, destination, fingerprint, signer, repo, checksum, key_path, slh_key = sys.argv[1:]
 v = release.removeprefix("v")
 builder = runpy.run_path("scripts/build-selfhost-release.py")
-installer = builder["guided_installer"](release, repo, Path(checksum).read_text().split()[0], Path(key_path))
+installer = builder["guided_installer"](release, repo, Path(checksum).read_text().split()[0], Path(key_path), Path(slh_key))
 if fingerprint.split()[1].encode() not in installer:
     sys.exit("Installer key differs from the signing key")
 Path(destination).with_name("install-chronicle.sh").write_bytes(installer)
@@ -732,7 +732,7 @@ run this command as your regular Docker user. Have your domain ready and save bo
 curl -q -fsSL --connect-timeout 10 --max-time 60 --retry 3 --proto "=https" --proto-redir "=https" https://github.com/{repo}/releases/download/{release}/install-chronicle.sh -o install-chronicle.sh && printf "%s  %s\\n" "{hashlib.sha256(installer).hexdigest()}" install-chronicle.sh | sha256sum -c - && bash install-chronicle.sh
 ```
 
-The command verifies the installer, then setup checks the archive and signing key automatically. After setup, share the
+The command verifies the installer. Setup checks the archive checksum and both signatures before extraction. After setup, share the
 `/download-app` page on your server with Android participants.
 
 ## Upgrade eligibility
@@ -746,16 +746,15 @@ Preserve the old installation and backups separately.
 <summary>Optional manual installation and independent signature checks</summary>
 
 Download `chronicle-selfhost-{v}.tar.gz`, its `.sha256`, `.sha256.sig` and `.sha256.slh-dsa` sidecars.
-For independent verification, obtain both public keys through a trusted channel.
-Save them as `release-signing.pub` and `release-signing-slh-dsa.pub` and check the Ed25519 fingerprint.
+These optional commands are for administrators who already maintain independent copies
+of `release-signing.pub` and `release-signing-slh-dsa.pub`. The guided installer above
+checks both signatures automatically.
 
 ```bash
 ssh-keygen -lf release-signing.pub -E sha256
 ```
 
-Compare it with the fingerprint the maintainer sent separately by email or message from
-the Chronicle contact for your study. If it differs, stop. Do not install.
-This release expects `{fingerprint.split()[1]}`.
+This release expects `{fingerprint.split()[1]}`. Stop if the fingerprint differs.
 Run the next commands on the Linux server, as a user in the `docker` group:
 
 ```bash
@@ -803,7 +802,7 @@ The signatures are not in a public transparency log; the pinned key is the trust
 
 See `CHANGELOG.md` in the bundle, section [{v}].
 """)
-' "$release" "$notes_dir/notes.md" "$release_key_fingerprint" "$release_signer" "$public_repo" "$bundle.sha256" "$release_verify_key"
+' "$release" "$notes_dir/notes.md" "$release_key_fingerprint" "$release_signer" "$public_repo" "$bundle.sha256" "$release_verify_key" "$slh_verify_key"
 # Keep candidates out of the update channel until the downloaded artifact has been drilled.
 release_flags=(--draft --latest=false)
 [[ "$release" != *-* ]] || release_flags+=(--prerelease)

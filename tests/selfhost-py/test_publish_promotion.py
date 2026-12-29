@@ -267,7 +267,8 @@ class Promotion:
                        check=True, capture_output=True, timeout=10)
         slh_sign(root / 'release-slh-key', Path(str(archive) + '.sha256'))
         (root / 'install-chronicle.sh').write_bytes(builder['guided_installer'](
-            self.release, 'example/chronicle', builder['sha256'](archive), Path(str(key) + '.pub')))
+            self.release, 'example/chronicle', builder['sha256'](archive), Path(str(key) + '.pub'),
+            self.checkout / 'selfhost/release-signing-slh-dsa.pub'))
         evidence = dict(status='passed', **{builder['SMOKE_ARCHIVE_HASH_FIELD']: builder['sha256'](archive)},
                         **builder['PROMOTION_REQUIRED_EVIDENCE'])
         (root / 'result.txt').write_text(''.join(f'{name}={value}\n' for name, value in evidence.items()))
@@ -613,6 +614,7 @@ class PublicationLedgerTests(PromotionFixture):
             (folder / 'bundle.sha256').write_text('a' * 64 + '  bundle\n')
             env = dict(PATH=os.environ['PATH'], HOME=temp, LC_ALL='C', dry_run='', release=VERSION, public_repo='example/chronicle',
                        release_verify_key=str(ROOT / 'selfhost/release-signing.pub'), release_signer='chronicle',
+                       slh_verify_key=str(ROOT / 'selfhost/release-signing-slh-dsa.pub'),
                        bundle=str(folder / 'bundle'), notes_dir=temp, PYTHONDONTWRITEBYTECODE='1')
             subprocess.run([modern_bash(), '-euc', helpers + notes], cwd=ROOT, env=env, check=True, timeout=30)
             command = (folder / 'notes.md').read_text().split('```bash\n', 1)[1].split('\n```', 1)[0]
@@ -636,6 +638,39 @@ class PublicationLedgerTests(PromotionFixture):
                     else:
                         # A valid installer ran and stopped at its first guard, before any Docker calls.
                         self.assertIn('private terminal', result.stderr)
+
+    def test_guided_install_checks_both_signatures_before_extraction(self):
+        root = self.promotion().root
+        installer = (root / 'install-chronicle.sh').read_text()
+        # Exercise the generated download and verification block with local signed assets.
+        script = installer[:installer.index('[[ $#')] + """
+curl() {
+    while [[ $1 != --output ]]; do shift; done
+    cp "$ASSETS/${3##*/}" "$2"
+}
+""" + installer[installer.index('part=$(mktemp'):installer.index('mkdir -m 700 -- "$target"')]
+
+        def verify(expected):
+            with tempfile.TemporaryDirectory() as home:
+                env = {'PATH': os.environ['PATH'], 'HOME': home, 'ASSETS': str(root)}
+                result = subprocess.run([modern_bash(), '-c', script], env=env, check=False,
+                                        text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
+        verify(True)
+        for suffix in ('', '.sha256', '.sha256.sig', '.sha256.slh-dsa'):
+            item = root / f'chronicle-selfhost-{VERSION}.tar.gz{suffix}'
+            original = item.read_bytes()
+            with self.subTest(suffix=suffix, damage='missing'):
+                item.unlink()
+                verify(False)
+            with self.subTest(suffix=suffix, damage='changed'):
+                damaged = bytearray(original)
+                damaged[len(damaged) // 2] ^= 1
+                item.write_bytes(damaged)
+                verify(False)
+            item.write_bytes(original)
+        verify(True)
 
     def test_rejects_an_altered_guided_installer(self):
         promotion = self.promotion()

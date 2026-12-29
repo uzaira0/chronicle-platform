@@ -91,7 +91,8 @@ def fail(message: str) -> "NoReturn":
     raise SystemExit(f"self-host release build failed: {message}")
 
 
-def guided_installer(release: str, repo: str, digest: str, key: Path) -> bytes:
+def guided_installer(release: str, repo: str, digest: str, key: Path,
+                     slh_key: Path = SELFHOST / slh_signature.PUBLIC_KEY) -> bytes:
     """Render the exact same file at draft creation and before promotion."""
     # OpenSSH fingerprints cover the binary key blob, excluding type text and comment.
     blob = base64.b64decode(key.read_text().split()[1], validate=True)
@@ -101,7 +102,13 @@ def guided_installer(release: str, repo: str, digest: str, key: Path) -> bytes:
             and re.fullmatch("[0-9a-f]{64}", digest)
             and re.fullmatch("SHA256:[a-zA-Z0-9+/]{43}", fingerprint)):
         fail("invalid installer inputs")
-    values = dict(TAG=release, VERSION=release.removeprefix("v"), REPO=repo, DIGEST=digest, FINGERPRINT=fingerprint)
+    # Bootstrap from the pinned installer, never from the archive it is about to verify.
+    slh_signature.public_key(slh_key)
+    wheel = SELFHOST / "chronicle_ops/vendor" / slh_signature.WHEEL
+    values = dict(TAG=release, VERSION=release.removeprefix("v"), REPO=repo, DIGEST=digest, FINGERPRINT=fingerprint,
+                  SIGNER=RELEASE_SIGNER, ED_KEY=base64.b64encode(blob).decode(),
+                  SLH_KEY=base64.b64encode(slh_key.read_bytes()).decode(),
+                  SLH_WHEEL=base64.b64encode(wheel.read_bytes()).decode())
     template = (ROOT / "scripts/install-chronicle.sh.in").read_text()
     return re.sub(r"@([A-Z_]+)@", lambda match: values[match[1]], template).encode()
 

@@ -1537,6 +1537,30 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertIn(dump.file_sha256(self.candidate / relative), summary)
         self.assertNotIn('shared-device-fix', summary)
 
+    def test_external_compose_edits_with_the_same_name_survive_a_retry(self):
+        from chronicle_ops.envfile import read_env
+        from chronicle_ops.upgrade import Upgrade
+
+        settings = read_env(self.previous / '.env')
+        selections = settings['COMPOSE_FILE']
+        kept = self.state / 'local-edits' / self.old_version
+        files = [self.state.parent / lab / 'site.yml' for lab in ('north', 'south')]
+        for path in files:
+            path.parent.mkdir()
+            path.write_bytes(f'# {path.parent.name}\r\nservices: {{}}\r\n'.encode())
+        for order in (files, files[::-1]):
+            settings['COMPOSE_FILE'] = ':'.join([selections, *map(str, order)])
+            with patch('chronicle_ops.upgrade.warn') as warnings:
+                Upgrade(self.previous, self.candidate, self.state, settings).migrate_settings(self.old_version)
+            copies = list(kept.rglob('site.yml'))
+            self.assertEqual(len(copies), 2)
+            for source in files:
+                copy = kept / 'external-compose' / source.relative_to('/')
+                self.assertEqual(copy.read_bytes(), source.read_bytes())
+                self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(copy.parent.stat().st_mode & 0o777, 0o700)
+                self.assertTrue(any(str(copy) in call.kwargs['detail'] for call in warnings.call_args_list))
+
     def test_update_migrates_settings_it_can_derive(self):
         from chronicle_ops.envfile import read_env, value
         settings = self.previous / '.env'

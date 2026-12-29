@@ -16,7 +16,7 @@ from .envfile import backup_directory, quote_env, read_env, state_directory, val
 from .ingress import close_ingress, fence_path, open_ingress
 from .env_migration import compose_names, compose_selection, merge_env, migrate_settings, running_selection
 from .receipts import (OPERATOR_RECEIPTS_DIR, durable_replace, finish_operation, json_text, protect_dump,
-                       publish_journal, remove_dump_hold, write_json, write_text)
+                       publish_journal, remove_dump_hold, write_bytes, write_json, write_text)
 from .reconcile import ENABLED_ENV, RECOVERY_FILE, RECOVERY_PHASE, STOP_MARKER, UPGRADE_LOCK, check_mutations, preflight
 from .migrations import require_published_migrations
 from .release import (MIGRATIONS_KEY, ROLLBACK_DUMP, certificate_digest, compose_release, free_disk_floor, front_door_target,
@@ -502,11 +502,18 @@ class Upgrade:
         _, dropped = compose_selection(self.settings, self.previous)
         kept = self.state / LOCAL_EDITS_DIR / version
         for name in dropped:
-            source = Path(name) if Path(name).is_absolute() else self.previous / name
+            path = Path(name)
+            source = self.previous / path
             if source.is_file() and not source.is_symlink():
-                target = kept / 'selfhost' / Path(name).name if Path(name).is_absolute() else kept / 'selfhost' / name
-                target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-                write_text(target, source.read_text(errors='replace'))
+                # Mirror external paths separately so equal basenames cannot overwrite each other or a bundled edit.
+                if path.is_absolute() or '..' in path.parts:
+                    relative = Path('external-compose') / source.resolve().relative_to('/')
+                else:
+                    relative = Path('selfhost') / path
+                for parent in reversed(relative.parents):
+                    (kept / parent).mkdir(parents=True, mode=0o700, exist_ok=True)
+                target = kept / relative
+                write_bytes(target, source.read_bytes())
                 notes.append(f'COMPOSE_FILE entry {name} is not part of the release and was left out; a copy is in {target}')
             else:
                 notes.append(f'COMPOSE_FILE entry {name} is not part of the release and was left out')

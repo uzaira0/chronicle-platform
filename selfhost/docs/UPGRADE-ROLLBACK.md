@@ -92,7 +92,9 @@ idle-in-transaction timeouts likewise); an empty `JWT_SECRET`, `METRICS_PASSWORD
 `CHRONICLE_INTERNAL_WEB_SECRET` or `GRAFANA_ADMIN_PASSWORD` is generated as setup would; a
 cleartext password in `DASHBOARD_PASSWORD_HASH` is replaced by its bcrypt hash; empty or repeated
 `COMPOSE_FILE` entries are dropped, and a Compose file the release does not ship is left out
-with a copy kept in `<state>/local-edits/<installed version>/`. Only a value the update cannot
+with a copy kept in `<state>/local-edits/<installed version>/`. Files inside the release
+keep their paths under `selfhost/`. External files keep their full paths under
+`external-compose/` so files with the same name stay separate. Only a value the update cannot
 derive stops it, before anything is stopped: an empty `POSTGRES_PASSWORD` or
 `POSTGRES_APP_PASSWORD` (they must match the existing database), or no dashboard password at all.
 A Compose file of your own is left out of the new release only: the running release is stopped,

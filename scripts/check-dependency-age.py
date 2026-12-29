@@ -428,6 +428,7 @@ def repositories(root: Path, base: str) -> list[tuple[str, Path, str | None]]:
 
 def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool = False,
             oci_predecessors: dict[str, set[str | None]] | None = None,
+            oci_major_replacements: set[Entry] | None = None,
             ) -> tuple[set[Entry], set[Entry], set[str], list[str]]:
     """(current entries, base entries, unknown manifest keys changed, files read).
 
@@ -436,7 +437,8 @@ def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool
     """
     if adopted:
         _, before_adoption, _, _ = collect(root, adopted)
-        current, before, unknown, files = collect(root, base, proposal=proposal, oci_predecessors=oci_predecessors)
+        current, before, unknown, files = collect(root, base, proposal=proposal, oci_predecessors=oci_predecessors,
+                                                 oci_major_replacements=oci_major_replacements)
         return current, before | before_adoption, unknown, files
     current, before, unknown_now, unknown_before, files = set(), set(), set(), set(), []
     proposed, declared_before = set(), set()
@@ -457,11 +459,15 @@ def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool
                 old_entries, unknown = parse_file(name, text, label)
                 before |= old_entries
                 unknown_before |= unknown
-            if oci_predecessors is not None:
+            if oci_predecessors is not None or oci_major_replacements is not None:
                 for entry in entries:
                     if entry.ecosystem == 'oci':
                         previous = {old.version for old in old_entries if old.ecosystem == 'oci' and old.name == entry.name}
-                        oci_predecessors.setdefault(entry.key, set()).update(previous or {None})
+                        if oci_predecessors is not None:
+                            oci_predecessors.setdefault(entry.key, set()).update(previous or {None})
+                        if (oci_major_replacements is not None and entry not in old_entries
+                                and any(major(old) != major(entry.version) for old in previous)):
+                            oci_major_replacements.add(entry)
         if proposal:
             for relative in sorted(set(tracked) | set(base_files)):
                 name = relative.rsplit('/', 1)[-1]
@@ -991,6 +997,7 @@ def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lo
              exceptions: list[dict], additions: list[dict], today: dt.date,
              now: dt.datetime, approved_files: dict[tuple[str, str], set[str]] | None = None,
              *, waits: list[dt.datetime] | None = None, oci_predecessors: dict[str, set[str | None]] | None = None,
+             oci_major_replacements: set[Entry] | None = None,
              ) -> tuple[list[str], list[str], list[str]]:
     """(report lines, policy failures, indeterminate lookups).
 
@@ -1008,8 +1015,9 @@ def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lo
     base_by_name: dict[tuple[str, str], set[str]] = {}
     for entry in before:
         base_by_name.setdefault((entry.ecosystem, entry.name), set()).add(entry.version)
-    base_keys = {(e.ecosystem, e.name, e.version) for e in before}
-    changed = sorted({e for e in current if (e.ecosystem, e.name, e.version) not in base_keys})
+    # A pin known from another file or the adoption snapshot can still replace a major at this use.
+    reused_major_replacements = {entry for entry in oci_major_replacements or () if entry in before}
+    changed = sorted((current - before) | reused_major_replacements)
 
     # Every current entry OSV covers, changed or not; plus the old versions of changed ones.
     unique_current = list({(e.ecosystem, e.name, e.version): e for e in current}.values())
@@ -1115,8 +1123,10 @@ def main(argv: list[str]) -> int:
         with (root / 'dependency-additions.toml').open('rb') as handle:
             policy = tomllib.load(handle).get('policy', {})
     oci_predecessors: dict[str, set[str | None]] = {}
+    oci_major_replacements: set[Entry] = set()
     current, before, unknown_keys, files = collect(root, args.base, policy.get('adopted_at'), proposal=args.proposal,
-                                                  oci_predecessors=oci_predecessors)
+                                                  oci_predecessors=oci_predecessors,
+                                                  oci_major_replacements=oci_major_replacements)
     before |= os_packages.implied_base(current, major, Entry)  # an OS --upgrade changes a base-image package
     lookups = Lookups(args.lookup_fixture, args.cache, time.monotonic() + DEADLINE_SECONDS)
     exceptions = load_toml(root / 'dependency-exceptions.toml', 'exception')
@@ -1124,7 +1134,8 @@ def main(argv: list[str]) -> int:
     approved_files, approval_problems = approved_lockfiles(root, args.base, additions)
     waits = []
     report, failures, unknown = evaluate(current, before, unknown_keys, lookups, exceptions, additions, today, now,
-                                         approved_files, waits=waits, oci_predecessors=oci_predecessors)
+                                         approved_files, waits=waits, oci_predecessors=oci_predecessors,
+                                         oci_major_replacements=oci_major_replacements)
     failures = approval_problems + failures
     held = args.hold_too_new and bool(waits) and len(waits) == len(failures) and not unknown
     lookups.save()
