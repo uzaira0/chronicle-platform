@@ -222,10 +222,13 @@ if (!self) {
     contract.matchAll(/^    (\w+),$/gm),
     (m) => m[1] + ".csv",
   );
-  assert.equal(families.length, 37);
-  // The first three are consumed separately as support files. FreshSeparatedTypesTest checks the other three.
-  const elsewhere = new Set(["StudyDates", "EnrolledDevices", "DeviceSharing", "ParticipantHistory",
-    "StudyTeamNotes", "ServerAvailability"].map((name) => name + ".csv"));
+  assert.equal(families.length, 38);
+  const elsewhere = new Set([
+    "StudyDates", "EnrolledDevices", "DeviceSharing", // Support files
+    "ParticipantHistory", "StudyTeamNotes", "ServerAvailability", // FreshSeparatedTypesTest
+    "IosScreenTime15Min", // FreshResearchExportTest.quarterHours checks derived CSV and typed JSON in memory.
+  ].map((name) => name + ".csv"));
+  for (const file of elsewhere) assert(families.includes(file), file);
   const current = families.filter((file) => !elsewhere.has(file));
   assert.equal(current.length, 31);
   if (separated) {

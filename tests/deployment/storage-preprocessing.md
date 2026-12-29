@@ -23,8 +23,13 @@ compares the unchanged responses byte for byte with the reference. For every
 changed family, it checks CSV, JSON and typed JSON against explicit field
 changes. The screen dimensions move from Sensor Availability to Settings
 History. Shared Device Use answers and In-App Sections now have separate
-files. The gate verifies the full current file set, including all new sources,
-using a second digest reproduced on two independent fresh databases.
+files. The gate verifies the 98 files using a second digest reproduced on
+two independent fresh databases.
+
+Of the 38 download families, 31 have named CSVs in this replay. Three are
+support files and `FreshSeparatedTypesTest` checks three others.
+`FreshResearchExportTest.quarterHours` checks the derived `IosScreenTime15Min`
+CSV and typed JSON in memory. It writes no additional reference file.
 To inspect a change, run this in each output directory and compare the lists.
 
 ```bash
