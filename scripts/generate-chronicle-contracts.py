@@ -16,14 +16,18 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "ontology" / "chronicle.linkml.yaml"
-STORAGE_TRANSITIONS = ROOT / "ontology/storage-transitions.json"
 PROBLEM_TYPES = ROOT / "ontology/problem-types.json"
 STORAGE_RECORD_VALUES = ROOT / "ontology/storage-record-values.json"
-STORAGE_ACCEPTANCE = ROOT / "docs/handoff/storage-acceptance.tsv"
 STORAGE_GRAPH_TEMPLATE = ROOT / "scripts/storage-state-graph.html"
 STORAGE_SERVER = ROOT / "chronicle-server/src/main/kotlin/com/openlattice/chronicle"
-STORAGE_HANDLERS = tuple(path for directory in ("services/upload", "services/enrollment", "storage")
-                         for path in sorted((STORAGE_SERVER / directory).glob("*.kt")))
+# The guardrails also load this script directly by file path.
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+import local_storage_dependencies
+import mobile_storage_dependencies
+import storage_dependencies
+import storage_graph as explorer
+
 OPENAPI_PATH = ROOT / "chronicle-api" / "chronicle.yaml"
 # Each Android flavour with a registry file gets it written from the ontology; research ships no allowlist.
 ANDROID_FLAVOUR_REGISTRIES = {flavour: ROOT / f"chronicle/app/src/{flavour}/assets/approved-module-registry.json"
@@ -83,7 +87,9 @@ RHIZOME_TEMPLATE = ROOT / "selfhost/config/rhizome.yaml.template"
 JETTY_TEMPLATE = ROOT / "selfhost/config/jetty.yaml.template"
 INPUTS = (SCHEMA_PATH, RHIZOME_TEMPLATE, JETTY_TEMPLATE, OPENAPI_PATH, FORM_WINDOW_FIXTURE, PAYLOAD_FIXTURE_REGISTRY, WEB_DAY_FIXTURE, STRING_LENGTH_CASES, *WEB_BACKEND_GOLDENS,
           *RESTORE_CHECKPOINT_TEMPLATES, *RESTORE_CHECKPOINT_PARTS.values(), *UPLOAD_LIMIT_ADAPTERS, FRESH_SCHEMA_PATH,
-          COLLECTION_REWRITE_MIGRATION, STORAGE_TRANSITIONS, STORAGE_RECORD_VALUES, PROBLEM_TYPES, STORAGE_GRAPH_TEMPLATE, STORAGE_ACCEPTANCE, *STORAGE_HANDLERS)
+          COLLECTION_REWRITE_MIGRATION, STORAGE_RECORD_VALUES, PROBLEM_TYPES, STORAGE_GRAPH_TEMPLATE,
+          ROOT / "scripts/storage_graph.py", ROOT / "scripts/storage_dependencies.py",
+          ROOT / "scripts/mobile_storage_dependencies.py", ROOT / "scripts/local_storage_dependencies.py")
 
 
 TS_EXPORT_NAMES = {
@@ -1815,6 +1821,43 @@ def api_constraint_outputs(schema: dict) -> dict[Path, str]:
             ROOT / "chronicle-models/src/main/kotlin/com/openlattice/chronicle/generated/CollectionAcknowledgmentConstraints.kt": "\n".join(acknowledgment)}
 
 
+def current_graph() -> list[dict]:
+    """Scan current source and schema inputs on every query, including in a running explorer."""
+    edges = storage_dependencies.scan(ROOT)
+    edges.extend(mobile_storage_dependencies.scan(ROOT))
+    edges.extend(local_storage_dependencies.scan(ROOT))
+
+    class LocatedLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            mapping = super().construct_mapping(node, deep)
+            if "permissible_values" in mapping:
+                values = next(v for k, v in node.value if k.value == "permissible_values")
+                mapping["_lines"] = {k.value: k.start_mark.line + 1 for k, _ in values.value}
+            return mapping
+
+    schema = yaml.load(SCHEMA_PATH.read_text(), Loader=LocatedLoader)
+    paths = yaml.safe_load(OPENAPI_PATH.read_text())["paths"]
+    # Keep declared delivery routes distinct from observed code reads and writes.
+    for platform, enum in COLLECTION_PLATFORMS.items():
+        for source in collection_sources(schema, platform):
+            if not source["uploadPath"]:
+                continue
+            operation = paths[source["uploadPath"]]["post"]["operationId"]
+            # A shared endpoint accepts multiple kinds of payload. Keep each path with its own table.
+            route = f"{operation} ({source['id']})"
+            table = source["table"]
+            mode = ", ".join(source[SOURCE_MEMBERSHIP[platform][0]])
+            site = {"section": "Delivery contracts", "file": SCHEMA_PATH.relative_to(ROOT).as_posix(),
+                    "line": schema["enums"][enum]["_lines"][source["id"]], "when": f"{platform} {mode} · {source['id']}"}
+            edges.append({**site, "from": source["id"], "to": route, "kind": "route",
+                          "effect": "POST " + source["uploadPath"]})
+            edges.append({**site, "from": route, "to": table, "kind": "route", "effect": source["rows"]})
+            if source["exportType"]:
+                edges.append({**site, "from": table, "to": "export:" + source["exportType"],
+                              "kind": "export", "effect": source["label"]})
+    return edges
+
+
 def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
     """Keep the upload inventory separate from the reviewed behavior of a running build."""
     models = json.loads(PAYLOAD_FIXTURE_REGISTRY.read_text())["families"]
@@ -1824,53 +1867,16 @@ def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
     sources = all_collection_sources(schema)
     codes = storage_entries(schema, ("UploadFamily",))
     owners = {}
-    for path in STORAGE_HANDLERS:
+    for path in sorted(STORAGE_SERVER.rglob("*.kt")):
         for match in re.finditer(r"^(?:public |internal |open )*class (\w+)\b", path.read_text(), re.M):
             owners.setdefault(match[1], []).append(path)
-    lines = ["# Chronicle storage state graph", "",
-             "Generated by `scripts/generate-chronicle-contracts.py`. Edit the [transition catalog](../../ontology/storage-transitions.json) and the [ontology](../../ontology/chronicle.linkml.yaml).",
-             "The graph describes code paths. A listed handler or fixture does not establish a successful device upload.", "",
-             "[Explore the interactive state graph](storage-state-graph.html) · [Acceptance inventory](../handoff/storage-acceptance.tsv)", ""]
-    catalog = json.loads(STORAGE_TRANSITIONS.read_text())
-    if not catalog:
-        raise ValueError("Empty storage transition catalog")
-    identifiers = set()
-    for edge in catalog:
-        key = edge["from"], edge["to"], edge["when"]
-        if key in identifiers or not all(key) or not edge["effect"]:
-            raise ValueError(f"Missing or duplicate transition {key}")
-        identifiers.add(key)
-        if not edge.get("section"):
-            raise ValueError(f"Missing transition section {key}")
-    for section in dict.fromkeys(edge["section"] for edge in catalog):
-        lines += [f"## {section}", "", "```mermaid", "stateDiagram-v2"]
-        for edge in catalog:
-            if edge["section"] == section:
-                prefix = "BLOCKED - " if edge.get("gap") else ""
-                lines.append(f"    {edge['from']} --> {edge['to']} : {prefix}{edge['when']}")
-        lines += ["```", ""]
-    lines += ["## Transition evidence", "",
-              "The checks link to test cases. See the [fresh PG19 verification record](../handoff/fresh-pg19-evidence.md) for run results and remaining work.", "",
-              "| Transition | State change and recovery | Source | Check or gap |", "|---|---|---|---|"]
-
-    def link(site):
-        path = site["file"]
-        needle = site["anchor"]
-        matches = [i for i, line in enumerate((ROOT / path).read_text().splitlines(), 1) if needle in line]
-        if not needle.strip() or len(matches) != 1:
-            raise ValueError(f"Transition anchor must be unique: {path} {needle}")
-        site["line"] = matches[0]
-        return f"[{Path(path).name}](../../{path}#L{matches[0]})"
-
-    for edge in catalog:
-        if bool(edge.get("check")) == bool(edge.get("gap")):
-            raise ValueError("Each transition needs a check or an explicit gap")
-        evidence = edge.get("gap") or link(edge["check"])
-        lines.append(f"| {edge['from']} → {edge['to']} | {edge['effect']} | {link(edge)} | {evidence} |")
+    lines = ["# Chronicle storage delivery contracts", "",
+             "Run `python3 scripts/generate-chronicle-contracts.py --serve` and open the printed address for current dependencies.",
+             "These are declared routes and fixtures. See the [acceptance inventory](../handoff/storage-acceptance.tsv) for separate checks.", ""]
     lines += ["", "## Delivery paths", "",
               "For physical columns, see the [decision inventory](../../chronicle-server/src/test/docker/storage/proposed-columns.tsv) and [PostgreSQL checks](../../chronicle-server/src/test/docker/storage/compare-columns.sql).", "",
               f"{len(sources)} source definitions · {len(codes)} family codes · {len(models)} families with registered fixtures.",
-              "A shared table can have multiple contributing sources. Enrollment has its own device record. The sensor receipt path below is the JSON route. The graph above tracks the alternate burst route.",
+              "A shared table can have multiple contributing sources. Enrollment has its own device record. The sensor receipt path below is the JSON route.",
               "", "| Code and family | Collection sources | API operation | Server owner | Table | Export | Fixtures |",
               "|---|---|---|---|---|---|---|"]
     covered = set()
@@ -1914,13 +1920,7 @@ def storage_graph(schema: dict, paths: dict) -> dict[Path, str]:
         raise ValueError(f"Upload sources without a storage path: {unmapped}")
     lines += ["", "## Sources without an upload route", ""]
     lines += [f"- {x['id']} ({'active' if x['active'] else 'inactive'})" for x in sources if not x["uploadPath"]]
-    data = json.dumps(catalog, ensure_ascii=False, indent=2).replace("<", "\\u003c")
-    page = STORAGE_GRAPH_TEMPLATE.read_text().replace("<!-- TRANSITIONS -->", data)
-    ledger = STORAGE_ACCEPTANCE.read_text().splitlines()
-    checks = [line.split("\t") for line in ledger[1:]]
-    page = page.replace("<!-- ACCEPTANCE -->", json.dumps(checks, ensure_ascii=False).replace("<", "\\u003c"))
-    return {ROOT / "docs/generated/storage-state-graph.md": "\n".join(lines) + "\n",
-            ROOT / "docs/generated/storage-state-graph.html": page}
+    return {ROOT / "docs/generated/storage-state-graph.md": "\n".join(lines) + "\n"}
 
 
 def all_outputs(schema: dict) -> dict[Path, str]:
@@ -2004,8 +2004,29 @@ def fresh_schema_output(schema: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="fail if generated contract artifacts are stale")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--check", action="store_true", help="scan storage and check generated contracts")
+    action.add_argument("--serve", action="store_true", help="open a local working-tree graph endpoint")
+    action.add_argument("--graph", metavar="NODE", nargs="?", const="", help="print current edges, optionally at an exact node")
+    parser.add_argument("--direction", choices=("both", "upstream", "downstream"), default="both")
+    parser.add_argument("--transitive", action="store_true", help="follow all reachable nodes in each requested direction")
+    parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
+    if args.serve:
+        explorer.serve(ROOT, args.port, current_graph)
+        return 0
+    edges = current_graph()
+    if args.graph is not None:
+        print(json.dumps(explorer.query(edges, args.graph, args.direction, args.transitive), ensure_ascii=False))
+        return 0
+    unresolved = [e for e in edges if e["kind"] == "unresolved"]
+    locations = {(e["file"], e["line"]) for e in unresolved if e.get("line")}
+    runtime = [e for e in edges if e.get("runtime")]
+    dynamic_sites = {(e["file"], e["line"]) for e in runtime}
+    uncertain = sum(1 for e in edges if e["kind"] == "unresolved" or e.get("runtime"))
+    print(f"Storage scan: {len(edges)} edges, {uncertain} relationships with uncertain targets, "
+          f"{len(unresolved)} unresolved across {len(locations)} source lines, "
+          f"{len(runtime)} runtime selectors across {len(dynamic_sites)} source lines")
     schema = load_schema()
     outputs = all_outputs(schema)
     outputs[FRESH_SCHEMA_PATH] = fresh_schema_output(schema)

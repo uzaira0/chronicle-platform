@@ -341,9 +341,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     read_only: true
-    # 64m like the forwarders: the same binary under amd64 emulation (an arm64 workstation) holds
-    # about 29 MiB with its healthcheck running, and 32m was OOM-killed there.
-    mem_limit: 64m
+    # Under amd64 emulation on arm64, web-forward peaked at 113.3 MiB during repeated health checks.
+    # All three chronicle-forward services need room for both processes without swap.
+    mem_limit: 128m
     pids_limit: 32
     cpu_period: 100000
     cpu_quota: 100000
@@ -601,7 +601,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     read_only: true
-    mem_limit: 64m
+    mem_limit: 128m
     pids_limit: 64
     cpu_period: 100000
     cpu_quota: 200000

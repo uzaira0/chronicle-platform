@@ -719,8 +719,9 @@ class SecretFileTests(unittest.TestCase):
 
     def test_rotation_rewrites_the_files_before_recreating_services_without_dependencies(self):
         text = (SELFHOST / 'rotate-secret.sh').read_text()
-        body = text[text.index('apply_configuration() {'):]
-        self.assertLess(body.index('dc run --rm --no-deps secrets-init'), body.index('--no-deps --force-recreate'))
+        body = text[text.index('apply_configuration() {'):text.index('wait_for_metrics_target() {')]
+        self.assertLess(body.index('refresh_credential_job secrets-init'), body.index('--remove-orphans --no-deps'))
+        self.assertLess(body.rindex('refresh_credential_job secrets-init'), body.index('--no-deps --force-recreate'))
 
     def test_socket_proxy_blanks_container_environments_and_fails_closed(self):
         """Behaviour against the real proxy is in tests/security/selfhost-egress.sh; this pins the wiring."""

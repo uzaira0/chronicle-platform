@@ -83,6 +83,20 @@ Hourly stores `Study Participant` for each hour the answerer marked as the parti
 only the participant used, and the chosen hours of apps they shared) and `Someone Else` for
 every other listed hour. These strings are stored in English whatever language the form showed.
 
+For a shared iPhone, turn on **App Usage Survey on iPhone** under **Screen Time**
+before enrolling participants. The iPhone option defaults to off. Both platforms
+use the same Daily or Hourly choice. These settings lock at first enrollment.
+Participants who share the device and consent to Screen Time can tap **Open App
+Usage Survey** in Chronicle to answer in their browser. Reminders are optional.
+
+For iPhone answers, `app_package_name` contains the app's bundle identifier.
+The survey uses completed Screen Time hours in the study time zone. It excludes
+hours that cross enrollment or a pause and applies the study's usage threshold
+to each app's total for the day. Repeated readings of an hour do not add time.
+The form shows how many eligible hours have arrived. If coverage is incomplete,
+the participant can review available apps and return later. They cannot confirm
+an empty day until the remaining hours arrive.
+
 The download type sets the column contract. `AndroidSensor` contains all Android sensor types and can be
 filtered with `sensorTypes`. Collection settings control new collection.
 Authorized exports can still return retained rows after a source is disabled.
@@ -206,8 +220,9 @@ physical collection through reboot, Doze and OEM restrictions needs the Pixel dr
 
 For studies using the bare iOS app, select `IosScreenTime` (dashboard label
 **Screen Time**). This is a separate dataset from the Android pilot datasets.
-Uploads commit directly to `ios_screen_time_usage`; acknowledged rows are ready to
-export without a buffer-drain delay. Webhook data-submission notifications use the
+Acknowledged uploads are ready for export immediately. PostgreSQL 19 stores
+the readings in `ios_screen_time_captures`. Earlier installations use
+`ios_screen_time_usage`. Webhook data-submission notifications use the
 same `IosScreenTime` data type.
 
 The screenshot-processing app reads screenshots and exports its own OCR results.
@@ -239,16 +254,73 @@ The export is a dictionary of app, web-domain, category and whole-phone usage, w
 | `device_model` | `iPhone`, `iPad` or another model name of the capturing device (record schema 2 rows). |
 | `uploaded_at` | Server receipt instant; used for upload compliance. |
 
-The database keeps captures; export keeps exactly the newest capture for each
-participant/device/window and app/domain/category identity. A later capture
-of the same window replaces its earlier total in the export: do not sum raw
-captures as additional minutes. Different apps and web domains have separate rows;
-the server refuses a row whose labels contradict its row kind. Do not add `categoryHour`
+The PG19 download also carries `selection` rows. These report how many apps,
+categories and websites were selected (`selected_app_count`,
+`selected_category_count`, `selected_web_domain_count`) and when the selection
+changed (`selection_changed_at`). The duration is zero for these rows.
+
+The hourly export keeps one reading per participant, device, window and item.
+It prefers the latest Apple update time, even when the corrected total is lower.
+If two readings have equal or unknown update times, the phone's sequence within
+a generation and the capture time across generations settle ties. An app's
+bundle ID stays the same when its display name changes. A missing item in a
+later upload does not delete the earlier reading, because uploads can be split.
+Do not sum repeated captures as additional minutes. Different apps and web domains have separate rows.
+The server refuses a row whose labels contradict its row kind. Do not add `categoryHour`
 or `deviceHour` rows to the app and web-domain rows of the same hour: they are totals of
 the same usage, not more of it. Date bounds select
 `observation_start`, lower inclusive and upper exclusive. Optional scalar values export as empty strings in CSV and JSON,
 matching the other dedicated collection datasets. `capture_labels_hash` is an
 internal index column and is never exported.
+
+### 15-Minute Screen Time
+
+Select **15-Minute Screen Time** (`IosScreenTime15Min`) to compare readings of
+the hourly totals. This download uses the Screen Time data already collected
+with consent. The hourly download and the App Usage Survey remain separate.
+
+For example, if the phone reports 120 seconds at 10:15 and 180 at 10:30,
+`observed_change_seconds` is 60. Apple may report activity late or revise
+earlier readings, so those 60 seconds may include use from before 10:15.
+The exact time of use is unknown.
+
+The hourly total starts at zero, so the first quarter needs only the reading
+at its end. Later quarters need fresh readings at both boundaries. The phone
+must capture each reading within 60 seconds of the boundary. Apple's update
+time must be within 60 seconds of both the boundary and the capture. At the
+end of an hour the update must also be at or after that hour ends.
+
+The download covers only items and hours the phone reported. A successful
+upload can omit a reading. For example, if the phone reports a total of
+zero at 10:30 but supplied no whole-device total at 10:15, both 10:00–10:15
+and 10:15–10:30 are `missing`. The changes stay blank. A numeric zero means
+the two totals were equal. You can compare totals on either side of a gap
+within an hour, but you cannot tell how the change splits between quarters.
+
+Use the hourly download for totals. Adding up the observed quarters can
+undercount an app, category or website that first appears partway through
+the hour (`first_seen`). Later revisions can also change the hourly total
+without showing which quarter changed. When a change exceeds 900 seconds,
+check `source_start` and `source_end`. Readings a few seconds off schedule
+can span slightly more than 15 minutes.
+
+A bundle identifier or website domain keeps an item together across label changes.
+Categories have only their reported names. A translated category may therefore
+appear separately. A totals-only upload or a partially received batch cannot
+establish that an earlier item was removed. The latest reported value for that
+item remains available to downloads and surveys until a newer value arrives.
+
+| Columns | Meaning |
+| --- | --- |
+| `study_id`, `participant_id`, `random_device_id` | Study, participant and enrolled device, as in the hourly download. |
+| `device_model` | Apple’s device family when available. Different families are separate. Two devices of the same family on one account cannot be distinguished by this field. |
+| `row_kind`, `app_name`, `bundle_identifier`, `web_domain`, `category_name` | The item whose cumulative totals are compared. App, website, category and device totals can overlap. |
+| `timezone` | Reported time zone, when available. |
+| `slot_start`, `slot_end` | Scheduled quarter-hour boundaries. The download range includes its lower bound and excludes its upper bound, using `slot_start`. |
+| `source_start`, `source_end` | Apple's Screen Time update times, when available. The first quarter uses the start of the hour as its baseline. |
+| `start_total_seconds`, `end_total_seconds` | Corresponding cumulative totals for the hour, in seconds. |
+| `observed_change_seconds` | End total minus start total for an observed interval. Zero means the totals were equal. Unknown changes are blank in CSV and null in typed JSON. |
+| `status` | `observed` for a usable change, `missing` for an absent reading, `first_seen` when an item first appears mid-hour without a starting reading, `stale` for an outdated reading or `correction` for a decrease or impossible increase. Only `observed` rows have a numeric change. |
 
 ## Replay a research download
 

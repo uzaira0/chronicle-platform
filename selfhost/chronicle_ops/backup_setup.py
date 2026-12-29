@@ -119,9 +119,24 @@ class RepositoryCheckFailed(ValueError):
     """A safe, location-specific diagnostic without raw restic output."""
 
 
+class ServerCopyUnverified(ValueError):
+    """The registered server password files could not be verified."""
+
+
 def invoke(*args, password=None, timeout=120, dc=None):
     result = (dc or compose)(*args, capture=True, stderr=subprocess.PIPE, timeout=timeout,
                              input=password + '\n' if password else None)
+    if result.returncode:
+        lines = (result.stderr or '').splitlines()
+        if ('Encrypted backup check failed: no verified server copy of backup password 1 at a required location' in lines
+                or 'Encrypted backup check failed: missing server copy check' in lines
+                or (args[-2:] == ('secrets-init', '--refresh-backup-password')
+                    and '  ✖ Check every configured server copy of backup password 1' in lines)):
+            raise ServerCopyUnverified(translated(
+                'Could not verify backup password 1. Ask your administrator to restore the original root-owned '
+                'file (mode 0600) at each configured location, then retry the same command.',
+                'No se pudo verificar la contraseña 1 de las copias. Pide al administrador que restaure el archivo '
+                'original de root (modo 0600) en cada ubicación configurada y repite el mismo comando.'))
     if (result.returncode and args[-1:] == ('keyring-check',) and
             'Encrypted backup check failed: verified keyring does not match this database'
             in (result.stderr or '').splitlines()):

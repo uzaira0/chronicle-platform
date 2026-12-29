@@ -62,9 +62,9 @@ if args[:2] == ['-m', 'chronicle_ops']:
     if command == 'alerts' and os.environ.get('STATUS_NOTES'):
         print('alerts-firing\x1fwarn\x1f1 alert(s) firing: BackupAge\x1fRead the monitoring runbook')
     if command == 'reconcile':
-        if parameters[0] == 'check':
+        if parameters[0] in ('check', 'stopped'):
             raise SystemExit(run_cli(options))
-        raise SystemExit(int(parameters[0] == 'stopped'))
+        raise SystemExit(0)
     if command == 'public-check':
         from unittest.mock import patch
         with patch('chronicle_ops.verify.curl', side_effect=[(0, os.environ['HEALTH_CODE']), (0, '200')]):
@@ -160,6 +160,23 @@ esac
         return subprocess.run(['bash', str(fixture.host / 'chronicle'), 'doctor',
                                *([] if human else ['--json'])],
                               env=dict(fixture.environment, **overrides), capture_output=True, text=True, timeout=20)
+
+    def test_doctor_only_suggests_resuming_an_enabled_schedule(self):
+        fixture = self.doctor_fixture()
+        settings = read_env(fixture.host / ".env")
+        marker = fixture.host / value(settings, "CHRONICLE_STATE_DIR", ".") / STOP_MARKER
+        marker.write_text("restored; explicit up required\n")
+        for enabled in ('true', 'false'):
+            with self.subTest(enabled=enabled):
+                result = self.run_doctor(fixture, CHRONICLE_RECONCILE_ENABLED=enabled)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                rows = [r for r in json.loads(result.stdout)['checks'] if r['check'] == 'reconciliation']
+                if enabled == 'true':
+                    self.assertEqual([r['status'] for r in rows], ['warn'])
+                    self.assertIn('chronicle up', rows[0]['recoveryCommand'])
+                else:
+                    self.assertEqual(rows, [])
+                self.assertTrue(marker.exists())
 
     def test_doctor_propagates_rendering_failure(self):
         fixture = self.doctor_fixture()

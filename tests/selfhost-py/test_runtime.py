@@ -57,6 +57,16 @@ class RuntimeTests(unittest.TestCase):
             os.path.realpath(os.path.join(tempfile.gettempdir(), 'absent-runtime-control'))
         self.assertEqual(sys.getrefcount(OSError), before)
 
+    def test_timed_sudo_keeps_terminal_session_and_owns_its_process_group(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sudo = Path(folder) / "sudo"
+            sudo.write_text("#!/usr/bin/env python3\nimport os, sys\n"
+                            "print(os.getsid(0), os.getpgrp() == os.getpid(), sys.stdin.read())\n")
+            sudo.chmod(0o700)
+            with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]):
+                result = run(["sudo", "-n", "true"], input="payload", capture=True, timeout=5, check=True)
+            self.assertEqual(result.stdout.strip(), f"{os.getsid(0)} True payload")
+
     def test_timeout_terminates_and_reaps_a_real_child_process(self):
         script = '''
 import signal, subprocess, sys, time

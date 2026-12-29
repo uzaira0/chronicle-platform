@@ -63,7 +63,8 @@ from chronicle_ops.common import run
 try:
     sys.exit(run(["docker", *sys.argv[2:]], timeout=int(sys.argv[1])).returncode)
 except subprocess.TimeoutExpired:
-    sys.exit("Docker did not respond before the rotation timeout")
+    print("Docker did not respond before the rotation timeout", file=sys.stderr)
+    sys.exit(124)
 ' "$@"
 }
 
@@ -122,12 +123,21 @@ confirm() {
   [[ "$answer" =~ ^[Yy]$ ]] || fail rotate.cancelled
 }
 
+# Compose diagnostics can contain settings. Only report the service and failure category.
+service_check_failed() {
+  local detail="Docker could not check the $1 service"
+  [[ "$2" != 124 ]] || detail="Docker did not respond before the rotation timeout for $1"
+  fail launcher.status.failed "detail=$detail"
+}
+
 service_running() {
-  local service="$1" container_id
-  container_id="$(dc ps -q "$service" 2>/dev/null)"
-  [[ -n "$container_id" ]] || fail rotate.service-not-running "service=$service" "command=$THIS_COMMAND"
-  [[ "$(rotation_docker 15 inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null)" == true ]] ||
-    fail rotate.service-not-running "service=$service" "command=$THIS_COMMAND"
+  local service="$1" container_id running=false
+  container_id="$(dc ps -q "$service" 2>/dev/null)" || service_check_failed "$service" "$?"
+  if [[ -n "$container_id" ]]; then
+    running="$(rotation_docker 15 inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null)" ||
+      service_check_failed "$service" "$?"
+  fi
+  [[ "$running" == true ]] || fail rotate.service-not-running "service=$service" "command=$THIS_COMMAND"
 }
 
 write_phase() {
@@ -416,6 +426,12 @@ PY
   /bin/chmod 0600 .env
 }
 
+# Scheduled repair uses --no-recreate. Replace the stopped job as well as
+# its output files so the next repair cannot write the old credentials back.
+refresh_credential_job() {
+  dc up --no-deps --force-recreate --renew-anon-volumes --exit-code-from "$1" "$1"
+}
+
 apply_configuration() {
   if [[ "$APPLY_MODE" == full ]]; then
     local service service_list published
@@ -434,7 +450,7 @@ apply_configuration() {
     # refreshing the mounted password, then check it before starting dependents.
     published="$(env_value_from_file .env POSTGRES_PASSWORD)" || return 1
     verify_rotation_database "$published" || return 1
-    dc run --rm --no-deps secrets-init || return 1
+    refresh_credential_job secrets-init || return 1
     database_identity backup || return 1
     dc up -d --wait --wait-timeout "$SECRET_ROTATION_WAIT_TIMEOUT_SECONDS" --remove-orphans --no-deps "${startup_services[@]}" || return 1
     if [[ "$start_backup" == true ]]; then
@@ -449,13 +465,13 @@ apply_configuration() {
     local service refresh_monitoring=false
     # The services below are recreated with --no-deps, so rewrite their credential files first.
     database_identity backup || return 1
-    dc run --rm --no-deps secrets-init || return 1
+    refresh_credential_job secrets-init || return 1
     for service in "${APPLY_SERVICES[@]}"; do
-      if [[ "$service" == monitoring-config ]]; then
-        dc run --rm --no-deps monitoring-config || return 1
-        refresh_monitoring=true
+      if [[ "$service" == monitoring-config || "$service" == config-guard ]]; then
+        refresh_credential_job "$service" || return 1
       else
         running_services+=("$service")
+        if [[ "$service" == victoriametrics ]]; then refresh_monitoring=true; fi
       fi
     done
     ((${#running_services[@]} > 0)) || fail general.stopped "detail=internal error: no running services selected for rotation"
@@ -912,7 +928,8 @@ configure_apply() {
   APPLY_SERVICES=()
   case "$1" in
     dashboard) APPLY_SERVICES=(backend web) ;;
-    jwt|reviewer) APPLY_SERVICES=(backend) ;;
+    jwt) APPLY_SERVICES=(config-guard backend) ;;
+    reviewer) APPLY_SERVICES=(backend) ;;
     metrics)
       APPLY_SERVICES=(backend)
       if [[ "${COMPOSE_FILE:-}" == *overlays/monitoring.yml* ]]; then
@@ -931,7 +948,7 @@ configure_apply() {
         APPLY_MODE=full
       fi
       ;;
-    grafana) APPLY_SERVICES=(grafana) ;;
+    grafana) APPLY_SERVICES=(grafana monitoring-config) ;;
     tde) ;;
     *) fail general.stopped "detail=internal error: unsupported rotation kind" ;;
   esac
@@ -939,7 +956,7 @@ configure_apply() {
 
 ensure_recovery_service_running() {
   local service="$1" container_id deadline now
-  container_id="$(dc ps -q "$service")" || fail "could not inspect the $service service"
+  container_id="$(dc ps -q "$service" 2>/dev/null)" || service_check_failed "$service" "$?"
   if [[ -z "$container_id" ]]; then
     log rotate.recovery-starting-service "service=$service"
     if [[ "$service" == postgres ]]; then
@@ -1503,7 +1520,7 @@ STATE_ROOT="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$
 CHRONICLE_OPS_STATE="$STATE_ROOT" CHRONICLE_OPS_PROJECT="$PROJECT" \
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -m chronicle_ops owner-check ||
   fail "secret rotation must run from the active selfhost directory"
-ROTATION_POSTGRES_CONTAINER="$(dc ps --all -q postgres)" || fail "could not locate PostgreSQL"
+ROTATION_POSTGRES_CONTAINER="$(dc ps --all -q postgres 2>/dev/null)" || service_check_failed postgres "$?"
 [[ "$ROTATION_POSTGRES_CONTAINER" =~ ^[0-9a-f]{64}$ ]] || fail "expected one existing PostgreSQL container"
 ROTATION_SYSTEM_ID="$(database_identity disk)" || fail "database verification failed before secret rotation"
 [[ "$ROTATION_SYSTEM_ID" =~ ^[1-9][0-9]{0,19}$ ]] || fail "invalid PostgreSQL system identifier"

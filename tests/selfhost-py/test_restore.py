@@ -308,6 +308,49 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(self.recovery(), [])
         self.assertFalse(any(args[:2] == ["dc", "up"] for args in self.args()))
 
+    def test_rollback_replays_continuity_before_previous_writers(self):
+        self.runner.services += "\nmigrate\nca-export"
+        self.runner.fail_at[5] = EXIT_RESTORE_TRANSACTION_ROLLED_BACK
+        self.assertEqual(self.operation.execute(), 1)
+        self.assertEqual(self.recovery(), [
+            ["dc", "up", "--no-deps", "--exit-code-from", "migrate", "migrate"],
+            *self.expected_restart(),
+        ])
+        self.assertNotIn(self.lock, self.fs.dirs)
+
+    def test_failed_checkpoint_replay_keeps_lock_and_writers_stopped(self):
+        self.runner.services += "\nmigrate"
+        self.runner.fail_at = {5: EXIT_RESTORE_TRANSACTION_ROLLED_BACK, 6: 1}
+        self.assertEqual(self.operation.execute(), 1)
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertEqual([args[-1] for args in self.recovery()], ["migrate"])
+
+    def test_recover_unchanged_local_https_runs_ca_export_separately(self):
+        self.runner.services += "\nmigrate\nca-export"
+        with patch.object(self.operation, "restore_database", side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(self.operation.execute(), 128 + signal.SIGHUP)
+        self.assertIn(self.lock, self.fs.dirs)
+        recovery = Restore(self.operation.root, self.operation.backups, "", "", "17", False, True)
+        self.assertEqual(recovery.execute(recover=True), 0, self.err.getvalue())
+        self.assertNotIn(self.lock, self.fs.dirs)
+        self.assertFalse(any("ca-export" in args for args in self.recovery()))
+        self.assertEqual(self.args()[-1], ["dc", "run", "--rm", "--no-deps", "ca-export"])
+
+    def test_recovery_ca_export_failure_stops_writers_and_keeps_lock(self):
+        self.runner.services += "\nca-export"
+        with patch.object(self.operation, "restore_database", side_effect=Interrupted(signal.SIGHUP)):
+            self.assertEqual(self.operation.execute(), 128 + signal.SIGHUP)
+
+        def fail_export(number, args):
+            if args[-1] == "ca-export" and "run" in args:
+                self.runner.fail_at[number] = 1
+
+        self.runner.hook = fail_export
+        recovery = Restore(self.operation.root, self.operation.backups, "", "", "17", False, True)
+        self.assertEqual(recovery.execute(recover=True), 1)
+        self.assertIn(self.lock, self.fs.dirs)
+        self.assertEqual(self.args()[-1], ["dc", "stop", *recovery.stopped])
+
     def test_rollback_transaction_refusal_resumes_current_services_and_releases_lock(self):
         self.operation.no_start = True
         self.runner.fail_at[5] = EXIT_RESTORE_TRANSACTION_ROLLED_BACK
@@ -376,6 +419,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(any("up" in args for args in self.args()))
 
     def test_exit_46_releases_lock_and_recovers_previous_services(self):
+        self.runner.services += "\nmigrate"
         self.runner.fail_at[5] = EXIT_REJECTED_BEFORE_MUTATION
         self.assertEqual(self.operation.execute(), 1)
         self.assertEqual(self.recovery(), self.expected_restart())

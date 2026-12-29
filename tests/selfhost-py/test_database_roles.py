@@ -18,6 +18,8 @@ from test_restore_schemas import PgTdeFixture
 
 
 ROOT = Path(__file__).resolve().parents[2]
+SECRETS_REFRESH = ('compose-up:up --no-deps --force-recreate --renew-anon-volumes '
+                   '--exit-code-from secrets-init secrets-init')
 
 
 class DatabasePoolConfigurationTests(unittest.TestCase):
@@ -55,8 +57,47 @@ class DatabasePoolConfigurationTests(unittest.TestCase):
             script.write_text('source ./rotate-secret.sh\nrotation_docker 1 inspect test-container\n')
             result = subprocess.run(['bash', str(script)], cwd=fixture.host, env=fixture.environment,
                                     capture_output=True, text=True, check=False, timeout=10)
-            self.assertNotEqual(0, result.returncode)
+            self.assertEqual(124, result.returncode)
             self.assertIn('rotation timeout', result.stderr)
+
+    def test_service_check_distinguishes_docker_failure_from_a_stopped_service(self):
+        for fault, expected in (
+            ('lookup', 'could not check the postgres service'),
+            ('error', 'could not check the backend service'),
+            ('timeout', 'rotation timeout'),
+            ('inspect', 'could not check the backend service'),
+            ('absent', 'backend is not running'),
+            ('stopped', 'backend is not running'),
+            ('running', 'This command asks a question'),
+        ):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+                fixture = rotation_fixture(Path(directory))
+                docker = fixture.commands / 'docker'
+                docker.rename(fixture.commands / 'docker-fixture')
+                docker.write_text("""#!/bin/sh
+case "$FAULT:$*" in
+  'lookup:compose -p fixture ps --all -q postgres'|'error:compose -p fixture ps -q backend'|'inspect:inspect '*fixture-backend)
+    echo synthetic-private >&2; echo true; exit 9 ;;
+  'timeout:compose -p fixture ps -q backend') echo synthetic-private >&2; exit 124 ;;
+  'absent:compose -p fixture ps -q backend') exit 0 ;;
+  'stopped:inspect '*fixture-backend) echo false; exit 0 ;;
+esac
+exec docker-fixture "$@"
+""")
+                docker.chmod(0o700)
+                settings = fixture.host / '.env'
+                original = settings.read_bytes()
+                result = subprocess.run(['bash', './rotate-secret.sh', 'metrics'], cwd=fixture.host,
+                                        env=dict(fixture.environment, FAULT=fault), stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue('synthetic-private' not in result.stdout + result.stderr)
+                self.assertTrue(expected in result.stderr, expected)
+                if fault in ('lookup', 'error', 'timeout', 'inspect'):
+                    self.assertTrue('docker info' in result.stderr)
+                self.assertTrue(settings.read_bytes() == original)
+                self.assertFalse((fixture.host / '.chronicle-secret-rotation').exists())
+                self.assertFalse((fixture.host / 'operator-receipts/secret-rotations').exists())
 
     def test_mutation_checks_the_cluster_in_its_own_transaction(self):
         for kind in ('postgres', 'postgres-app', 'tde'):
@@ -106,7 +147,11 @@ class DatabasePoolConfigurationTests(unittest.TestCase):
                 else:
                     self.assertLess(log.index('start:postgres'), log.index('password-identity:123'))
                     self.assertLess(log.index('password-identity:123'), log.index('alter-role:owner'))
-                    self.assertLess(log.index('mounted-identity:123'), log.index('compose-up:'))
+                    # The saved init job rewrites the password before the mounted identity check.
+                    mounted = log.index('mounted-identity:123')
+                    self.assertEqual([line for line in log[:mounted].splitlines() if line.startswith('compose-up:')],
+                                     [SECRETS_REFRESH])
+                    self.assertIn('compose-up:up -d --wait', log[mounted:])
                     self.assertNotRegex(log, r'(?m)^compose-up:.*\bpostgres\b')
                 for secret in (generated, FIXTURE_POSTGRES_PASSWORD):
                     self.assertTrue(secret not in result.stdout + result.stderr + log)
@@ -121,7 +166,8 @@ class DatabasePoolConfigurationTests(unittest.TestCase):
             log = Path(fixture.environment['SELFHOST_ROTATION_TEST_ARGS_LOG']).read_text()
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(log.count('alter-role:owner'), 1)
-            self.assertNotIn('compose-up:', log)
+            self.assertEqual([line for line in log.splitlines() if line.startswith('compose-up:')], [SECRETS_REFRESH])
+            self.assertLess(log.index(SECRETS_REFRESH), log.index('mounted-identity:456'))
             self.assertTrue((fixture.host / '.chronicle-secret-rotation/old.env').exists())
 
     def test_setup_generates_and_preserves_a_separate_application_password(self):

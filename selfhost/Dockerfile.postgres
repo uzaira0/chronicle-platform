@@ -35,7 +35,7 @@ RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/s
       --upgrade glibc=2.34-290.el9_9.3 glibc-common=2.34-290.el9_9.3 glibc-gconv-extra=2.34-290.el9_9.3 \
         glibc-langpack-en=2.34-290.el9_9.3 glibc-minimal-langpack=2.34-290.el9_9.3 \
         libzstd=1.5.5-1.el9_9.1 openssl=3.5.10-1.el9_9 openssl-libs=3.5.10-1.el9_9 \
-        python3=3.9.25-17.el9_9.1 python3-libs=3.9.25-17.el9_9.1
+        python3=3.9.25-17.el9_9.1 python3-libs=3.9.25-17.el9_9.1 shadow-utils=4.9-17.el9_9.1
 
 # The Python 3.12 runtime (python3.12-pip-wheel CVE-2026-57585) and the package-manager libraries (json-glib
 # CVE-2026-120194; sqlite-libs CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586); no rpm,

@@ -299,6 +299,14 @@ target’s hidden prompts. Verification runs before database replacement.
 On the empty target run `./chronicle replacement prepare PROJECT SOURCE_ID`.
 Record the printed PostgreSQL system ID as TARGET_ID. Choose one path below.
 
+If the first restore or offline request cannot verify backup password 1,
+keep the target isolated. Ask the administrator to restore the original
+server copy at each location in step 2 as a regular file owned by root
+with mode 0600, without links. Retry the same request. During preview,
+Chronicle rechecks the files against the original registration before it
+refreshes the cached password and retries the preview once. It still
+requires both saved passwords. Do not edit the registration or journal.
+
 **Planned transfer**
 
 1. On the original project run `./chronicle replacement seal PROJECT SOURCE_ID TARGET_ID`.
@@ -477,7 +485,11 @@ accept positive integer seconds above that default without a maximum. Startup us
 cumulative budget for PostgreSQL, initialization, migration, writers and backup launch.
 Allow time for all stages together. Backup readiness has its own limit.
 A successful `restore --no-start` writes a durable stop marker, so cron and reboot
-reconciliation leave writers stopped until an explicit `up`.
+reconciliation leave writers stopped until an explicit `up`. When
+`CHRONICLE_RECONCILE_ENABLED=false`, `up` starts the services but leaves
+the schedule off and the marker in place. To resume automatic restarts,
+enable reconciliation in `.env` on a host with cron and run `./chronicle up`.
+Never remove the marker by hand.
 
 ## Recover a missing PG19 keyring
 
@@ -530,7 +542,12 @@ filesystem that supports hard links.
 
 1. Mount the new disk. Run `./chronicle storage` to see the current locations.
    Ask your administrator to confirm disk encryption and arrange for the disk to
-   mount before Docker starts. Run `sudo -v` to authorize filesystem checks.
+   mount before Docker starts. Run `sudo -v` in the same terminal before
+   moving, recovering or cleaning up storage. While working, Chronicle asks
+   sudo once a minute to refresh that authorization without prompting. It
+   pauses these requests while waiting for you to confirm a move or deletion.
+   If authorization expires, run `sudo -v` again and follow step 4 for an
+   interrupted move.
 2. Replace `/mnt/study` with an existing absolute folder on the new **local**
    disk. Run `./chronicle storage probe database /mnt/study` and then
    `./chronicle storage move database /mnt/study`. Review the paths before
@@ -603,8 +620,8 @@ The command can replace existing data. It verifies the target before stopping wr
 records the intended replacement, then binds the new system ID only after successful
 replay. Keep the deployment isolated through verification. Follow [interrupted restore
 recovery](#interrupted-restore-recovery) if interrupted. After verifying protected changes,
-run `./chronicle up`, `./chronicle verify` and `./chronicle doctor --json`. Take and verify a
-new backup before retiring the old recovery set.
+run `./chronicle up` and `./chronicle verify`. Follow [Secure the restore files](#secure-the-restore-files)
+through the final doctor check. Take and verify a new backup before retiring the old recovery set.
 
 ### What the identity checks assume
 
@@ -820,7 +837,7 @@ together in the same protected backup set until reconciliation succeeds.
 
 An update keeps an **unencrypted** recovery copy at the top of backup location 1.
 Keep that directory owner-only (0700) and the file owner-only (0600). Share only
-the encrypted repository. Starting with 2026.12.28, `./chronicle doctor` warns about
+the encrypted repository. Starting with 2026.12.23, `./chronicle doctor` warns about
 an update copy whose path, file identity, size and modification time match its local record in
 `.chronicle-database/`. Scheduled repair can continue. The record is for detection
 only. It does not verify the contents. Restore still requires independent verification of the digest.
@@ -902,20 +919,31 @@ Install and verify the same signed release on an isolated replacement host with 
 volumes. Follow Quick start only through extraction: **do not run `up` before restore**.
 Setup's ordinary "Next: up" message is for a new study installation. The first setup on a
 host leaves the boot and 15-minute reconciliation paused, so nothing starts the stack before
-the restore; the explicit `up` after it resumes reconciliation. Restore the approved
-configuration and TLS material, select the intended state directory, and copy the reviewed
-dump into its protected `backups/` directory as `reviewed-recovery.sql.gz`. Recover any
-outstanding continuity companion under the recovery owner's review before reopening access.
-Use the original dump's independently recorded digest as `TRUSTED_SHA256`.
+the restore. The explicit `up` after it resumes reconciliation only if enabled.
+
+Restore the approved configuration and TLS material and select the intended
+state directory. Use a new, empty backup folder. Keep all original backups.
+
+```bash
+./chronicle setup
+```
+
+If setup asks you to save backup passwords, run `./chronicle passwords setup`
+in a private terminal and finish registration before staging the dump. Skip
+this step on releases without encrypted backups. Do not run `up` yet.
+
+Copy the reviewed dump into the protected primary backup folder as
+`reviewed-recovery.sql.gz` (mode `0600`). Keep the original in secure storage.
+Recover any outstanding continuity companion under the recovery owner's
+review before reopening access. Use the original dump's independently
+recorded digest as `TRUSTED_SHA256`.
 
 ```bash
 (
   set -euo pipefail
-  ./chronicle setup
   ./chronicle restore --no-start "--trusted-sha256=${TRUSTED_SHA256}" /backups/reviewed-recovery.sql.gz
   ./chronicle up
   ./chronicle verify
-  ./chronicle doctor --json
 )
 ```
 
@@ -928,6 +956,50 @@ continuity receipt and later corrections. An existing initialized installation s
 token-key continuity. If a replacement was already initialized with `up`, retain it for
 diagnosis and repeat on isolated fresh volumes; do not disable the key check or overwrite
 the protected checkpoint.
+
+### Secure the restore files
+
+Keep the host isolated. Continue only after restore, startup and verification
+succeed, the recovery owner has checked continuity, and no recovery is in
+progress. If a command failed, leave the files in place and follow
+[interrupted restore recovery](#interrupted-restore-recovery).
+
+The staged SQL dump and the safety copy contain unencrypted data. With
+encrypted backups configured, `doctor` fails if either remains beside the
+repository. Keep the original backup set. Move only this restore's files
+together to private encrypted storage before the final check.
+
+Set three variables in the same terminal before running the commands below.
+
+- `BACKUP_DIR` is the absolute host path of backup location 1, normally
+  the state directory's `backups` folder. Use the configured folder if different.
+- `SAFETY_FILE` is the exact `pre-restore-…sql.gz` filename printed by this
+  restore, without `/backups/`. If the restore printed a withdrawal record,
+  confirm its matching `.continuity.sql.gz` file is present before proceeding.
+  An empty target may have no companion.
+- `RECOVERY_DIR` is a **new** absolute folder name under a private, encrypted
+  directory outside both backup locations. Keep it under the same retention
+  policy as the original backup.
+
+```bash
+(
+  set -euo pipefail
+  [[ "$BACKUP_DIR" == /* && "$RECOVERY_DIR" == /* ]]
+  [[ "$SAFETY_FILE" =~ ^pre-restore-[0-9]{8}T[0-9]{6}Z[.][[:alnum:]]{6}[.]sql[.]gz$ ]]
+  safety="$BACKUP_DIR/$SAFETY_FILE"
+  companion="${safety%.sql.gz}.continuity.sql.gz"
+  files=("$BACKUP_DIR/reviewed-recovery.sql.gz" "$safety")
+  if [[ -f "$companion" ]]; then files+=("$companion"); fi
+  for file in "${files[@]}"; do [[ -f "$file" && ! -L "$file" ]]; done
+  mkdir -m 700 -- "$RECOVERY_DIR"
+  mv -- "${files[@]}" "$RECOVERY_DIR/"
+  ./chronicle doctor --json
+)
+```
+
+If the move fails, check both locations before retrying. If `doctor` still
+reports a loose dump, investigate it separately. Do not delete recovery files
+or move the encrypted repository or keyring.
 
 ## Interrupted restore recovery
 
@@ -954,9 +1026,15 @@ For a replaced database, or one the restore never changed, run from the active r
   set -euo pipefail
   ./chronicle restore --recover
   ./chronicle verify
-  ./chronicle doctor --json
 )
 ```
+
+After a successful recovery and verification, check continuity before moving
+any files. If the database was replaced, follow [Secure the restore files](#secure-the-restore-files)
+before the final health check. Use the actual reviewed dump name if it differs
+from the example. If the database was unchanged, keep any files needed for a
+retry. Once recovery is complete, secure any remaining unencrypted dumps in
+private encrypted storage and run `./chronicle doctor --json`.
 
 Recovery holds the same operation lock and checks the active release owner. It requires
 the recorded restore PID to have exited and no running restore container (including

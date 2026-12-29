@@ -1295,6 +1295,33 @@ enums:
             - {name: ended_at, type: instant, nullable: true}
             - {name: kind, type: text}
             - {name: detail, type: text, nullable: true}
+      IosScreenTime15Min:
+        description: >-
+          Observed changes in Screen Time totals between readings near 15-minute boundaries. Exact usage in
+          each interval is unknown. Missing or stale readings and corrections leave the change blank.
+        annotations:
+          producedBy: {value: server}
+          rangeField: {value: slot_start}
+          exportFields:
+            value:
+            - {name: study_id, type: text}
+            - {name: participant_id, type: text}
+            - {name: random_device_id, type: text}
+            - {name: device_model, type: text, nullable: true}
+            - {name: row_kind, type: text}
+            - {name: app_name, type: text, nullable: true}
+            - {name: bundle_identifier, type: text, nullable: true}
+            - {name: web_domain, type: text, nullable: true}
+            - {name: category_name, type: text, nullable: true}
+            - {name: timezone, type: text, nullable: true}
+            - {name: slot_start, type: instant}
+            - {name: slot_end, type: instant}
+            - {name: source_start, type: instant, nullable: true}
+            - {name: source_end, type: instant, nullable: true}
+            - {name: start_total_seconds, type: integer, unit: "s", nullable: true}
+            - {name: end_total_seconds, type: integer, unit: "s", nullable: true}
+            - {name: observed_change_seconds, type: integer, unit: "s", nullable: true}
+            - {name: status, type: text}
   TimeUseDiaryDownloadDataType:
     description: >-
       Time use diary downloads, mirrored from chronicle-api's TimeUseDiaryDownloadDataType. Its column titles are the

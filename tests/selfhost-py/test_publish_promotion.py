@@ -266,6 +266,8 @@ class Promotion:
         subprocess.run(['ssh-keygen', '-Y', 'sign', '-n', builder['RELEASE_SIGNER'], '-f', str(key), str(archive) + '.sha256'],
                        check=True, capture_output=True, timeout=10)
         slh_sign(root / 'release-slh-key', Path(str(archive) + '.sha256'))
+        (root / 'install-chronicle.sh').write_bytes(builder['guided_installer'](
+            self.release, 'example/chronicle', builder['sha256'](archive), Path(str(key) + '.pub')))
         evidence = dict(status='passed', **{builder['SMOKE_ARCHIVE_HASH_FIELD']: builder['sha256'](archive)},
                         **builder['PROMOTION_REQUIRED_EVIDENCE'])
         (root / 'result.txt').write_text(''.join(f'{name}={value}\n' for name, value in evidence.items()))
@@ -600,6 +602,49 @@ class PublicationLedgerTests(PromotionFixture):
         from chronicle_ops.migrations import require_database_volume_continuity
         require_database_volume_continuity(promotion.checkout, promotion.checkout)
 
+    def test_generated_setup_command_checks_installer_before_execution(self):
+        # Run just the notes generator, then paste its first command in a clean operator directory.
+        publisher = (ROOT / 'scripts/publish-images.sh').read_text()
+        notes = publisher[publisher.index('capture release_key_fingerprint ssh-keygen'):
+                          publisher.index('# Keep candidates out of the update channel')]
+        helpers = publisher[publisher.index('\nrun() {'):publisher.index('# Phase timestamps')]
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'bundle.sha256').write_text('a' * 64 + '  bundle\n')
+            env = dict(PATH=os.environ['PATH'], HOME=temp, LC_ALL='C', dry_run='', release=VERSION, public_repo='example/chronicle',
+                       release_verify_key=str(ROOT / 'selfhost/release-signing.pub'), release_signer='chronicle',
+                       bundle=str(folder / 'bundle'), notes_dir=temp, PYTHONDONTWRITEBYTECODE='1')
+            subprocess.run([modern_bash(), '-euc', helpers + notes], cwd=ROOT, env=env, check=True, timeout=30)
+            command = (folder / 'notes.md').read_text().split('```bash\n', 1)[1].split('\n```', 1)[0]
+            installer = (folder / 'install-chronicle.sh').read_bytes()
+            operator = folder / 'operator'
+            operator.mkdir()
+            curl = folder / 'curl'
+            curl.write_text('#!/bin/sh\ncp ../download install-chronicle.sh\n')
+            curl.chmod(0o700)
+            env['PATH'] = temp + os.pathsep + env['PATH']
+            for altered in (False, True):
+                with self.subTest(altered=altered):
+                    (folder / 'download').write_bytes((b'echo ran > marker\n' if altered else b'') + installer)
+                    result = subprocess.run([modern_bash(), '-c', command], cwd=operator, env=env, input='',
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertFalse((operator / 'marker').exists())
+                    self.assertNotEqual(result.returncode, 0)
+                    if altered:
+                        self.assertNotIn('private terminal', result.stderr)
+                        self.assertIn('FAILED', result.stdout)
+                    else:
+                        # A valid installer ran and stopped at its first guard, before any Docker calls.
+                        self.assertIn('private terminal', result.stderr)
+
+    def test_rejects_an_altered_guided_installer(self):
+        promotion = self.promotion()
+        (promotion.root / 'install-chronicle.sh').write_text('exit 1')
+        result = promotion.promote()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('guided installer differs', result.stderr)
+        self.assertFalse((promotion.root / 'promoted').exists())
+
     def test_cutting_a_draft_runs_nothing_that_writes_the_ledger(self):
         ledger = ROOT / 'selfhost/published-migrations.json'
         before = ledger.read_bytes()
@@ -609,6 +654,7 @@ class PublicationLedgerTests(PromotionFixture):
         lines = plan.stdout.splitlines()
         created = next(index for index, line in enumerate(lines) if line.startswith('gh release create '))
         self.assertIn(' --draft ', lines[created] + ' ')
+        self.assertIn('/install-chronicle.sh ', lines[created] + ' ')
         # Every process a draft cut starts is a line of the plan; none of them is the ledger's writer.
         self.assertEqual([], [line for line in lines if 'chronicle_ops.migrations' in line])
         closing = [line for line in lines[created + 1:] if 'published-migrations.json' in line]
@@ -1092,12 +1138,7 @@ class ExistingReleaseTagTests(PromotionFixture):
 
 
 class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
-    """A release name is a calendar version never older than the day of the cut: on 2026-11-12 the
-    release prepared since 2026-11-06 was still called by that earlier date. Several releases may go
-    out on one day, each under the next unused version on or after today; on 2 Dec 2026 a cut had to
-    wait for another time zone's date because the name had to equal the cutting machine's date. A
-    cut under an earlier date stops right after the token check, before anything is read, built or
-    pushed.
+    """Only the actual cut date passes for calendar releases.
 
     Each cut here has a token that is none and a signing key path that does not exist, so a cut that
     passes the name check stops at the next line of the script, the missing signing key."""
@@ -1126,19 +1167,16 @@ class ReleaseNamedForTheDayOfTheCutTests(unittest.TestCase):
                 self.assertIn(self.STALE, cut.stderr)
                 self.assertNotIn(self.NO_KEY, cut.stderr)
 
-    def test_todays_date_and_later_dates_pass_the_name_check(self):
-        """A second and third release on one day take the next versions: the same day, tomorrow's and
-        the day after's date are all release names today."""
+    def test_today_passes_and_future_dates_are_refused(self):
         today = datetime.date.today()
-        for label, day in (('today', today), ('tomorrow', today + datetime.timedelta(days=1)),
-                           ('the day after', today + datetime.timedelta(days=2))):
-            with self.subTest(label):
-                cut = self.run_script(self.name(day))
-                if datetime.date.today() != today:
-                    self.skipTest('the date changed while the test ran')
-                self.assertEqual(1, cut.returncode, cut.stdout + cut.stderr)
-                self.assertIn(self.NO_KEY, cut.stderr)
-                self.assertNotIn(self.STALE, cut.stderr)
+        current = self.run_script(self.name(today))
+        future = self.run_script(self.name(today + datetime.timedelta(days=1)))
+        if datetime.date.today() != today:
+            self.skipTest('the date changed while the test ran')
+        self.assertIn(self.NO_KEY, current.stderr)
+        self.assertEqual(1, future.returncode)
+        self.assertIn(self.name(today), future.stderr)
+        self.assertNotIn(self.NO_KEY, future.stderr)
 
     def test_a_version_that_is_not_a_date_near_today_is_not_a_release_name(self):
         cut = self.run_script(VERSION)

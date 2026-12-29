@@ -19,7 +19,7 @@ from pathlib import Path
 
 import consent_check
 import selfcheck
-from chronicle_ops.dump import CONVERTED_CATALOG_GATE_SQL, SESSION_CUTOFF_SQL
+from chronicle_ops.dump import CONVERTED_CATALOG_GATE_SQL, SESSION_CUTOFF_SQL, backup_verify_timeout
 from chronicle_ops.partitions import ACTIVE
 from chronicle_ops.receipts import sync_directory, write_json, write_text
 
@@ -1464,6 +1464,9 @@ def entry(args):
             # Wait for brief consent writes before checking the repository. Never retry the check itself.
             checking = args in (["status"], ["keyring-check"], ["integrity"]) or (len(args) == 2 and args[0] == "verify")
             retries = 600 if checking and not secondary else 0
+            # Startup can overlap an entire scheduled backup, not just a brief consent write.
+            if args == ["consent-ready"]:
+                retries = 10 * backup_verify_timeout(os.environ.get("BACKUP_VERIFY_TIMEOUT_SECONDS"))
             for attempt in range(retries + 1):
                 try:
                     fcntl.flock(lock, mode | fcntl.LOCK_NB)

@@ -141,11 +141,11 @@ class SelfcheckTests(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "pg_trgm"):
                             selfcheck.check_dump("chronicle", Path("backup.sql.gz"), source)
 
-    def test_scratch_cleanup_is_bounded(self):
+    def test_scratch_cleanup_allows_a_slow_checkpoint_but_stays_bounded(self):
         with patch("selfcheck.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as call:
             selfcheck.drop_scratch("guard\n")
             self.assertEqual("guard\nDROP DATABASE " + selfcheck.SCRATCH + ";", call.call_args.kwargs["input"])
-            self.assertEqual(call.call_args.kwargs["timeout"], 15)
+            self.assertEqual(call.call_args.kwargs["timeout"], 120)
 
     def test_signal_is_an_error_for_the_cleanup_path(self):
         with self.assertRaisesRegex(RuntimeError, "signal 15"):

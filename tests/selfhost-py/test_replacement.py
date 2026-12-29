@@ -1,5 +1,6 @@
 """Drive the installed parser, operation lock and durable journal with isolated job doubles."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -112,6 +113,47 @@ class ReplacementTests(unittest.TestCase):
         self.jobs.grant.assert_not_called()
         self.assertTrue(operation.ingress.fence_path(self.state).exists())
         self.assertTrue(self.journal.exists())
+
+    def test_offline_refreshes_only_a_stale_preview_then_checks_both_saved_passwords(self):
+        self.step('prepare')
+        reason = 'Encrypted backup check failed: no verified server copy of backup password 1 at a required location'
+        stale = subprocess.CompletedProcess([], 1, stderr='private detail\n' + reason + '\n')
+        ok = subprocess.CompletedProcess([], 0, stdout='')
+        def recover(*args, **kwargs):
+            if 'preview_oid' in kwargs:
+                operation.setup.invoke('/restic_set.py', 'recover-empty', 'preview')
+            return dict(timeline=1)
+        self.jobs.recover_empty.side_effect = recover
+        with patch.object(operation.setup, 'compose', side_effect=[stale, ok, ok]) as dc:
+            self.step('offline', '22', self.manifest)
+        preview, refresh, retry = dc.call_args_list
+        self.assertEqual(preview, retry)
+        self.assertEqual(refresh.args, ('run', '--rm', '--no-deps', '-T', 'secrets-init', '--refresh-backup-password'))
+        self.assertEqual(refresh.kwargs['input'], 'a' * 64 + '\n')
+        self.assertEqual(2, self.jobs.verify_saved_copy.call_count)
+        self.target.preserve_bootstrap.assert_called_once()
+        self.jobs.activate.assert_not_called()
+        self.jobs.grant.assert_not_called()
+
+    def test_offline_refuses_unverified_copies_and_never_retries_other_errors(self):
+        self.step('prepare')
+        before = self.journal.read_bytes()
+        reason = 'Encrypted backup check failed: no verified server copy of backup password 1 at a required location'
+        self.jobs.recover_empty.side_effect = lambda *a, **kw: operation.setup.invoke('/restic_set.py', 'recover-empty')
+        for failures, expected in (([reason + ' private detail'], 'Backup check did not finish'),
+                                   ([reason, '  ✖ Check every configured server copy of backup password 1'], 'backup password 1'),
+                                   ([reason, None, reason], 'backup password 1')):
+            results = [subprocess.CompletedProcess([], int(bool(line)), stdout='', stderr='private detail\n' + (line or ''))
+                       for line in failures]
+            with self.subTest(attempts=len(results)), patch.object(operation.setup, 'compose', side_effect=results) as dc:
+                with self.assertRaisesRegex(ValueError, expected) as error:
+                    self.step('offline', '22', self.manifest)
+                self.assertNotIn('private detail', str(error.exception))
+                self.assertEqual(len(results), dc.call_count)
+                self.assertEqual(before, self.journal.read_bytes())
+                self.target.preserve_bootstrap.assert_not_called()
+                self.jobs.verify_saved_copy.assert_not_called()
+                self.assertTrue(operation.ingress.fence_path(self.state).exists())
 
     def test_lost_seal_reply_never_takes_another_backup(self):
         self.source.prepare_source.side_effect = [False, False, True, True]

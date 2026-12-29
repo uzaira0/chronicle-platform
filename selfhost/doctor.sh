@@ -63,7 +63,7 @@ doctor_add_rows() {
 }
 
 doctor_check_runtime() {
-  if ops_python reconcile stopped; then
+  if [[ "${CHRONICLE_RECONCILE_ENABLED:-true}" == true ]] && ops_python reconcile stopped; then
     doctor_note reconciliation warn "Periodic reconciliation is paused" "Run ./chronicle up from the active release to resume" \
       doctor.reconciliation.paused
   fi

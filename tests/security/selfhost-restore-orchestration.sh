@@ -353,6 +353,9 @@ rollback_status="$(selfhost_python -c \
 run_restore "$rollback_status" 0 --yes --no-start
 [[ "$RESTORE_STATUS" -ne 0 ]] || fail "rolled-back restore returned success"
 assert_ordered_success
+awk '/^up:up --no-deps --exit-code-from migrate migrate$/ {replayed=1}
+     /^up:.* backend web$/ {if (!replayed) exit 1; serving=1}
+     END {if (!serving) exit 1}' "$COMMAND_LOG" || fail "rolled-back restore did not replay continuity before writers"
 [[ ! -e "$STOPPED_MARKER" ]] || fail "rolled-back restore left the preserved live deployment stopped"
 [[ ! -e "${SELFHOST_DIR}/.chronicle-restore.lock" ]] || fail "rolled-back restore retained its mutation lock"
 grep -Fxq "The backup could not be applied, so Chronicle kept the study's data as before" "$OUTPUT" ||

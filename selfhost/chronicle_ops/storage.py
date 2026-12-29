@@ -393,7 +393,7 @@ def loose_dump(root, *, skip_repository=True):
     def unreadable(error):
         raise error
 
-    found = False
+    found_safety_dump = False
     for folder, dirs, names, fd in os.fwalk(root, onerror=unreadable):
         if skip_repository and Path(folder) == root and 'restic' in dirs:
             dirs.remove('restic')
@@ -404,7 +404,7 @@ def loose_dump(root, *, skip_repository=True):
                     continue
                 if re.search(r'\.(sql|psql|dump|pgdump|backup)(\.(gz|zst|lz4|xz|bz2))?(\.partial)?$', name.lower()):
                     if skip_repository and Path(folder) == root and recorded_upgrade_dump(root, name, info):
-                        found = 'safety'
+                        found_safety_dump = True
                         continue
                     return True
                 # Neither a custom archive nor the default SQL format requires an extension.
@@ -417,7 +417,7 @@ def loose_dump(root, *, skip_repository=True):
                 os.close(source)
             if header.startswith(b'PGDMP') or b'-- PostgreSQL database dump' in header:
                 return True
-    return found
+    return 'safety' if found_safety_dump else False
 
 
 def optional_worker(action, raw, identity, floor):
@@ -446,7 +446,8 @@ def optional(action, path, identity='', floor=''):
     # A hard NFS mount can block even stat(). Keep the caller and its operation lock independent.
     env = dict(os.environ)
     env.pop(LOCK_FD_ENV, None)
-    worker = spawn([sys.executable, '-m', 'chronicle_ops.storage'], env=env, stdin=subprocess.PIPE,
+    worker = spawn([sys.executable, '-m', 'chronicle_ops.storage'], keep_terminal=True,
+                   env=env, stdin=subprocess.PIPE,
                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         result, _ = worker.communicate(json.dumps([action, path, identity, floor]),

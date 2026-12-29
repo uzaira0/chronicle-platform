@@ -227,15 +227,19 @@ class Restore:
     def restart_services(self, services, message=None):
         """Restart services and report whether any failed to become ready."""
         monitoring = self.roles(message or "restore.service-list-failed", True)
-        core = [service for service in services if service not in monitoring]
+        core = [service for service in services if service not in monitoring and service != "ca-export"]
         monitors = [service for service in services if service in monitoring]
         attempted = False
         try:
             self.verify_live()
             attempted = True
-            return bool(start_split(compose, core, monitors, self.timeout, ("--no-deps",),
-                                    verify_started=self.verify_live))
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            failed = start_split(compose, core, monitors, self.timeout, ("--no-deps",),
+                                 verify_started=self.verify_live)
+            # The local CA exporter exits successfully, so it cannot participate in up --wait.
+            if "ca-export" in services:
+                self.require_dc("restore.restored-no-ca", "run", "--rm", "--no-deps", "ca-export")
+            return bool(failed)
+        except (RestoreError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             if isinstance(error, ValueError):
                 warn(str(error))
             if attempted:
@@ -704,12 +708,16 @@ class Restore:
                      f"supersede this dump with --supersede-sha256={self.digest}")
             if self.initialize or self.replace_database:
                 raise RestoreError("restore into the new database failed; services remain stopped and the restore lock is retained")
-            if status == EXIT_RESTORE_TRANSACTION_ROLLED_BACK:
+            if status == EXIT_RESTORE_TRANSACTION_ROLLED_BACK or not self.mutation_started():
+                # restore.sh commits the withdrawal checkpoint before the replacement transaction.
+                # Even a failure saving its companion can leave it pending before the first mutation.
+                if (status != EXIT_REJECTED_BEFORE_MUTATION and self.previous
+                        and "migrate" in self.stopped and "migrate" not in self.previous):
+                    self.previous.append("migrate")
                 self.restart, self.preserve = True, False
-                raise RestoreError("restore.rolled-back", backups=self.backups,
-                                   detail="restore transaction was rolled back; the live database was preserved")
-            if not self.mutation_started():
-                self.restart, self.preserve = True, False
+                if status == EXIT_RESTORE_TRANSACTION_ROLLED_BACK:
+                    raise RestoreError("restore.rolled-back", backups=self.backups,
+                                       detail="restore transaction was rolled back; the live database was preserved")
                 raise RestoreError("restore.failed-before-change",
                                    detail="restore failed before database mutation; the live database was preserved")
             raise RestoreError("restore.failed-stopped", detail="database restore failed with status {}".format(status))

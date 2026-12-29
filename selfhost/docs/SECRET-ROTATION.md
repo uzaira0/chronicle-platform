@@ -49,6 +49,11 @@ see [backup and restore](BACKUP-RESTORE.md).
 | `./chronicle rotate-secret grafana` | Uses Grafana's authenticated password API, recreates Grafana, and verifies the new login. | Grafana only; requires `overlays/monitoring.yml`. The generated value remains only in `.env`. |
 | `./chronicle rotate-secret tde` | Verifies an encrypted recovery set before rotation, activates a timestamped pg_tde principal key online, verifies all public tables remain encrypted, and atomically refreshes the backed-up keyring. | No PostgreSQL restart; requires encryption and the backups overlay. |
 
+Rotation and recovery refresh the saved credential setup containers before
+starting their consumers. This keeps the next scheduled repair from restoring
+retired credentials. After rotating metrics, check that the backend scrape
+target stays up through the next scheduled repair.
+
 After any rotation, run:
 
 ```bash

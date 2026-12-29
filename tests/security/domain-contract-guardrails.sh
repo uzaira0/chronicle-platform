@@ -83,12 +83,16 @@ adapters = tuple(path.relative_to(root) for path in contracts.UPLOAD_LIMIT_ADAPT
 limit = contracts.upload_limit_bytes(schema)
 with tempfile.TemporaryDirectory(prefix="chronicle-contract-") as directory:
     scratch = Path(directory)
-    catalog = json.loads(contracts.STORAGE_TRANSITIONS.read_text())
-    anchors = {root / entry["file"] for entry in catalog}
-    anchors.update(root / entry["check"]["file"] for entry in catalog if "check" in entry)
+    # Copy source inputs, including new working-tree files, independently of what the scan found.
+    inputs = ("chronicle-server/src/main/**/*.kt", "chronicle-server/src/main/resources/db/**/*.sql",
+              "chronicle/*/src/*/**/*.kt", "chronicle-ios/chronicle/**/*.swift",
+              "chronicle-ios/ChronicleScreenTimeMonitor/**/*.swift", "chronicle-web/src/modern/**/*.ts",
+              "chronicle-web/src/modern/**/*.tsx", "selfhost/chronicle_ops/**/*.py",
+              "selfhost/restore*.sql*", "scripts/*.py", "chronicle-models/src/main/**/*.kt")
+    sources = {path for pattern in inputs for path in root.glob(pattern)}
     families = json.loads(contracts.PAYLOAD_FIXTURE_REGISTRY.read_text())["families"]
     fixtures = {root / "chronicle-models" / name for family in families for name in family["fixtureFiles"]}
-    for path in sorted({root / generator, *contracts.INPUTS, *outputs, *anchors, *fixtures}):
+    for path in sorted({root / generator, *contracts.INPUTS, *outputs, *sources, *fixtures, root / ".gitmodules"}):
         target = scratch / path.relative_to(root)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)

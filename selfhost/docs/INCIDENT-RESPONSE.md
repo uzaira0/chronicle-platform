@@ -133,7 +133,9 @@ host and restore an independently reviewed compatible backup as described above.
    [upgrade and rollback](UPGRADE-ROLLBACK.md). For recovery, guarded
    `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}" /backups/reviewed-recovery.sql.gz`
    accepts a reviewed backup from the same or an older post-reset release.
-2. `./chronicle up`, `./chronicle verify`, `./chronicle doctor`.
+2. Run `./chronicle up` and `./chronicle verify`. After a SQL restore,
+   [secure the restore files](BACKUP-RESTORE.md#secure-the-restore-files)
+   before running `./chronicle doctor`.
 3. Confirm that the rotated credentials work and the old ones fail.
 4. Write a short review: timeline, cause, data affected, notifications sent, and what
    changes. Keep it with the case directory under the institution's

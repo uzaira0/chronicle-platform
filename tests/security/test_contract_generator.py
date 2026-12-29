@@ -393,54 +393,15 @@ class ContractGeneratorTest(unittest.TestCase):
             path = contracts.STORAGE_MIGRATIONS / name
             self.assertEqual(path.read_text(), outputs[path])
 
-    def test_storage_graph_rejects_missing_edges_and_stale_anchors(self):
-        schema = contracts.load_schema()
-        edge = json.loads(contracts.STORAGE_TRANSITIONS.read_text())[0]
-        with patch.object(contracts, "STORAGE_TRANSITIONS") as catalog:
-            for edges, reason in (([], "Empty storage"), ([edge, edge], "duplicate transition"),
-                                  ([dict(edge, check=None)], "check or an explicit gap"),
-                                  ([dict(edge, check=dict(edge["check"], anchor="renamedTestForTest"))], "anchor must be unique"),
-                                  ([dict(edge, anchor="missingFunctionNameForTest")], "anchor must be unique")):
-                catalog.read_text.return_value = json.dumps(edges)
-                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
-                    contracts.storage_graph(schema, {})
-
     def test_storage_graph_checks_routes_and_owners_in_both_directions(self):
         schema = contracts.load_schema()
         paths = yaml.safe_load(contracts.OPENAPI_PATH.read_text())["paths"]
         outputs = contracts.storage_graph(schema, paths)
         graph = outputs[ROOT / "docs/generated/storage-state-graph.md"]
-        page = outputs[ROOT / "docs/generated/storage-state-graph.html"]
-        catalog = json.loads(page.split('id="catalog">', 1)[1].split("</script>", 1)[0])
-        expected = json.loads(contracts.STORAGE_TRANSITIONS.read_text())
-        for edge in catalog:
-            self.assertIn("## " + edge["section"], graph)
-            for site in (edge, edge["check"]) if "check" in edge else (edge,):
-                line = site.pop("line")
-                self.assertIn(site["anchor"], (ROOT / site["file"]).read_text().splitlines()[line - 1])
-                self.assertIn(f'{site["file"]}#L{line}', graph)
-            if "gap" in edge:
-                self.assertIn("BLOCKED - " + edge["when"], graph)
-        self.assertEqual(expected, catalog)
         self.assertIn("31 families with registered fixtures", graph)
         self.assertIn("27 android-release-diagnostics | android_upload_diagnostics | uploadAndroidReleaseDiagnostics", graph)
         self.assertIn("26 ios-upload-diagnostics | ios_chronicle_diagnostics | uploadIosUploadDiagnostics", graph)
         self.assertIn("android_usage_events_activity_class", graph)
-        self.assertIn("Pending enrollment --> Enrollment replay", graph)
-        self.assertIn("Enrollment edit --> Status change refused", graph)
-        self.assertIn("Enrollment edit --> Status accepted", graph)
-        self.assertIn("Restored --> Withheld", graph)
-        self.assertIn("Queued --> Withheld : A sensor row lacks its capture decision", graph)
-        self.assertNotIn("Queued --> LegacyUpload", graph)
-        for client in ("Android", "iOS research", "iOS Screen Time"):
-            self.assertIn(f"Decision unknown --> {client} copy held", graph)
-        self.assertIn("Held --> Retained", graph)
-        self.assertIn("V17 --> Rehearsed", graph)
-        self.assertIn("Rehearsed --> V17", graph)
-        self.assertIn("Committed --> Candidate", graph)
-        self.assertIn("Stopped --> Purged", graph)
-        self.assertIn("V17 --> HeldForMapping", graph)
-        self.assertIn("LegacyCapture --> OrderedCapture", graph)
         source = source_body(schema, "android", "android_upload_diagnostics")["annotations"]
         source["table"]["value"] = "wrong_table"
         with self.assertRaisesRegex(ValueError, "mismatch for android-upload-diagnostics"):

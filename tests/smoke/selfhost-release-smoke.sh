@@ -605,17 +605,38 @@ metrics_credential() {
   PYTHONPATH="$BUNDLE" python3 -c 'import base64; from chronicle_ops.envfile import read_env, value; settings = read_env(".env")
 print(base64.b64encode((value(settings, "METRICS_USERNAME", "chronicle-metrics") + ":" + value(settings, "METRICS_PASSWORD")).encode()).decode())'
 }
-metrics_accepts() { # <base64 credential>: the live backend's own metrics endpoint answers it
-  printf '%s\n' "$1" | docker compose exec -T backend sh -c 'IFS= read -r credential
-    exec wget -q -O /dev/null --no-check-certificate --header "Authorization: Basic $credential" https://127.0.0.1:8443/prometheus/'
+metrics_status() { # A failed command or a 503 is not proof of refusal.
+  printf '%s\n' "$1" | docker compose exec -T backend sh -c 'IFS= read -r credential || exit 1
+    wget -S -T 10 -O /dev/null --no-check-certificate --header "Authorization: Basic $credential" https://127.0.0.1:8443/prometheus/ 2>&1 || :' |
+    awk 'match($0, /HTTP\/[0-9.]+ [0-9][0-9][0-9]/) { code=substr($0,RSTART+RLENGTH-3,3) } END { print code }'
+}
+check_rotated_metrics() {
+  [[ "$(metrics_status "$retired_metrics")" == 401 ]] || fail "retired metrics credential did not return HTTP 401"
+  [[ "$(metrics_status "$current_metrics")" == 200 ]] || fail "the backend refused the rotated metrics credential"
 }
 retired_metrics="$(metrics_credential)"
-metrics_accepts "$retired_metrics" || fail "the backend refused its configured metrics credential"
+[[ "$(metrics_status "$retired_metrics")" == 200 ]] || fail "the backend refused its configured metrics credential"
 ./chronicle rotate-secret --yes metrics
 current_metrics="$(metrics_credential)"
 [[ "$current_metrics" != "$retired_metrics" ]] || fail "metrics rotation kept the credential"
-! metrics_accepts "$retired_metrics" 2>/dev/null || fail "the backend still accepts the retired metrics credential"
-metrics_accepts "$current_metrics" || fail "the backend refused the rotated metrics credential"
+check_rotated_metrics
+# A paused scheduled up silently succeeds. Stop the clone's backend to require a real repair.
+[[ "$PWD" -ef "$RUN_DIR/install/selfhost" ]] || fail "scheduled repair requires the credentials clone"
+CHRONICLE_OPS_STATE="$PWD" CHRONICLE_RECONCILE_ENABLED=false python3 -B -m chronicle_ops reconcile resume
+local metrics_backend metrics_started
+metrics_backend="$(service_container backend)"
+docker compose stop backend
+[[ "$(docker inspect --format '{{.State.Status}}' "$metrics_backend")" == exited ]] ||
+  fail "backend did not stop before scheduled repair"
+CHRONICLE_RECONCILE_ENABLED=true CHRONICLE_RECONCILE_RUN=true ./chronicle up
+metrics_backend="$(service_container backend)"
+wait_healthy_container "$metrics_backend" 240 'Backend after metrics rotation and scheduled repair'
+check_rotated_metrics
+if [[ "$MONITORING" == true ]]; then
+  metrics_started="$(docker inspect --format '{{.State.StartedAt}}' "$metrics_backend")"
+  [[ -n "$metrics_started" ]] || fail "missing backend start time after scheduled repair"
+  wait_monitoring_target chronicle-backend 120 "$metrics_started"
+fi
 retired_metrics=""; current_metrics=""
 ./chronicle rotate-secret --yes postgres
 ./chronicle rotate-secret --yes postgres-app

@@ -919,10 +919,10 @@ sys.exit(3)' "$STATE_ROOT" 9<&-
 
     def test_memory_ceilings_come_from_the_rendered_services_not_a_list(self):
         # AF-P7: the old budget named eight monitoring services and added a fixed 128+64 MiB, so
-        # web-forward and monitoring-forward (64 MiB each) were never counted.
+        # web-forward and monitoring-forward were never counted.
         services = rendered_shipped_services(monitoring=True)
         total = host_memory.memory_ceilings(services)
-        for name in ('web-forward', 'monitoring-forward', 'docker-socket-proxy'):
+        for name in ('web-forward', 'monitoring-forward', 'egress-proxy', 'docker-socket-proxy'):
             with self.subTest(service=name):
                 without = {key: service for key, service in services.items() if key != name}
                 self.assertEqual(host_memory.memory_bytes(services[name]['mem_limit']), total - host_memory.memory_ceilings(without))

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   API, type Project, Symbol as CompilerSymbol, SymbolFlags,
 } from '../../chronicle-web/node_modules/typescript/dist/api/async/api.js';
+import { createFileSystemLayer } from '../../chronicle-web/node_modules/typescript/dist/api/fs.js';
 import * as ts from '../../chronicle-web/node_modules/typescript/dist/ast/index.js';
 
 const filenames = Bun.argv.slice(2).map((name) => resolve(name));
@@ -20,13 +21,7 @@ const config = JSON.stringify({
     types: [],
   },
 });
-const api = new API({
-  cwd: web,
-  fs: {
-    fileExists: (name) => name === configPath ? true : undefined,
-    readFile: (name) => name === configPath ? config : undefined,
-  },
-});
+const api = new API({ cwd: web });
 
 async function extract(project: Project) {
   const { checker, program } = project;
@@ -242,9 +237,12 @@ async function extract(project: Project) {
 }
 
 try {
-  const snapshot = await api.updateSnapshot({ openProjects: [configPath] });
+  const snapshot = await api.createSnapshot({
+    openProjects: [configPath],
+    fileSystem: createFileSystemLayer([[configPath, config]]),
+  });
   try {
-    const project = snapshot.getProject(configPath);
+    const project = snapshot.getConfiguredProject(configPath);
     if (!project) throw new Error(`Cannot load the executable request project: ${configPath}`);
     await extract(project);
   } finally {

@@ -248,6 +248,16 @@ class DependencyAgeGateTests(unittest.TestCase):
         self.assertEqual(1, code, out)
         self.assertIn('only the publisher asserts its time', out)
 
+        self.repo.commit()
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+        replacement = 'sha256:' + 'b' * 64
+        self.repo.write('Dockerfile.app', f'FROM ghcr.io/example/app:1.0@{replacement}\n')
+        self.fixture['times'][f'oci:ghcr.io/example/app@1.0@{replacement}'] = '2025-01-01T00:00:00Z publisher'
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn('only the publisher asserts its time', out)
+
     def test_a_manifest_pin_with_no_known_source_fails_closed(self):
         self.repo.write('toolchain-manifest.yaml', 'mystery_tool: "1.0"\n')
         self.repo.commit()

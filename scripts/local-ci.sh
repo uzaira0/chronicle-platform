@@ -1070,6 +1070,7 @@ run_unit_tests() { # <quality|security> <fast|slow>: as `unittest discover -s te
 }
 
 job_unit_fast() {
+  ensure_ast_grep || return $?
   # The unit tests and source checks engineering ran after detekt; `release` runs them in stage 0.
   run_unit_tests quality fast || return $?
   run_unit_tests security fast || return $?
@@ -2615,6 +2616,7 @@ job_syft() {
 }
 
 job_linkml_ssot() {
+  ensure_ast_grep || return $?
   require_cmd python3 "install Python 3"
   local models_dir="${CHRONICLE_MODELS_DIR:-}"
   if [[ -z "$models_dir" && -f "$ROOT_DIR/chronicle-models/generated/domain-contracts/chronicle-domain-contracts.json" ]]; then

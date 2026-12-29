@@ -84,6 +84,13 @@ test it on a staging host before production.
 
 ## Quick start
 
+For a fresh installation, open the [Chronicle release page](https://github.com/uzaira0/chronicle-platform/releases/latest)
+and run the guided setup command on your server. It checks the download and runs setup,
+backup password registration, startup and health checks. Have your domain name ready
+and save both backup passwords separately. No key exchange is needed for guided setup.
+
+### Optional manual installation and signature checks
+
 Blocks enclosed in `( ... )` stop on failure without closing your interactive shell.
 Their directory changes and variables stay inside the block.
 
@@ -820,7 +827,7 @@ product data or removing an installation; those are deliberately different opera
 ## Mobile apps
 
 **This server requires Android build 106 or newer.** The release bundle includes
-the Play-signed universal APK for build 108. Before opening enrollment, verify
+the Play-signed universal APK for build 111. Before opening enrollment, verify
 the download and confirm that the app receives backup confirmation. Build
 102 can remove accepted records before the server backs them up. See
 [server and app versions](docs/DEPLOYMENT-COMPATIBILITY.md#server-and-app-versions).
@@ -1224,21 +1231,22 @@ not limited to English even where the surrounding buttons are.
 Measured at idle (one study, no devices enrolled): backend ~0.9 GB, Postgres ~0.1 GB,
 Caddy ~40 MB, backup sidecar ~30 MB → ~1.1 GB resident.
 
-Configured ceilings are much higher, and they sum to more than a 4 GB box has:
+The default services with backups enabled have these memory ceilings.
 
-| Setting | Default |
+| Setting or service | Default |
 |---|---|
-| `BACKEND_MEM_LIMIT` | 3 GB |
-| `POSTGRES_MEM_LIMIT` | 2 GB |
-| `BACKUP_MEM_LIMIT` | 512 MB |
-| `WEB_MEM_LIMIT` | 256 MB |
-| total | 5.75 GB |
+| `BACKEND_MEM_LIMIT` | 3 GiB |
+| `POSTGRES_MEM_LIMIT` | 2 GiB |
+| `BACKUP_MEM_LIMIT` | 512 MiB |
+| `WEB_MEM_LIMIT` | 256 MiB |
+| `web-forward` | 128 MiB |
+| total | 5.875 GiB |
 
 Setup budgets the selected service ceilings plus 512 MiB of host headroom before
 publishing settings. The 4 GiB profile uses a 1.5 GiB backend/1 GiB heap, 1 GiB
-PostgreSQL, 256 MiB backup, and 128 MiB Caddy. Monitoring defaults
-off below 10 GiB and adds its exporters, receivers, Grafana, and one-shot helpers to the
-same check. Limits are ceilings; these checks do not replace workload qualification.
+PostgreSQL, 256 MiB backup, and 128 MiB each for Caddy and `web-forward`.
+Monitoring defaults off below 10 GiB. Setup includes its long-running services
+in the same check. Limits are ceilings; these checks do not replace workload qualification.
 
 Disk sizing must cover the actual Docker data-root, PostgreSQL volume, and state device.
 `check` requires a 5 GiB byte reserve and 10,000 free inodes. Budget downloads, extraction,
@@ -1374,19 +1382,19 @@ database setup, migrations, restore) have the same kind of ceilings and are not 
 | `backend` | 4 | `BACKEND_MEM_LIMIT` (3 GB) | 1024 | 187 |
 | `postgres` | 4 | `POSTGRES_MEM_LIMIT` (2 GB) | 512 | 29 |
 | `web` | 2 | `WEB_MEM_LIMIT` (256 MB) | 256 | 10 |
-| `web-forward` | 2 | 64 MB | 64 | 5 |
+| `web-forward` | 2 | 128 MB | 64 | 5 |
 | `db-backup` | 2 | `BACKUP_MEM_LIMIT` (512 MB) | 128 | 7 |
 | `grafana` | 2 | `GRAFANA_MEM_LIMIT` (512 MB) | 512 | 28 |
 | `victoriametrics` | 2 | `VICTORIAMETRICS_MEM_LIMIT` (512 MB) | 256 | 13 |
 | `victorialogs` | 2 | `VICTORIALOGS_MEM_LIMIT` (512 MB) | 256 | 23 |
-| `monitoring-forward` | 2 | 64 MB | 64 | 5 |
+| `monitoring-forward` | 2 | 128 MB | 64 | 5 |
 | `cadvisor` | 1 | `CADVISOR_MEM_LIMIT` (256 MB) | 256 | 21 |
 | `fluent-bit` | 1 | `FLUENT_BIT_MEM_LIMIT` (128 MB) | 128 | 6 |
 | `operational-probe` | 1 | `OPERATIONAL_PROBE_MEM_LIMIT` (192 MB) | 128 | 2 |
 | `metrics-exporter` | 1 | 64 MB | 64 | 6 |
 | `docker-socket-proxy` | 1 | 64 MB | 64 | 3 |
 | `public-probe` | 1 | 64 MB | 64 | 2 |
-| `egress-proxy` | 1 | 64 MB | 32 | 3 |
+| `egress-proxy` | 1 | 128 MB | 32 | 3 |
 
 PostgreSQL starts one process per connection, so its pid limit also bounds connections;
 keep `max_connections` well under 512 if you raise it.

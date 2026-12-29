@@ -1,4 +1,5 @@
 """Offline moves. The journal is durable before stopping writers and before reopening them."""
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -8,6 +9,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 
 from . import backup_setup, database_identity as db, storage
 from .common import compose, compose_project, note, require, run, warn
@@ -24,6 +26,41 @@ JOURNAL = '.chronicle-database/storage-move.json'
 MOVE_OVERLAY = 'overlays/storage-move.yml'
 VOLUMES = ('postgres_data', 'postgres_tde_keyring')
 LIMIT = 24 * 3600
+
+
+@contextmanager
+def refresh_sudo(interval=60):
+    """Refresh only the current terminal's existing ticket during active storage work."""
+    if not os.geteuid() or not sys.stdin.isatty():
+        yield input
+        return
+    done = threading.Event()
+    paused = threading.Event()
+
+    def ask(prompt):
+        paused.set()
+        try:
+            return input(prompt)
+        finally:
+            paused.clear()
+
+    def refresh():
+        while not done.wait(interval):
+            if paused.is_set():
+                continue
+            try:
+                if run(['sudo', '-n', '-v'], quiet=True, stdin=subprocess.DEVNULL, timeout=10).returncode:
+                    return
+            except (OSError, subprocess.TimeoutExpired):
+                return  # The next privileged step enforces the host's sudo policy.
+
+    worker = threading.Thread(target=refresh, daemon=True)
+    worker.start()
+    try:
+        yield ask
+    finally:
+        done.set()
+        worker.join()
 
 
 def files(action, *arguments, privileged=True):
@@ -368,7 +405,7 @@ def copy_and_switch(state, settings, journal):
     write_json(state / JOURNAL, journal)
 
 
-def move(state, settings, database, base):
+def move(state, settings, database, base, ask=None):
     storage.check(settings)
     require(not os.path.lexists(receipt(state, database)), 'Run storage cleanup for the previous move first')
     require(not os.path.lexists(fence_path(state)), 'Ingress is already closed')
@@ -402,7 +439,7 @@ def move(state, settings, database, base):
     note(f'Current storage occupies {size / storage.GIB:.2f} GiB of logical data.')
     if database:
         warn('Uploads will pause during the copy.')
-    if input('Type yes to move or press Enter to cancel. ').strip() != 'yes':
+    if (ask or input)('Type yes to move or press Enter to cancel. ').strip() != 'yes':
         return
     services = running()
     require('db-backup' in services and 'postgres' in services, 'Start PostgreSQL and scheduled backups first')
@@ -439,7 +476,7 @@ def move(state, settings, database, base):
         storage.mount_hint(mount['target'])
 
 
-def cleanup(state, settings, database):
+def cleanup(state, settings, database, ask=None):
     path = receipt(state, database)
     journal = load(path)
     require(journal and journal['phase'] == 'committed' and journal['database'] is database,
@@ -487,7 +524,7 @@ def cleanup(state, settings, database):
         files('cluster_marker', sources[0]['root'], journal['cluster'])
     for item in sources:
         note(item['root'][0])
-    if input('Type delete to remove these inactive copies or press Enter to cancel. ').strip() != 'delete':
+    if (ask or input)('Type delete to remove these inactive copies or press Enter to cancel. ').strip() != 'delete':
         return
     current = read_env('.env')
     require(current == settings, 'Deployment settings changed during cleanup')
@@ -509,13 +546,16 @@ def cleanup(state, settings, database):
 def dispatch(state, settings, argv):
     db.require_no_restore(state)
     if argv == ['recover']:
-        recover(state, settings)
+        with refresh_sudo():
+            recover(state, settings)
         return
     require(not os.path.lexists(state / JOURNAL), 'Run chronicle storage recover first')
     require(sys.stdin.isatty() and sys.stdout.isatty(), 'Use an interactive terminal to move or remove storage')
     if argv in (['cleanup'], ['cleanup', '--backups']):
-        cleanup(state, settings, len(argv) == 1)
+        with refresh_sudo() as ask:
+            cleanup(state, settings, len(argv) == 1, ask)
     elif len(argv) == 3 and argv[0] == 'move' and argv[1] in ('database', 'backups'):
-        move(state, settings, argv[1] == 'database', storage.folder_path(argv[2]))
+        with refresh_sudo() as ask:
+            move(state, settings, argv[1] == 'database', storage.folder_path(argv[2]), ask)
     else:
         raise ValueError('Expected move database|backups DIR, recover, or cleanup [--backups]')

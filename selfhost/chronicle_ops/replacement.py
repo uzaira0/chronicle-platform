@@ -47,7 +47,13 @@ def _restore(state, tx, save, options, hashes):
         target.confirm_target(state, pin)
         receipt = jobs.status(state, options.source, database, key_only=not planned)
         require(receipt['manifest_id'] == options.manifest, 'Expected the reviewed source backup.')
-        preview = jobs.recover_empty(receipt, system, planned=planned, preview_oid=pin['bootstrap_oid'])
+        try:
+            preview = jobs.recover_empty(receipt, system, planned=planned, preview_oid=pin['bootstrap_oid'])
+        except setup.ServerCopyUnverified:
+            # Restoring a file after prepare invalidates its stamp. Retry only the read-only preview.
+            setup.invoke('run', '--rm', '--no-deps', '-T', 'secrets-init', '--refresh-backup-password',
+                         password=hashes[0])
+            preview = jobs.recover_empty(receipt, system, planned=planned, preview_oid=pin['bootstrap_oid'])
         selection = {'quarantine_pin': preview['quarantine_pin']} if 'quarantine_pin' in preview else {}
         _verify(receipt, hashes, False, **selection)
         save('preserving', original=receipt, choice=choice, **selection)

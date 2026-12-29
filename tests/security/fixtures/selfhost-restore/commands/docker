@@ -199,6 +199,7 @@ case "${1:-}" in
       'up --no-start --remove-orphans --force-recreate --renew-anon-volumes postgres')
         echo created >"$stopped.pg" ;;
       'up --no-deps --force-recreate --renew-anon-volumes --exit-code-from db-init db-init'|\
+      'up --no-deps --exit-code-from migrate migrate'|\
       'up --no-deps --force-recreate --renew-anon-volumes --exit-code-from migrate migrate'|\
       '--no-deps --force-recreate --renew-anon-volumes backend web'|\
       '--no-deps --force-recreate --renew-anon-volumes db-backup'|\

@@ -71,7 +71,8 @@ def read(database, sql):
 
 
 def drop_scratch(guard):
-    psql("postgres", guard + f"DROP DATABASE {SCRATCH};", False, timeout=15)
+    # DROP DATABASE waits for a forced checkpoint, which can exceed 15 seconds on busy disks.
+    psql("postgres", guard + f"DROP DATABASE {SCRATCH};", False, timeout=120)
 
 
 def verification_lock(directory):

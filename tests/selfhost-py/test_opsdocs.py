@@ -490,22 +490,54 @@ fi
 
     def test_fresh_host_recipe_restores_before_the_first_migration(self):
         guide = (ROOT / 'selfhost/docs/BACKUP-RESTORE.md').read_text()
-        recipe = guide.split('## Recover onto a fresh host\n', 1)[1].split('```bash\n', 1)[1].split('```', 1)[0]
+        recovery_steps = guide.split('## Interrupted restore recovery', 1)[1].split('\n## ', 1)[0]
+        self.assertNotIn('./chronicle doctor', recovery_steps.split('```bash', 1)[1].split('```', 1)[0])
+        self.assertIn('](#secure-the-restore-files)', recovery_steps)
+        section = guide.split('## Recover onto a fresh host\n', 1)[1].split('## Interrupted restore recovery', 1)[0]
+        between = section.split('./chronicle setup', 1)[1].split('./chronicle restore', 1)[0]
+        self.assertIn('./chronicle passwords setup', between.split('reviewed-recovery.sql.gz', 1)[0])
+        recipe = '\n'.join(re.findall(r'```bash\n(.*?)```', section, re.S))
+        backups = self.host.parent / 'backup location'
+        backups.mkdir(mode=0o700)
+        recovery = self.host.parent / 'private recovery'
+        safety = 'pre-restore-20261227T140000Z.abc123.sql.gz'
         launcher = self.host / 'chronicle'
         launcher.write_text('''#!/usr/bin/env bash
 set -eu
 case "$1" in
   setup) touch configured ;;
-  restore) [[ -f configured && ! -f migrated ]]; touch restored ;;
+  restore)
+    [[ -f configured && ! -f migrated && "$2" == --no-start ]]
+    [[ "$3" == "--trusted-sha256=$TRUSTED_SHA256" && "$4" == /backups/reviewed-recovery.sql.gz ]]
+    touch restored ;;
   up) [[ -f restored ]]; touch migrated ;;
-  verify|doctor) [[ -f restored && -f migrated ]] ;;
+  verify) [[ -f restored && -f migrated ]]; touch verified ;;
+  doctor)
+    [[ -f verified ]]
+    python3 -c 'from chronicle_ops.storage import optional; import sys
+sys.exit(int(optional("loose-dump", sys.argv[1])))' "$BACKUP_DIR"
+    touch diagnosed ;;
   *) exit 2 ;;
 esac
 ''')
-        result = subprocess.run(['bash', '-eu', '-c', recipe], cwd=self.host,
-            env=dict(self.environment, TRUSTED_SHA256='a' * 64), capture_output=True, text=True, timeout=10)
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertTrue((self.host / 'migrated').exists())
+        names = ['reviewed-recovery.sql.gz', safety]
+        for companion in (False, True):
+            with self.subTest(companion=companion):
+                if companion:
+                    names.append(safety.replace('.sql.gz', '.continuity.sql.gz'))
+                files = {name: gzip.compress(b'-- PostgreSQL database dump\n-- ' + name.encode()) for name in names}
+                for name, data in files.items():
+                    (backups / name).write_bytes(data)
+                destination = recovery / str(companion)
+                recovery.mkdir(exist_ok=True)
+                result = subprocess.run(['bash', '-eu', '-c', recipe], cwd=self.host,
+                    env=dict(self.environment, TRUSTED_SHA256='a' * 64, BACKUP_DIR=str(backups), SAFETY_FILE=safety,
+                             RECOVERY_DIR=str(destination)), capture_output=True, text=True, timeout=10)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(destination.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(files, {f.name: f.read_bytes() for f in destination.iterdir()})
+                for marker in ('configured', 'restored', 'migrated', 'verified', 'diagnosed'):
+                    (self.host / marker).unlink()
 
     def test_configuration_verifier_does_not_require_yq(self):
         tools = self.host.parent / 'host-tools'

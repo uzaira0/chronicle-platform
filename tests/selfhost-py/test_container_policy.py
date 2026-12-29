@@ -176,8 +176,15 @@ class IncidentRecipeTests(unittest.TestCase):
 class RunbookPrivilegeTests(unittest.TestCase):
     def test_the_runbook_privilege_table_matches_the_rendered_monitoring_services(self):
         """AF-S6a: the runbook gave the operational probe root and DAC_READ_SEARCH; compose gives neither."""
-        config = render(MODES[0], 'overlays/backups.yml', 'overlays/monitoring.yml')
         without = render(MODES[0], 'overlays/backups.yml')
+        # A second operator distinguishes UID from GID and catches a hardcoded default.
+        for uid, gid in ((SYNTHETIC['CHRONICLE_HOST_UID'], SYNTHETIC['CHRONICLE_HOST_GID']), ('1234', '2345')):
+            with self.subTest(uid=uid, gid=gid):
+                self.check_privileges(without, uid, gid)
+
+    def check_privileges(self, without, uid, gid):
+        config = render(MODES[0], 'overlays/backups.yml', 'overlays/monitoring.yml',
+                        CHRONICLE_HOST_UID=uid, CHRONICLE_HOST_GID=gid)
         monitoring = {name: service for name, service in config['services'].items()
                       if name not in without['services'] and service.get('restart') != 'no'}
         text = sections((DOCS / 'MONITORING-RUNBOOK.md').read_text())['Service privileges']
@@ -187,18 +194,17 @@ class RunbookPrivilegeTests(unittest.TestCase):
             if len(cells) == 3 and cells[0] in monitoring:
                 rows[cells[0]] = (cells[1], cells[2])
         self.assertEqual(set(monitoring), set(rows))
+        identities = {
+            'root': '0:0',
+            'operator': f'{uid}:{gid}',
+            'operator UID, group 65534': f'{uid}:65534',
+        }
         for name, service in monitoring.items():
-            user = service.get('user', '')
             capabilities = ', '.join(sorted(service.get('cap_add') or [])) or 'none'
             documented_user, documented_capabilities = rows[name]
             with self.subTest(service=name):
                 self.assertEqual(capabilities, documented_capabilities)
-                if user.startswith('0:'):
-                    self.assertEqual('root', documented_user)
-                elif user.startswith('${CHRONICLE_HOST_UID') or user == f'{SYNTHETIC["CHRONICLE_HOST_UID"]}:{SYNTHETIC["CHRONICLE_HOST_GID"]}':
-                    self.assertEqual('operator', documented_user)
-                else:
-                    self.assertEqual(user, documented_user)
+                self.assertEqual(identities.get(documented_user, documented_user), service['user'])
 
 
 # Services whose thread count Go's runtime sets from GOMAXPROCS. Each sets it explicitly to its CPU
@@ -276,6 +282,10 @@ class ResourceLimitTests(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertEqual(f'{cpu_ceiling(service):g}', cpus)
                 self.assertEqual(str(service['pids_limit']), pids)
+                if service.get('entrypoint') == ['/usr/bin/chronicle-forward']:
+                    # Leave room for health checks under amd64 emulation without swap.
+                    self.assertEqual(128 * 1024 ** 2, int(service['mem_limit']))
+                    self.assertEqual('128 MB', memory)
                 self.assertLessEqual(int(measured) * 2, service['pids_limit'],
                                      'the pid limit keeps at least twice the measured peak')
 

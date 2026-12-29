@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +22,29 @@ class StorageMoveTests(unittest.TestCase):
         self.old.mkdir()
         self.new.mkdir()
         (self.old / 'rows').write_bytes(b'original')
+
+    def test_long_move_refreshes_sudo_only_while_working(self):
+        refreshed = threading.Event()
+
+        def renew(*args, **kwargs):
+            refreshed.set()
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.object(move.os, 'geteuid', return_value=1000), \
+                patch.object(move.sys.stdin, 'isatty', return_value=True), \
+                patch.object(move, 'run', side_effect=renew) as command:
+            with self.assertRaises(InterruptedError):
+                with move.refresh_sudo(interval=0.01) as ask:
+                    self.assertTrue(refreshed.wait(2))
+                    command.assert_called_with(['sudo', '-n', '-v'], quiet=True,
+                                               stdin=subprocess.DEVNULL, timeout=10)
+                    with patch('builtins.input', side_effect=lambda _: refreshed.wait(0.08)):
+                        refreshed.clear()
+                        self.assertFalse(ask('confirm'))
+                    self.assertTrue(refreshed.wait(2))
+                    raise InterruptedError
+            refreshed.clear()
+            self.assertFalse(refreshed.wait(0.08))
 
     def test_verified_copy_and_cleanup(self):
         (self.old / 'empty').mkdir()

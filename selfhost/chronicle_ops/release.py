@@ -462,7 +462,7 @@ def preserve_local_edits(previous_bundle, manifest, candidate_bundle, state):
     each edited file is copied into the private state with a diff against the new release's copy."""
     import difflib
     from .common import warn
-    from .receipts import write_text
+    from .receipts import write_bytes
     version = manifest["release_version"]
     target = Path(state) / LOCAL_EDITS_DIR / version
     found = require_release_files(previous_bundle, previous_bundle / "release-manifest.json", manifest["files"], installed=True)
@@ -481,14 +481,20 @@ def preserve_local_edits(previous_bundle, manifest, candidate_bundle, state):
             warn("release.local-file-missing", relative=relative, previous=previous_bundle)
             continue
         replacement = Path(candidate_bundle).joinpath(*PurePosixPath(relative).parts)
-        edited = path.read_bytes().decode("utf-8", errors="replace")
-        released = replacement.read_bytes().decode("utf-8", errors="replace") if replacement.is_file() else ""
         kept = target.joinpath(*PurePosixPath(relative).parts)
         kept.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        write_text(kept, edited)
-        write_text(kept.with_name(kept.name + ".diff"), "".join(difflib.unified_diff(
-            released.splitlines(keepends=True), edited.splitlines(keepends=True),
-            fromfile=f"{Path(candidate_bundle).name}/{relative}", tofile=f"edited {version}/{relative}")))
+        content = path.read_bytes()
+        write_bytes(kept, content)
+        if relative == "selfhost/caddy/download-app/chronicle.apk":
+            candidate_digest = file_sha256(replacement) if replacement.is_file() else "absent"
+            diff = f"Released APK SHA-256: {candidate_digest}\nEdited APK SHA-256: {file_sha256(kept)}\n"
+        else:
+            edited = content.decode("utf-8", errors="replace")
+            released = replacement.read_bytes().decode("utf-8", errors="replace") if replacement.is_file() else ""
+            diff = "".join(difflib.unified_diff(
+                released.splitlines(keepends=True), edited.splitlines(keepends=True),
+                fromfile=f"{Path(candidate_bundle).name}/{relative}", tofile=f"edited {version}/{relative}"))
+        write_text(kept.with_name(kept.name + ".diff"), diff)
         warn("release.local-edit-kept", relative=relative, previous=previous_bundle, kept=kept.parent)
     return edits
 

@@ -8,9 +8,9 @@ vulnerabilities:
   - id: CVE-2026-136440
     purls:
       - "pkg:rpm/redhat/python3-pip-wheel@21.3.1-2.el9_8?arch=noarch&distro=redhat-9.9"
-    expired_at: 2026-12-24
+    expired_at: 2027-01-11
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-24
     statement: >-
       PostgreSQL and backup contain the distribution bootstrap wheel. Neither has
       a pip command or importable pip module. No runtime operation installs Python
@@ -23,15 +23,15 @@ vulnerabilities:
       - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4"
       - "pkg:apk/alpine/ssl_client@1.37.0-r30?arch=x86_64&distro=3.23.8"
       - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4"
-    expired_at: 2026-12-28
+    expired_at: 2027-01-08
     owner: uzaira0
-    rechecked: 2026-12-21
+    rechecked: 2026-12-29
     statement: >-
-      BusyBox ash field splitting applies to shell input. The socket proxy and
-      cAdvisor handle requests in compiled processes. Shell use is confined
-      to operator-controlled startup and fixed probes. No study or device request
-      is evaluated as a shell script or supplied for shell word splitting. Recheck
-      the Alpine pins and the upstream cAdvisor and socket proxy images before expiry.
+      BusyBox ash field splitting applies to shell input. The pinned socket proxy
+      and cAdvisor handle requests in compiled processes. Shell use is confined
+      to operator-controlled startup and fixed probes, with no study or device
+      input passed to ash. cAdvisor 0.62.0 still has the affected BusyBox build.
+      Recheck when either vendor refreshes its Alpine packages.
   - id: CVE-2026-140044
     purls:
       - "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4"
@@ -85,115 +85,111 @@ vulnerabilities:
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.23.8"
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.23.8"
-    expired_at: 2026-12-24
+    expired_at: 2027-01-12
     owner: uzaira0
-    rechecked: 2026-12-05
+    rechecked: 2026-12-24
     statement: >-
-      OpenSSL QUIC frame queueing. cAdvisor is a Go binary serving plain HTTP on
-      TCP 8080 of the monitoring network; nothing in the image uses OpenSSL QUIC.
+      OpenSSL QUIC frame queueing. cAdvisor serves HTTP on TCP 8080. The Docker
+      socket proxy forwards HTTP on TCP 2375 to a Unix socket. Neither uses QUIC.
       Recheck when a vendor build includes the Alpine fix.
   - id: CVE-2026-124709
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.23.8"
       - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.23.8"
-    expired_at: 2026-12-25
+    expired_at: 2027-01-09
     owner: uzaira0
-    rechecked: 2026-12-05
+    rechecked: 2026-12-29
     statement: >-
-      OpenSSL QUIC server memory leak. cAdvisor is a Go binary serving plain HTTP
-      on TCP 8080 of the monitoring network; there is no QUIC server and nothing
-      in the image uses OpenSSL. Recheck when a vendor build includes the Alpine fix.
+      The pinned cAdvisor and 0.62.0 both ship OpenSSL 3.5.9-r0. cAdvisor's only
+      listener serves plain HTTP on TCP 8080 on the internal monitoring network.
+      The overlay starts no QUIC server. Remove when a cAdvisor release includes
+      Alpine's OpenSSL 3.5.10-r0 or later.
   - id: CVE-2026-89407
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-29
+    expired_at: 2027-01-13
     owner: uzaira0
-    rechecked: 2026-12-21
+    rechecked: 2026-12-29
     statement: >-
-      The shaded jackson-core regular-expression advisory remains in Hazelcast 5.7.0.
-      Chronicle stores no HazelcastJsonValue, does not enable Hazelcast's REST API, and
-      binds its member to loopback port 5710. Maven Central still lists 5.7.0 as the
-      newest OSS release. Recheck when Hazelcast ships a patched shade or these JSON
-      inputs change.
+      The checksum-verified Hazelcast 5.7.0 input contains shaded jackson-core
+      2.21.2 and 3.1.2. Chronicle creates no HazelcastJsonValue, leaves Hazelcast
+      REST disabled and binds the member to 127.0.0.1:5710. Recheck on a patched
+      Hazelcast artifact or a new Hazelcast JSON input.
   - id: CVE-2026-89425
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-24
+    expired_at: 2027-01-13
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-24
     statement: >-
       The malformed-token buffer-growth advisory affects shaded jackson-core in Hazelcast
       5.7.0. Chronicle has no HazelcastJsonValue caller, the REST API is not enabled, and
-      the member binds to 127.0.0.1:5710. Maven Central has no newer OSS release. Recheck
-      on a patched shade or a new JSON input.
+      the member binds to 127.0.0.1:5710. Recheck when Hazelcast patches the shaded
+      library or Chronicle adds a new JSON input.
   - id: CVE-2026-68494
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-24
+    expired_at: 2027-01-14
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-24
     statement: >-
       The async JSON parser advisory affects Hazelcast 5.7.0's shaded jackson-core. A
       current class-constant scan finds no createNonBlocking reference outside the shaded
-      Jackson classes. Maven Central still lists Hazelcast 5.7.0 as the newest OSS
-      release. Remove when a release patches the shade; recheck if a nonblocking JSON
-      caller is added.
+      Jackson classes. Remove when Hazelcast patches the shaded library. Recheck
+      if a nonblocking JSON caller is added.
   - id: CVE-2026-54512
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-25
+    expired_at: 2027-01-12
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-29
     statement: >-
-      Hazelcast 5.7.0 includes shaded jackson-databind 2.21.2 and 3.1.2. The current JAR's
-      classes outside shaded Jackson contain no reference to either shaded databind
-      package, so Chronicle's Hazelcast path does not invoke this deserialization code.
-      Maven Central still has no newer OSS release. Recheck on a patched shade or a new
-      databind caller.
+      The checksum-verified Hazelcast 5.7.0 JAR contains shaded jackson-databind
+      2.21.2 and 3.1.2. Neither shaded databind package has a direct reference in
+      classes outside shaded Jackson, including Chronicle's Hazelcast callers.
+      Recheck on a patched Hazelcast artifact or a new deserialization caller.
   - id: CVE-2026-54513
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-25
+    expired_at: 2027-01-13
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-29
     statement: >-
-      This deserialization advisory remains in Hazelcast 5.7.0's shaded jackson-databind
-      2.21.2 and 3.1.2. A current scan of every non-Jackson class in the JAR finds no
-      reference to those databind packages. Hazelcast 5.7.0 remains Maven Central's newest
-      OSS release. Recheck when Hazelcast patches the shade or adds a databind caller.
+      Both databind shades in the checksum-verified Hazelcast 5.7.0 JAR remain
+      affected. Neither package is referenced directly outside shaded Jackson.
+      Chronicle's application Jackson uses separate, unshaded dependencies.
+      Recheck on a patched Hazelcast artifact or a new deserialization caller.
   - id: CVE-2026-68497
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-26
+    expired_at: 2027-01-14
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-29
     statement: >-
-      The XML-datatype numeric-parsing advisory is in Hazelcast 5.7.0's shaded jackson-
-      databind. Neither shaded databind package is referenced by a class outside shaded
-      Jackson in the current JAR. No newer Hazelcast OSS release exists on Maven Central.
-      Recheck when the shade or its callers change.
+      The XML-datatype numeric parser is in the shaded databind packages of the
+      checksum-verified Hazelcast 5.7.0 JAR. Neither package has a direct reference
+      outside shaded Jackson. Recheck on a patched artifact or a new caller.
   - id: CVE-2026-91776
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-26
+    expired_at: 2027-01-15
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-29
     statement: >-
-      The type-id cache-growth advisory affects the databind shades in Hazelcast 5.7.0.
-      Current class-constant inspection finds no reference to either shaded databind
-      package outside Jackson itself. Maven Central still offers no newer OSS release.
-      Recheck on a patched shade or a new databind caller.
+      The type-id cache advisory affects both databind shades in the checksum-verified
+      Hazelcast 5.7.0 JAR. Neither package has a direct reference outside shaded
+      Jackson. Recheck on a patched artifact or a new type-id deserialization caller.
   - id: CVE-2026-91777
     paths:
       - "server/lib/hazelcast-5.7.0.jar"
-    expired_at: 2026-12-26
+    expired_at: 2027-01-16
     owner: uzaira0
-    rechecked: 2026-12-02
+    rechecked: 2026-12-29
     statement: >-
-      The quadratic forward-reference advisory remains in Hazelcast 5.7.0's shaded
-      databind. No non-Jackson class in the current JAR refers to either databind shade.
-      Maven Central lists no newer Hazelcast OSS release. Recheck when a new release
-      patches the shade or a databind caller is introduced.
+      The forward-reference advisory remains in the shaded databind of the
+      checksum-verified Hazelcast 5.7.0 JAR. Neither shaded databind package has
+      a direct reference outside shaded Jackson. Recheck on a patched artifact
+      or a new caller that deserializes object references.
   - id: CVE-2026-12064
     purls:
       - "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7?arch=amd64&distro=debian-13.7"
@@ -298,11 +294,11 @@ vulnerabilities:
       - "pkg:golang/github.com/klauspost/compress@v1.18.0"
     paths:
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-28
+    expired_at: 2027-01-12
     owner: uzaira0
-    rechecked: 2026-12-11
+    rechecked: 2026-12-29
     statement: >-
-      cAdvisor v0.61.1 is the newest release and still carries compress 1.18.0 (fixed in 1.20.2).
+      The pinned cAdvisor and 0.62.0 both carry compress 1.18.0 (fixed in 1.20.2).
       The flaw is a panic in zstd decoding of crafted input. go tool objdump of /usr/bin/cadvisor
       shows exactly two callers of the zstd decoder outside the compress module, both in
       github.com/Shopify/sarama (getDecoder -> zstd.NewReader, zstdDecompress -> DecodeAll):
@@ -345,13 +341,13 @@ vulnerabilities:
   - id: CVE-2026-78661
     paths:
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-30
+    expired_at: 2027-01-10
     owner: uzaira0
-    rechecked: 2026-12-12
+    rechecked: 2026-12-29
     statement: >-
-      cAdvisor v0.61.1 links x/net 0.57.0 but does not parse HTML. The Docker-only
-      collector consumes JSON and exposes metrics on the internal network. Remove
-      when the vendor ships x/net 0.62.0 or later.
+      The pinned cAdvisor and 0.62.0 link x/net 0.57.0. The Docker-only collector
+      consumes JSON from the internal proxy and exposes metrics. The overlay
+      configures no HTML input. Remove when the vendor ships x/net 0.62.0 or later.
   - id: CVE-2026-111943
     paths:
       - "usr/bin/cadvisor"
@@ -398,7 +394,10 @@ vulnerabilities:
 # 18.6-1.el9 among the packages and has no advisory for Percona's builds). That was fixed on 2026-11-16 by moving
 # the base image to percona-distribution-postgresql 18.7.1-1 (PostgreSQL 18.7), not by an entry here.
 
-# Fresh PG19 release. Remove each binary path as its vendor ships Go 1.27.5 and x/net 0.64.0.
+# Retained backup and Grafana binaries and the pinned monitoring images still match these paths.
+# VictoriaMetrics 1.159.0 and VictoriaLogs 1.57.0 fix the findings in their server binaries.
+# Remove those paths when their image pins move. Recheck restic, both signed VictoriaLogs
+# plugin files and the bundled Prometheus plugin when their vendors ship fixed binaries.
   - id: CVE-2026-97044
     paths:
       - "usr/local/bin/restic"
@@ -408,9 +407,9 @@ vulnerabilities:
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-30
+    expired_at: 2027-01-06
     owner: uzaira0
-    rechecked: 2026-12-23
+    rechecked: 2026-12-29
     statement: >-
       The local restic repository has no remote hostname. The two Grafana plugins use fixed, non-
       editable internal HTTP origins. Metrics scrapes and the Docker collector target operator-
@@ -427,9 +426,9 @@ vulnerabilities:
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-30
+    expired_at: 2027-01-07
     owner: uzaira0
-    rechecked: 2026-12-23
+    rechecked: 2026-12-29
     statement: >-
       The participant upload endpoint does not route multipart requests to monitoring. The
       collectors are internal, and the Grafana plugins query fixed services. Restic uses local
@@ -446,9 +445,9 @@ vulnerabilities:
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-31
+    expired_at: 2027-01-08
     owner: uzaira0
-    rechecked: 2026-12-23
+    rechecked: 2026-12-29
     statement: >-
       Monitoring does not provide a public file upload endpoint. Its HTTP exchanges are internal
       scrapes, log writes and data source queries. The local restic job does not parse HTTP
@@ -463,9 +462,9 @@ vulnerabilities:
       - "usr/share/grafana/data/plugins-bundled/prometheus/gpx_grafana-prometheus-datasource_linux_amd64"
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
-    expired_at: 2026-12-30
+    expired_at: 2027-01-09
     owner: uzaira0
-    rechecked: 2026-12-23
+    rechecked: 2026-12-29
     statement: >-
       The monitoring backends parse operational JSON on internal networks. Restic reads local
       repository metadata. A malformed document from a compromised peer or repository writer could
@@ -482,25 +481,15 @@ vulnerabilities:
       - "victoria-logs-prod"
       - "victoria-metrics-prod"
       - "usr/bin/cadvisor"
-    expired_at: 2026-12-29
+    expired_at: 2027-01-05
     owner: uzaira0
-    rechecked: 2026-12-23
+    rechecked: 2026-12-29
     statement: >-
       The reported client behavior requires an https:// proxy. The optional monitoring CONNECT
       proxy uses http://egress-proxy:3128. Restic opens mounted repositories. Recheck before
       supplying an HTTPS proxy URL to any client.
       Grafana verifies the Windows backend against the signed manifest. That file is
       read-only (0444), has no execute bits and is not selected on Linux amd64.
-  - id: CVE-2026-150246
-    purls:
-      - "pkg:rpm/redhat/shadow-utils@4.9-17.el9?arch=x86_64&distro=redhat-9.9&epoch=2"
-    expired_at: 2026-12-27
-    owner: uzaira0
-    rechecked: 2026-12-17
-    statement: >-
-      Neither PG19 image runs AccountsService or passes study data to privileged account-management
-      commands. Recheck when Red Hat publishes a fixed shadow-utils or before introducing account
-      provisioning.
   - id: CVE-2026-137717
     purls:
       - "pkg:rpm/redhat/krb5-libs@1.21.1-10.el9_9.2?arch=x86_64&distro=redhat-9.9"
@@ -509,13 +498,15 @@ vulnerabilities:
       - "pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
       - "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
       - "pkg:apk/alpine/krb5-libs@1.22.3-r0?arch=x86_64&distro=3.23.8"
-    expired_at: 2026-12-26
+    expired_at: 2027-01-07
     owner: uzaira0
-    rechecked: 2026-12-17
+    rechecked: 2026-12-29
     statement: >-
-      Fluent Bit, cAdvisor, PostgreSQL and backup ship client libraries without a KDC. The affected
-      KDC request processing is absent. Remove selectors on UBI or Debian refresh or a cAdvisor
-      build with Alpine 1.22.4-r0.
+      The pinned cAdvisor and retained PostgreSQL, backup and Fluent Bit packages
+      contain Kerberos client libraries. Their filesystems have no KDC executable,
+      keytab or KDC configuration. The reviewed UBI and Debian builds have no fix.
+      Remove the cAdvisor selector on an eligible refresh with Alpine krb5-libs
+      1.22.4-r0 or later, and the other selectors when the fixed builds ship.
   - id: CVE-2026-144713
     purls:
       - "pkg:apk/alpine/krb5-libs@1.22.3-r0?arch=x86_64&distro=3.23.8"
@@ -524,35 +515,41 @@ vulnerabilities:
       - "pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
       - "pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
       - "pkg:rpm/redhat/krb5-libs@1.21.1-10.el9_9.2?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-29
+    expired_at: 2027-01-08
     owner: uzaira0
-    rechecked: 2026-12-22
+    rechecked: 2026-12-29
     statement: >-
-      No service configures a Kerberos realm or auth_to_local rules. PostgreSQL
-      requires SCRAM, backup uses passwords, and Fluent Bit sends HTTP to VictoriaLogs.
-      cAdvisor v0.61.1 includes Kerberos through ZFS tooling but did not load it
-      during health and metrics checks. Remove on UBI, Debian or cAdvisor refresh
-      (Alpine 1.22.4-r0). Recheck before enabling Kerberos or ZFS collection.
+      PostgreSQL uses SCRAM and backup uses passwords. The retained PG19 files
+      set no Kerberos realm or auth_to_local rule, and Fluent Bit has no krb5.conf.
+      The pinned cAdvisor has empty realm sections and no auth_to_local rule.
+      Its Kerberos libraries come through ZFS tooling, with no /dev/zfs in the
+      overlay. Recheck on a base refresh or a change to authentication or ZFS.
   - id: CVE-2026-146838
     purls:
       - "pkg:deb/debian/libc6@2.41-12%2Bdeb13u6?arch=amd64&distro=debian-13.7"
-    expired_at: 2026-12-30
+    expired_at: 2027-01-11
     owner: uzaira0
-    rechecked: 2026-12-22
+    rechecked: 2026-12-29
     statement: >-
-      The Fluent Bit forward and tail inputs and HTTP output do not select
-      yi_US, CP1255 or CP1258. No locale is passed from the host. Recheck on
-      any locale change and remove when Debian ships a patched libc6.
+      The retained Fluent Bit image has no LANG, LC_ALL or LANGUAGE set. Its
+      forward, tail and HTTP configuration does not select yi_US, CP1255 or CP1258.
+      Recheck on any locale change and remove when Debian ships a patched libc6.
   - id: CVE-2026-144715
     purls:
       - "pkg:rpm/redhat/krb5-libs@1.21.1-10.el9_9.2?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2026-12-28
+      - "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2?arch=amd64&distro=debian-13.7"
+    expired_at: 2027-01-09
     owner: uzaira0
-    rechecked: 2026-12-21
+    rechecked: 2026-12-29
     statement: >-
-      The affected set-key handler runs in kadmind. PostgreSQL and backup
-      include the Red Hat client library but neither krb5-server nor the
-      kadmind executable. Recheck on the next UBI refresh or a role change.
+      The affected set-key handler runs in kadmind. The retained PostgreSQL and
+      backup images contain the Red Hat client library, and Fluent Bit contains
+      the four Debian client libraries. None contains kadmind or its server package.
+      UBI and Debian had no fixed build in the reviewed data. Recheck on a base
+      refresh or a change to the services run.
   - id: CVE-2026-124747
     purls:
       - "pkg:apk/alpine/busybox-binsh@1.37.0-r30?arch=x86_64&distro=3.23.8"
@@ -564,12 +561,12 @@ vulnerabilities:
       - "pkg:apk/alpine/ssl_client@1.37.0-r30?arch=x86_64&distro=3.23.8"
       - "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4"
       - "pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.0"
-    expired_at: 2026-12-27
+    expired_at: 2027-01-10
     owner: uzaira0
-    rechecked: 2026-12-21
+    rechecked: 2026-12-29
     statement: >-
-      This flaw requires BusyBox wget resuming an FTP download. The socket
-      proxy and cAdvisor probes use fixed loopback HTTP addresses without
-      resume. VictoriaMetrics uses a separate mounted HTTP probe. None of
-      these services resumes FTP transfers. Recheck the three vendor image
-      digests and probe commands when upgrading monitoring.
+      This flaw requires BusyBox wget resuming an FTP download. The socket proxy
+      and cAdvisor use fixed loopback HTTP probes, and VictoriaMetrics uses a
+      separate mounted HTTP probe. None resumes FTP transfers. The reviewed newer
+      cAdvisor and VictoriaMetrics images still carry affected BusyBox builds.
+      Recheck the three image pins and probe commands at the next refresh.
