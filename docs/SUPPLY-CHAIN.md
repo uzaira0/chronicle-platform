@@ -21,6 +21,11 @@ one platform's); a tag that has moved says nothing about an older digest, so suc
 the publisher's own `created`, which needs an exception. A version with no registry timestamp is not
 proposed (Renovate `minimumReleaseAgeBehaviour: timestamp-required`) and not admitted.
 
+For the OCI major-version wait, the age gate compares each occurrence with the same repository
+in that file at the comparison base. An unchanged legacy image in another file does not turn
+a same-major refresh into a major update. If any occurrence has no same-file predecessor, the
+gate retains the repository-wide comparison.
+
 Go is different: proxy.golang.org's `.info` `Time` is the commit time
 (https://go.dev/ref/mod#version-info), so a tag pushed today on an old commit would look old, and
 deps.dev's `publishedAt` is the same value (checked 2026-11-06: equal to `.info` `Time` for caddy

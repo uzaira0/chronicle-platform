@@ -157,12 +157,10 @@
     <ID>TooGenericExceptionCaught:StorageResolver.kt$StorageResolver$exception: Exception</ID>
     <ID>TooGenericExceptionCaught:StudyLifecycleService.kt$StudyLifecycleService$ex: Exception</ID>
     <ID>TooGenericExceptionCaught:StudyService.kt$StudyService$ex: Exception</ID>
-    <ID>TooGenericExceptionCaught:SurveysService.kt$SurveysService$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageCollectionDelegateBase.kt$UsageCollectionDelegateBase$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$error: Exception</ID>
     <ID>TooGenericExceptionCaught:UsageEventsCollectionModule.kt$UsageEventsCollectionModule$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:UserIdentificationCollectionModule.kt$UserIdentificationCollectionModule$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WebhookService.kt$WebhookService$ex: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkSchedulingStatus.kt$WorkSchedulingStatus$error: Exception</ID>
     <ID>TooGenericExceptionThrown:BatteryTelemetryCollectionModuleTest.kt$BatteryTelemetryCollectionModuleTest.FakeBatterySampleDao$throw RuntimeException("battery_samples insert boom")</ID>

@@ -426,7 +426,8 @@ def repositories(root: Path, base: str) -> list[tuple[str, Path, str | None]]:
     return found
 
 
-def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool = False
+def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool = False,
+            oci_predecessors: dict[str, set[str | None]] | None = None,
             ) -> tuple[set[Entry], set[Entry], set[str], list[str]]:
     """(current entries, base entries, unknown manifest keys changed, files read).
 
@@ -435,7 +436,7 @@ def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool
     """
     if adopted:
         _, before_adoption, _, _ = collect(root, adopted)
-        current, before, unknown, files = collect(root, base, proposal=proposal)
+        current, before, unknown, files = collect(root, base, proposal=proposal, oci_predecessors=oci_predecessors)
         return current, before | before_adoption, unknown, files
     current, before, unknown_now, unknown_before, files = set(), set(), set(), set(), []
     proposed, declared_before = set(), set()
@@ -445,6 +446,7 @@ def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool
         for relative in sorted({p for p in tracked + base_files if is_pin_file(p)}):
             label, name = prefix + relative, relative.rsplit('/', 1)[-1]
             disk = checkout / relative
+            entries, old_entries = set(), set()
             if disk.is_file():
                 entries, unknown = parse_file(name, disk.read_text(encoding='utf-8', errors='replace'), label)
                 current |= entries
@@ -452,9 +454,14 @@ def collect(root: Path, base: str, adopted: str | None = None, *, proposal: bool
                 files.append(label)
             if base_commit and relative in base_files:
                 text = git(checkout, 'show', f'{base_commit}:{relative}', check=False)
-                entries, unknown = parse_file(name, text, label)
-                before |= entries
+                old_entries, unknown = parse_file(name, text, label)
+                before |= old_entries
                 unknown_before |= unknown
+            if oci_predecessors is not None:
+                for entry in entries:
+                    if entry.ecosystem == 'oci':
+                        previous = {old.version for old in old_entries if old.ecosystem == 'oci' and old.name == entry.name}
+                        oci_predecessors.setdefault(entry.key, set()).update(previous or {None})
         if proposal:
             for relative in sorted(set(tracked) | set(base_files)):
                 name = relative.rsplit('/', 1)[-1]
@@ -983,7 +990,7 @@ def approved_lockfiles(root: Path, base: str, additions: list[dict]) -> tuple[di
 def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lookups: Lookups,
              exceptions: list[dict], additions: list[dict], today: dt.date,
              now: dt.datetime, approved_files: dict[tuple[str, str], set[str]] | None = None,
-             *, waits: list[dt.datetime] | None = None,
+             *, waits: list[dt.datetime] | None = None, oci_predecessors: dict[str, set[str | None]] | None = None,
              ) -> tuple[list[str], list[str], list[str]]:
     """(report lines, policy failures, indeterminate lookups).
 
@@ -1046,9 +1053,13 @@ def evaluate(current: set[Entry], before: set[Entry], unknown_keys: set[str], lo
         if entry.name.startswith(OWN_IMAGE_PREFIXES):
             report.append(f'{entry.key:<70} own image, not aged')
             continue
+        # A repository can supply different major lines to different files. Keep the full
+        # repository baseline when any occurrence of the candidate has no same-file predecessor.
+        predecessors = (oci_predecessors or {}).get(entry.key)
+        major_baseline = predecessors if predecessors and None not in predecessors else olds
         if is_new:
             days, kind = ROUTINE_DAYS, 'new'
-        elif any(major(old) != major(entry.version) for old in olds):
+        elif any(major(old) != major(entry.version) for old in major_baseline):
             days, kind = MAJOR_DAYS, 'major'
         else:
             days, kind = ROUTINE_DAYS, 'routine'
@@ -1103,7 +1114,9 @@ def main(argv: list[str]) -> int:
     if (root / 'dependency-additions.toml').is_file():
         with (root / 'dependency-additions.toml').open('rb') as handle:
             policy = tomllib.load(handle).get('policy', {})
-    current, before, unknown_keys, files = collect(root, args.base, policy.get('adopted_at'), proposal=args.proposal)
+    oci_predecessors: dict[str, set[str | None]] = {}
+    current, before, unknown_keys, files = collect(root, args.base, policy.get('adopted_at'), proposal=args.proposal,
+                                                  oci_predecessors=oci_predecessors)
     before |= os_packages.implied_base(current, major, Entry)  # an OS --upgrade changes a base-image package
     lookups = Lookups(args.lookup_fixture, args.cache, time.monotonic() + DEADLINE_SECONDS)
     exceptions = load_toml(root / 'dependency-exceptions.toml', 'exception')
@@ -1111,7 +1124,7 @@ def main(argv: list[str]) -> int:
     approved_files, approval_problems = approved_lockfiles(root, args.base, additions)
     waits = []
     report, failures, unknown = evaluate(current, before, unknown_keys, lookups, exceptions, additions, today, now,
-                                         approved_files, waits=waits)
+                                         approved_files, waits=waits, oci_predecessors=oci_predecessors)
     failures = approval_problems + failures
     held = args.hold_too_new and bool(waits) and len(waits) == len(failures) and not unknown
     lookups.save()

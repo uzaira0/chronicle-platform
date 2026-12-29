@@ -155,12 +155,10 @@
   "TooGenericExceptionCaught:StorageResolver.kt$StorageResolver$exception: Exception",
   "TooGenericExceptionCaught:StudyLifecycleService.kt$StudyLifecycleService$ex: Exception",
   "TooGenericExceptionCaught:StudyService.kt$StudyService$ex: Exception",
-  "TooGenericExceptionCaught:SurveysService.kt$SurveysService$failure: Exception",
   "TooGenericExceptionCaught:UsageCollectionDelegateBase.kt$UsageCollectionDelegateBase$e: Exception",
   "TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$e: Exception",
   "TooGenericExceptionCaught:UsageEventSink.kt$UsageEventSink$error: Exception",
   "TooGenericExceptionCaught:UsageEventsCollectionModule.kt$UsageEventsCollectionModule$e: Exception",
-  "TooGenericExceptionCaught:UserIdentificationCollectionModule.kt$UserIdentificationCollectionModule$e: Exception",
   "TooGenericExceptionCaught:WebhookService.kt$WebhookService$ex: Exception",
   "TooGenericExceptionCaught:WorkSchedulingStatus.kt$WorkSchedulingStatus$error: Exception",
   "TooGenericExceptionThrown:BatteryTelemetryCollectionModuleTest.kt$BatteryTelemetryCollectionModuleTest.FakeBatterySampleDao$throw RuntimeException(\"battery_samples insert boom\")",
@@ -1320,19 +1318,6 @@
   },
   {
    "column": 18,
-   "line": 66,
-   "path": "chronicle/collection-core/src/main/java/com/openlattice/chronicle/collection/identification/UserIdentificationCollectionModule.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "cd780b8fb3ce9bf0f9f50f577146c6ccf525a423eb4de28a81ec3990e23632e4",
-   "span": {
-    "endColumn": 30,
-    "endLine": 66,
-    "startColumn": 18,
-    "startLine": 66
-   }
-  },
-  {
-   "column": 18,
    "line": 67,
    "path": "chronicle/app/src/research/java/com/openlattice/chronicle/collection/audio/AudioUploadWorker.kt",
    "rule": "TooGenericExceptionCaught",
@@ -2083,19 +2068,6 @@
     "endLine": 95,
     "startColumn": 54,
     "startLine": 95
-   }
-  },
-  {
-   "column": 56,
-   "line": 630,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "rule": "TooGenericExceptionCaught",
-   "sha256": "870c3cea403ba0265b7e1dc99ac273a841f50c9db3ff52ce26acb9ce4dd8cc90",
-   "span": {
-    "endColumn": 74,
-    "endLine": 630,
-    "startColumn": 56,
-    "startLine": 630
    }
   },
   {
@@ -3200,11 +3172,6 @@
    "text": "@Suppress(\"ReturnCount\")"
   },
   {
-   "line": 329,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 33,
    "path": "chronicle-api/src/main/kotlin/com/openlattice/chronicle/users/PrincipalApi.kt",
    "text": "@Suppress(\"TooManyFunctions\")"
@@ -3335,11 +3302,6 @@
    "text": "@Suppress(\"DEPRECATION\")"
   },
   {
-   "line": 411,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 415,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/storage/PostgresColumns.kt",
    "text": "@Suppress(\"MemberNameEqualsClassName\")"
@@ -3405,16 +3367,6 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 446,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 447,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 45,
    "path": "chronicle-models/src/test/kotlin/com/openlattice/chronicle/serialization/EmptyAndInvalidResponseTest.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
@@ -3466,11 +3418,6 @@
   },
   {
    "line": 485,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 485,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/authorization/HzAuthzTest.kt",
    "text": "@Suppress(\"UnusedPrivateProperty\")"
   },
@@ -3502,11 +3449,6 @@
   {
    "line": 495,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/jobs/JobService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
-   "line": 498,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
@@ -3565,11 +3507,6 @@
    "text": "@Suppress(\"NestedBlockDepth\")"
   },
   {
-   "line": 543,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 547,
    "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/enrollment/EnrollmentService.kt",
    "text": "@Suppress(\"NestedBlockDepth\")"
@@ -3588,11 +3525,6 @@
    "line": 55,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/configuration/ChronicleAuthConfigurationTest.kt",
    "text": "@Suppress(\"UNCHECKED_CAST\")"
-  },
-  {
-   "line": 556,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/surveys/SurveysService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
    "line": 559,
@@ -3660,11 +3592,6 @@
    "text": "@Suppress(\"TooGenericExceptionCaught\")"
   },
   {
-   "line": 586,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/services/participantaccess/ParticipantFormAccessService.kt",
-   "text": "@Suppress(\"TooGenericExceptionCaught\")"
-  },
-  {
    "line": 59,
    "path": "chronicle/app/src/testResearch/java/com/openlattice/chronicle/audit/RuntimeOperationsAuditTest.kt",
    "text": "@Suppress(\"DEPRECATION\")"
@@ -3693,11 +3620,6 @@
    "line": 62,
    "path": "chronicle-server/src/test/kotlin/com/openlattice/chronicle/contract/SpecToControllerParityTest.kt",
    "text": "@Suppress(\"LoopWithTooManyJumpStatements\")"
-  },
-  {
-   "line": 622,
-   "path": "chronicle-server/src/main/kotlin/com/openlattice/chronicle/controllers/SurveyController.kt",
-   "text": "@Suppress(\"LongParameterList\", \"TooGenericExceptionCaught\")"
   },
   {
    "line": 63,

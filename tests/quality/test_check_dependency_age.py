@@ -169,6 +169,46 @@ class DependencyAgeGateTests(unittest.TestCase):
         self.assertEqual(1, code, out)
         self.assertIn('major updates wait 14 days', out)
 
+    def write_percona_pins(self):
+        repository = 'docker.io/percona/percona-distribution-postgresql'
+        legacy = f'{repository}:18.7.1-2@sha256:{"a" * 64}'
+        previous = f'{repository}:19.0.1-3@sha256:{"b" * 64}'
+        candidate = f'{repository}:19.0.1-4@sha256:{"c" * 64}'
+        self.repo.write('docker/docker-compose.yml', f'services:\n  db:\n    image: {legacy}\n')
+        self.repo.write('selfhost/Dockerfile.backup', f'FROM {previous}\n')
+        self.repo.write('selfhost/Dockerfile.postgres', f'FROM {previous}\n')
+        self.repo.commit()
+        for image in ('backup', 'postgres'):
+            self.repo.write(f'selfhost/Dockerfile.{image}', f'FROM {candidate}\n')
+        key = f'oci:{repository}@19.0.1-4@sha256:{"c" * 64}'
+        self.fixture['times'][key] = '2026-10-27T00:00:00Z'
+        return candidate, key
+
+    def test_same_major_oci_update_is_routine_beside_a_retained_legacy_major(self):
+        _, key = self.write_percona_pins()
+        code, out = self.gate()
+        self.assertEqual(0, code, out)
+        self.assertIn(f'{key} routine', out)
+        self.assertEqual(1, out.count(key), out)
+        self.fixture['times'][key] = '2026-11-02T12:00:00Z'
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn('routine updates wait 7 days', out)
+
+    def test_oci_update_in_one_use_still_waits_when_another_use_changes_major(self):
+        candidate, _ = self.write_percona_pins()
+        self.repo.write('docker/docker-compose.yml', f'services:\n  db:\n    image: {candidate}\n')
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn('major updates wait 14 days', out)
+
+    def test_oci_update_in_a_new_file_keeps_conservative_major_classification(self):
+        candidate, _ = self.write_percona_pins()
+        self.repo.write('selfhost/Dockerfile.rehearsal', f'FROM {candidate}\n')
+        code, out = self.gate()
+        self.assertEqual(1, code, out)
+        self.assertIn('major updates wait 14 days', out)
+
     def test_a_security_fix_waits_three_days(self):
         self.repo.write('web/bun.lock', lock(('left-pad', '1.3.1')))
         self.fixture['times']['npm:left-pad@1.3.1'] = '2026-11-02T00:00:00Z'
