@@ -26,7 +26,7 @@ class StoragePackageTest(unittest.TestCase):
             self.assertEqual(sums, [f'{hashlib.sha256(archive.extractfile(name).read()).hexdigest()}  /opt/{name}'
                                     for name in expected])
 
-    def test_changed_private_migration_is_refused(self):
+    def test_changed_published_migration_is_refused(self):
         from chronicle_ops.migrations import require_release_migrations
         self.assertIn('V18__separated_types.sql', require_release_migrations(ROOT, ROOT))
         original = Path.read_bytes
@@ -37,7 +37,14 @@ class StoragePackageTest(unittest.TestCase):
 
         with patch.object(Path, 'read_bytes', read), self.assertRaisesRegex(ValueError, 'V18__separated_types'):
             require_release_migrations(ROOT, ROOT)
-        with patch.object(Path, 'read_bytes', read), self.assertRaisesRegex(ValueError, 'through V18'):
+        with patch.object(Path, 'read_bytes', read), self.assertRaisesRegex(ValueError, 'V18__separated_types'):
+            build['context']()
+
+    def test_unexpected_rehearsal_migration_is_refused(self):
+        from chronicle_ops.migrations import migration_hashes
+        extra = {**migration_hashes(ROOT), 'V19__unexpected.sql': 'f' * 64}
+        with patch('chronicle_ops.migrations.migration_hashes', return_value=extra), self.assertRaisesRegex(
+                ValueError, 'through V18'):
             build['context']()
 
     def test_release_and_rehearsal_must_use_the_same_pinned_runtime(self):

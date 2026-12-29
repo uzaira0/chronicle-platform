@@ -629,29 +629,59 @@ REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.summ
     def test_research_stores_apply_legacy_exclusions_and_sensor_projection(self):
         service = self.copy_source("DataDownloadService")
         compliance = self.copy_source("StudyComplianceService")
+        for source in ("StorageBootstrap", "ChroniclePostgresTables", "PostgresEventTables"):
+            self.copy_source(source)
         model = Path("chronicle-models/src/main/kotlin")
-        source = next((ROOT / model).rglob("AndroidCollectionSource.kt"))
         (self.root / model).mkdir(parents=True)
-        (self.root / model / source.name).write_text(source.read_text())
-        names = ("android_system_events", "export_android_system_events", "streams", "sources",
-                 "stream_status", "export_android_sensor_data", "beta")
+        for name in ("AndroidCollectionSource.kt", "IosCollectionSource.kt"):
+            (self.root / model / name).write_text(next((ROOT / model).rglob(name)).read_text())
+        projection = self.schema.with_name("V9_3__export_projections.sql")
+        ddl = (ROOT / projection.relative_to(self.root)).read_text()
+        projection.write_text(ddl)
+        legacy = {"android_sensor_data", "battery_telemetry"}
+        modern = {"android_system_events", "android_battery_readings", "streams", "sources",
+                  "stream_status", "devices", "uploads"}
+        names = legacy | modern | {"export_android_system_events", "export_android_sensor_data", "beta"}
         self.schema.write_text("".join(f"CREATE TABLE {name}(id int);\n" for name in names))
+        entry = "StudyComplianceService.recentResearchUploadsSql"
+        helper = "StudyComplianceService.modernReceipts"
+
+        def upstream():
+            return query(scan(self.root), entry, "upstream", True)
 
         def selected():
-            return {e["from"] for e in scan(self.root) if e["kind"] == "read" and e["from"] in names
-                    and e["to"] == "StudyComplianceService.recentResearchUploadsSql"}
+            edges = upstream()
+            return tuple({e["from"] for e in edges if e["kind"] == "read" and e["from"] in names
+                          and e["to"] == target} for target in (entry, helper))
 
-        self.assertEqual(selected(), set(names[1:5]))
-        self.assertTrue(any("Android" in e["effect"] for e in scan(self.root)
-                            if e["to"].endswith(".recentResearchUploadsSql") and e["from"] == "sources"))
-        compliance.write_text(compliance.read_text().replace("FROM public.stream_status", "FROM public.beta"))
-        self.assertEqual(selected(), set(names[1:4]) | {"beta"})
-        service.write_text(service.read_text().replace('"android_system_events", "android_in_app_sections"',
-                                                       '"android_in_app_sections"'))
-        self.assertEqual(selected(), set(names[:4]) | {"beta"})
-        compliance.write_text(compliance.read_text().replace("ResearchStore(it)", "ResearchStore(otherName(it))"))
-        self.assertTrue(any(e["kind"] == "unresolved" for e in scan(self.root)
-                            if e["to"].endswith(".recentResearchUploadsSql")))
+        self.assertEqual(selected(), (legacy, modern))
+        self.assertTrue(any("Android" in e["effect"] for e in upstream()
+                            if e["to"] == helper and e["from"] == "sources"))
+        code = compliance.read_text()
+        compliance.write_text(code.replace("FROM public.stream_status", "FROM public.beta"))
+        self.assertEqual(selected(), (legacy, modern - {"stream_status"} | {"beta"}))
+        compliance.write_text(code)
+        self.assertEqual(selected(), (legacy, modern))
+
+        filters = service.read_text()
+        service.write_text(filters.replace('"android_system_events", "android_in_app_sections"',
+                                           '"android_in_app_sections"'))
+        self.assertEqual(selected(), (legacy | {"android_system_events"}, modern))
+        service.write_text(filters)
+        projection.write_text(ddl.replace("FROM public.android_battery_readings t", "FROM public.beta t"))
+        self.assertEqual(selected(), (legacy, modern - {"android_battery_readings"} | {"beta"}))
+        projection.write_text(ddl)
+        self.assertEqual(selected(), (legacy, modern))
+
+        android = self.root / model / "AndroidCollectionSource.kt"
+        sources = android.read_text()
+        android.write_text(sources.replace('"android_sensor_data"', '"android_system_events"'))
+        self.assertEqual(selected(), (legacy - {"android_sensor_data"}, modern - {"stream_status", "sources"}))
+        android.write_text(sources)
+        self.assertEqual(selected(), (legacy, modern))
+        compliance.write_text(code.replace("ResearchStore(it)", "ResearchStore(otherName(it))"))
+        self.assertEqual({e["to"] for e in upstream() if e["kind"] == "unresolved"
+                          and "unresolved research store otherName" in e["effect"]}, {entry, helper})
 
     def test_runtime_study_table_discovery_traces_only_the_real_callers(self):
         self.copy_source("DeletionVerificationQueries")

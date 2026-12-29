@@ -60,7 +60,7 @@ write to block behind a phone withdrawal, verifies rejection of the stale
 write and checks that a current revision cannot undo the withdrawal.
 Three more databases isolate the export fixtures.
 
-Build `schema-bench-pg19:19.0.1-3` as described in
+Build `schema-bench-pg19:19.0.1-4` as described in
 [the storage fixture](../../chronicle-server/src/test/docker/storage/README.md).
 Provide absolute paths to the built separated-types preprocessing app
 (`APP_ROOT`, tested at `15a8a817`), the pinned historical build

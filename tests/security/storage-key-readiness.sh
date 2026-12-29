@@ -2,7 +2,7 @@
 # Exercise the current server and both pg_tde providers only on disposable PG18 and PG19 instances.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-image=schema-bench-pg19:19.0.1-3
+image=schema-bench-pg19:19.0.1-4
 fresh=false
 if (( $# )); then
     [[ $# == 2 && $1 == --fresh && $2 =~ ^sha256:[0-9a-f]{64}$ ]] || {
@@ -73,7 +73,7 @@ from chronicle_ops import key_readiness as keys
 with tempfile.TemporaryDirectory(dir=Path.cwd()) as root:
     state = Path(root)
     (state / '.chronicle-database').mkdir(mode=0o700)
-    keys.check_versions(state, '1234', sys.argv[1], 'schema-bench-pg19:19.0.1-3', 18, 19)
+    keys.check_versions(state, '1234', sys.argv[1], 'schema-bench-pg19:19.0.1-4', 18, 19)
     assert (state / '.chronicle-database/pg-tde-1234').read_text().strip() == '0:2.2.1-2.el9'
 PYTHON
 docker rm -fv "$cid" >/dev/null

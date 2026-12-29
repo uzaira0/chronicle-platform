@@ -64,7 +64,7 @@ _FUN = re.compile(r'\bfun\s+(?:<[^>]*>\s*)?(?:(?:\w+\.)*(\w+)\.)?(\w+)\s*\(')
 _KOTLIN_COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\])*"', re.DOTALL)
 _CHOICE = re.compile(r'if\s*\((.+?)\)\s+("[\w.]+"|[\w.]+(?:\(\w+\))?)\s+else\s+("[\w.]+"|[\w.]+)')
 _SQL_CALL = re.compile(r'\$\{(\w+)\(([^(){}]*)\)\}')
-_FRAGMENT = re.compile(r'(?:^|\bWITH|,)\s*(\w+)\s+AS\s+(?:MATERIALIZED\s+)?\(', re.IGNORECASE)
+_FRAGMENT = re.compile(r'(?:^|\bWITH|,)\s*(\w+)(?:\s*\([\w,\s]*\))?\s+AS\s+(?:MATERIALIZED\s+)?\(', re.IGNORECASE)
 
 
 def _blank(match: re.Match) -> str:
@@ -789,7 +789,71 @@ def _participant_actions(scopes, calls, assets, tables, edges):
                                            via=f'runtime {via} through {provider}.{helper}'))
 
 
-def _registry_options(scopes, constants, registries, active, tables, selectors, calls, edges):
+def _record_tables(scopes, schema):
+    """Follow the resource and projection matcher that implement recordTable."""
+    bindings = [owner for (owner, method), body in scopes.items() if method == 'recordTable'
+                and re.search(r'=\s*recordTables\.getValue\(export\)\s*$', body)]
+    if len(bindings) != 1:
+        return {}
+    source = scopes.get((bindings[0], 'recordTables'), '')
+    resource = re.search(r'val\s+(\w+)\s*=\s*storageSql\("([\w/.-]+)"\)', source)
+    matcher = re.search(r'Regex\("""(.*?)"""\)\s*\.findAll\((\w+)\)\.associate\s*\{\s*'
+                        r'it\.groupValues\[1\] to it\.groupValues\[2\]\s*\}', source)
+    if not resource or not matcher or resource[1] != matcher[2]:
+        return {}
+    # Accept only the two simple name captures and a bounded statement body.
+    pattern = matcher[1]
+    if not re.fullmatch(r'(?:[\w ]|\\[.n])+\(\\w\+\)[\w ]+\[\^;\]\+\?(?:[\w ]|\\[.n])+\(\\w\+\)(?:[\w ]|\\[.n])+', pattern):
+        return {}
+    sql = schema.get('chronicle-server/src/main/resources/db/' + resource[2], '')
+    return dict(re.findall(pattern, sql))
+
+
+def _modern_receipts(owner, method, stores, names, scopes, constants, calls, selectors, options, edges, schema):
+    """Route registry members through the selected helper's filter and physical table lookup."""
+    for (cls, helper), sites in calls.items():
+        if cls != owner:
+            continue
+        sql = scopes.get((cls, helper), '')
+        if 'List<ResearchStore>' not in sql:
+            continue
+        for caller, file, line, args in sites:
+            if caller != (owner, method) or not args or args[0].strip() != stores:
+                continue
+            edges.append({'section': 'PostgreSQL', 'from': f'{owner}.{helper}', 'to': f'{owner}.{method}',
+                          'when': 'Receipt query', 'effect': 'Uses the selected research stores',
+                          'file': file, 'line': line, 'kind': 'call'})
+            lookup = re.search(r'\bFROM\s+((?:public\.)?\$\{recordTable\(store\.table\)\})', sql)
+            if not lookup:
+                continue
+            choices = options[owner, helper, lookup[1]]
+            filters = re.search(r'stores\.filterNot\s*\{([^{}]+)\}\.joinToString', sql)
+            skipped = set()
+            if not filters:
+                choices[''].add('unknown receipt filter')
+                continue
+            for condition in filters[1].split('||'):
+                test = re.fullmatch(r'\s*it\.table\s*==\s*("[\w.]+"|[\w.]+)\s*', condition)
+                token = test[1] if test else ''
+                name = token.strip('"') if token.startswith('"') else _constant(token, owner, '', constants)
+                if name:
+                    skipped.add(name)
+                else:
+                    choices[''].add('unknown receipt exclusion')
+            physical = _record_tables(scopes, schema)
+            for name, platforms in names.items():
+                if name not in skipped:
+                    target = physical.get(name, '')
+                    choices[target].add(f'PG19 {name} via {", ".join(sorted(platforms))}')
+            if unresolved := options[owner, method, 'store.table'].get(''):
+                choices[''].update(unresolved)
+            sensor = re.search(r'stores\.none\s*\{\s*it\.table == "(\w+)"\s*\}\) "" else """(.*?)"""', sql, re.DOTALL)
+            if sensor:
+                context = ' or '.join(sorted(names.get(sensor[1], ())))
+                selectors['receipt', owner, sensor[2]] = f'PG19 {context} {sensor[1]}' if context else None
+
+
+def _registry_options(scopes, constants, registries, active, tables, selectors, calls, edges, schema):
     """Expand possible targets of the registry-driven SQL templates, not observed runtime calls."""
     options: dict[tuple, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     assets = _asset_choices(scopes, constants, registries, selectors)
@@ -868,21 +932,13 @@ def _registry_options(scopes, constants, registries, active, tables, selectors, 
             registry = scopes.get((owner, 'RESEARCH_STORES'), '')
             if subset := re.search(r'if \(\w+\) (\w+) else RESEARCH_STORES\.getValue', body):
                 registry += scopes.get((owner, subset[1]), '')
-            choice = re.search(r'\.mapNotNull\s*\{\s*it\.(\w+)\(\)', body)
-            modern = scopes.get(('ResearchStore', choice[1]), '') if choice else ''
-            replacement = re.search(r'else\s*->\s*copy\(table\s*=\s*"([\w.]+)\$table"', modern)
-            special = {}
-            for token, case in re.findall(r'("[\w.]+"|[\w.]+)\s*->\s*(null|ResearchStore\(""".*?""")', modern, re.DOTALL):
-                name = token.strip('"') if token.startswith('"') else _constant(token, owner, '', constants)
-                if name:
-                    special[name] = {_relation(t) for _, t, read, _ in _references(case) if read}
             modern_only = set()
             if guard := re.search(r'it.table !in (\w+)\.(\w+)', body):
                 modern_only.update(re.findall(r'"(\w+)"', scopes.get(guard.groups(), '')))
             exclude = re.findall(r'privacyClass != CollectionPrivacyClass\.(\w+)', scopes.get((owner, 'researchTables'), ''))
             choices = options[owner, method, 'store.table']
             names: dict[str, set[str]] = defaultdict(set)
-            if not replacement or not guard or not exclude:
+            if not guard or not exclude:
                 choices[''].add('research layout or privacy filter is not fully resolved')
             for platform, model in re.findall(r'\b\w+\.(\w+)\s+to\s+researchTables\((\w+)\.activeSources\)'
                                               r'\.map\s*\{\s*ResearchStore\(it\)\s*\}', registry):
@@ -903,11 +959,8 @@ def _registry_options(scopes, constants, registries, active, tables, selectors, 
                 context = ' or '.join(sorted(platforms))
                 if name not in modern_only:
                     choices[name].add(f'V17 {context}')
-                if name in special:
-                    for table in special[name]:
-                        choices[table].add(f'PG19 {context} {name}')
-                elif replacement:
-                    choices[_relation(replacement[1] + name)].add(f'PG19 {context}')
+            if stores := re.search(r'val\s+(\w+)\s*=.*?RESEARCH_STORES\.getValue\(', body):
+                _modern_receipts(owner, method, stores[1], names, scopes, constants, calls, selectors, options, edges, schema)
     return options
 
 
@@ -1143,6 +1196,9 @@ def _operations(readers, literals, constants, calls, parameters, selectors, frag
     for key, call_sites in prefixes.items():
         fragments[key].update(set.intersection(*call_sites))
     for file, line, owner, method, prop, sql in literals:
+        branch = selectors.get(('receipt', owner, sql), '')
+        if branch is None:
+            continue
         cleaned = _SQL_COMMENT.sub(_blank, sql)
         if not re.search(r'\b(?:SELECT|DELETE|UPDATE|INSERT|TRUNCATE)\s|^\s*(?:FROM|JOIN)\s', cleaned, re.IGNORECASE):
             continue
@@ -1165,8 +1221,9 @@ def _operations(readers, literals, constants, calls, parameters, selectors, frag
             reason = (f'Open input through {owner}.{method} passed to {helper[1]}({helper[2]}). '
                       'Known callers are traced separately') if helper else ''
             reason = reasons.get((owner, method, raw), reasons.get((owner, method), reason))
-            if selector := _PLACEHOLDER.fullmatch(raw):
-                key = owner, method, selector[1] or selector[2]
+            selector = _PLACEHOLDER.fullmatch(raw)
+            if selector or (owner, method, raw) in options:
+                key = owner, method, (selector[1] or selector[2]) if selector else raw
                 choices = options.get(key, {})
                 for candidate in sorted(name for name in choices if name):
                     for operation in operations:
@@ -1235,7 +1292,7 @@ def _operations(readers, literals, constants, calls, parameters, selectors, frag
                         continue
                 for operation in operations:
                     yield _edge(file, line + offset, operation, table, verb, read, tables,
-                                via=via or (prop if not method else ''), reason=reason)
+                                via=via or branch or (prop if not method else ''), reason=reason)
                 if not operations:
                     edge = _edge(file, line + offset, f'Unresolved: {owner}.{prop or "?"}', table, verb, read, tables)
                     yield {**edge, 'kind': 'unresolved', 'effect': 'Unresolved SQL consumer'}
@@ -1262,7 +1319,7 @@ def scan(root: Path) -> list[dict]:
         root.resolve(), server / 'kotlin', tables, schema)
     edges.extend(_schema_edges(schema, tables))
     projectors, active, registries = _projectors(root.resolve(), server, selectors)
-    options = _registry_options(scopes, constants, registries, active, tables, selectors, calls, edges)
+    options = _registry_options(scopes, constants, registries, active, tables, selectors, calls, edges, schema)
     handled: set[tuple] = set()
     reasons, families = _discovery(scopes, calls, edges, schema, options, selectors)
     edges.extend(_availability(scopes, calls, constants, selectors, registries, tables, handled, reasons))

@@ -55,20 +55,20 @@ reason = "Read from `go 1.26` in docker/traefik/plugins-local/src/github.com/max
 # Advisory-specific exceptions for the fresh PG19 cut. Reassess against both Cargo locks and bun.lock.
 [[IgnoredVulns]]
 id = "CVE-2026-137201"
-ignoreUntil = 2026-12-26
-reason = "Owner: uzaira0 (web). Rechecked 2026-12-17. Only the Stryker mutation test tools depend on semver 7.8.5 in bun.lock. They do not parse participant input. Update the locked version before the next mutation run."
+ignoreUntil = 2027-01-05
+reason = "Owner: uzaira0 (web). Rechecked 2026-12-29. The locked semver 7.8.5 is used by the Stryker mutation test tools, which are dev dependencies. Mutation inputs are source and configuration from the checkout; neither the production bundle nor a participant request invokes these tools. Update the lock before the next mutation run."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
-ignoreUntil = 2026-12-27
-reason = "Owner: uzaira0 (storage). Rechecked 2026-12-17. Both Cargo locks resolve chrono 0.4.45. This maintenance advisory covers every version. Accept the support risk for this release and review replacement of the dependency."
+ignoreUntil = 2027-01-06
+reason = "Owner: uzaira0 (storage). Rechecked 2026-12-29. The sensor codec and capacity-model Cargo locks both resolve chrono 0.4.45. The maintenance advisory covers every chrono version; changing only the version does not resolve it. The existing exact advisory remains subject to review of another maintained dependency."
 
 [[IgnoredVulns]]
 id = "CVE-2026-125651"
-ignoreUntil = 2026-12-28
-reason = "Owner: uzaira0 (storage). Rechecked 2026-12-17. The sensor codec uses parquet 59.3.2 without the encryption feature and does not enable Bloom filters. The encrypted file and plaintext Bloom filter combination is absent. Update before enabling either feature."
+ignoreUntil = 2027-01-07
+reason = "Owner: uzaira0 (storage). Rechecked 2026-12-29. The sensor codec still pins parquet 59.3.2 with default-features disabled and no encryption feature. Its writer does not enable Bloom filters. Recheck these feature and writer settings before enabling either and remove this exception on a fixed version."
 
 [[IgnoredVulns]]
 id = "CVE-2026-59273"
-ignoreUntil = 2026-12-29
-reason = "Owner: uzaira0 (server). Rechecked 2026-12-23. The chronicle-server and rhizome locks resolve spring-security-web 7.0.7. Neither application nor its API models declare an ELRequestMatcher property. SecurityRouteAuthorization and Auth0SecurityPod use fixed path matchers, so request data cannot bind a matcher expression there. Recheck before changing request binding or matcher configuration. Remove on moving to Spring Security 7.0.9."
+ignoreUntil = 2027-01-08
+reason = "Owner: uzaira0 (server). Rechecked 2026-12-29. Chronicle-server and rhizome still lock spring-security-web 7.0.7. Their request DTOs do not expose an ELRequestMatcher, and SecurityRouteAuthorization and Auth0SecurityPod configure fixed route patterns. Recheck on matcher or request-binding changes and remove on 7.0.9 or later."

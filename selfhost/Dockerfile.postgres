@@ -2,10 +2,10 @@
 # Build with selfhost/ as context. User, entrypoint, command and labels stay the base image's.
 # Must match toolchain-manifest.yaml postgres.image + postgres.index_digest.
 #checkov:skip=CKV_DOCKER_2: The same image runs the database and the one-shot config-guard, cert-init, db-init and restore services; selfhost/docker-compose.yml gives the database service its pg_isready healthcheck.
-FROM percona/percona-distribution-postgresql:19.0.1-3@sha256:2af146d94fab086733f5e338b8b58322ff499ec288512d3afd7c341985918b8e
+FROM percona/percona-distribution-postgresql:19.0.1-4@sha256:4895a96fc1aebb7217c21c3072b4563a22c5e7d76c920ce8bacdf6718e6a8ee6
 
 USER 0
-RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' percona-postgresql19-server)" = '19.0.1-7.1.el9' && \
+RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' percona-postgresql19-server)" = '19.0.1-11.3.el9' && \
     test "$(rpm -q --qf '%{VERSION}' percona-pg_tde19)" = '2.3.0' && \
     rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' percona-pg_tde19 > /usr/share/chronicle-pg-tde-version && \
     ! rpm -q percona-telemetry-agent && ! rpm -q percona-pg-telemetry19
@@ -29,13 +29,10 @@ RUN rpm -e annobin bind-libs bind-license bind-utils binutils binutils-gold font
 # The separate development headers are architecture-specific and have no runtime use.
 RUN if rpm -q glibc-headers; then rpm -e glibc-headers; fi
 
-# Pin RHEL 9 fixes for glibc, zstd, OpenSSL and Python until the Percona base ships them.
+# Keep the shadow-utils fix until the Percona base includes it.
 RUN --mount=type=bind,source=os-packages/dnf-upgrade-aged.sh,target=/usr/local/sbin/dnf-upgrade-aged.sh \
     sh /usr/local/sbin/dnf-upgrade-aged.sh el9 \
-      --upgrade glibc=2.34-290.el9_9.3 glibc-common=2.34-290.el9_9.3 glibc-gconv-extra=2.34-290.el9_9.3 \
-        glibc-langpack-en=2.34-290.el9_9.3 glibc-minimal-langpack=2.34-290.el9_9.3 \
-        libzstd=1.5.5-1.el9_9.1 openssl=3.5.10-1.el9_9 openssl-libs=3.5.10-1.el9_9 \
-        python3=3.9.25-17.el9_9.1 python3-libs=3.9.25-17.el9_9.1 shadow-utils=4.9-17.el9_9.1
+      --upgrade shadow-utils=4.9-17.el9_9.1
 
 # The Python 3.12 runtime (python3.12-pip-wheel CVE-2026-57585) and the package-manager libraries (json-glib
 # CVE-2026-120194; sqlite-libs CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586); no rpm,

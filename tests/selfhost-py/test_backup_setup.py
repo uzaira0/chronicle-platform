@@ -866,6 +866,19 @@ doctor_render true
                         self.assertIn('unencrypted', out.getvalue())
                         self.assertNotIn('private', out.getvalue())
 
+    def test_doctor_explains_unverified_copy_without_raw_output(self):
+        self.enroll()
+        diagnostic = 'Encrypted backup check failed: missing server copy check'
+        failure = subprocess.CompletedProcess([], 1, '', diagnostic + '\nprivate fixture output')
+        for locale, guidance in (('en', 'Ask your administrator'), ('es', 'Pida al administrador')):
+            with self.subTest(locale=locale), patch.dict(os.environ, LC_ALL=locale), \
+                    patch.object(setup, 'compose', return_value=failure), redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(setup.doctor(), 0)
+                self.assertTrue(output.getvalue().startswith('fail\x1f'))
+                self.assertIn(guidance, output.getvalue())
+                self.assertIn('0600', output.getvalue())
+                self.assertNotIn('private fixture output', output.getvalue())
+
     def test_doctor_distinguishes_registration_from_proof_and_rejects_another_repository(self):
         self.enroll()
         with redirect_stdout(io.StringIO()) as output:

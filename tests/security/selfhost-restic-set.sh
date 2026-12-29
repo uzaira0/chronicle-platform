@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run with a local schema-bench-pg19:19.0.1-3 image and the matching Linux restic executable.
+# Run with a local schema-bench-pg19:19.0.1-4 image and the matching Linux restic executable.
 # The database and the repository are disposable. No Docker network or host secrets.
 set -euo pipefail
 if [[ ${1:-} != --inside ]]; then
@@ -15,7 +15,7 @@ if [[ ${1:-} != --inside ]]; then
         -v "$PWD/tests/security/fixtures/restic-withdrawal.sh:/restic-withdrawal.sh:ro" \
         -v "$PWD/tests/security/selfhost-restic-set.sh:/check.sh:ro" -e POSTGRES_USER=fresh_owner -e POSTGRES_DB=chronicle -e POSTGRES_PASSWORD \
         -e 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=trust --encoding=UTF8 --locale=C.UTF-8' \
-        schema-bench-pg19:19.0.1-3 postgres -c wal_compression=zstd -c shared_preload_libraries=pg_tde,pg_stat_statements -c pg_tde.cipher=aes_256)
+        schema-bench-pg19:19.0.1-4 postgres -c wal_compression=zstd -c shared_preload_libraries=pg_tde,pg_stat_statements -c pg_tde.cipher=aes_256)
     trap 'docker rm -fv "$cid" >/dev/null' EXIT
     for attempt in {1..60}; do
         if docker exec "$cid" pg_isready -qh 127.0.0.1 -U fresh_owner -d chronicle; then break; fi

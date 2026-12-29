@@ -231,11 +231,17 @@ assert_custody() {
 }
 
 check_dashboard_transport() {
-  local mode bind code expected status module=rotation-http.sh
+  local mode scenario bind code expected status module=rotation-http.sh selected="${1:-}" name
   for mode in mode-behind-proxy-internal mode-local-https; do
     for scenario in '127.0.0.1 200 0' '10.0.0.5 403 0' '127.0.0.1 403 1' '10.0.0.5 000 60'; do
       read -r bind code expected <<<"$scenario"
-      setup_case "dashboard-${mode}-${bind}-${code}"
+      name="dashboard-${mode}-${bind}-${code}"
+      if [[ "$selected" == --list ]]; then
+        echo "$name"
+        continue
+      fi
+      [[ -z "$selected" || "$selected" == "$name" ]] || continue
+      setup_case "$name"
       replace_env_value COMPOSE_FILE "docker-compose.yml:overlays/${mode}.yml"
       replace_env_value INTERNAL_BIND "$bind"
       printf "%s\n" "DASHBOARD_BASE_URL=https://management.example.test" >>"$SELFHOST_DIR/.env"
@@ -257,8 +263,14 @@ check_dashboard_transport() {
           fail "dashboard check failure did not show the reason for rollback"
         ! grep -Fq 'ALARM' "$OUTPUT" || fail "dashboard connection or ACL failure wrongly reported an alarm"
       fi
+      if [[ -n "$selected" ]]; then return 0; fi
     done
   done
+  if [[ "$selected" == --list ]]; then
+    echo missing-rotation-http
+    return 0
+  fi
+  [[ -z "$selected" || "$selected" == missing-rotation-http ]] || fail "unknown dashboard case: $selected"
   CASE_DASHBOARD_CODE=200 CASE_CURL_STATUS=0
   setup_case missing-rotation-http
   /bin/rm "$SELFHOST_DIR/$module"
@@ -269,11 +281,11 @@ check_dashboard_transport() {
     fail "module loading failure did not show the rotation message"
   grep -Fq "$module" "$OUTPUT" || fail "module loading failure was not visible"
   ! grep -Fq compose-up: "$ARGS_LOG" || fail "module loading failure changed services"
-  echo 'dashboard transport and module loading checks passed'
 }
 
 if [[ "${1:-}" == --dashboard-transport ]]; then
-  check_dashboard_transport
+  check_dashboard_transport "${2:-}"
+  if [[ "${2:-}" != --list ]]; then echo 'dashboard transport and module loading checks passed'; fi
   exit 0
 fi
 

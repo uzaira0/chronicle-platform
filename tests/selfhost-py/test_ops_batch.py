@@ -705,10 +705,17 @@ esac
         self.assertEqual(value(settings, 'POOL_ALLOWED_IPS'), '10.253.1.1/32')
 
     def test_dashboard_rotation_verifies_tls_bypasses_proxies_and_retains_acl_denied_rotation(self):
-        result = subprocess.run(['bash', str(ROOT / 'tests/security/selfhost-secret-rotation.sh'), '--dashboard-transport'],
-                                capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
-        self.assertIn('dashboard transport and module loading checks passed', result.stdout)
+        # Each scenario creates a fresh installation and runs a separate rotation.
+        command = ['bash', str(ROOT / 'tests/security/selfhost-secret-rotation.sh'), '--dashboard-transport']
+        listing = subprocess.run([*command, '--list'], capture_output=True, text=True, timeout=60, check=True)
+        cases = listing.stdout.splitlines()
+        self.assertEqual(len(cases), 9)
+        self.assertEqual(len(set(cases)), 9)
+        for case in cases:
+            with self.subTest(case=case):
+                result = subprocess.run([*command, case], capture_output=True, text=True, timeout=60)
+                self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+                self.assertIn('dashboard transport and module loading checks passed', result.stdout)
 
     def test_secret_rotation_updates_exported_assignment_and_rejects_duplicates(self):
         # Sourcing defines the functions without rotating; it changes into selfhost/, so return to the fixture.

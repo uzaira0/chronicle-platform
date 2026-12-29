@@ -135,8 +135,8 @@ def invoke(*args, password=None, timeout=120, dc=None):
             raise ServerCopyUnverified(translated(
                 'Could not verify backup password 1. Ask your administrator to restore the original root-owned '
                 'file (mode 0600) at each configured location, then retry the same command.',
-                'No se pudo verificar la contraseña 1 de las copias. Pide al administrador que restaure el archivo '
-                'original de root (modo 0600) en cada ubicación configurada y repite el mismo comando.'))
+                'No se pudo verificar la contraseña 1 de las copias. Pida al administrador que restaure el archivo '
+                'original de root (modo 0600) en cada ubicación configurada y repita el mismo comando.'))
     if (result.returncode and args[-1:] == ('keyring-check',) and
             'Encrypted backup check failed: verified keyring does not match this database'
             in (result.stderr or '').splitlines()):
@@ -609,7 +609,7 @@ def doctor(repo=REPOSITORY):
                 if changed:
                     conflict = True
                     message += ' ' + ui.one_line('doctor.passwords.keys-changed', number=number)
-            except RepositoryCheckFailed as error:
+            except (RepositoryCheckFailed, ServerCopyUnverified) as error:
                 message += ' ' + str(error)
             except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, subprocess.SubprocessError):
                 message += ' ' + ui.one_line('doctor.passwords.unread', number=number)
@@ -625,7 +625,7 @@ def doctor(repo=REPOSITORY):
         severity = 'fail' if changed else level
         print(severity + '\x1f' + (message + ' ' if message else '') + summary
               + ('\x1frecovery' if severity == 'fail' else ''))
-    except RepositoryCheckFailed as error:
+    except (RepositoryCheckFailed, ServerCopyUnverified) as error:
         print('fail\x1f' + str(error))
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, subprocess.SubprocessError):
         return 1

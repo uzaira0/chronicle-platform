@@ -20,6 +20,10 @@ import restic_set as backup
 
 
 class GuardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        (ROOT / ".work").mkdir(exist_ok=True)
+
     def test_keyring_check_rejects_foreign_or_missing_copy(self):
         repo = Mock()
         repo.snapshots.return_value = []
@@ -601,9 +605,7 @@ class GuardTests(unittest.TestCase):
             self.assertFalse(capture.call_args.kwargs["advance_week"])
 
     def test_only_required_read_back_set_with_confirmed_continuity_publishes(self):
-        folder = ROOT / ".work"
-        folder.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=folder) as work, patch.object(backup, "stage_health"):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".work") as work, patch.object(backup, "stage_health"):
             repo = Mock(path=Path(work, "restic"))
             repo.status.return_value = {"registered_keys": 2, "manifest_id": None}
             repo.identity.return_value = "a" * 64

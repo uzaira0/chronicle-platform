@@ -494,6 +494,10 @@ fi
         self.assertNotIn('./chronicle doctor', recovery_steps.split('```bash', 1)[1].split('```', 1)[0])
         self.assertIn('](#secure-the-restore-files)', recovery_steps)
         section = guide.split('## Recover onto a fresh host\n', 1)[1].split('## Interrupted restore recovery', 1)[0]
+        scope = section.split('./chronicle setup', 1)[0]
+        self.assertIn('PostgreSQL 19 SQL dump', scope)
+        self.assertIn('original PostgreSQL 18 release for a V17 dump', scope)
+        self.assertIn('encrypted backup', scope)
         between = section.split('./chronicle setup', 1)[1].split('./chronicle restore', 1)[0]
         self.assertIn('./chronicle passwords setup', between.split('reviewed-recovery.sql.gz', 1)[0])
         recipe = '\n'.join(re.findall(r'```bash\n(.*?)```', section, re.S))

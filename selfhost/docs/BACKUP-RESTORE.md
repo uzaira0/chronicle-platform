@@ -9,7 +9,8 @@ This includes earlier PostgreSQL 19 trials. Restore those backups with the
 matching version of Chronicle. Start the separated data types with a new
 project, empty volumes and a new keyring. See [upgrade and rollback](UPGRADE-ROLLBACK.md).
 
-The SQL dump instructions below apply to older V17 installations.
+Use the SQL restore procedure only with a compatible, release-stamped
+PostgreSQL 19 SQL dump. Use the original PostgreSQL 18 release for a V17 dump.
 **The dumps contain unencrypted study data.** PostgreSQL decrypts data for
 `pg_dump` before compression. Protect `${CHRONICLE_STATE_DIR:-.}/backups`
 (mode `0700`, owned by the deploying account) and every copy. A restore can
@@ -911,9 +912,12 @@ listed below with your recovery materials.
 
 ## Recover onto a fresh host
 
-**Only for older V17 installations with SQL dumps.** These commands cannot
-restore a PostgreSQL 19 encrypted backup. After losing a PostgreSQL 19 host,
-keep the replacement isolated. See the [replacement procedure and its limits](#installed-replacement-commands-for-a-disposable-rehearsal).
+Use this procedure only for a reviewed, release-stamped PostgreSQL 19 SQL dump
+from the same Chronicle release. Use the original PostgreSQL 18 release for a V17 dump.
+
+For an encrypted backup, keep the replacement isolated and follow the
+[replacement procedure and its limits](#installed-replacement-commands-for-a-disposable-rehearsal).
+Do not pass a restic repository to the SQL restore command.
 
 Install and verify the same signed release on an isolated replacement host with fresh
 volumes. Follow Quick start only through extraction: **do not run `up` before restore**.

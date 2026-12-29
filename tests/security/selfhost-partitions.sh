@@ -19,7 +19,7 @@ cid=$(docker run "${clock[@]}" -d --network none --memory=2g --memory-swap=2g --
     -v "$PWD/selfhost/storage-wal-init.sql:/docker-entrypoint-initdb.d/95-chronicle-wal.sql:ro" \
     -e POSTGRES_USER=chronicle -e POSTGRES_PASSWORD \
     -e 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=trust --encoding=UTF8 --locale=C.UTF-8' \
-    schema-bench-pg19:19.0.1-3 postgres -c wal_compression=zstd \
+    schema-bench-pg19:19.0.1-4 postgres -c wal_compression=zstd \
     -c shared_preload_libraries=pg_tde,pg_stat_statements -c pg_tde.cipher=aes_256)
 trap 'docker rm -fv "$cid" >/dev/null' EXIT
 unset POSTGRES_PASSWORD

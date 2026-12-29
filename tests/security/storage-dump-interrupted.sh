@@ -7,7 +7,7 @@ if [[ $# -lt 1 || $# -gt 2 || ${1:-} != /* || ! -f $1 || ! -x $1 ]]; then
     echo "Usage: $0 /absolute/path/to/linux-restic [local-pg19-image]" >&2
     exit 2
 fi
-image=$(docker image inspect --format '{{.Id}}' -- "${2:-schema-bench-pg19:19.0.1-3}")
+image=$(docker image inspect --format '{{.Id}}' -- "${2:-schema-bench-pg19:19.0.1-4}")
 echo "Testing $image"
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export POSTGRES_PASSWORD
