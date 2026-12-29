@@ -341,6 +341,20 @@ wait_encrypted_backup() {
   fail "no newly published encrypted backup matched its restore receipt"
 }
 
+# Stop the same services as restore. A web container left polling a stopped
+# backend can stay unhealthy long enough for the next up --wait to fail.
+load_offline_services() {
+  local configured_services
+  if ! configured_services="$(docker compose config --services)" || [[ -z "$configured_services" ]]; then
+    fail "could not list the configured services"
+  fi
+  while IFS= read -r service; do offline_services+=("$service"); done < <(
+    PYTHONPATH=. python3 -c \
+      'import sys; from chronicle_ops.common import application_services; print("\n".join(application_services(sys.argv[1].split())))' \
+      "$configured_services")
+  [[ " ${offline_services[*]} " == *" web "* ]] || fail "the application services to stop do not include web: ${offline_services[*]}"
+}
+
 drill_restore() {
 printf 'Rotating the TDE principal key and proving db-init preserves it across reruns.\n'
 pre_rotation_key="$(active_tde_key)"
@@ -409,19 +423,8 @@ postgres_query() {
     'PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "$POSTGRES_PASSWORD_FILE")}" psql -X -qAt -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT marker FROM release_smoke_sentinel WHERE id = 1;"'
 }
 keyring_path=/var/lib/postgresql/tde-keyring/chronicle-keyring.per
-# Take the database offline the way restore does: every service but postgres
-# (chronicle_ops.common.application_services). Stopping only backend left web running against it;
-# web's health check failed for longer than its retries allow, and `up --wait` below then refused
-# the unhealthy web although the backend had recovered.
-if ! configured_services="$(docker compose config --services)" || [[ -z "$configured_services" ]]; then
-  fail "could not list the configured services"
-fi
-offline_services=()
-while IFS= read -r service; do offline_services+=("$service"); done < <(
-  PYTHONPATH=. python3 -c \
-    'import sys; from chronicle_ops.common import application_services; print("\n".join(application_services(sys.argv[1].split())))' \
-    "$configured_services")
-[[ " ${offline_services[*]} " == *" web "* ]] || fail "the application services to stop do not include web: ${offline_services[*]}"
+local -a offline_services=()
+load_offline_services
 docker compose stop "${offline_services[@]}" postgres >/dev/null
 docker compose run --rm --no-deps --entrypoint /bin/sh postgres -ceu "mv '$keyring_path' '$keyring_path.smoke-aside'" \
   || fail "could not move the keyring aside"
@@ -625,7 +628,9 @@ check_rotated_metrics
 CHRONICLE_OPS_STATE="$PWD" CHRONICLE_RECONCILE_ENABLED=false python3 -B -m chronicle_ops reconcile resume
 local metrics_backend metrics_started
 metrics_backend="$(service_container backend)"
-docker compose stop backend
+local -a offline_services=()
+load_offline_services
+docker compose stop "${offline_services[@]}"
 [[ "$(docker inspect --format '{{.State.Status}}' "$metrics_backend")" == exited ]] ||
   fail "backend did not stop before scheduled repair"
 CHRONICLE_RECONCILE_ENABLED=true CHRONICLE_RECONCILE_RUN=true ./chronicle up

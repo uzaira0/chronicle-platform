@@ -505,6 +505,16 @@
       "CVE-2026-82049"
     ]
   },
+  "selfhost/Dockerfile.backup::shadow-utils": {
+    "pin": "shadow-utils-4.9-17.el9_9.1",
+    "reason": "RHSA-2026:121299 fixes CVE-2026-150246 in the RHEL 9 shadow-utils build.",
+    "remove_when": "Remove when the pinned Percona PG19 base supplies shadow-utils 2:4.9-17.el9_9.1 or newer. Confirm the installed version in both rebuilt images.",
+    "reviewed_on": "2026-12-29",
+    "review_after": "2027-01-12",
+    "recorded_advisories": [
+      "CVE-2026-150246"
+    ]
+  },
   "selfhost/Dockerfile.postgres::libzstd": {
     "pin": "libzstd-1.5.5-1.el9_9.1",
     "reason": "The RHEL 9 package upgrade carries the fix for zstd decompression.",
@@ -555,6 +565,16 @@
     "review_after": "2027-01-11",
     "recorded_advisories": [
       "CVE-2026-82049"
+    ]
+  },
+  "selfhost/Dockerfile.postgres::shadow-utils": {
+    "pin": "shadow-utils-4.9-17.el9_9.1",
+    "reason": "RHSA-2026:121299 fixes CVE-2026-150246 in the RHEL 9 shadow-utils build.",
+    "remove_when": "Remove when the pinned Percona PG19 base supplies shadow-utils 2:4.9-17.el9_9.1 or newer. Confirm the installed version in both rebuilt images.",
+    "reviewed_on": "2026-12-29",
+    "review_after": "2027-01-12",
+    "recorded_advisories": [
+      "CVE-2026-150246"
     ]
   },
   "chronicle-api/build.gradle::org.json:json": {

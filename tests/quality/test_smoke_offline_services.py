@@ -31,7 +31,10 @@ class SmokeOfflineServiceTests(unittest.TestCase):
     def test_the_release_smoke_stops_the_application_services_of_restore(self):
         smoke = (ROOT / 'tests/smoke/selfhost-release-smoke.sh').read_text()
         self.assertIn('from chronicle_ops.common import application_services', smoke)
-        self.assertIn('docker compose stop "${offline_services[@]}" postgres', smoke)
+        restore = smoke.split('drill_restore() {', 1)[1].split('drill_disk() {', 1)[0]
+        credentials = smoke.split('drill_credentials() {', 1)[1].split('drill_certificates() {', 1)[0]
+        self.assertIn('load_offline_services\ndocker compose stop "${offline_services[@]}" postgres', restore)
+        self.assertIn('load_offline_services\ndocker compose stop "${offline_services[@]}"\n', credentials)
 
     def test_the_check_catches_the_2026_11_6_line(self):
         self.assertEqual(['backend db-backup postgres'],
