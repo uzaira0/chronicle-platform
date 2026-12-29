@@ -222,37 +222,16 @@ vulnerabilities:
       library ships or revisit if the entrypoint changes.
   - id: CVE-2026-76641
     purls:
-      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"
+      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.11?arch=x86_64&distro=redhat-9.9"
     expired_at: 2027-01-06
     owner: uzaira0
-    rechecked: 2026-12-12
+    rechecked: 2026-12-29
     statement: >-
-      RHEL 9 still has no fixed expat build. PostgreSQL uses libxml2. The backup helper's
-      plistlib.loads call reads diskutil output only on macOS. Neither Linux image creates an Expat
-      external entity parser for restore input. Drop on the RHEL fix or recheck if XML imports
-      change.
-  - id: CVE-2026-137992
-    purls:
-      - "pkg:rpm/redhat/expat@2.5.0-9.el9_9.8?arch=x86_64&distro=redhat-9.9"
-    expired_at: 2027-01-07
-    owner: uzaira0
-    rechecked: 2026-12-12
-    statement: >-
-      RHEL 9 still serves expat 2.5.0-9.el9_9.8 without a fix. The database uses libxml2, and
-      backups restore gzip SQL. The only plistlib parser in verify.py runs on macOS. No duplicate
-      XML attributes reach Expat on Linux. Drop when UBI 9 publishes the fix.
-  - id: CVE-2026-56854
-    purls:
-      - "pkg:golang/golang.org/x/crypto@v0.54.0"
-    paths:
-      - "usr/bin/cadvisor"
-    expired_at: 2027-01-03
-    owner: uzaira0
-    rechecked: 2026-12-12
-    statement: >-
-      cAdvisor v0.61.1 is still the newest release. Its Docker client uses plain HTTP through the
-      GET-only proxy and it runs no SSH server, so x/crypto SSH authentication is unused. Remove
-      when cAdvisor ships x/crypto 0.55.0 or newer.
+      Red Hat still marks RHEL 9 affected and UBI 9 BaseOS only ships this expat build.
+      The backup and PostgreSQL images need it through python3-libs. PostgreSQL uses libxml2.
+      Restore reads gzip SQL, and verify.py parses plist data only from local diskutil on macOS.
+      The reviewed Linux backup and PostgreSQL paths do not use Expat external entity parsers.
+      Remove when UBI 9 ships a fix or recheck if the XML inputs change.
   - id: CVE-2026-84445
     purls:
       - "pkg:golang/google.golang.org/grpc@v1.83.1"
