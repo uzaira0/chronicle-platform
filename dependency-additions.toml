@@ -1248,3 +1248,15 @@ ecosystem = "maven"
 name = "com.android.tools:r8"
 reviewer = "Chronicle Android build review, 2026-12-20"
 reason = "Use the standalone Google R8 9.1.57 release to read Kotlin 2.4 metadata with AGP 9.0.1. The POM declares no transitive dependencies. Gradle verified the JAR and POM against the SHA-256 values from Google Maven."
+
+[[addition]]
+ecosystem = "go"
+name = "github.com/cenkalti/backoff/v7"
+reviewer = "Chronicle Caddy dependency review, 2026-12-30"
+reason = "The OTLP log 0.24.0 and metric and trace 1.48.0 transports replace v5 with v7.0.3 for retries. The MIT module has no external requirements."
+
+[[addition]]
+ecosystem = "go"
+name = "go.opentelemetry.io/proto/slim/otlp"
+reviewer = "Chronicle Caddy dependency review, 2026-12-30"
+reason = "The OTLP HTTP log 0.24.0 and metric 1.48.0 exporters use the v1.11.1 message types. The Apache-2.0 module requires only the existing Go protobuf library."

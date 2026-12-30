@@ -131,7 +131,7 @@ esac
                 command = root / 'bin' / name
                 command.write_text(text)
                 command.chmod(0o755)
-            today = datetime.date.today()
+            today = datetime.datetime.now(datetime.timezone.utc).date()
             for days in (0, 1):
                 deadline = (today + datetime.timedelta(days=days)).isoformat()
                 (root / 'config/dependency-overrides.json').write_text(json.dumps({'selfhost/backup-image::fork': {
