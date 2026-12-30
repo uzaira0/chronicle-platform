@@ -11,6 +11,7 @@ Gradle verification-metadata catalog that OSV scans as a lockfile, a go.sum or a
 `stdlib` resolves from a go.mod `go` line, read as osv-scanner reads it: `go 1.26` is 1.26.99.
 """
 import datetime
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -29,15 +30,31 @@ RECHECK = re.compile(r'\bRechecked (\d{4}-\d{2}-\d{2})\b')
 SKIP = {'.git', 'node_modules', 'build', '.gradle', '.local', '.refs', '.work'}
 RESOLVED_NAMES = {'gradle.lockfile', 'verification-metadata.xml', 'go.sum', 'go.mod', 'bun.lock'}
 
+# IgnoredVulns is global. Bind these temporary reviews to the exact dependency graphs and locations.
+REVIEWED_INPUTS = {
+    'CVE-2026-162207': ('minimatch', {
+        'chronicle-web/package.json': '4d2df1e5b465ad34dadee71ffbfcac36688ce7ea72ece1480591d57abcfde805',
+        'chronicle-web/bun.lock': 'f04cdfa9509326a95a23b1bf566fe6d298aecb352be5344948efd2c7ecdc63d2',
+    }),
+    'CVE-2026-162186': ('go.opentelemetry.io/otel/exporters/otlp/', {
+        'selfhost/caddy/module/go.mod': '1627cb90905b3a103723bc8ed12edae3f740c1aad72f3667db4cb6c14813bbef',
+        'selfhost/caddy/module/go.sum': 'd6a8682ae4c8905df794854c316589cba16d200f3c08e4b85f270cc505a5115c',
+    }),
+}
+REVIEW_FILES = {'package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml',
+                'bun.lockb', 'deno.lock', 'go.work', 'go.work.sum'}
 
-def resolved_texts(root):
+
+def dependency_files(root):
     """Read the repository's dependency files, excluding generated output and local task work."""
-    texts = []
+    inputs = {}
     for directory, subdirectories, files in os.walk(root):
         subdirectories[:] = [name for name in subdirectories if name not in SKIP]
-        texts += [(Path(directory) / name).read_text(encoding='utf-8', errors='replace')
-                  for name in files if name in RESOLVED_NAMES]
-    return texts
+        for name in files:
+            if name in RESOLVED_NAMES or name in REVIEW_FILES:
+                path = Path(directory) / name
+                inputs[path.relative_to(root).as_posix()] = path.read_bytes()
+    return inputs
 
 
 def resolved(texts, name, version):
@@ -57,7 +74,8 @@ def resolved(texts, name, version):
 
 def problems(config: dict, now: datetime.datetime, root=None) -> list[str]:
     found, dates = [], []
-    texts = resolved_texts(root) if root is not None else None
+    files = dependency_files(root) if root is not None else {}
+    texts = [data.decode(errors='replace') for path, data in files.items() if Path(path).name in RESOLVED_NAMES]
     for table, expiry in WAIVERS:
         for entry in config.get(table, []):
             waived = entry.get("id") or " ".join(filter(None, (entry.get("name"), entry.get("version")))) or "<unnamed>"
@@ -76,8 +94,14 @@ def problems(config: dict, now: datetime.datetime, root=None) -> list[str]:
                 found.append(f"{waived}: recheck date {recheck[1]} is in the future")
             if table == "PackageOverrides" and not entry.get("version"):
                 found.append(f"{waived}: a package waiver must name one version")
-            elif table == "PackageOverrides" and texts is not None and not resolved(texts, entry.get("name", ""), entry["version"]):
+            elif table == "PackageOverrides" and root is not None and not resolved(texts, entry.get("name", ""), entry["version"]):
                 found.append(f"{waived}: matches no resolved dependency; remove the stale waiver")
+            if waived in REVIEWED_INPUTS and root is not None:
+                package, reviewed = REVIEWED_INPUTS[waived]
+                actual = {path: hashlib.sha256(data).hexdigest()
+                          for path, data in files.items() if package.encode() in data}
+                if actual != reviewed:
+                    found.append(f"{waived}: dependency inputs changed; remove or re-review the advisory")
             if not isinstance(until, datetime.datetime):
                 found.append(f"{waived}: missing {expiry}")
                 continue

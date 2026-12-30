@@ -56,3 +56,14 @@ reason = "Owner: uzaira0 (storage). Rechecked 2026-12-29. The sensor codec still
 id = "CVE-2026-59273"
 ignoreUntil = 2027-01-08
 reason = "Owner: uzaira0 (server). Rechecked 2026-12-29. Chronicle-server and rhizome still lock spring-security-web 7.0.7. Their request DTOs do not expose an ELRequestMatcher, and SecurityRouteAuthorization and Auth0SecurityPod configure fixed route patterns. Recheck on matcher or request-binding changes and remove on 7.0.9 or later."
+
+# check-osv-waivers.py requires the reviewed file paths and digests for both advisory IDs.
+[[IgnoredVulns]]
+id = "CVE-2026-162207"
+ignoreUntil = 2027-01-02
+reason = "Owner: uzaira0 (web). Rechecked 2026-12-30. chronicle-web/bun.lock resolves affected minimatch 11.0.10 only for Redocly, openapi-typesafe and Stryker development tools. The checked commands use local schemas and trusted patterns. Absent from the production bundle inputs and notices. Avoid untrusted globs. Replace with 11.0.25 or later after the lock and its dependencies clear normal age policy, then remove this review."
+
+[[IgnoredVulns]]
+id = "CVE-2026-162186"
+ignoreUntil = 2027-01-03
+reason = "Owner: uzaira0 (Caddy). Rechecked 2026-12-30. Only selfhost/caddy/module/go.mod base go.opentelemetry.io/otel/exporters/otlp/otlptrace 1.48.0 matches. GHSA-fjhj-hvgg-j937 limits the base to before 1.3.0, when retry code left it. The machine range lacks that upper event. Both trace and metric transports are fixed at 1.48.0 and both log transports at 0.24.0. Remove on range correction or re-review on any input change."
