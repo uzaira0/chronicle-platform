@@ -175,6 +175,9 @@ Environment:
                         outputs stay at the GitHub Actions-compatible paths.
                         For, the bundle is written directly to
                         this directory.
+  CHRONICLE_GITLEAKS_RECEIPT_DIR
+                        Optional existing private (0700) directory outside the checkout.
+                        Reuse complete, input-matched history scans on trusted local runs.
   API_KEY, TEST_STUDY_ID, TEST_PARTICIPANT_ID, TEST_RANDOM_DEVICE_ID
                         Enrolled sensor fixture required by http-security and http-smoke-stack
   BASE_URL, AUTH_TOKEN  Fixture URL and researcher bearer for http-security
@@ -2236,7 +2239,9 @@ job_gitleaks() {
   # Scan the candidate's history, including every component pinned by its Git tree.
   # Ignore fingerprints live in tests/security/gitleaks-ignore/<name>.gitleaksignore.
   require_cmd gitleaks "install gitleaks (brew install gitleaks)"
-  local root_revision
+  local root_revision scanner
+  local -x GIT_NO_LAZY_FETCH=1
+  scanner="$(type -P gitleaks)" || return $?
   root_revision="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')" || return $?
   {
     printf '160000 commit %s\t.\0' "$root_revision"
@@ -2262,8 +2267,8 @@ job_gitleaks() {
         unscanned+=("$name")
         continue
       fi
-      if ! (cd "$ROOT_DIR/$repo" && \
-        gitleaks git --no-banner --redact --gitleaks-ignore-path "$ignore" --log-opts="$revision" . </dev/null); then
+      if ! python3 -I "$ROOT_DIR/scripts/gitleaks-history.py" "$ROOT_DIR" "$ROOT_DIR/$repo" \
+        "$revision" "$ignore" "$scanner"; then
         failed+=("$name")
       fi
     done

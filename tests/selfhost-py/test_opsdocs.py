@@ -498,6 +498,10 @@ fi
         self.assertIn('PostgreSQL 19 SQL dump', scope)
         self.assertIn('original PostgreSQL 18 release for a V17 dump', scope)
         self.assertIn('encrypted backup', scope)
+        self.assertIn('before the first consent event', scope)
+        self.assertIn('independent consent history', ' '.join(scope.split()))
+        self.assertIn('empty consent outbox', scope)
+        self.assertIn('Do not run `up` after', scope)
         between = section.split('./chronicle setup', 1)[1].split('./chronicle restore', 1)[0]
         self.assertIn('./chronicle passwords setup', between.split('reviewed-recovery.sql.gz', 1)[0])
         recipe = '\n'.join(re.findall(r'```bash\n(.*?)```', section, re.S))

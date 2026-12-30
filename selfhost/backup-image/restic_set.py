@@ -1464,8 +1464,8 @@ def entry(args):
             # Wait for brief consent writes before checking the repository. Never retry the check itself.
             checking = args in (["status"], ["keyring-check"], ["integrity"]) or (len(args) == 2 and args[0] == "verify")
             retries = 600 if checking and not secondary else 0
-            # Startup can overlap an entire scheduled backup, not just a brief consent write.
-            if args == ["consent-ready"]:
+            # Startup and TDE rotation can overlap a scheduled backup. Wait only for the lock.
+            if args in (["consent-ready"], ["pre-rotation"], ["keyring-copy"]):
                 retries = 10 * backup_verify_timeout(os.environ.get("BACKUP_VERIFY_TIMEOUT_SECONDS"))
             for attempt in range(retries + 1):
                 try:

@@ -464,6 +464,14 @@ BEGIN
            OR EXISTS (SELECT FROM public.flyway_schema_history WHERE NOT success) THEN
             RAISE EXCEPTION 'Expected a completed V17 migration history for offline conversion';
         END IF;
+    ELSIF current_setting('server_version_num')::int / 10000 = 19
+          AND NOT '$application_schema_exists'::boolean THEN
+        -- A new cluster can only initialize a new consent head at genesis.
+        -- Check after replay but before COMMIT so a refused dump leaves the target empty.
+        IF (SELECT seq = 0 AND digest = repeat('0', 64) FROM public.consent_cursor) IS NOT TRUE
+           OR EXISTS (SELECT FROM public.consent_recovery_outbox) THEN
+            RAISE EXCEPTION 'A SQL dump cannot transfer independent consent history to an empty database. Keep the target offline. Preserve the original repository, signing keys and consent directory. See BACKUP-RESTORE.md.';
+        END IF;
     END IF;
 END \$\$;
 $SESSION_CUTOFF_SQL

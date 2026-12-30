@@ -1137,9 +1137,11 @@ to the SQL restore command.
 ### Legacy SQL backups and upgrade safety dumps
 
 - Use the matching PostgreSQL 18 release to restore legacy V17 SQL dumps.
-  **These dumps need no key.** They are plain SQL, and the guarded restore
-  loads them onto fresh volumes with a new keyring
-  ([recover onto a fresh host](docs/BACKUP-RESTORE.md#recover-onto-a-fresh-host)).
+  PostgreSQL 19 refuses V17 dumps. A same-release PostgreSQL 19 SQL dump
+  can initialize an empty database only before the first consent event.
+  Preserve the original encrypted repository, signing material and independent
+  consent history. Check the [fresh-host limits](docs/BACKUP-RESTORE.md#recover-onto-a-fresh-host)
+  before setup.
 
   Do not replay a dump by hand with psql. Dumps leave out `pgcrypto`, `pg_stat_statements` and `pg_tde`, so a
   replay into another PostgreSQL can miss tables and functions, and a replay into a database

@@ -13,8 +13,8 @@ Use the SQL restore procedure only with a compatible, release-stamped
 PostgreSQL 19 SQL dump. Use the original PostgreSQL 18 release for a V17 dump.
 **The dumps contain unencrypted study data.** PostgreSQL decrypts data for
 `pg_dump` before compression. Protect `${CHRONICLE_STATE_DIR:-.}/backups`
-(mode `0700`, owned by the deploying account) and every copy. A restore can
-use fresh volumes and a new keyring. See [recover onto a fresh host](#recover-onto-a-fresh-host).
+(mode `0700`, owned by the deploying account) and every copy. Before restoring onto empty storage, check the
+[consent history limits](#recover-onto-a-fresh-host).
 
 Run `./chronicle doctor` to check for loose database dumps beside each
 configured repository. With the backup service running, it also looks
@@ -485,6 +485,10 @@ update startup (`UPGRADE_WAIT_TIMEOUT_SECONDS`, falling back to `START_WAIT_TIME
 accept positive integer seconds above that default without a maximum. Startup uses one
 cumulative budget for PostgreSQL, initialization, migration, writers and backup launch.
 Allow time for all stages together. Backup readiness has its own limit.
+When another operation holds the backup lock, the consent startup check,
+the encrypted backup before a TDE key change and the keyring copy each wait
+up to `BACKUP_VERIFY_TIMEOUT_SECONDS` (default 3600 seconds) for that lock.
+A timeout stops the operation. Chronicle never skips the lock.
 A successful `restore --no-start` writes a durable stop marker, so cron and reboot
 reconciliation leave writers stopped until an explicit `up`. When
 `CHRONICLE_RECONCILE_ENABLED=false`, `up` starts the services but leaves
@@ -526,7 +530,7 @@ If the command refuses the backup, keep the original server running and
 preserve its disks and backups. If interrupted during recovery, retry the
 same command in the same directory. Keep the journal intact. Check
 `./chronicle doctor` and make a new verified backup after recovery.
-For a lost server, follow the separate fresh-host recovery procedure.
+For a lost server, check the [fresh-host recovery limits](#recover-onto-a-fresh-host) first.
 
 ## Move an existing installation to another disk
 
@@ -592,8 +596,9 @@ initialization proof before accepting another container. Preserve any volume it 
 
 If the original volume or identity is lost, first confirm the Docker context, project,
 destination, study and backup provenance independently. Preserve all surviving files and
-volumes. Prefer [fresh-host recovery](#recover-onto-a-fresh-host) if any of those checks
-is uncertain. A dump can predate a participant withdrawal. When the current database is
+volumes. Stop if any of those checks is uncertain. Empty storage has the same
+[consent history limits as a fresh host](#recover-onto-a-fresh-host), even with
+`--replace-database`. A dump can predate a participant withdrawal. When the current database is
 unavailable, reconcile withdrawals and other protected changes from independent records
 before exposing the replacement to participants or researchers.
 
@@ -912,12 +917,28 @@ listed below with your recovery materials.
 
 ## Recover onto a fresh host
 
-Use this procedure only for a reviewed, release-stamped PostgreSQL 19 SQL dump
-from the same Chronicle release. Use the original PostgreSQL 18 release for a V17 dump.
+**Stop before setup if the study has recorded or pending consent events, or if
+you cannot confirm its history.** A SQL dump alone cannot show whether someone
+withdrew after the backup. A fresh server cannot recreate the independent
+consent history from that dump. Keep the target offline. Preserve the original
+encrypted repository, registration, signing keys, both backup passwords and
+the entire `.chronicle-consent/` directory, including any pending files.
+Do not initialize a new repository, edit the cursor or discard a consent record
+to make startup succeed. Even a dump with no events can predate an enrollment.
 
-For an encrypted backup, keep the replacement isolated and follow the
-[replacement procedure and its limits](#installed-replacement-commands-for-a-disposable-rehearsal).
-Do not pass a restic repository to the SQL restore command.
+For an encrypted backup, review the
+[replacement procedure and its limits](#installed-replacement-commands-for-a-disposable-rehearsal)
+with the recovery owner. Those commands are for disposable rehearsals only.
+If the source is lost, keep the recovered copy offline. A verified backup alone
+does not authorize reopening the study. Do not pass a restic repository to the
+SQL restore command.
+
+Use the steps below only for a reviewed, release-stamped PostgreSQL 19 SQL dump
+from the same Chronicle release **before the first consent event**. The restore
+checks for the initial consent cursor and an empty consent outbox inside its
+transaction. If the check fails, Chronicle rolls back the database changes.
+Keep the safety copy and the reviewed dump private. Do not run `up` after a
+refusal. Use the original PostgreSQL 18 release for a V17 dump.
 
 Install and verify the same signed release on an isolated replacement host with fresh
 volumes. Follow Quick start only through extraction: **do not run `up` before restore**.
@@ -1095,8 +1116,8 @@ start PostgreSQL alone to verify the recorded target before restarting dependent
 For an uncertain phase or missing/corrupt metadata, the outcome is not proven and recovery
 refuses to retire either marker. Confirm the recorded PID and all restore containers have stopped;
 have the recovery owner review PostgreSQL transaction logs and the database state. If the
-outcome cannot be established, preserve the entire installation and perform the fresh-host
-recovery above from the independently reviewed backup set. Do not start writers against an
+outcome cannot be established, preserve the entire installation and check the
+[fresh-host recovery limits](#recover-onto-a-fresh-host) with the recovery owner. Do not start writers against an
 uncertain database. This also avoids destroying the evidence or accepting an incomplete
 continuity checkpoint. If an update owns the outer recovery journal, use
 `./chronicle update` from its recorded recovery owner, following
@@ -1108,6 +1129,11 @@ Its journal must remain intact.
 
 ## What to back up besides the database
 
+- Protect the entire independent consent directory (`.chronicle-consent/` by
+  default), registration in `.chronicle-passwords/` and signing material in
+  `.chronicle-receipts/`. Keep them current and separate from the encrypted
+  repository. Keep the two backup passwords separately. Never run two active
+  copies of the same consent authority.
 - `.env` — your secrets (store in a password manager, **not** next to the dumps).
 - The configured `${CHRONICLE_STATE_DIR:-.}/tls/` directory. Own-TLS mode stores the
   supplied production certificate and key there; internal-dashboard modes also store the

@@ -112,10 +112,9 @@ class PgTdeFixture(unittest.TestCase):
         cls.work = Path(cls.folder.name)
         cls.container = fixture_name("chronicle-restore-schema-test")
         cls.start_database()
-        cls.addClassCleanup(cls.docker, "rm", "-fv", cls.container)
 
     @classmethod
-    def start_database(cls, initialize_tde=True):
+    def start_database(cls, initialize_tde=True, *, first_start=True):
         image = cls.pg_image or postgres_image()
         cls.docker("run", "-d", "--name", cls.container, *cls.network_options, "--memory", "1g",
                    "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_USER=" + cls.database_user,
@@ -124,7 +123,11 @@ class PgTdeFixture(unittest.TestCase):
                    "-e", "POSTGRES_APP_PASSWORD=" + FIXTURE_POSTGRES_APP_PASSWORD,
                    "-v", f"{SELFHOST}:/selfhost:ro", "-v", f"{cls.work}:{cls.container_work}",
                    image, "-c", "shared_preload_libraries=pg_tde", "-c", "max_parallel_workers_per_gather=0", *cls.postgres_options)
-        for _ in range(60):
+        if first_start:
+            cls.addClassCleanup(cls.docker, "rm", "-fv", cls.container)
+        # Initializing the encrypted cluster under emulation can exceed 50 seconds.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
             probe = subprocess.run(["docker", "exec", cls.container, "psql", "-XqAt", "-h", "127.0.0.1",
                                     "-U", cls.database_user, "-d", "chronicle", "-c", "SELECT 1;"],
                                    capture_output=True, timeout=10)
@@ -152,6 +155,9 @@ class PgTdeFixture(unittest.TestCase):
             CREATE TABLE chronicle_storage_history (baseline text PRIMARY KEY);
             INSERT INTO chronicle_storage_history VALUES ('pg19-1');
             CREATE TABLE streams (stream_id bigint PRIMARY KEY);
+            CREATE TABLE consent_cursor (seq bigint, digest text);
+            INSERT INTO consent_cursor VALUES (0, repeat('0', 64));
+            CREATE TABLE consent_recovery_outbox (ordinal bigint);
             ALTER TABLE chronicle_participant_token_key RENAME TO participant_token_keys;
             ALTER TABLE participant_token_keys RENAME singleton TO is_singleton;
             ALTER TABLE study_participants RENAME capture_cutoff TO capture_cutoff_at;
@@ -677,7 +683,7 @@ class FreshVolumeRestoreTests(PgTdeFixture):
         self.sql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;")
         path = self.dump("fresh-volumes.sql.gz", *DUMP_EXCLUDE_OPTIONS)
         self.docker("rm", "-fv", self.container)
-        self.start_database(initialize_tde=False)
+        self.start_database(initialize_tde=False, first_start=False)
         self.sql((ROOT / "docker/init-db-roles.sql").read_text())
         # PG19 initdb sets up the WAL key. Only db-init should enroll the database key.
         self.assertEqual("on", self.sql("SHOW pg_tde.wal_encrypt;"))
@@ -723,9 +729,35 @@ class FreshSensorRestoreTests(PgTdeFixture):
             VALUES ('{study}', 'p1', '2026-12-19', 'Follow up', 'fixture');
         """)
         path = self.dump("sensor.sql.gz", *DUMP_EXCLUDE_OPTIONS)
-        self.docker("rm", "-fv", self.container)
+        self.sql(f"""
+            INSERT INTO consent_recovery_outbox (kind, event_id, study_id, participant_id, payload)
+            SELECT kind, gen_random_uuid(), '{study}', 'p1', '{{}}'
+            FROM (VALUES ('ENROLLMENT'), ('DECISION')) AS events(kind);
+        """)
+        pending = self.dump("pending-consent.sql.gz", *DUMP_EXCLUDE_OPTIONS)
+        self.sql("UPDATE consent_recovery_outbox SET durable_at = now(); "
+                 "UPDATE consent_cursor SET seq = 2, digest = repeat('a', 64);")
+        recorded = self.dump("recorded-consent.sql.gz", *DUMP_EXCLUDE_OPTIONS)
+        self.docker("stop", self.container)
+        type(self).container = fixture_name("chronicle-restore-empty-target")
         self.start_database()
         self.sql(roles)
+
+        def target_state():
+            # pg_dump randomizes the psql restriction key on every invocation.
+            data = self.docker("exec", self.container, "pg_dump", "-U", self.database_user, "-d", "chronicle")
+            content = re.sub(rb"(?m)^\\(?:un)?restrict [a-zA-Z0-9]+$", b"", data)
+            return self.sql("SELECT system_identifier FROM pg_control_system()"), hashlib.sha256(content).hexdigest()
+
+        empty = target_state()
+        for dump in (recorded, pending):
+            with self.subTest(dump=dump.name):
+                rejected = self.restore(dump)
+                self.assertEqual(EXIT_RESTORE_TRANSACTION_ROLLED_BACK, rejected.returncode, rejected.stderr)
+                self.assertIn("independent consent history", rejected.stderr)
+                self.assertEqual(empty, target_state())
+                self.assertEqual("", self.sql("SELECT to_regclass('public.studies');"))
+                (self.work / RESTORE_MUTATION_MARKER).unlink(missing_ok=True)
         result = self.restore(path)
         self.assertEqual(0, result.returncode, result.stderr)
         # The enrollment trigger must neither duplicate history during replay nor stop recording new changes.

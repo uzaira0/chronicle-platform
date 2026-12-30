@@ -7,7 +7,7 @@ immutable. Never borrow a future date for a rebuild.
 
 ## [Unreleased]
 
-## [2026.12.29]
+## [2026.12.30]
 
 - Studies can offer the App Usage Survey on a shared iPhone. Enable it under
   Screen Time before the first enrollment and choose daily or hourly answers.
@@ -20,8 +20,12 @@ immutable. Never borrow a future date for a rebuild.
   studies still get their counts.
 - Audit log rotation keeps separate archives when the log fills several times
   in one day. Restore recovery handles a refused restore and a paused schedule.
-  Startup waits for a running backup, and the first backup allows more time for
-  PostgreSQL to clean up its test database.
+  Startup and database key rotation wait for a busy backup lock. The first
+  backup allows more time for PostgreSQL to clean up its test database.
+- A SQL dump can initialize empty PostgreSQL 19 storage only before the
+  first consent event. Chronicle now rolls back a restore that would leave
+  the new server unable to verify consent. Keep the original repository,
+  signing keys and independent consent directory for recovery.
 - The three forwarding services have more memory for emulated installations.
   The server download still includes the Play-signed Android app version 111.
 

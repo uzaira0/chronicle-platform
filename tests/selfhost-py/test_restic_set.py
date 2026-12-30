@@ -94,21 +94,24 @@ class GuardTests(unittest.TestCase):
                     self.assertEqual(sleep.call_args_list, [call(0.1)] * 600)
                     check.assert_called_once()
 
-    def test_consent_ready_waits_for_backup_but_never_bypasses_the_lock(self):
+    def test_startup_and_rotation_wait_for_backup_but_never_bypasses_the_lock(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(
             os.environ, BACKUP_DIR=root, BACKUP_VERIFY_TIMEOUT_SECONDS="61",
         ), patch.object(backup.signal, "signal"), patch.object(backup.os, "umask"), \
                 patch.object(backup, "main") as check, (Path(root) / ".backup.lock").open("a") as publisher:
-            fcntl.flock(publisher, fcntl.LOCK_SH)
-            with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
-                backup.entry(["consent-ready"])
-            self.assertEqual(sleep.call_args_list, [call(0.1)] * 610)
-            check.assert_not_called()
+            for command in ("consent-ready", "pre-rotation", "keyring-copy"):
+                with self.subTest(command=command):
+                    check.reset_mock()
+                    fcntl.flock(publisher, fcntl.LOCK_SH)
+                    with patch("time.sleep") as sleep, self.assertRaises(BlockingIOError):
+                        backup.entry([command])
+                    self.assertEqual(sleep.call_args_list, [call(0.1)] * 610)
+                    check.assert_not_called()
 
-            with patch("time.sleep", side_effect=lambda _: fcntl.flock(publisher, fcntl.LOCK_UN)) as sleep:
-                backup.entry(["consent-ready"])
-            sleep.assert_called_once_with(0.1)
-            check.assert_called_once_with(["consent-ready"])
+                    with patch("time.sleep", side_effect=lambda _: fcntl.flock(publisher, fcntl.LOCK_UN)) as sleep:
+                        backup.entry([command])
+                    sleep.assert_called_once_with(0.1)
+                    check.assert_called_once_with([command])
 
     def test_integrity_requires_the_specific_wrong_password_exit(self):
         repo = backup.Repository("/backups/restic")

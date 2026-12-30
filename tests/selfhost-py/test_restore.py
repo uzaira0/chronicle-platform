@@ -763,8 +763,13 @@ class RestoreTests(unittest.TestCase):
         self.assertIn(self.lock, self.fs.dirs)
 
     def test_new_target_failure_never_enrolls_or_starts_an_unrestored_database(self):
-        for replacing, fresh in ((False, True), (True, True), (True, False)):
-            with self.subTest(replacing=replacing, fresh=fresh):
+        for replacing, fresh, status in (
+            (False, True, EXIT_REJECTED_BEFORE_MUTATION),
+            (False, True, EXIT_RESTORE_TRANSACTION_ROLLED_BACK),
+            (True, True, EXIT_REJECTED_BEFORE_MUTATION),
+            (True, False, EXIT_REJECTED_BEFORE_MUTATION),
+        ):
+            with self.subTest(replacing=replacing, fresh=fresh, status=status):
                 self.setUp()
                 self.operation.replace_database = replacing
                 target = None if fresh else '123'
@@ -778,7 +783,7 @@ class RestoreTests(unittest.TestCase):
                         if target:
                             self.assertEqual(b'123\n', self.fs.files[self.lock + '/database-id'])
                 self.runner.hook = before_stop
-                self.runner.fail_at[6 if fresh else 5] = EXIT_REJECTED_BEFORE_MUTATION
+                self.runner.fail_at[6 if fresh else 5] = status
                 with patch('chronicle_ops.database_identity.restore_preflight', return_value=(target, fresh)) as check, \
                         patch('chronicle_ops.database_identity.restore_target', return_value='123') as probe, \
                         patch('chronicle_ops.database_identity.running_cluster') as enroll:

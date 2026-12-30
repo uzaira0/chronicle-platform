@@ -541,13 +541,13 @@ PY
     test "$before" = "$(sha256sum < "$CHRONICLE_CONSENT_AUTHORITY_DIR/head.json")"
     echo "Empty target recovered offline. Authority transferred once. Only the new backup published coverage."
     if [[ ${3:-} == --planned-handoff ]]; then
-        # The required repository decided activation, but the independent pin is still the offline one.
+        # The repository recorded activation. The independent pin still reads as offline.
         activation_snapshot=$(python3 - "$first" "$target" <<'PY'
 import sys
 from unittest.mock import patch
 import restic_set as backup
 
-def interrupt(repo, binding, history, locator):
+def interrupt(repo, binding, history, locator, *, read=None):
     assert history["activation"]["manifest_id"] == sys.argv[1]
     assert backup.consent_check.required_tip(repo) == locator
     print(locator)
@@ -687,7 +687,7 @@ db = backup.postgres()
 repo = backup.Repository(os.environ["RESTIC_REPOSITORY"])
 identity, timeline, _, _ = backup.selfcheck.psql(db, backup.PAIR).split("|")
 source = {"system_identifier": identity, "timeline": int(timeline), "database": db}
-with patch.object(backup.consent_check, "publish_pin", side_effect=lambda *_: os._exit(74)):
+with patch.object(backup.consent_check, "publish_pin", side_effect=lambda *_, read=None: os._exit(74)):
     backup.consent_check.rotate_receipts(repo, db, source, 1)
 PY_ROTATE
     test "$interrupted" = 74

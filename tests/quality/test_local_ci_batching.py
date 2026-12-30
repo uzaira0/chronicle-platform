@@ -1,10 +1,12 @@
 """Exercise the local gate with stand-ins at the scanner and Gradle boundaries."""
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -294,10 +296,179 @@ local_ci_main release
                     "detekt", "bun-audit"):
             self.assertIn(job, stage0)
 
+    def history_fixture(self):
+        repo = self.root / "history"
+        repo.mkdir()
+        (self.root / "history-receipts").mkdir(mode=0o700)
+        (self.root / "other-history-receipts").mkdir(mode=0o700)
+        self.history_git(repo, "init", "-q")
+        self.history_git(repo, "remote", "add", "origin", "https://example.invalid/history.git")
+        self.write("history/example.txt", "ordinary fixture\n")
+        self.history_git(repo, "add", "example.txt")
+        self.history_git(repo, "commit", "-qm", "initial fixture")
+        self.write("history/scripts/local-ci.sh", CI.read_text())
+        helper = CI.with_name("gitleaks-history.py")
+        if helper.exists():
+            self.write("history/scripts/gitleaks-history.py", helper.read_text())
+        self.write("tools/gitleaks", '#!/bin/bash\n'
+                   'echo scanned >> "$FIXTURE/scanner.calls"\nsleep 0.15\n'
+                   'if [[ "${PARTIAL_SCAN:-0}" != 1 ]]; then echo "no leaks found" >&2; fi\n'
+                   'exit "${SCAN_STATUS:-0}"\n', executable=True)
+        return repo
+
+    def history_git(self, repo, *args):
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args], text=True).strip()
+
+    def history_job(self, command="job_gitleaks", *, setup="", directory="history"):
+        return self.shell(f'''
+ROOT_DIR="$FIXTURE/{directory}"
+export CHRONICLE_GITLEAKS_RECEIPT_DIR="$FIXTURE/history-receipts"
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+{setup}
+{command}
+''')
+
+    def test_stage_zero_retry_reuses_only_complete_history(self):
+        self.history_fixture()
+        fixture = '''
+for job in preflight release_tools deps_freshness dependency_age detekt bun_audit; do
+  eval "job_$job() { echo ran-$job; }"
+done
+job_unit_fast() { echo ran-unit_fast; return "${UNIT_STATUS:-0}"; }
+export_docker_host_from_context() { :; }
+export CHRONICLE_LOCAL_CI_KEEP_GOING=1
+local_ci_main "${release_stage0_jobs[@]}"
+'''
+        original = self.history_job(fixture, setup="UNIT_STATUS=1")
+        self.assertEqual(original.returncode, 1, original.stdout + original.stderr)
+        self.assertIn("job failed: unit-fast", original.stderr)
+        calls = self.root / "scanner.calls"
+        self.assertEqual(calls.read_text().count("scanned"), 1)
+
+        start = time.monotonic()
+        cold = self.history_job(fixture, setup='export CHRONICLE_GITLEAKS_RECEIPT_DIR="$FIXTURE/other-history-receipts"')
+        cold_elapsed = time.monotonic() - start
+        cold_scans = calls.read_text().count("scanned") - 1
+        start = time.monotonic()
+        retry = self.history_job(fixture)
+        retry_elapsed = time.monotonic() - start
+        retry_scans = calls.read_text().count("scanned") - 1 - cold_scans
+        for result in (cold, retry):
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.count("[local-ci] job: "), 8)
+            self.assertEqual(sum(line.startswith("ran-") for line in result.stdout.splitlines()), 7)
+        print(f"\nStage-zero fixture without prior receipt: {7+cold_scans} executed, {cold_elapsed:.3f}s. "
+              f"Retry: {7+retry_scans} executed, {retry_elapsed:.3f}s.", flush=True)
+        self.assertEqual((cold_scans, retry_scans), (1, 0), retry.stdout + retry.stderr)
+        self.assertIn("reused successful history scan", retry.stdout)
+        self.write("history/.gitleaks.toml", '[extend]\nuseDefault = true\n')
+        changed = self.history_job(fixture)
+        self.assertEqual(changed.returncode, 0, changed.stdout + changed.stderr)
+        self.assertEqual(calls.read_text().count("scanned"), 3)
+        self.assertNotIn("reused successful history scan", changed.stdout)
+
+    def test_gitleaks_receipt_misses_when_repository_source_binary_policy_or_ignores_change(self):
+        repo = self.history_fixture()
+
+        def miss():
+            result = self.history_job()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("reused successful history scan", result.stdout)
+
+        miss()
+        self.write("history/tests/security/gitleaks-ignore/chronicle-platform-root.gitleaksignore", "# review\n")
+        miss()
+        self.write("history/.gitleaksignore", "# local review\n")
+        miss()
+        self.write("history/.gitattributes", "example.txt diff\n")
+        miss()
+        self.write("history/.gitleaks.toml", '[extend]\npath = "common.toml"\n')
+        config = self.write("history/common.toml", '[extend]\nuseDefault = true\n')
+        miss()
+        config.write_text(config.read_text() + "# changed extension\n")
+        miss()
+        for path in (self.root / "tools/gitleaks", repo / "scripts/local-ci.sh"):
+            path.write_text(path.read_text() + "# changed bytes\n")
+            miss()
+        self.history_git(repo, "commit", "--allow-empty", "-qm", "another revision")
+        miss()
+        self.history_git(repo, "remote", "set-url", "origin", "https://example.invalid/another.git")
+        miss()
+        self.assertEqual((self.root / "scanner.calls").read_text().count("scanned"), 10)
+        hit = self.history_job()
+        self.assertEqual(hit.returncode, 0, hit.stdout + hit.stderr)
+        self.assertIn("reused successful history scan", hit.stdout)
+
+    def test_gitleaks_refuses_shallow_missing_and_inconclusive_history(self):
+        repo = self.history_fixture()
+        self.write("history/file.txt", "second fixture\n")
+        self.history_git(repo, "add", "file.txt")
+        self.history_git(repo, "commit", "-qm", "second fixture")
+        partial = self.history_job(setup="export PARTIAL_SCAN=1")
+        self.assertNotEqual(partial.returncode, 0, partial.stdout + partial.stderr)
+        self.assertEqual(list((self.root / "history-receipts").iterdir()), [])
+        failed = self.history_job(setup="export SCAN_STATUS=1")
+        self.assertNotEqual(failed.returncode, 0, failed.stdout + failed.stderr)
+        self.assertEqual(list((self.root / "history-receipts").iterdir()), [])
+        complete = self.history_job()
+        self.assertEqual(complete.returncode, 0, complete.stdout + complete.stderr)
+        self.history_git(self.root, "clone", "-q", "--depth=1", repo.as_uri(), "shallow")
+        for name in ("local-ci.sh", "gitleaks-history.py"):
+            path = repo / "scripts" / name
+            if path.exists():
+                self.write(f"shallow/scripts/{name}", path.read_text())
+        shallow = self.history_job(directory="shallow")
+        self.assertNotEqual(shallow.returncode, 0, shallow.stdout + shallow.stderr)
+        self.assertIn("shallow", shallow.stderr)
+        blob = self.history_git(repo, "rev-parse", "HEAD:file.txt")
+        (repo / ".git/objects" / blob[:2] / blob[2:]).unlink()
+        missing = self.history_job()
+        self.assertNotEqual(missing.returncode, 0, missing.stdout + missing.stderr)
+        self.assertNotIn("reused successful history scan", missing.stdout)
+        self.assertEqual((self.root / "scanner.calls").read_text().count("scanned"), 3)
+
+    def test_gitleaks_without_repository_identity_scans_each_time(self):
+        repo = self.history_fixture()
+        self.history_git(repo, "remote", "remove", "origin")
+        for _ in range(2):
+            result = self.history_job()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("reused successful history scan", result.stdout)
+        self.assertEqual((self.root / "scanner.calls").read_text().count("scanned"), 2)
+        self.assertEqual(list((self.root / "history-receipts").iterdir()), [])
+
+    def test_real_gitleaks_still_detects_a_deleted_synthetic_credential(self):
+        scanner = shutil.which("gitleaks")
+        if scanner is None:
+            self.skipTest("Gitleaks is required for the real scanner control")
+        repo = self.history_fixture()
+        (self.bin / "gitleaks").unlink()
+        (self.bin / "gitleaks").symlink_to(scanner)
+        ordinary = self.history_job()
+        self.assertEqual(ordinary.returncode, 0, ordinary.stdout + ordinary.stderr)
+        self.assertIn("no leaks found", ordinary.stderr)
+        hit = self.history_job()
+        self.assertEqual(hit.returncode, 0, hit.stdout + hit.stderr)
+        self.assertIn("reused successful history scan", hit.stdout)
+
+        value = hashlib.sha256(b"synthetic-history-reuse-control").hexdigest()
+        self.write("history/credential.conf", f'api_key = "{value}"\n')
+        self.history_git(repo, "add", "credential.conf")
+        self.history_git(repo, "commit", "-qm", "synthetic detector input")
+        self.history_git(repo, "rm", "-q", "credential.conf")
+        self.history_git(repo, "commit", "-qm", "delete synthetic detector input")
+        result = self.history_job()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("leaks found", result.stderr)
+        self.assertNotIn(value, result.stdout + result.stderr)
+        self.assertNotIn("reused successful history scan", result.stdout)
+
     def test_release_tools_names_every_command_and_pinned_tool_the_release_reaches(self):
+        import re
         from importlib.machinery import SourceFileLoader
         from importlib.util import module_from_spec, spec_from_loader
-        import re
 
         checker = ROOT / "tests/security/check-security-layer-coverage.py"
         spec = spec_from_loader("layer_coverage", SourceFileLoader("layer_coverage", str(checker)))

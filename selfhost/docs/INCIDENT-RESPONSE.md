@@ -130,7 +130,9 @@ host and restore an independently reviewed compatible backup as described above.
 
 1. Upgrade to the fixed release with `./chronicle update` on a post-reset installation.
    Pre-reset installations require a fresh directory and fresh volumes. Follow
-   [upgrade and rollback](UPGRADE-ROLLBACK.md). For recovery, guarded
+   [upgrade and rollback](UPGRADE-ROLLBACK.md). On a fresh host, stop and check
+   the [consent history limits](BACKUP-RESTORE.md#recover-onto-a-fresh-host)
+   before setup. On an existing installation, guarded
    `./chronicle restore "--trusted-sha256=${TRUSTED_SHA256}" /backups/reviewed-recovery.sql.gz`
    accepts a reviewed backup from the same or an older post-reset release.
 2. Run `./chronicle up` and `./chronicle verify`. After a SQL restore,

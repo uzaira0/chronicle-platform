@@ -248,8 +248,8 @@ if (( $# == 3 )); then
         [[ "$target_id" =~ ^[1-9][0-9]*$ && "$target_id" != "$source_id" ]]
         POSTGRES_PASSWORD="$source_password" docker exec -e POSTGRES_PASSWORD "$vault" \
             bash /check.sh --inside --seal-source "$target_id"
-        docker rm -fv "$source_cid" >/dev/null
-        source_cid=''
+        # Keep the sealed source and its volumes offline through target verification.
+        docker stop "$source_cid" >/dev/null
         recover_empty_target 5433 --planned-handoff
         exit 0
     fi
